@@ -6,7 +6,12 @@
 // behind a 5-second undo countdown — cancel and nothing ever touches the network.
 
 import { guessLanguage, OTHER_LANGUAGE } from "./language-guess.js";
-import { userFacingError } from "./dialogs.js";
+import { userFacingError, ACTION_TILE_ICONS } from "./dialogs.js";
+import { attachRowSwipes } from "./row-swipe.js";
+import {
+  loadKaPostBellRemoval, isKaPostNotificationRemoved, oldestNotificationTime, reachedClearedThrough,
+  clearAllThroughTime, dismissKaPostNotification, clearKaPostNotificationsThrough,
+} from "./bell-removed.js";
 import { setSettingItem } from "./settings-storage.js";
 import { primary as primaryName } from "../engine/name-services.js";
 import {
@@ -4391,7 +4396,7 @@ function walletNotificationRowHtml(item) {
       // an @mention of you in a room or group (K d089011f, the "at" symbol)
       : `<span class="kaposts-wallet-notification-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="${item.kind === "mention" ? PANEL_ICONS.at : PANEL_ICONS.bell}"/></svg></span>`;
   return `
-            <div class="kaposts-notification-row openable" data-kaposts-wallet-notification="${deps.escapeHtml(item.id)}">
+            <div class="kaposts-notification-row openable" data-kaposts-wallet-notification="${deps.escapeHtml(item.id)}" data-kaposts-notif-swipe="w:${deps.escapeHtml(item.id)}">
               <span class="kaposts-notification-avatar">${icon}</span>
               <div class="kaposts-notification-main">
                 <span><strong>${deps.escapeHtml(item.title || "")}</strong></span>
@@ -4456,6 +4461,13 @@ function renderPanel() {
   // KaPost's switches are in Settings > KaPost).
   const cog = ensureNotificationSettingsButton();
   if (cog) cog.hidden = true;
+  // Clear All, top left of the bell (K a0271930); off while the list has no rows.
+  const clearAllButton = ensureNotificationsClearAllButton();
+  if (clearAllButton) {
+    const onBell = show && activePanel?.type === "notifications";
+    clearAllButton.hidden = !onBell;
+    clearAllButton.disabled = !onBell || bellRowCount(activePanel) === 0;
+  }
   panelEl?.toggleAttribute("data-kaposts-panel-notifications", show && activePanel?.type === "notifications");
   // The Profile tab's own profile: no back arrow, the bell top right, the compose button.
   panelEl?.toggleAttribute("data-kaposts-panel-root", show && isRootProfilePanel(activePanel));
@@ -4588,7 +4600,7 @@ function renderPanel() {
       : items.length === 0
         ? panelEmptyHtml("bell", "Nothing yet", "Likes, replies and shares of your posts, the Kaspa and kUSDT you receive, and mentions of you in chats show up here.")
         : items.map((item) => item.wallet ? walletNotificationRowHtml(item) : `
-            <div class="kaposts-notification-row openable" data-kaposts-notification="${deps.escapeHtml(item.id)}">
+            <div class="kaposts-notification-row openable" data-kaposts-notification="${deps.escapeHtml(item.id)}" data-kaposts-notif-swipe="k:${deps.escapeHtml(item.id)}">
               <span class="kaposts-notification-avatar">
                 ${posterAvatarHtml(item.actorAddress)}
                 <span class="kaposts-notification-kind kind-${item.kind}">${item.kind === "tip" ? `<img src="${kaspaLogoUrl}" alt="" aria-hidden="true" />` : (NOTIFICATION_KIND_ICONS[item.kind] || NOTIFICATION_KIND_ICONS.other)}</span>
@@ -4607,6 +4619,7 @@ function renderPanel() {
       panel.loading ? null : panel.pager,
       loadMoreNotifications,
     );
+    notifRowSwipes?.refresh(); // the row left open, put back after the redraw
     restorePanelScroll();
     return;
   }
@@ -5436,12 +5449,15 @@ async function pollKaPostNotificationsForPings() {
   const seenSet = new Set(seen);
   const firstRun = seen.length === 0;
   const fresh = [];
+  const removal = kaPostBellRemoval();
   for (const n of raw) {
     const id = String(n?.id || "");
     if (!id || seenSet.has(id)) continue;
     seenSet.add(id);
     seen.push(id);
     if (firstRun) continue; // baseline seeding — history never notifies
+    // deleted or cleared from the bell: never counted, never rung (K a0271930)
+    if (isKaPostNotificationRemoved(removal, id, n.timestamp)) continue;
     const actorAddress = kaspaAddressFromPubkey(deps.engine, n.userPublicKey);
     if (!actorAddress || actorAddress === my || isHiddenAuthor(actorAddress)) continue;
     // The global notification center lists every fresh KaPosts action (mentions included),
@@ -5723,10 +5739,14 @@ async function loadNotificationsFirstPage(panel) {
   try {
     const page = await fetchKaPostNotifications({ engine: deps.engine, limit: PAGER_THREAD_PAGE_SIZE });
     if (activePanel !== panel || generation !== panelGeneration || panel.pager !== pager) return false;
-    const rows = page.notifications.map(mapNotificationRow).filter(Boolean);
+    // Deleted or cleared from the bell (K a0271930): the indexer serves them again on every load.
+    const removal = kaPostBellRemoval();
+    const rows = page.notifications.map(mapNotificationRow).filter(Boolean).filter((row) => !isKaPostNotificationRemoved(removal, row.id, row.timestamp));
     panel.items = page.outage ? mergeOutageRows(panel.items || [], rows, (row) => row?.id) : rows;
     panel.loading = false;
     seedPager(pager, page.notifications, page.pagination);
+    // Past Clear All everything is hidden: no paging through history that can't show.
+    if (reachedClearedThrough(oldestNotificationTime(page.notifications), removal.clearedThrough)) pager.hasMore = false;
     // Everything now on screen counts as seen - the background poller will not ping for it
     // later (iOS markSeen(upTo:), only the first, newest page advances it).
     const seen = loadSeenKaPostNotificationIds().map(String);
@@ -5760,13 +5780,102 @@ function loadMoreNotifications() {
     absorb: (fresh) => {
       // Own actions and muted/blocked actors drop out here — that filtering is why the
       // shrinkage loop keeps pulling instead of settling for one page.
-      const rows = fresh.map(mapNotificationRow).filter(Boolean);
+      const removal = kaPostBellRemoval();
+      const rows = fresh.map(mapNotificationRow).filter(Boolean).filter((row) => !isKaPostNotificationRemoved(removal, row.id, row.timestamp));
+      // the page reached what Clear All hid: nothing older can show, so the paging stops (K a0271930)
+      if (reachedClearedThrough(oldestNotificationTime(fresh), removal.clearedThrough)) pager.hasMore = false;
       panel.items = [...panel.items, ...rows];
       renderPanel();
       return rows.length;
     },
     isStale: () => generation !== panelGeneration || activePanel !== panel || panel.pager !== pager,
     onUpdate: () => renderPanel(),
+  });
+}
+
+// --- Clear All and swipe to delete in Profile's bell (K a0271930, owner 2026-11-28) -------------
+// Rows stay gone on this device: the wallet's by id (ui/app.js removeWalletNotification /
+// clearWalletNotifications), KaPost's by id and by Clear All's time (ui/bell-removed.js), since the
+// indexer serves them again on every load. A row swipes left to Delete on touch; a mouse
+// right-clicks it for the same Delete, as the chat rows keep their right-click.
+
+let notifRowSwipes = null;
+let notifClearAllEl = null;
+const BELL_DELETE_ACTIONS = { left: [{ id: "delete", title: "Delete", icon: "trash", tint: "red" }], right: [], fullLeft: true };
+
+/** What this account removed of KaPost's rows. */
+function kaPostBellRemoval() {
+  return loadKaPostBellRemoval(localStorage, (base) => deps.accountScopedKey(base));
+}
+
+/** Rows the bell shows now: KaPost's loaded ones and the wallet's. */
+function bellRowCount(panel) {
+  if (panel?.type !== "notifications") return 0;
+  return (panel.items?.length || 0) + ((deps.walletNotifications?.() || []).length);
+}
+
+function ensureNotificationsClearAllButton() {
+  if (notifClearAllEl || !panelEl) return notifClearAllEl;
+  const header = panelEl.querySelector(".kaposts-thread-header");
+  if (!header) return null;
+  notifClearAllEl = document.createElement("button");
+  notifClearAllEl.type = "button";
+  notifClearAllEl.className = "kaposts-panel-clear-all";
+  notifClearAllEl.setAttribute("data-kaposts-notif-clear", "");
+  notifClearAllEl.textContent = "Clear All";
+  notifClearAllEl.hidden = true;
+  // Asks first, in a popover pointing at the button (K's confirmationDialog on it).
+  notifClearAllEl.addEventListener("click", () => {
+    if (notifClearAllEl.disabled || activePanel?.type !== "notifications") return;
+    notifRowSwipes?.close();
+    openPopover(notifClearAllEl, `
+      <div class="kaposts-pop-title">Clear All Notifications?</div>
+      <button type="button" class="kaposts-pop-row danger" data-kaposts-notif-clear-confirm><strong>Clear All</strong><small>They're removed from this list on this device. New notifications still come in.</small></button>
+      <button type="button" class="kaposts-pop-row" data-kaposts-notif-pop-cancel><strong>Cancel</strong></button>`);
+    setKaPostsScrollLock(true);
+  });
+  const back = header.querySelector("[data-kaposts-panel-back]");
+  if (back) back.after(notifClearAllEl); else header.prepend(notifClearAllEl);
+  return notifClearAllEl;
+}
+
+/** Clear All: the wallet's rows go with their ids, KaPost's up to the newest one loaded (K clearAll()). */
+function clearAllBellNotifications() {
+  const panel = activePanel;
+  if (panel?.type !== "notifications") return;
+  const through = clearAllThroughTime((panel.items || []).map((item) => item.timestamp));
+  clearKaPostNotificationsThrough(localStorage, (base) => deps.accountScopedKey(base), through);
+  deps.clearWalletNotifications?.();
+  panel.items = [];
+  if (panel.pager) panel.pager.hasMore = false;
+  renderPanel();
+}
+
+/** One row's Delete: `key` is "k:<id>" for KaPost's, "w:<id>" for the wallet's. */
+function deleteBellRow(key) {
+  const panel = activePanel;
+  if (panel?.type !== "notifications") return;
+  const raw = String(key || "");
+  const id = raw.slice(2);
+  if (!id) return;
+  if (raw.startsWith("w:")) deps.removeWalletNotification?.(id);
+  else if (raw.startsWith("k:")) {
+    dismissKaPostNotification(localStorage, (base) => deps.accountScopedKey(base), id);
+    panel.items = (panel.items || []).filter((item) => String(item.id) !== id);
+  } else return;
+  renderPanel();
+}
+
+/** The bell's rows swipe left to Delete (ui/row-swipe.js, the chat rows' machinery). The panel body
+ *  stays while its rows are rebuilt, so the swipes live on it. */
+function attachBellRowSwipes() {
+  if (notifRowSwipes || !panelBodyEl) return;
+  notifRowSwipes = attachRowSwipes(panelBodyEl, {
+    rowAttr: "data-kaposts-notif-swipe",
+    enabled: () => activePanel?.type === "notifications",
+    actionsFor: () => BELL_DELETE_ACTIONS,
+    iconFor: (key) => ACTION_TILE_ICONS[key] || "",
+    onAction(id, actionId) { if (actionId === "delete") deleteBellRow(id); },
   });
 }
 
@@ -6542,6 +6651,17 @@ function rememberedVerdict(post) {
 // floor that scales with length: 0.55 from twelve letters up, 0.75 below (admits "bom dia",
 // rejects "hola").
 const KAPOSTS_MIN_DETECT_LETTERS = 4;
+// The same floor for text in another script, where a character carries far more: "大家好" ("hello
+// everyone") is three characters and showed no Translate link (K b2d6775c, owner 2026-11-28).
+const KAPOSTS_MIN_DETECT_NONLATIN_LETTERS = 2;
+/// Enough text to ask about its language: 2 letters in a non-Latin script, else 4 letters (and the
+/// 8 characters a Latin text has always needed, so "gm gm" stays out).
+export function hasEnoughTextToDetect(text) {
+  const stripped = strippedForDetection(text);
+  const letters = detectableLetterCount(stripped);
+  if (!dominantScriptIsLatin(stripped)) return letters >= KAPOSTS_MIN_DETECT_NONLATIN_LETTERS;
+  return letters >= KAPOSTS_MIN_DETECT_LETTERS && String(text || "").trim().length >= 8;
+}
 const KAPOSTS_LATIN_LONG_LETTERS = 12;
 const KAPOSTS_MIN_DETECT_CONFIDENCE = 0.55;
 const KAPOSTS_SHORT_LATIN_CONFIDENCE = 0.75;
@@ -6644,7 +6764,7 @@ function scheduleDetectionRepaint() {
 function detectLanguageSoon(post) {
   const stripped = strippedForDetection(post?.text);
   if (kapostDetected.has(stripped) || kapostDetecting.has(stripped)) return;
-  if (detectableLetterCount(stripped) < KAPOSTS_MIN_DETECT_LETTERS) {
+  if (!hasEnoughTextToDetect(stripped)) {
     kapostDetected.set(stripped, "");
     scheduleDetectionRepaint();
     return;
@@ -6740,7 +6860,7 @@ async function ensureTranslationLanguages() {
 function canOfferTranslation(post) {
   if (!translationServiceUrl()) return false;
   const text = String(post?.text || "").trim();
-  if (text.length < 8) return false;
+  if (!hasEnoughTextToDetect(text)) return false;
   const state = kapostTranslations.get(translationKeyFor(post));
   if (state?.status === "unavailable") return false;
   // A verdict this reader already collected, from any earlier session: the post was already in
@@ -6849,7 +6969,7 @@ async function translatePost(post) {
 export function canOfferTextTranslation(key, text) {
   if (!translationServiceUrl()) return false;
   const clean = String(text || "").trim();
-  if (clean.length < 8) return false;
+  if (!hasEnoughTextToDetect(clean)) return false;
   const state = kapostTranslations.get(key);
   if (state?.status === "unavailable") return false;
   const detected = kapostDetected.get(strippedForDetection(clean));
@@ -7524,6 +7644,7 @@ export function initKaPosts(dependencies) {
   panelEl = document.querySelector("[data-kaposts-panel]");
   panelTitleEl = document.querySelector("[data-kaposts-panel-title]");
   panelBodyEl = document.querySelector("[data-kaposts-panel-body]");
+  attachBellRowSwipes();
   if (!initKaPosts.siteCardsWired) {
     initKaPosts.siteCardsWired = true;
     const siteCards = new MutationObserver((changes) => {
@@ -7622,7 +7743,7 @@ export function initKaPosts(dependencies) {
   });
   document.addEventListener("click", (event) => {
     if (!popoverEl || popoverEl.hidden) return;
-    if (!popoverEl.contains(event.target) && !event.target.closest("[data-kaposts-more], [data-kaposts-repost], [data-kaposts-link], [data-kaposts-notification]")) {
+    if (!popoverEl.contains(event.target) && !event.target.closest("[data-kaposts-more], [data-kaposts-repost], [data-kaposts-link], [data-kaposts-notification], [data-kaposts-notif-clear]")) {
       closePopover();
     }
   });
@@ -7834,6 +7955,18 @@ export function initKaPosts(dependencies) {
   const screen = document.querySelector('[data-app-tab-screen="kaposts"]');
   // The challenge card's Copy Link (KaPost 9e22075 contextMenu): the card stands in for the link.
   screen?.addEventListener("contextmenu", (event) => {
+    // A bell row's right-click: Delete, what a finger's left swipe shows (K a0271930). A mouse has
+    // no swipe; a hold on Android raises contextmenu and is left to the swipe.
+    const bellRow = activePanel?.type === "notifications" ? event.target.closest("[data-kaposts-notif-swipe]") : null;
+    if (bellRow) {
+      event.preventDefault();
+      if (event.pointerType === "touch" || event.pointerType === "pen" || notifRowSwipes?.fingerIsDown()) return;
+      // at the pointer, as a right-click menu opens (the row is as wide as the list)
+      const at = { getBoundingClientRect: () => ({ left: event.clientX, bottom: event.clientY }) };
+      openPopover(at, `<button type="button" class="kaposts-pop-row danger" data-kaposts-notif-delete="${deps.escapeHtml(bellRow.dataset.kapostsNotifSwipe)}"><strong>Delete</strong><small>Removes it from this list on this device.</small></button>`);
+      setKaPostsScrollLock(true);
+      return;
+    }
     // A Kaspa Hub card's right-click: Copy Link and Open, as K's hold on it (K 961fc05a).
     const hubCard = event.target.closest("[data-kaposts-hub-card]");
     const hubUrl = hubCard ? hubLinkUrl(hubCard.dataset.kapostsHubCard) : null;
@@ -7914,6 +8047,11 @@ export function initKaPosts(dependencies) {
       setKaPostsScrollLock(true);
       return;
     }
+    // The bell's popovers (K a0271930): a row's Delete, Clear All's confirm and its Cancel.
+    const bellDelete = event.target.closest("[data-kaposts-notif-delete]");
+    if (bellDelete) { closePopover(); deleteBellRow(bellDelete.dataset.kapostsNotifDelete); return; }
+    if (event.target.closest("[data-kaposts-notif-clear-confirm]")) { closePopover(); clearAllBellNotifications(); return; }
+    if (event.target.closest("[data-kaposts-notif-pop-cancel]")) { closePopover(); return; }
     const linkOpen = event.target.closest("[data-kaposts-link-open]");
     if (linkOpen) {
       closePopover();

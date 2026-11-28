@@ -7,9 +7,10 @@ import { installGroupedAmountInputs } from "./grouped-amount.js";
 import { contractPurgePlan, contractSuppressionRecovery } from "./contract-purge.js";
 import { RAIL_ORDER, dockLayoutFor, currentTabId } from "./dock-arrangement.js";
 import { initAddressDomainsTab, renderAddressDomainsTab } from "./address-domains-tab.js";
-import { catchUpLook, CATCH_UP_TX_COUNT, outputsSompiTo, spendsOwnFunds, markOwnTransaction, isMarkedOwnTransaction, txBlockTimeMs } from "./address-activity.js";
+import { catchUpLook, CATCH_UP_TX_COUNT, outputsSompiTo, spendsOwnFunds, markOwnTransaction, isMarkedOwnTransaction, txBlockTimeMs, parseMutedAddresses, withAddressSwitch, ringsOnReceive } from "./address-activity.js";
 import { createOwedSpendingNotices } from "./owed-spending-notices.js";
 import { isRecentForBanner, bellTimestamp, KUSDT_RING_WINDOW_MS } from "./notification-recency.js";
+import { loadRemovedWalletIds, saveRemovedWalletIds } from "./bell-removed.js";
 import { ownHistoryAmount } from "../engine/history-amounts.js";
 import { isHiddenPlaceholder, isHiddenPlaceholderMessage, newestVisibleMessage, upgradesPlaceholder, isCallSignal } from "./message-placeholders.js";
 import { accountGuard, accountScopedValue, accountStillSaved } from "./account-guard.js";
@@ -9016,6 +9017,10 @@ const NOTIF_CENTER_MAX = 100;
 const notifOverlay = document.querySelector("[data-notif-overlay]");
 let globalNotifications = [];
 let notifCenterLastSeenAt = 0;
+// Rows deleted or cleared from Profile's bell (K a0271930 globalNotifCenter.removed.<wallet>),
+// oldest first, newest 1,000 kept: recordGlobalNotification refuses them (ui/bell-removed.js).
+let notifCenterRemovedList = [];
+let notifCenterRemovedIds = new Set();
 const NOTIF_SOURCE_LABELS = { kaposts: "Posts", group: "Group", broadcast: "Public Chats", wallet: "Wallet", kachat: ".kachat", mention: "Mention" };
 // The Profile bell is for broadcasts and for Kaspa arriving on your addresses (chatting,
 // spending, cold storage). KaPosts has its own bell inside KaPosts, and group @mentions ping
@@ -9033,6 +9038,8 @@ function loadNotifCenter() {
   catch { globalNotifications = []; }
   if (!Array.isArray(globalNotifications)) globalNotifications = [];
   notifCenterLastSeenAt = Number(localStorage.getItem(accountScopedKey(NOTIF_CENTER_SEEN_KEY)) || 0) || 0;
+  notifCenterRemovedList = engine.address ? loadRemovedWalletIds(localStorage, (base) => accountScopedKey(base)) : [];
+  notifCenterRemovedIds = new Set(notifCenterRemovedList);
   updateNotifBadge();
   if (notifOverlay && !notifOverlay.hidden) renderNotifCenter();
 }
@@ -9042,6 +9049,8 @@ function persistNotifCenter() {
 function recordGlobalNotification(item) {
   const id = String(item?.id || "");
   if (!id || !NOTIF_CENTER_SOURCES.has(item?.source) || globalNotifications.some((n) => n.id === id)) return;
+  // deleted or cleared from the bell: stays gone on this device (K a0271930)
+  if (notifCenterRemovedIds.has(id)) return;
   globalNotifications.unshift({
     id,
     source: item.source || "kaposts",
@@ -9121,12 +9130,31 @@ function closeNotifCenter() {
 }
 document.querySelector("[data-close-notif-center]")?.addEventListener("click", closeNotifCenter);
 notifOverlay?.addEventListener("click", (event) => { if (event.target === notifOverlay) closeNotifCenter(); });
-document.querySelector("[data-notif-clear]")?.addEventListener("click", () => {
+document.querySelector("[data-notif-clear]")?.addEventListener("click", () => clearWalletNotifications());
+function rememberRemovedNotifications(ids) {
+  if (!engine.address) return;
+  notifCenterRemovedList = saveRemovedWalletIds(localStorage, (base) => accountScopedKey(base), notifCenterRemovedList, ids);
+  notifCenterRemovedIds = new Set(notifCenterRemovedList);
+}
+/** Swipe to delete in Profile's bell (K a0271930 GlobalNotificationCenter.remove): gone for good here. */
+function removeWalletNotification(id) {
+  const clean = String(id || "");
+  if (!engine.address || !globalNotifications.some((n) => n.id === clean)) return;
+  rememberRemovedNotifications([clean]);
+  globalNotifications = globalNotifications.filter((n) => n.id !== clean);
+  persistNotifCenter();
+  updateNotifBadge();
+  if (notifOverlay && !notifOverlay.hidden) renderNotifCenter();
+}
+/** The bell's Clear All (K a0271930 GlobalNotificationCenter.clearAll): every row, remembered by id. */
+function clearWalletNotifications() {
+  if (!engine.address || !globalNotifications.length) return;
+  rememberRemovedNotifications(globalNotifications.map((n) => n.id));
   globalNotifications = [];
   persistNotifCenter();
   updateNotifBadge();
-  renderNotifCenter();
-});
+  if (notifOverlay && !notifOverlay.hidden) renderNotifCenter();
+}
 document.querySelector("[data-notif-list]")?.addEventListener("click", (event) => {
   const row = event.target.closest("[data-notif-id]");
   if (!row) return;
@@ -9956,6 +9984,40 @@ function setSpendingReceiveNotifyEnabled(on) {
   try { localStorage.setItem(accountScopedKey("kachat-spending-receive-notify-v1"), on ? "1" : "0"); } catch { /* best-effort */ }
 }
 
+// Each address's own Received switch (K b2d6775c AddressActivityNotifier.setAddressSwitch,
+// kachat_receive_notify_muted_<wallet>): Manage Addresses' ⋮ > Turn Off / On Notifications, the
+// Chatting Address's too. Per account (removed with it by the account prefix), lowercased. Only the
+// ping: the receive still goes in the bell. A silenced address leaves addressActivityWatchedMap, so
+// the push registration's watch-only set leaves it out too.
+const RECEIVE_NOTIFY_MUTED_KEY = "kachat-receive-notify-muted-v1";
+function receiveNotifyMutedSet() {
+  if (!engine.address) return new Set();
+  try { return parseMutedAddresses(localStorage.getItem(accountScopedKey(RECEIVE_NOTIFY_MUTED_KEY)) || "[]"); }
+  catch { return new Set(); }
+}
+/** Whether this address's own switch is on (whatever the app-wide switches say). */
+function isAddressReceiveSwitchOn(address) {
+  return !receiveNotifyMutedSet().has(String(address || "").toLowerCase());
+}
+function setAddressReceiveSwitch(on, address) {
+  if (!engine.address) return;
+  const next = withAddressSwitch(receiveNotifyMutedSet(), address, on);
+  if (!next) return;
+  try { localStorage.setItem(accountScopedKey(RECEIVE_NOTIFY_MUTED_KEY), JSON.stringify(next)); } catch { /* best-effort */ }
+  // the push registration follows the Received KAS addresses (K pushAddressesMayHaveChanged)
+  try { scheduleWebPushSync(); } catch { /* not started yet */ }
+}
+/** Whether a receive on this address rings now (K ringsOnReceive): Address Activity, the spending
+ *  switch for a spending address, and its own switch. Drawn as the cards' Notifies / Silent tag. */
+function addressRingsOnReceive(address, { isChatting = false } = {}) {
+  return ringsOnReceive({
+    featureEnabled: addressActivityFeatureEnabled(),
+    spendingEnabled: spendingReceiveNotifyEnabled(),
+    switchOn: isAddressReceiveSwitchOn(address),
+    isChatting,
+  });
+}
+
 // Addresses whose receives should NOTIFY, mapped to a wording kind: watched
 // spending + cold addresses and the chatting address. For the chatting address
 // only a plain transfer counts (no payload): a chat payment or a handshake is
@@ -9974,6 +10036,9 @@ function addressActivityWatchedMap() {
   }
   // the chatting address too, plain transfers only, under the same Address Activity switch
   if (engine.address) map.set(engine.address, "chatting");
+  // an address whose own switch is off stays quiet (K b2d6775c withoutMuted): addressActivityMutedList
+  const muted = receiveNotifyMutedSet();
+  if (muted.size) for (const address of [...map.keys()]) if (muted.has(address.toLowerCase())) map.delete(address);
   return map;
 }
 
@@ -9988,10 +10053,19 @@ function addressActivityMutedList() {
     if (entry.notify === false || entry.hidden) muted.add(entry.address);
   }
   muted.delete(engine.address || "");
+  // each address's own switch (K b2d6775c), the Chatting Address's too
+  const own = receiveNotifyMutedSet();
+  if (own.size) {
+    for (const address of [engine.address || "", ...spendingWatchedAddressList(), ...listColdWatchedAddresses().map((entry) => entry.address)]) {
+      if (address && own.has(address.toLowerCase())) muted.add(address);
+    }
+  }
   return [...muted];
 }
 // A switched-off address's wording kind, for its bell row (K 01f71184: its receives are listed too).
 function addressActivityQuietKind(address) {
+  // the Chatting Address silenced by its own switch: still plain transfers only (iOS 56b75c8)
+  if (engine.address && address === engine.address) return "chatting";
   const cold = listColdWatchedAddresses().find((entry) => entry.address === address);
   return cold ? `cold:${cold.label}` : "spending";
 }
@@ -11470,6 +11544,14 @@ function addressCardUsageHtml(used) {
       ? '<span class="address-card-usage unused">Unused</span>'
       : '<span class="address-card-usage checking">Checking</span>';
 }
+/** Whether a receive here rings (K b2d6775c ReceiveNotifyTag): a bell beside Used / Unused,
+ *  slashed when it doesn't (the card's ⋮ switch, Notify on receive, or Address Activity off). */
+function receiveNotifyTagHtml(on) {
+  const icon = on
+    ? '<path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 2h-15z"/><path d="M10 20.5a2 2 0 0 0 4 0"/>'
+    : '<path d="M8.2 5.9A6 6 0 0 1 18 11v4.2M18 18.5H4.5l1.5-2V11c0-.9.2-1.8.6-2.6"/><path d="M10 20.5a2 2 0 0 0 4 0"/><path d="m3.5 3.5 17 17"/>';
+  return `<span class="receive-notify-tag ${on ? "on" : "off"}" role="img" aria-label="${on ? "Receive notifications on" : "Receive notifications off"}"><svg viewBox="0 0 24 24" aria-hidden="true">${icon}</svg>${on ? "Notifies" : "Silent"}</span>`;
+}
 function spendingRowHtml(index, address, state, balanceText, used, hasDomain = false, { funded = false } = {}) {
   const label = spendingLabelFor(state, index);
   const tag = quantumTagHtml(index, state.qSpent?.includes(String(address || "").toLowerCase()), funded);
@@ -11495,7 +11577,7 @@ function spendingRowHtml(index, address, state, balanceText, used, hasDomain = f
         </span>
         <span class="address-card-amount" data-spending-balance-cell="${index}">${escapeHtml(balanceText)}</span>
         ${addressCardWorthHtml(balanceText)}
-        ${addressCardUsageHtml(used)}
+        <span class="address-card-usage-row">${addressCardUsageHtml(used)}${receiveNotifyTagHtml(addressRingsOnReceive(address))}</span>
         ${domainTag}
         ${addressCardButtonsHtml([
           { attr: `data-spending-card-action="copy" data-index="${index}"`, icon: "copy", title: "Copy" },
@@ -11509,7 +11591,8 @@ function spendingRowHtml(index, address, state, balanceText, used, hasDomain = f
 }
 
 // The chatting address, first in the list (iOS 6333dd3 chattingAddressRow), on the same card: Copy,
-// Send and Receive (it keeps its name), and its history opens its own screen.
+// Send and Receive (it keeps its name), and its history opens its own screen. Its ⋮ has only its
+// Received switch (K b2d6775c).
 function chattingAddressRowHtml(hasDomain = false) {
   const domainTag = hasDomain ? '<span class="spending-address-domain-tag">Contains username</span>' : "";
   const balanceText = currentBalanceKas != null && currentBalanceKas !== "" ? addressCardKasText(currentBalanceKas, KAS_UNIT) : `-- ${KAS_UNIT}`;
@@ -11517,10 +11600,16 @@ function chattingAddressRowHtml(hasDomain = false) {
   return `
     <div class="spending-address-row address-card chatting-address-row">
       <div class="address-card-body" data-spending-open-chatting role="button" tabindex="0" aria-label="Open Chatting Address">
-        <span class="address-card-head"><strong class="address-card-name">Chatting Address</strong><span class="quantum-tag plain">Not Quantum Protected</span></span>
+        <span class="address-card-head"><strong class="address-card-name">Chatting Address</strong><span class="quantum-tag plain">Not Quantum Protected</span>
+          <span class="spending-address-row-menu-wrap">
+            <button type="button" class="spending-row-menu-btn" data-chatting-menu-toggle aria-label="More for Chatting Address">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="5" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="12" cy="19" r="1.8"/></svg>
+            </button>
+          </span>
+        </span>
         <span class="address-card-amount" data-chatting-row-balance>${escapeHtml(balanceText)}</span>
         ${addressCardWorthHtml(balanceText)}
-        <span class="address-card-usage used">Used</span>
+        <span class="address-card-usage-row"><span class="address-card-usage used">Used</span>${receiveNotifyTagHtml(addressRingsOnReceive(engine.address, { isChatting: true }))}</span>
         ${domainTag}
         ${addressCardButtonsHtml([
           { attr: 'data-chatting-card-action="copy"', icon: "copy", title: "Copy" },
@@ -12051,6 +12140,27 @@ spendingRowSwipes = spendingListEl ? attachRowSwipes(spendingListEl, {
   },
 }) : null;
 
+/** The ⋮'s Turn Off / On Notifications (K b2d6775c receiveSwitchRow): one address's Received
+ *  notification. Only the ping: the receive still goes in Profile's bell. On while the app-wide
+ *  switches keep it quiet, it says so. */
+function receiveSwitchOption(address, { isChatting = false } = {}) {
+  const on = isAddressReceiveSwitchOn(address);
+  const appWideOff = on && !addressRingsOnReceive(address, { isChatting });
+  const subtitle = appWideOff
+    ? "Received notifications are off in Settings > Notifications > Wallet, so this address doesn't notify now."
+    : on
+      ? (isChatting
+        ? "Stops the notification when Kaspa is sent to this address outside a chat. It's still listed in Notifications."
+        : "Stops the notification when Kaspa arrives on this address. It's still listed in Notifications.")
+      : "Notifies you when Kaspa arrives on this address.";
+  return { id: "receive-switch", title: on ? "Turn Off Notifications" : "Turn On Notifications", subtitle };
+}
+function flipAddressReceiveSwitch(address) {
+  if (!address) return;
+  setAddressReceiveSwitch(!isAddressReceiveSwitchOn(address), address);
+  renderSpendingList();
+}
+
 spendingListEl?.addEventListener("click", async (event) => {
   // A card's own buttons (K 824a30bb ManagedAddressCard): Copy, Send, Receive, Rename.
   const cardAction = event.target.closest("[data-spending-card-action]");
@@ -12128,6 +12238,8 @@ spendingListEl?.addEventListener("click", async (event) => {
     const options = [
       // KaChat iOS 5b7c772c / KaPay 17bda71: this address's Kaspa to the chatting address.
       { id: "send-chatting", title: "Send to Chatting Address", subtitle: "Moves Kaspa from this address to your Chatting Address.", disabled: !menuToggle.closest("[data-spending-row]")?.hasAttribute("data-spending-funded") },
+      // its Received switch (K b2d6775c)
+      ...(address ? [receiveSwitchOption(address, { isChatting: false })] : []),
       { id: "hide", title: "Hide Address", subtitle: "Removes it from this list. Re-enable it in Address Visibility." },
     ];
     // Its own label, else "Address N" (iOS addressRowActionsSheet), over the short address.
@@ -12138,7 +12250,20 @@ spendingListEl?.addEventListener("click", async (event) => {
       if (engine.address) openSendKaspaModal({ spendingIndex: index, lockSource: true, prefillAddress: engine.address });
       return;
     }
+    if (choice === "receive-switch") { flipAddressReceiveSwitch(address); return; }
     if (choice) spendingListEl.querySelector(`[data-spending-action="${choice}"][data-index="${index}"]`)?.click();
+    return;
+  }
+
+  // The Chatting Address's ⋮: only its Received switch (K b2d6775c chattingActionsSheet; it can't be
+  // hidden or sent to itself).
+  if (event.target.closest("[data-chatting-menu-toggle]")) {
+    event.stopPropagation();
+    closeAllSpendingMenus();
+    const address = engine.address;
+    if (!address) return;
+    const choice = await chooseDialog({ title: "Chatting Address", options: [receiveSwitchOption(address, { isChatting: true })] });
+    if (choice === "receive-switch" && address === engine.address) flipAddressReceiveSwitch(address);
     return;
   }
 
@@ -13938,7 +14063,7 @@ document.querySelector("[data-help-kusdt]")?.addEventListener("click", () => { o
 // --- Settings > About: Version (iOS d1844582 AccountAboutPage).
 const APP_VERSION = "5.4";
 // Bumped by one on every push, so About says exactly which build is running.
-const APP_BUILD = 375;
+const APP_BUILD = 376;
 // "5.2.2 (194)", as iOS AppVersion.display writes it.
 const APP_VERSION_LABEL = `${APP_VERSION} (${APP_BUILD})`;
 // Stay on the newest build without a manual reload (ui/app-update.js): never while a message of
@@ -30259,7 +30384,12 @@ function resetImportSeedGrid() {
   const toggle = document.querySelector("[data-pref-spending-receive]");
   if (toggle) {
     toggle.checked = spendingReceiveNotifyEnabled();
-    toggle.addEventListener("change", () => setSpendingReceiveNotifyEnabled(toggle.checked));
+    toggle.addEventListener("change", () => {
+      setSpendingReceiveNotifyEnabled(toggle.checked);
+      // the cards' Notifies / Silent tags and the push registration follow it (K b2d6775c)
+      renderSpendingList();
+      try { scheduleWebPushSync(); } catch { /* not started yet */ }
+    });
   }
 }
 // Import's length step: the same two buttons as Create Account. The words grid takes the length on Next.
@@ -32208,6 +32338,9 @@ queueMicrotask(async () => {
       walletNotificationsUnseen: () => unreadNotifCount(),
       markWalletNotificationsSeen: () => markWalletNotificationsSeen(),
       openWalletNotification: (id) => openGlobalNotification(id),
+      // the bell's swipe to Delete and Clear All (K a0271930)
+      removeWalletNotification: (id) => removeWalletNotification(id),
+      clearWalletNotifications: () => clearWalletNotifications(),
       onKaPostsUnseenChanged: () => { try { refreshTabBadges(); } catch { /* not ready */ } },
       // Wallet beside Edit Profile (iOS 865c9ab): the chatting address's balance, history and coins.
       openChattingWallet: () => openManageAddressScreen(),
@@ -37473,6 +37606,9 @@ function keepChatPinnedWhileGrowing(area) {
   area.addEventListener("pointerdown", hold, { passive: true });
   area.addEventListener("touchstart", hold, { passive: true });
   for (const type of ["pointerup", "pointercancel", "touchend", "touchcancel"]) area.addEventListener(type, release, { passive: true });
+  // A reader's own scroll up (wheel, trackpad) lets go of the pin at once, as a touch does: a flick
+  // up in a room's first second was pulled back down (K b2d6775c, owner 2026-11-28).
+  area.addEventListener("wheel", (event) => { if (event.deltaY < 0) { hold(); release(); } }, { passive: true });
 }
 keepChatPinnedWhileGrowing(messageArea);
 keepChatPinnedWhileGrowing(groupMessageArea);

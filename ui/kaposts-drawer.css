@@ -313,3 +313,31 @@
 .kaposts-screen.kaposts-root-profile { max-width: 560px; gap: 0; }
 /* Narrow windows drop the posts area's right padding, so the button sits 16px in from the edge. */
 @media (max-width: 620px) { .kaposts-root-compose { right: 16px; } }
+
+/* --- The bell's Clear All and swipe to delete (K a0271930, owner 2026-11-28) --------------------
+   Clear All at the top left (ui/kaposts.js ensureNotificationsClearAllButton); a row swipes left to
+   a red Delete with the chat rows' machinery (ui/row-swipe.js), its buttons a layer in the panel
+   body, which is what stays while the rows are rebuilt. */
+.kaposts-panel-clear-all[hidden] { display: none; }
+.kaposts-panel-clear-all {
+  flex: 0 0 auto; height: 38px; padding: 0 10px; border: 0; border-radius: 999px; background: none;
+  color: var(--kaspa-ink); font: inherit; font-size: 15px; font-weight: 600; cursor: pointer;
+}
+.kaposts-panel-clear-all:hover:not(:disabled) { background: var(--fill-tertiary, rgba(255,255,255,.06)); }
+.kaposts-panel-clear-all:disabled { opacity: .4; cursor: default; }
+[data-kaposts-panel][data-kaposts-panel-notifications] > .kaposts-panel-body { position: relative; overflow-x: hidden; }
+[data-kaposts-panel][data-kaposts-panel-notifications] [data-kaposts-notif-swipe] { touch-action: pan-y pinch-zoom; }
+/* beside the row's own edge, inside the body's 10px scrollbar gutter (ui/styles.css) */
+[data-kaposts-panel][data-kaposts-panel-notifications] > .kaposts-panel-body > .chat-row-actions.left { right: 10px; }
+.kaposts-notification-row.row-swipe-settling { transition: transform .22s cubic-bezier(.2,.9,.25,1); }
+@media (max-width: 859px) {
+  [data-kaposts-panel] > .kaposts-thread-header > .kaposts-panel-clear-all {
+    position: absolute; left: 10px; top: 50%; transform: translateY(-50%);
+    height: 40px; padding: 0 6px; font-size: 17px; font-weight: 400;
+  }
+  /* The refresh moves over for Clear All, still clear of the centred title. */
+  [data-kaposts-panel][data-kaposts-panel-notifications] > .kaposts-thread-header > .kaposts-panel-refresh { left: 86px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .kaposts-notification-row.row-swipe-settling { transition-duration: .01s; }
+}

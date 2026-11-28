@@ -181,3 +181,35 @@ export function isMarkedOwnTransaction(txid, now = Date.now()) {
   pruneOwnTxMarks(now);
   return ownTxMarks.has(id);
 }
+
+// --- Each address's own Received switch (K b2d6775c AddressActivityNotifier.setAddressSwitch) ---
+// Manage Addresses' ⋮ turns one address's Received KAS notification off or on, per wallet, stored
+// lowercased (K kachat_receive_notify_muted_<wallet>). Like every switch here it only stops the
+// ping: the receive still goes in the bell. A silenced address leaves the push registration's
+// watched set too (app.js addressActivityWatchedMap).
+
+/** The stored list of silenced addresses as a lowercased set (anything unreadable: none). */
+export function parseMutedAddresses(raw) {
+  let list = raw;
+  if (typeof raw === "string") { try { list = JSON.parse(raw); } catch { list = []; } }
+  if (!Array.isArray(list)) return new Set();
+  return new Set(list.map((a) => String(a || "").trim().toLowerCase()).filter(Boolean));
+}
+
+/** The list to store after turning `address`'s switch on or off (sorted, as K stores it), or null
+ *  when nothing changes. */
+export function withAddressSwitch(muted, address, on) {
+  const key = String(address || "").trim().toLowerCase();
+  if (!key) return null;
+  const set = new Set(muted || []);
+  if (on) set.delete(key); else set.add(key);
+  if (set.size === (muted?.size ?? 0) && [...set].every((a) => muted.has(a))) return null;
+  return [...set].sort();
+}
+
+/** Whether a receive on this address rings right now (K ringsOnReceive): Address Activity on, the
+ *  spending switch for a spending address, and the address's own switch. The cards' tag. */
+export function ringsOnReceive({ featureEnabled, spendingEnabled, switchOn, isChatting }) {
+  if (!featureEnabled || !switchOn) return false;
+  return Boolean(isChatting || spendingEnabled);
+}

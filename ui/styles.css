@@ -6708,6 +6708,9 @@ button.quick-reaction-slot { cursor: pointer; padding: 0; line-height: 1; }
 .cold-action-copy { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .cold-action-copy strong { font-size: 14px; font-weight: 700; }
 .cold-action-copy small { font-size: 12px; color: var(--muted); line-height: 1.4; }
+/* A row's title and explanation always wrap in full, never cut off, and the sheet grows to fit
+   (K b2d6775c, owner 2026-11-28): a long word breaks rather than running past the row. */
+.cold-action-copy strong, .cold-action-copy small { overflow-wrap: anywhere; }
 /* a row's leading picture or icon (ui/dialogs.js leadingHtml), before its words */
 .cold-action-leading { order: -1; display: grid; place-items: center; flex: 0 0 auto; }
 .cold-actions-summary { text-align: center; }
@@ -13960,6 +13963,14 @@ button.kusdt-activity-row:hover { background: var(--surface-1, rgba(255,255,255,
 .quantum-tag.safe { color: #34c759; background: rgba(52,199,89,.15); }
 .quantum-tag.warn { color: #ff9f0a; background: rgba(255,159,10,.15); }
 .quantum-tag.plain { color: var(--muted); background: var(--fill-tertiary); }
+/* Notifies / Silent beside Used / Unused (K b2d6775c ReceiveNotifyTag): whether a receive here rings.
+   Drawn like the quantum tag, in the accent when it rings. */
+.address-card-usage-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 2px; }
+.address-card-usage-row .address-card-usage { margin-top: 0; }
+.receive-notify-tag { display: inline-flex; align-items: center; gap: 4px; padding: 3px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; white-space: nowrap; }
+.receive-notify-tag svg { width: 11px; height: 11px; fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+.receive-notify-tag.on { color: var(--kaspa-ink); background: color-mix(in srgb, var(--kaspa) 15%, transparent); }
+.receive-notify-tag.off { color: var(--muted); background: var(--fill-tertiary); }
 .address-card-actions { display: flex; width: 100%; margin-top: 10px; }
 .address-card-action { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 0; border: 0; background: none; color: var(--text); font: inherit; font-size: 12px; font-weight: 500; cursor: pointer; }
 .address-card-action:disabled { opacity: .4; cursor: default; }
