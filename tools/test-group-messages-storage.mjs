@@ -19,8 +19,9 @@ test("the group messages key is moved into the chat storage at startup", () => {
 });
 
 test("reads and writes go through the chat storage, a failed save is logged", () => {
-  assert.match(app, /groupMsgAllCache = JSON\.parse\(chatStorageGetSync\(GROUP_MSG_KEY\) \|\| "\{\}"\)/);
-  assert.match(app, /chatStorageSetSync\(GROUP_MSG_KEY, JSON\.stringify\(groupMsgAllCache\)\);/);
+  // one key per wallet since audit 2026-11-29 (groupBucketStores over the chat storage)
+  assert.match(app, /groupMsgAllCache = groupBucketStores\[GROUP_MSG_KEY\]\.loadAll\(\);/);
+  assert.match(app, /groupBucketStores\[GROUP_MSG_KEY\]\.saveAll\(groupMsgAllCache\);/);
   assert.match(app, /appendEngineLog\(`Group messages could not be saved: /);
   assert.doesNotMatch(app, /localStorage\.(get|set)Item\(GROUP_MSG_KEY/);
 });

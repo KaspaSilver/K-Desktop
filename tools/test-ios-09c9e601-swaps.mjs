@@ -215,6 +215,9 @@ store.set(agreed("changenow"), "1");
 store.set(agreed("trestly"), "1");
 let listed = { chatting, spending: entries };
 let liveAsked = 0;
+// the node's list when it differs from the saved one, and a gate holding it back (audit 2026-11-29 #1)
+let liveListed = null;
+let liveGate = null;
 let kusdtRefreshes = 0;
 const sends = [];
 const kasOf = { "kaspa:pq0": 3n * KAS, "kaspa:qa1": 10n * KAS };
@@ -232,7 +235,7 @@ const deps = {
   sendKasTo: (request) => sends.push(request),
   addressChoices: {
     saved: () => listed,
-    live: async () => { liveAsked += 1; return listed; },
+    live: async () => { liveAsked += 1; if (liveGate) await liveGate; return liveListed || listed; },
     kusdtUnitsOf: unitsOf,
     refreshKusdt: async () => { kusdtRefreshes += 1; },
     quantumSpent: () => false,
@@ -366,6 +369,46 @@ await check("Buy kUSDT with no other address holding Kaspa: the Chatting Address
   assert.doesNotMatch(root.innerHTML, /data-swap-sell-continue disabled/);
   await click("data-swap-sell-continue");
   assert.match(root.innerHTML, /Sell Kaspa for kUSDT/);
+});
+
+await check("audit 2026-11-29 #1: Buy kUSDT's default isn't the person's pick: the node's list moves it to an address that can pay", async () => {
+  account = "kaspa:qcara";
+  swaps.resetSwapsForAccount();
+  const cara = { address: "kaspa:qcara", balanceSompi: 4n * KAS };
+  // saved: Address #2 empty, so only the Chatting Address can pay and is the default
+  listed = { chatting: cara, spending: [{ index: 1, address: "kaspa:qc1", label: "Address #2", balanceSompi: 0n, hidden: false }] };
+  let release;
+  liveGate = new Promise((resolve) => { release = resolve; });
+  liveListed = { chatting: cara, spending: [{ index: 1, address: "kaspa:qc1", label: "Address #2", balanceSompi: 10n * KAS, hidden: false }] };
+  swaps.openSwapFlow("buyKusdt");
+  await settle();
+  assert.match(root.innerHTML, /swap-sell-from-row picked"[^>]*>[\s\S]*?<strong>Chatting Address<\/strong>/, "the saved list's default");
+  release();
+  await settle();
+  liveGate = null;
+  assert.match(root.innerHTML, /swap-sell-from-row picked"[^>]*>[\s\S]*?<strong>Address #2<\/strong>/, "the live list's Address #2, not the stuck default");
+  // the person's own tap on the Chatting Address does stick
+  await click("data-swap-sell-from", { swapSellFrom: rowIndex("Chatting Address") });
+  assert.match(root.innerHTML, /swap-sell-from-row picked"[^>]*>[\s\S]*?<strong>Chatting Address<\/strong>/);
+  await click("data-swap-sell-continue");
+  assert.match(root.innerHTML, /Sell Kaspa for kUSDT/);
+  liveListed = null;
+});
+
+await check("audit 2026-11-29 #1: Sell's pick doesn't carry into Buy kUSDT", async () => {
+  account = "kaspa:qchat";
+  swaps.resetSwapsForAccount();
+  listed = { chatting, spending: entries };
+  swaps.openSwapFlow("sell");
+  await settle();
+  await click("data-swap-sell-from", { swapSellFrom: rowIndex("Chatting Address") });
+  assert.match(root.innerHTML, /swap-sell-from-row picked"[^>]*>[\s\S]*?<strong>Chatting Address<\/strong>/);
+  swaps.openSwapFlow("buyKusdt");
+  await settle();
+  assert.match(root.innerHTML, /swap-sell-from-row picked"[^>]*>[\s\S]*?<strong>Address #2<\/strong>/, "Buy kUSDT's own default: Address #2");
+  const src = read("ui", "swaps.js");
+  assert.match(src, /picked: kusdtFromPickedByPerson, choices/);
+  assert.match(src, /setKusdtFrom\(c\.target\);\n\s+kusdtFromPickedByPerson = true;/, "set only on a row tap");
 });
 
 await check("M5: Buy Kaspa with kUSDT drops an address picked on another step that its list doesn't offer", async () => {

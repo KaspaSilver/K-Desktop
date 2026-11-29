@@ -97,9 +97,16 @@ export function coldShownEntries(entries, hidden) {
   return (entries || []).filter((e) => !hiddenSet.has(Number(e.index)) || (Number(e.balanceSompi) || 0) > 0);
 }
 
-/// The Total Balance: every funded address of the account, hidden or not.
+/// The Total Balance: every funded address of the account, hidden or not. Null while any address's
+/// balance is unknown (audit 2026-11-29 wallet 2): a partial sum would read as the whole account.
 export function coldTotalSompi(entries) {
-  return (entries || []).reduce((sum, e) => sum + (Number(e?.balanceSompi) || 0), 0);
+  let sum = 0;
+  for (const e of entries || []) {
+    const value = e?.balanceSompi;
+    if (value === null || value === undefined || value === "" || !Number.isFinite(Number(value))) return null;
+    sum += Number(value);
+  }
+  return sum;
 }
 
 /// Which Cold Storage screen is up: "address", "visibility", "detail" (the open account) or

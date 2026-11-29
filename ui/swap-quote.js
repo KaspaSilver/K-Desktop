@@ -166,6 +166,38 @@ export function answerMatches(response, { from, to, amountText, payoutAddress, e
   return true;
 }
 
+/** What the deposit asks for (audit 2026-11-29 #5): ChangeNOW's own `fromAmount` (answerMatches
+ *  lets it differ from the typed one by up to 1%), as plain decimal text, rounded UP to `places`
+ *  (8 for Kaspa: a send can't carry less than a sompi, and less would underpay); the typed amount
+ *  when ChangeNOW names none or one that can't be read. */
+export function changeNowFromAmountText(answered, typed, places = 18) {
+  const fallback = String(typed ?? "");
+  const exact = scaledAmount(answered, 40);
+  if (exact == null || exact <= 0n) return fallback;
+  const unit = 10n ** BigInt(40 - places);
+  const v = (exact + unit - 1n) / unit;
+  const scale = 10n ** BigInt(places);
+  const frac = places > 0 ? (v % scale).toString().padStart(places, "0").replace(/0+$/, "") : "";
+  return `${v / scale}${frac ? `.${frac}` : ""}`;
+}
+
+/** K's send of a swap's deposit, recorded on it (audit 2026-11-29 #2): the moment the node takes it
+ *  (its txid), or as pending (`unconfirmed`, its txid if known) when the network never answered.
+ *  Either way "Send KAS from K" gives way to it. True when the record changed. */
+export function recordDepositSend(swap, { txid = null, unconfirmed = false } = {}) {
+  if (!swap) return false;
+  if (unconfirmed) {
+    if (swap.kasSendTxId && !swap.kasSendUnconfirmed) return false; // already known sent
+    swap.kasSendTxId = txid || swap.kasSendTxId || null;
+    swap.kasSendUnconfirmed = true;
+    return true;
+  }
+  if (swap.kasSendTxId && !swap.kasSendUnconfirmed && (!txid || swap.kasSendTxId === txid)) return false;
+  swap.kasSendTxId = txid || "sent";
+  delete swap.kasSendUnconfirmed;
+  return true;
+}
+
 /** ChangeNOW's status in words (K audit 2026-11-24 #35). */
 export function swapStatusName(status) {
   const names = {

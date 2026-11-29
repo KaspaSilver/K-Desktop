@@ -23,6 +23,7 @@ globalThis.localStorage = new MemoryStorage();
 
 const G = await import("../engine/group.js");
 const { GroupManager, GROUP_SEEN_MSG_KEY, GROUP_BULK_STORE_KEYS, setGroupBulkStorage } = await import("../engine/group-store.js");
+const { createWalletBucketStore } = await import("../engine/wallet-bucket-store.js");
 
 const app = readFileSync(new URL("../ui/app.js", import.meta.url), "utf8");
 const between = (start, end) => {
@@ -148,6 +149,11 @@ function groupStores(rows = []) {
     engine: { address: ME },
     chatStorageGetSync: (key) => (chat.has(key) ? chat.get(key) : null),
     chatStorageSetSync: (key, value) => chat.set(key, value),
+    // one chat-storage key per wallet since audit 2026-11-29 (engine/wallet-bucket-store.js)
+    groupBucketStores: Object.fromEntries(["kachat-group-reactions-v1", "kachat-group-edits-v1"].map((baseKey) => [baseKey, createWalletBucketStore({
+      baseKey, prefix: "acct",
+      storage: { get: (key) => (chat.has(key) ? chat.get(key) : null), set: (key, value) => chat.set(key, value), remove: (key) => chat.delete(key), keys: () => [...chat.keys()] },
+    })])),
     groupMessages: () => rows,
     MESSAGE_EDIT_MAX_LENGTH: 4000,
     isEditableContent: () => true,
@@ -169,7 +175,7 @@ test("#2 reactions and edits filed under a msg id are found from the row's txid"
   assert.deepEqual(s.groupReactionsFor("g", row.txId).map((e) => e.emoji), ["❤️"]);
   s.applyGroupEdit("g", row.msgIdHex, ALICE, "edited", 10);
   assert.equal(s.groupMessageContent("g", row), "edited");
-  assert.ok(s.chat.has("kachat-group-reactions-v1") && s.chat.has("kachat-group-edits-v1"), "kept in the chat storage");
+  assert.ok(s.chat.has(`acct:${ME}:kachat-group-reactions-v1`) && s.chat.has(`acct:${ME}:kachat-group-edits-v1`), "kept in the chat storage, one key per wallet");
   assert.equal(localStorage.getItem("kachat-group-reactions-v1"), null);
 });
 
@@ -194,11 +200,11 @@ test("#12 group reactions and edits keep each group's newest 5,000 targets; inhe
   assert.deepEqual(s.groupReactionsFor("g", "hasOwnProperty"), []);
   assert.equal(s.groupEditFor("g", "toString"), null);
   for (let i = 0; i < s.GROUP_TARGETS_KEPT_PER_GROUP + 5; i += 1) s.applyGroupReaction("g", tx(i), BOB, "👍", "add");
-  const bucket = JSON.parse(s.chat.get("kachat-group-reactions-v1"))[ME].g;
+  const bucket = JSON.parse(s.chat.get(`acct:${ME}:kachat-group-reactions-v1`)).g;
   assert.equal(Object.keys(bucket).length, s.GROUP_TARGETS_KEPT_PER_GROUP);
   assert.ok(!bucket[tx(0)] && bucket[tx(s.GROUP_TARGETS_KEPT_PER_GROUP + 4)], "the oldest go first");
   s.applyGroupReaction("g", tx(10), BOB, null, "remove");
-  assert.equal(Object.hasOwn(JSON.parse(s.chat.get("kachat-group-reactions-v1"))[ME].g, tx(10)), false, "an emptied target is dropped");
+  assert.equal(Object.hasOwn(JSON.parse(s.chat.get(`acct:${ME}:kachat-group-reactions-v1`)).g, tx(10)), false, "an emptied target is dropped");
 });
 
 // --- #12: the engine's stores -----------------------------------------------------------------
@@ -289,7 +295,9 @@ test("#12 the seen ids go to the storage the app hands over (its IndexedDB chat 
   } finally { setGroupBulkStorage(null); }
   const main = between("const CHAT_STORAGE_GLOBAL_KEYS", "await initChatStorage(");
   assert.match(main, /\.\.\.GROUP_BULK_STORE_KEYS/);
-  assert.match(app, /setGroupBulkStorage\(\{ get: \(key\) => chatStorageGetSync\(key\), set: \(key, value\) => chatStorageSetSync\(key, value\) \}\);/);
+  // per-wallet stores over the chat storage since audit 2026-11-29
+  assert.match(app, /setGroupBulkStorage\(\{ loadMap: \(key\) => groupBucketStores\[key\]\.loadAll\(\), saveMap: \(key, map\) => groupBucketStores\[key\]\.saveAll\(map\) \}\);/);
+  assert.match(app, /storage: \{ get: chatStorageGetSync, set: chatStorageSetSync, remove: chatStorageRemoveSync, keys: chatStorageKeysSync \}/);
   assert.match(app, /const CHAT_STORAGE_BASE_KEYS = \[STORAGE_KEY, STATE_BACKUP_KEY, MESSAGE_HISTORY_KEY, "kachat-deleted-group-messages-v1"\];/);
 });
 

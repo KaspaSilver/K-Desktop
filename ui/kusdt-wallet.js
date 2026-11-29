@@ -259,6 +259,29 @@ export function freshRegularIndex(maxIndex, takenIndices = []) {
   return index;
 }
 
+/** Why no fresh slot was handed out (audit 2026-11-29 #4). */
+export const FRESH_SLOT_UNCHECKED_MESSAGE = "K couldn't check that a fresh address was never used. Check your connection and try again.";
+export const FRESH_SLOT_ALL_USED_MESSAGE = "K couldn't find a fresh address: the next ones have all been used. Choose an address instead.";
+
+/** The first slot from `start` the network says was never used (audit 2026-11-29 #4), every
+ *  candidate checked, the last one too: `usedState(index)` answers true (used), false (never used)
+ *  or null (couldn't tell), and a null is asked once more before the search stops - a slot that
+ *  can't be checked is never taken as fresh. `next(index)` is the candidate after `index`.
+ *  Resolves { index } or { index: null, reason: "unchecked" | "allUsed" | "noAddress" }
+ *  (`usedState` answering undefined: there's no address there). */
+export async function firstVerifiedFreshIndex({ start, next = (i) => i + 1, usedState, tries = 20 } = {}) {
+  let index = start;
+  for (let n = 0; n < tries; n += 1) {
+    let used = await usedState(index);
+    if (used === undefined) return { index: null, reason: "noAddress" };
+    if (typeof used !== "boolean") used = await usedState(index);
+    if (typeof used !== "boolean") return { index: null, reason: "unchecked" };
+    if (used === false) return { index };
+    index = next(index);
+  }
+  return { index: null, reason: "allUsed" };
+}
+
 /** §11, Manage Addresses' Hide on `index`: the refusal text when Manage kUSDT lists it, else null. */
 export function manageAddressesHideRefusal(index, listedIndices) {
   return listedIndices?.has?.(Number(index)) ? KUSDT_LISTED_HIDE_MESSAGE : null;
@@ -669,11 +692,15 @@ export function createKusdtWallet(deps) {
   }
   /** Manage Addresses' Hide All (owner 2026-11-28, K 09c9e601 setShownEmptyIndices([])): every
    *  empty address comes off Manage kUSDT's list, so only those holding kUSDT stay listed. */
+  //  Not while the holdings aren't known (audit 2026-11-29 wallet 6): which shown ones are empty
+  //  can't be told, so nothing is cleared. Answers whether it could run.
   function clearShownEmpty() {
     const owner = current();
-    if (!owner || !shownIndices(owner).length) return;
+    if (!owner || holdings == null) return false;
+    if (!shownIndices(owner).length) return true;
     writeList(keys(owner).shown, []);
     emit();
+    return true;
   }
   function hiddenCount() {
     return (heldHoldings() || []).filter((h) => !isListed(h)).length;
@@ -713,7 +740,9 @@ export function createKusdtWallet(deps) {
   /** A fresh regular address to receive on (iOS freshReceiveAddress): derived only. */
   function freshReceive() {
     current();
-    const taken = (heldHoldings() || []).map((h) => h.spendingIndex).filter((i) => i != null);
+    // and never one already handed out to be paid (audit 2026-11-29 wallet 1)
+    const taken = [...(heldHoldings() || []).map((h) => h.spendingIndex).filter((i) => i != null),
+      ...(deps.reservedSpendingIndices?.() || [])];
     const index = freshRegularIndex(Number(deps.maxSpendingIndex?.() ?? -1), taken);
     const address = deps.spendingAddressAt?.(index);
     return address ? { index, address } : null;

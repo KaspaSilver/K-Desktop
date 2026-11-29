@@ -12,7 +12,7 @@
 
 import { getEndpoint } from "../engine/endpoints.js";
 import { NETWORK_ID, KAS_UNIT, lowercasedKaspaAddress } from "../engine/network.js";
-import { sompiFromUserText, kasToSompi, fiatTextFloorFromSompi, checkedUtxoAnswer } from "../engine/amounts.js";
+import { sompiFromUserText, kasToSompi, kasTextFromSompi, fiatTextFloorFromSompi, checkedUtxoAnswer } from "../engine/amounts.js";
 import { kachatOwnersOfNames } from "./kachat-names-live.js";
 import { renderAddressDomainsTab } from "./address-domains-tab.js";
 import { cycleBarHtml, cycleChanged } from "./cycle-button.js";
@@ -657,6 +657,13 @@ function currentColdScreen() {
 function repaintIfShowing(screen) {
   if (rootEl?.isConnected && currentColdScreen() === screen) render();
 }
+// One repaint per screen for a price that landed, however many cards asked (app.js keeps each
+// waiting function once; audit 2026-11-29 wallet 10).
+const priceRepainters = new Map();
+function repainterFor(screen) {
+  if (!priceRepainters.has(screen)) priceRepainters.set(screen, () => repaintIfShowing(screen));
+  return priceRepainters.get(screen);
+}
 
 /** A card's amount: exact, with the unit, "0 KAS" when empty (K 01f71184
  *  ManagedAddressCardAmount, not "0.00000000 KAS"), or "--" while it isn't known yet. */
@@ -667,7 +674,7 @@ function cardAmountText(sompi) {
 /** A card's worth in your currency (mainnet only), as Manage Addresses' cards show it. */
 function cardWorthHtml(sompi, screen) {
   if (sompi === undefined || sompi === null) return "";
-  const fiat = deps.kasFiatText?.(Number(sompi) / 1e8, () => repaintIfShowing(screen)) || "";
+  const fiat = deps.kasFiatText?.(Number(sompi) / 1e8, repainterFor(screen)) || "";
   return fiat ? `<span class="address-card-worth">${deps.escapeHtml(String(fiat).replace(/^≈\s*/, ""))}</span>` : "";
 }
 
@@ -827,10 +834,12 @@ function addressCardHtml(account, entry) {
 /// large, and its worth in your currency on mainnet; a price that lands later redraws the page.
 /// An address's page puts the full address on it (K b49a021d: it isn't on the account's cards).
 function balanceCardHtml(label, sompi, screen = "detail", address = "") {
-  const fiat = deps.kasFiatText?.(Number(sompi || 0) / 1e8, () => repaintIfShowing(screen)) || "";
+  // null while unknown (coldTotalSompi, audit 2026-11-29 wallet 2): "--", and no worth
+  const known = sompi !== null && sompi !== undefined;
+  const fiat = known ? deps.kasFiatText?.(Number(sompi || 0) / 1e8, repainterFor(screen)) || "" : "";
   return `<div class="address-balance-card">
         <p class="address-balance-card-label">${deps.escapeHtml(label)}</p>
-        <p class="address-balance-card-amount">${fmtKasExact(sompi)} ${KAS_UNIT}</p>
+        <p class="address-balance-card-amount">${known ? fmtKasExact(sompi) : "--"} ${KAS_UNIT}</p>
         ${fiat ? `<p class="address-balance-card-detail">${deps.escapeHtml(fiat)}</p>` : ""}
         ${address ? `<code class="address-balance-card-address">${deps.escapeHtml(address)}</code>` : ""}
       </div>`;
@@ -1725,10 +1734,21 @@ function sendAmountKas() {
   const raw = Number.parseFloat(send?.amountText || "");
   if (!Number.isFinite(raw) || raw <= 0) return null;
   if (send.amountUnit === "fiat") {
+    const pinned = sendPinnedKasText();
+    if (pinned != null) return Number(pinned);
     if (!send.price || send.price <= 0) return null;
     return raw / send.price;
   }
   return raw;
+}
+
+/** A unit switch only changes what's shown, never the amount (as Send Kaspa's sendKaspaKasPin, iOS
+ *  3942a5b7 kasText; audit 2026-11-29 #6): the KAS typed before switching to a currency - or Max's
+ *  exact sompi - is what's sent, and what comes back on the switch back, while the currency figure
+ *  shown is still the one put there. `send.kasPin`: { shown, kas }. */
+function sendPinnedKasText() {
+  const pin = send?.kasPin;
+  return pin && send.amountUnit === "fiat" && String(send.amountText || "") === pin.shown ? pin.kas : null;
 }
 
 // KAS through the one exact parser (engine/amounts.js, iOS IOS-010): "1,5" is 1.5, never 1, and
@@ -1736,6 +1756,11 @@ function sendAmountKas() {
 function sendAmountSompi() {
   if (send?.amountUnit !== "fiat") {
     const sompi = sompiFromUserText(String(send?.amountText || ""));
+    return sompi != null && sompi > 0n ? sompi : null;
+  }
+  const pinned = sendPinnedKasText();
+  if (pinned != null) {
+    const sompi = sompiFromUserText(pinned);
     return sompi != null && sompi > 0n ? sompi : null;
   }
   const kas = sendAmountKas();
@@ -2100,12 +2125,16 @@ async function sendSetMax({ refill = false } = {}) {
       toAddress: sendEffectiveAddress() || null,
     });
     if (send !== flow) return;
-    const maxKas = Number(maxSompi) / 1e8;
     // Reflect Max into whichever unit is currently being typed (iOS setMaxKas). A currency amount
-    // is rounded DOWN, so it never converts back to more than Max (audit DSK-042).
-    flow.amountText = flow.amountUnit === "fiat" && flow.price > 0
+    // is rounded DOWN, so it never converts back to more than Max (audit DSK-042); the KAS is the
+    // exact sompi as text, never through a float (audit 2026-11-29 #6), and pinned under a
+    // currency figure, so Max sends exactly Max.
+    const maxKasText = kasTextFromSompi(maxSompi);
+    const fiatMax = flow.amountUnit === "fiat" && flow.price > 0;
+    flow.amountText = fiatMax
       ? fiatTextFloorFromSompi(maxSompi, flow.price, (deps.currencyCode?.() || "") === "BTC" ? 8 : 2)
-      : maxKas.toFixed(8);
+      : maxKasText;
+    flow.kasPin = fiatMax ? { shown: flow.amountText, kas: maxKasText } : null;
     flow.maxMode = true;
   } catch { /* leave amount as-is */ }
   if (send !== flow) return;
@@ -3338,15 +3367,25 @@ function buildModals() {
       if (!send.price || send.price <= 0) { deps.showToast?.("KAS price unavailable right now."); return; }
       // Convert the currently-typed value into the new unit so it stays equivalent (iOS
       // toggleMode carries the number over instead of clearing the field).
+      // The KAS itself is pinned, never sent through a float (audit 2026-11-29 #6, as Send Kaspa's
+      // sendKaspaKasPin): the KAS typed goes under the currency figure, and comes back exactly.
       const kas = sendAmountKas();
-      send.amountUnit = send.amountUnit === "kas" ? "fiat" : "kas";
+      const wasKas = send.amountUnit === "kas";
+      const typedSompi = wasKas ? sompiFromUserText(String(send.amountText || "")) : null;
+      const kasText = wasKas ? (typedSompi != null && typedSompi > 0n ? kasTextFromSompi(typedSompi) : null) : sendPinnedKasText();
+      send.amountUnit = wasKas ? "fiat" : "kas";
       if (kas !== null) {
-        send.amountText = send.amountUnit === "fiat"
-          ? (kas * send.price).toFixed((deps.currencyCode?.() || "") === "BTC" ? 8 : 2)
-          : kas.toFixed(8);
+        if (wasKas) {
+          send.amountText = (kas * send.price).toFixed((deps.currencyCode?.() || "") === "BTC" ? 8 : 2);
+          send.kasPin = kasText != null ? { shown: send.amountText, kas: kasText } : null;
+        } else {
+          const sompi = kasToSompi(kas);
+          send.amountText = kasText ?? (sompi != null ? kasTextFromSompi(sompi) : "");
+          send.kasPin = null;
+        }
       }
-      // Converted, it is no longer exactly Max.
-      send.maxMode = false;
+      // Converted, it is no longer exactly Max - unless the exact KAS went across with it.
+      if (kas === null || kasText == null) send.maxMode = false;
       renderSendFlow();
       return;
     }

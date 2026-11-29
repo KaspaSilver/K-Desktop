@@ -182,14 +182,15 @@ test("a receive found after an account switch is neither announced nor saved", a
   assert.deepEqual(fetchSwitch.writes, [], "no floor, bell, banner or handled list under the new account");
   const inputSwitch = activityHarness({ switchDuring: "inputs" });
   await inputSwitch.run();
-  assert.deepEqual(inputSwitch.writes.map((w) => w[0]), ["floor"], "only the old account's floor, saved before the switch");
-  assert.equal(inputSwitch.writes[0][1], "kaspa:old");
+  // the floor moves only once the address's receives were looked at to the end (audit 2026-11-29):
+  // a switch part way leaves it where it was, so nothing is skipped for good
+  assert.deepEqual(inputSwitch.writes, [], "no floor either: the look didn't finish");
 });
 
 test("with no switch the receive is announced, put in the bell and recorded", async () => {
   const { run, writes } = activityHarness();
   await run();
-  assert.deepEqual(writes.map((w) => w[0]), ["floor", "notify", "bell", "handled"]);
+  assert.deepEqual(writes.map((w) => w[0]), ["notify", "bell", "floor", "handled"], "the floor after the receives (audit 2026-11-29)");
   assert.ok(writes.every((w) => w[1] === "kaspa:old"));
   assert.deepEqual(writes.at(-1)[2], ["tx1"]);
 });

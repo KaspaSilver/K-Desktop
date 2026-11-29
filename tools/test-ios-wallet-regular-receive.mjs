@@ -16,8 +16,9 @@ const test = (name, fn) => { fn(); passed += 1; console.log(`ok - ${name}`); };
 test("Receive: regular slots, recycled hidden unused ones first, else past the regular end", () => {
   assert.match(app, /lowestUnusedIndex: lowestUnusedRegularIndex,/);
   const fn = app.slice(app.indexOf("async function lowestUnusedRegularIndex()"), app.indexOf("/// The lowest hidden quantum-safe slot"));
-  assert.match(fn, /if \(isQuantumIndex\(i\) \|\| !hidden\.has\(i\) \|\| i === state\.activeIndex\) continue;/);
-  assert.match(fn, /return state\.maxIndex \+ 1;/);
+  // never a waiting address or Receive's pointer (audit 2026-11-29 wallet 1)
+  assert.match(fn, /if \(isQuantumIndex\(i\) \|\| !hidden\.has\(i\) \|\| i === state\.activeIndex \|\| reserved\.has\(i\)\) continue;/);
+  assert.match(fn, /return freshRegularIndex\(state\.maxIndex, \[\.\.\.reserved\]\);/);
 });
 test("Address Actions: a Generate row for each kind, iOS's words", () => {
   // the floating + asks which (K 824a30bb), with the kUSDT warning on the quantum one

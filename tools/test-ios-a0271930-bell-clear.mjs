@@ -113,8 +113,9 @@ assert.match(app, /import \{ loadRemovedWalletIds, saveRemovedWalletIds[^}]*\} f
 assert.match(app, /function loadNotifCenter\(\)[\s\S]{0,700}notifCenterRemovedList = engine\.address \? loadRemovedWalletIds\(localStorage, \(base\) => accountScopedKey\(base\)\) : \[\];/,
   "the removed ids load with the account's bell");
 assert.match(app, /function removeWalletNotification\(id\) \{[\s\S]{0,300}rememberRemovedNotifications\(\[clean\]\);[\s\S]{0,200}persistNotifCenter\(\);\s*updateNotifBadge\(\);/);
-assert.match(app, /function clearWalletNotifications\(\) \{[\s\S]{0,400}rememberRemovedNotifications\(globalNotifications\.map\(\(n\) => n\.id\)\);\s*globalNotifications = \[\];\s*persistNotifCenter\(\);\s*updateNotifBadge\(\);/);
-assert.match(app, /removeWalletNotification: \(id\) => removeWalletNotification\(id\),\s*clearWalletNotifications: \(\) => clearWalletNotifications\(\),/);
+// Clear All takes the rows the bell last drew (audit 2026-11-29: tools/test-audit-2026-11-29-posts.mjs)
+assert.match(app, /function clearWalletNotifications\(drawnIds\) \{[\s\S]{0,500}const cleared = walletRowsToClear\(globalNotifications, drawnIds\);[\s\S]{0,300}rememberRemovedNotifications\(cleared\.map\(\(n\) => n\.id\)\);[\s\S]{0,120}globalNotifications = globalNotifications\.filter\(\(n\) => !gone\.has\(n\.id\)\);\s*persistNotifCenter\(\);\s*updateNotifBadge\(\);/);
+assert.match(app, /removeWalletNotification: \(id\) => removeWalletNotification\(id\),\s*clearWalletNotifications: \(drawnIds\) => clearWalletNotifications\(drawnIds\),/);
 // Unread counts read only what is still in the list.
 assert.match(app, /function unreadNotifCount\(\) \{\s*return globalNotifications\.filter\(notifIsUnread\)\.length;/);
 
@@ -150,7 +151,7 @@ assert.match(kaposts, /\[data-kaposts-notif-clear\]"\)\) \{\s*closePopover\(\);/
   const fn = kaposts.slice(kaposts.indexOf("function clearAllBellNotifications()"), kaposts.indexOf("function deleteBellRow("));
   assert.match(fn, /clearAllThroughTime\(\(panel\.items \|\| \[\]\)\.map\(\(item\) => item\.timestamp\)\)/);
   assert.match(fn, /clearKaPostNotificationsThrough\(/);
-  assert.match(fn, /deps\.clearWalletNotifications\?\.\(\);/);
+  assert.match(fn, /deps\.clearWalletNotifications\?\.\(bellDrawnWalletIds\.slice\(\)\);/);
   assert.match(fn, /panel\.pager\.hasMore = false;/);
 }
 {

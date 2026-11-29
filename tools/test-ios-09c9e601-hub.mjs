@@ -112,7 +112,7 @@ test("More with one section opens it (never the menu, L3); with none it does not
 
 test("nothing opens a section switched off: links, notifications, the restored spot (M2)", () => {
   const active = fn(app, "setActiveAppTab");
-  assert.match(active, /tab = currentTabId\(tab\);\n[\s\S]*?if \(hubSectionSwitchedOff\(tab\)\) \{ showHubSectionOffToast\(tab\); return false; \}/);
+  assert.match(active, /tab = currentTabId\(tab\);\n[\s\S]*?if \(hubSectionSwitchedOff\(tab\) && !viaEntryPoint\) \{ showHubSectionOffToast\(tab\); return false; \}/);
   assert.ok(active.indexOf("hubSectionSwitchedOff(tab)") < active.indexOf("hubSection = tab;"), "before anything is switched");
   assert.match(fn(app, "restoreLastAppTab"), /if \(saved && !hubSectionSwitchedOff\(saved\) && /);
   assert.match(fn(app, "openHubCardLink"), /if \(hubSectionSwitchedOff\(card\.tab\)\) \{ showHubSectionOffToast\(card\.tab\); return; \}/);
@@ -174,11 +174,14 @@ test("Posts off: the push registration sends every KaPost kind false and no key 
 
 test("Save applies everything at once; a section now off closes and its kept state goes (M1)", () => {
   const apply = fn(app, "applyHubSettings");
-  assert.match(apply, /localStorage\.setItem\(HUB_HIDDEN_KEY, serializeHubHidden\(hidden\)\)/);
-  assert.match(apply, /hubSettings\.value = null;/);
-  assert.match(apply, /if \(lastHubSection && hubSectionSwitchedOff\(lastHubSection\)\) \{ lastHubSection = null; hubLeftAt = null; \}/);
-  assert.match(apply, /if \(screen && hubSectionSwitchedOff\(screen\)\) \{ hubSection = null; setActiveAppTab\("chats"\); \}/);
-  assert.match(apply, /if \(postsFeatureOn\(\) !== postsWasOn\) postsFeatureSwitched\(\);/);
+  assert.match(apply, /setSettingItem\(HUB_HIDDEN_KEY, hiddenText\)/);
+  assert.match(apply, /hubSettings\.value = stored \? null : /);
+  assert.match(apply, /hubSettingsChanged\(before\);/);
+  // the apply half, shared with another tab's Save (audit 2026-11-29: tools/test-audit-2026-11-29-hub.mjs)
+  const changedHub = fn(app, "hubSettingsChanged");
+  assert.match(changedHub, /if \(lastHubSection && hubSectionSwitchedOff\(lastHubSection\)\) \{ lastHubSection = null; hubLeftAt = null; \}/);
+  assert.match(changedHub, /if \(screen && hubSectionSwitchedOff\(screen\) && \(nowHidden\.includes\(screen\) \|\| !onEntryPointScreen\(\)\)\) \{ hubSection = null; setActiveAppTab\("chats"\); \}/);
+  assert.match(changedHub, /if \(postsFeatureOn\(\) !== postsWasOn\) postsFeatureSwitched\(\);/);
   const switched = fn(app, "postsFeatureSwitched");
   assert.match(switched, /kaPostsFeatureChanged\(\);/);
   assert.match(switched, /scheduleWebPushSync\(/);
@@ -190,6 +193,7 @@ test("Save applies everything at once; a section now off closes and its kept sta
   // the screen: Save top right, which saves and goes back; Back drops the edits
   assert.match(hubSettingsJs, /deps\.save\(result\);\n\s*deps\.close\(\);/);
   assert.match(hubSettingsJs, /export function openHubSettings\(\) \{\n\s*if \(!deps\) return;\n\s*const saved = deps\.saved\(\);/);
+  assert.match(hubSettingsJs, /order: hubSettingsStartOrder\(saved\.order, deps\.nameOf, \{ wide \}\)/);
   assert.match(app, /if \(name === "kaspa-hub"\) openHubSettings\(\);/);
 });
 

@@ -4,9 +4,14 @@
 //
 // The archive carries four optional top-level keys (older archives omit them):
 //   - portfolios             [{ id, name, sortOrder, createdAt, updatedAt? }]
-//   - portfolioTransactions  [{ id, type, amountSompi, fiatValue, timestamp, notes?, portfolioId,
-//                               sourceAddress?, sourceTxId?, updatedAt? }]
-//   - portfolioFees          [{ txId, portfolioId, sourceAddress, amountSompi, timestamp, fiatValue? }]
+//   - portfolioTransactions  [{ id, type, amountSompi, fiatValue, fiatCurrency?, timestamp, notes?,
+//                               portfolioId, sourceAddress?, sourceTxId?, updatedAt? }]
+//   - portfolioFees          [{ txId, portfolioId, sourceAddress, amountSompi, timestamp, fiatValue?,
+//                               fiatCurrency? }]
+// fiatCurrency (audit 2026-11-29 wallet 7): the currency fiatValue is in, a lowercase code ("usd").
+// Older files and iOS leave it out; a row without one is taken as in the currency the app counts
+// in when it arrives (ui/portfolio.js stamps it then), and is shown converted at the current KAS
+// price ratio after a currency switch.
 //   - portfolioDeleted       [{ kind: "portfolio" | "transaction", id, deletedAt }]
 // Dates are whole-second ISO 8601 (Swift's .iso8601 rejects fractions); portfolio ids are UUIDs,
 // written uppercase as iOS's uuidString is, because iOS matches portfolio tombstones by that string.
@@ -35,6 +40,52 @@ export function newPortfolioUuid() {
   hex[16] = "89ab"[Math.floor(Math.random() * 4)];
   const s = hex.join("");
   return `${s.slice(0, 8)}-${s.slice(8, 12)}-${s.slice(12, 16)}-${s.slice(16, 20)}-${s.slice(20)}`.toUpperCase();
+}
+
+/** A row's stored currency (audit 2026-11-29 wallet 7): a lowercase code, or null when the row
+ *  predates it or carries something else. */
+export function portfolioFiatCurrency(value) {
+  const code = String(value ?? "").trim().toLowerCase();
+  return /^[a-z]{3,5}$/.test(code) ? code : null;
+}
+
+/** `value`, stored in `from`, in `to` at the current KAS price ratio (audit 2026-11-29 wallet 7):
+ *  `priceOf(code)` answers KAS's current price in that currency, null when unknown. As is in the
+ *  same currency; null when it can't be converted (a price unknown, or not a number). */
+export function convertPortfolioFiat(value, from, to, priceOf) {
+  if (value === null || value === undefined || value === "") return null;
+  const v = Number(value);
+  if (!Number.isFinite(v)) return null;
+  const a = portfolioFiatCurrency(from);
+  const b = portfolioFiatCurrency(to);
+  if (!a || !b) return null;
+  if (a === b) return v;
+  const pa = Number(priceOf?.(a));
+  const pb = Number(priceOf?.(b));
+  if (!(pa > 0) || !(pb > 0) || !Number.isFinite(pa) || !Number.isFinite(pb)) return null;
+  return v * (pb / pa);
+}
+
+/** Every row without a currency gets `code` (in place): the store's rows (portfolios' transactions)
+ *  and the priced fees (an unpriced one gets its currency when it's priced). True when any
+ *  changed. The migration for rows saved before fiatCurrency, and for rows arriving without one. */
+export function stampPortfolioFiatCurrency(portfolios = [], fees = [], code) {
+  const currency = portfolioFiatCurrency(code);
+  if (!currency) return false;
+  let changed = false;
+  for (const p of portfolios || []) {
+    for (const t of p?.transactions || []) {
+      if (!t || portfolioFiatCurrency(t.fiatCurrency)) continue;
+      t.fiatCurrency = currency;
+      changed = true;
+    }
+  }
+  for (const f of fees || []) {
+    if (!f || portfolioFiatCurrency(f.fiatCurrency) || f.fiatValue === null || f.fiatValue === undefined) continue;
+    f.fiatCurrency = currency;
+    changed = true;
+  }
+  return changed;
 }
 
 /** A portfolio id as it is compared and written: an uppercase UUID, or "" when it isn't one. */
@@ -92,9 +143,36 @@ function cleanPortfolio(raw) {
   };
 }
 
+/** A UUID worked out from a row id that isn't one (an older or foreign file): the same id always
+ *  gives the same UUID, so syncing it again matches the row instead of adding a copy, and nothing
+ *  but a UUID reaches the page's attributes (audit 2026-11-29 wallet 8). */
+export function uuidForRowId(raw) {
+  const text = String(raw ?? "");
+  // cyrb128: four 32-bit lanes from the text
+  let h1 = 1779033703, h2 = 3144134277, h3 = 1013904242, h4 = 2773480762;
+  for (let i = 0; i < text.length; i++) {
+    const k = text.charCodeAt(i);
+    h1 = h2 ^ Math.imul(h1 ^ k, 597399067);
+    h2 = h3 ^ Math.imul(h2 ^ k, 2869860233);
+    h3 = h4 ^ Math.imul(h3 ^ k, 951274213);
+    h4 = h1 ^ Math.imul(h4 ^ k, 2716044179);
+  }
+  h1 = Math.imul(h3 ^ (h1 >>> 18), 597399067);
+  h2 = Math.imul(h4 ^ (h2 >>> 22), 2869860233);
+  h3 = Math.imul(h1 ^ (h3 >>> 17), 951274213);
+  h4 = Math.imul(h2 ^ (h4 >>> 19), 2716044179);
+  const hex = [h1 ^ h2 ^ h3 ^ h4, h2 ^ h1, h3 ^ h1, h4 ^ h1].map((n) => (n >>> 0).toString(16).padStart(8, "0")).join("").split("");
+  hex[12] = "4";
+  hex[16] = "89ab"[parseInt(hex[16], 16) & 3];
+  const h = hex.join("");
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`.toUpperCase();
+}
+
 function cleanTransaction(raw) {
   if (!raw || typeof raw !== "object") return null;
-  const id = String(raw.id ?? "").trim();
+  const rawId = String(raw.id ?? "").trim();
+  // a row id is a UUID as portfolio ids are; any other id gets a stable UUID instead of being dropped
+  const id = !rawId ? "" : UUID_RE.test(rawId) ? rawId : uuidForRowId(rawId);
   const portfolioId = portfolioIdOf(raw.portfolioId);
   const type = String(raw.type ?? "");
   const timestamp = timeOf(raw.timestamp);
@@ -106,6 +184,8 @@ function cleanTransaction(raw) {
     type,
     amountSompi: Math.round(amountSompi),
     fiatValue: Number.isFinite(fiatValue) ? fiatValue : 0,
+    // only when known: a row without one reads as before
+    ...(portfolioFiatCurrency(raw.fiatCurrency) ? { fiatCurrency: portfolioFiatCurrency(raw.fiatCurrency) } : {}),
     timestamp,
     notes: optionalText(raw.notes),
     portfolioId,
@@ -130,6 +210,7 @@ function cleanFee(raw) {
     amountSompi: Math.round(amountSompi),
     timestamp,
     fiatValue: Number.isFinite(fiatValue) ? fiatValue : null,
+    ...(Number.isFinite(fiatValue) && portfolioFiatCurrency(raw.fiatCurrency) ? { fiatCurrency: portfolioFiatCurrency(raw.fiatCurrency) } : {}),
   };
 }
 
@@ -182,6 +263,7 @@ export function portfolioSyncToArchive(sync) {
     type: t.type,
     amountSompi: t.amountSompi,
     fiatValue: t.fiatValue,
+    ...(t.fiatCurrency ? { fiatCurrency: t.fiatCurrency } : {}),
     timestamp: portfolioSyncIso(t.timestamp),
     ...(t.notes !== null ? { notes: t.notes } : {}),
     portfolioId: t.portfolioId,
@@ -196,6 +278,7 @@ export function portfolioSyncToArchive(sync) {
     amountSompi: f.amountSompi,
     timestamp: portfolioSyncIso(f.timestamp),
     ...(f.fiatValue !== null ? { fiatValue: f.fiatValue } : {}),
+    ...(f.fiatValue !== null && f.fiatCurrency ? { fiatCurrency: f.fiatCurrency } : {}),
   }));
   const portfolioDeleted = sync.tombstones.map((t) => ({ kind: t.kind, id: t.id, deletedAt: portfolioSyncIso(t.deletedAt) }));
   return {
@@ -238,6 +321,7 @@ export function portfolioBackupFileJson(sync, walletAddress, now = Date.now()) {
     transactions: sync.transactions.map((t) => ({
       id: t.id, type: t.type, amountSompi: t.amountSompi, fiatValue: t.fiatValue, timestamp: swiftDate(t.timestamp), portfolioId: t.portfolioId,
       ...(t.notes !== null ? { notes: t.notes } : {}),
+      ...(t.fiatCurrency ? { fiatCurrency: t.fiatCurrency } : {}),
       ...(t.sourceAddress !== null ? { sourceAddress: t.sourceAddress } : {}),
       ...(t.sourceTxId !== null ? { sourceTxId: t.sourceTxId } : {}),
       ...(t.updatedAt !== null ? { updatedAt: swiftDate(t.updatedAt) } : {}),
@@ -245,6 +329,7 @@ export function portfolioBackupFileJson(sync, walletAddress, now = Date.now()) {
     fees: sync.fees.map((f) => ({
       txId: f.txId, portfolioId: f.portfolioId, sourceAddress: f.sourceAddress, amountSompi: f.amountSompi, timestamp: swiftDate(f.timestamp),
       ...(f.fiatValue !== null ? { fiatValue: f.fiatValue } : {}),
+      ...(f.fiatValue !== null && f.fiatCurrency ? { fiatCurrency: f.fiatCurrency } : {}),
     })),
     tombstones: sync.tombstones.map((t) => ({ kind: t.kind, id: t.id, deletedAt: swiftDate(t.deletedAt) })),
   }), null, 2);
@@ -356,6 +441,7 @@ export function portfolioSyncToDesktop(sync) {
       type: t.type,
       amountKas: t.amountSompi / 1e8,
       fiatValue: t.fiatValue,
+      ...(t.fiatCurrency ? { fiatCurrency: t.fiatCurrency } : {}),
       timestamp: t.timestamp,
       notes: t.notes,
       sourceAddress: t.sourceAddress,
@@ -555,6 +641,9 @@ function rowFingerprint(t, portfolioId) {
   return JSON.stringify([
     String(t?.type ?? ""), Number(t?.amountKas) || 0, Number(t?.fiatValue) || 0, Number(t?.timestamp) || 0,
     t?.notes ?? null, t?.sourceAddress ?? null, t?.sourceTxId ?? null, portfolioId,
+    // a value moved to another currency is an edit; a row that never had one isn't (the migration
+    // only adds it)
+    ...(t?.fiatCurrency ? [portfolioFiatCurrency(t.fiatCurrency)] : []),
   ]);
 }
 
@@ -666,8 +755,10 @@ function parseHeaderUtcOffsetMinutes(header) {
 
 const csvQuoted = (value) => `"${String(value ?? "").replace(/"/g, '""')}"`;
 
-/** One portfolio's rows as the CSV text, oldest first, its name in the last column. */
-export function portfolioCsvText(portfolio) {
+/** One portfolio's rows as the CSV text, oldest first, its name in the last column. `fiatOf(tx)`:
+ *  the row's value in the currency the app counts in (audit 2026-11-29 wallet 7: one file never
+ *  mixes currencies); the stored value when it isn't given or can't say. */
+export function portfolioCsvText(portfolio, { fiatOf = null } = {}) {
   const rows = [...(portfolio?.transactions || [])].sort((a, b) => a.timestamp - b.timestamp);
   const pad = (n) => String(n).padStart(2, "0");
   let csv = `${CSV_HEADER}\n`;
@@ -675,7 +766,8 @@ export function portfolioCsvText(portfolio) {
     const d = new Date(tx.timestamp);
     const date = `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())} ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}:${pad(d.getUTCSeconds())}`;
     const amount = Number(tx.amountKas) || 0;
-    const fiat = Number(tx.fiatValue) || 0;
+    const converted = typeof fiatOf === "function" ? fiatOf(tx) : null;
+    const fiat = Number(converted ?? tx.fiatValue) || 0;
     const perKas = amount !== 0 ? fiat / amount : 0;
     const kind = tx?.type === "sell" || tx?.type === "transfer" ? tx.type : "buy";
     csv += `"${date}","KAS","${kind}","${perKas}","${amount}","${fiat}","0.00","USD",${csvQuoted(tx.notes)},${csvQuoted(portfolio?.name)}\n`;

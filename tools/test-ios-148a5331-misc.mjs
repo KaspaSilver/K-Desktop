@@ -49,7 +49,7 @@ await test("a request's QR always holds its kachat.app link", () => {
 await test("Edit Profile's Get a username opens the Usernames screen", () => {
   assert.equal(live.split("data-kl-get-kachat-name>").length, 3); // both sections
   assert.match(live, /kit\.closeLayer\(layer\);\n        deps\(\)\.openKachatNames\?\.\(\);/);
-  assert.match(app, /openKachatNames: \(\) => setActiveAppTab\("kachat-names"\),/);
+  assert.match(app, /openKachatNames: \(\) => setActiveAppTab\("kachat-names", \{ fromEntryPoint: true \}\),/);
 });
 
 await test("Posts / Replies change with the cycle button only, fading; no sideways swipe (K 518fdc8c)", async () => {

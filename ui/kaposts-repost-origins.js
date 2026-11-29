@@ -6,6 +6,8 @@
 // else the chain. Answers are kept for the run; a failed lookup is tried again after 2 minutes.
 // Pure: no DOM, so node tests import it (tools/test-ios-01f71184-posts.mjs).
 
+import { setCapped, SESSION_CACHE_MAX } from "./capped-map.js";
+
 export const REPOST_ORIGIN_MAX_HOPS = 5;
 export const REPOST_ORIGIN_RETRY_MS = 120_000;
 
@@ -20,7 +22,7 @@ export function isPlainRepost(quoted) {
  * `quoteOf(id)` answers the post `id` quotes as a quote ref ({ remoteId, text, posterAddress,
  * timestamp, posterPubkey }), or null when it quotes nothing or can't be read.
  */
-export function createRepostOrigins({ quoteOf, now = () => Date.now() } = {}) {
+export function createRepostOrigins({ quoteOf, now = () => Date.now(), max = SESSION_CACHE_MAX } = {}) {
   const found = new Map();
   const failedAt = new Map();
   const running = new Map();
@@ -71,8 +73,9 @@ export function createRepostOrigins({ quoteOf, now = () => Date.now() } = {}) {
       if (running.has(id)) return running.get(id);
       const task = follow(id).then((result) => {
         running.delete(id);
-        if (result) { found.set(id, result); failedAt.delete(id); }
-        else failedAt.set(id, now());
+        // the oldest out past a few hundred: kept for the run, not without end (audit 2026-11-29)
+        if (result) { setCapped(found, id, result, max); failedAt.delete(id); }
+        else setCapped(failedAt, id, now(), max);
         return result;
       });
       running.set(id, task);

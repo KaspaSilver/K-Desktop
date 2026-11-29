@@ -348,7 +348,9 @@ export async function checkKachatNamesNews() {
  */
 export async function openKachatNameFromNotification(name, { showTab = null } = {}) {
   const clean = String(name || "").trim().toLowerCase().replace(/\.kachat$/, "");
-  try { showTab?.(); } catch { /* fine */ }
+  // false: the screen was refused (Usernames switched off in Settings > Customization > Kaspa Hub),
+  // so nothing opens behind it (audit 2026-11-29)
+  try { if (showTab?.() === false) return; } catch { /* fine */ }
   if (!clean || !kachatNames()) return;
   try {
     openNameRouteLayer(clean, "market");

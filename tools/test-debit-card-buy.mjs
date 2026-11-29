@@ -42,10 +42,14 @@ test("Debit Card: where the kUSDT lands, copied, then Trestly's /buy in a new ta
   assert.match(swaps, /data-swap-card-choose>Choose an Address<\/button>/);
   assert.match(swaps, /picked: !useFresh && chatting \? \{ kind: "chatting", address: chatting \} : null,/, "the funding card picks the Chatting Address");
   assert.match(swaps, /excludeQuantum: true,\n\s+onPick:/, "regular addresses only");
-  assert.match(card, /freshRegularIndex\(getSpendingState\(owner\)\.maxIndex, \[\.\.\.kusdtListedSpendingIndices\(\)\]\)/, "a regular address, never a quantum one, past the kUSDT ones");
-  // checked on chain once chosen (audit 2026-11-27): after a restore one used before is skipped
-  assert.match(card, /if \(choice === "fresh"\) \{\n\s+[^\n]*\n\s+const verified = await verifiedFreshRegularIndex\(owner\);/);
-  assert.match(fn("verifiedFreshRegularIndex"), /const used = await spendingAddressUsedState\(address, owner\);\n\s+if \(used !== true\) return index;/);
+  assert.match(card, /freshRegularIndex\(getSpendingState\(owner\)\.maxIndex, \[\.\.\.kusdtListedSpendingIndices\(\), \.\.\.reservedReceiveIndexSet\(owner\)\]\)/, "a regular address, never a quantum one, past the kUSDT ones and those handed out (audit 2026-11-29 wallet 1)");
+  // checked on chain while the sheet is up (audit 2026-11-27; drawn again with the checked one
+  // before Continue, audit 2026-11-29 wallet 5): the address copied is the one shown
+  assert.match(card, /const slot = await verifiedFreshRegularSlot\(owner\);/);
+  assert.match(card, /verifyFresh,\n/);
+  assert.match(card, /freshAddress = picked\.address;/);
+  // every candidate checked, a failed lookup never taken as fresh (audit 2026-11-29 #4)
+  assert.match(fn("verifiedFreshRegularSlot"), /usedState: async \(index\) => \{\n\s+const address = deriveSpendingAddressAt\(index\);\n\s+return address \? spendingAddressUsedState\(address, owner\) : undefined;/);
   const copy = card.indexOf("copyTextToClipboard(address)");
   const open = card.indexOf('window.open(`${site}/buy`, "_blank", "noopener,noreferrer")');
   assert.ok(copy > 0 && open > copy, "copied before the tab opens");

@@ -24,17 +24,43 @@ export function sumBalancesSompi(balances) {
   return sompi;
 }
 
+/** Manage Addresses' Total Balance card (audit 2026-11-29 wallet 2): Chatting, Spending and Total
+ *  in BigInt sompi. `entrySompis`: every revealed spending address's balance, null (or undefined)
+ *  while unknown. One unknown address makes Spending unknown, and either part unknown makes the
+ *  Total unknown: a partial sum would read as the whole wallet. No addresses at all is 0. */
+export function addressListTotals(chattingSompi, entrySompis = []) {
+  let spending = 0n;
+  for (const value of entrySompis) {
+    if (value == null) { spending = null; break; }
+    try { spending += BigInt(value); } catch { spending = null; break; }
+  }
+  const chatting = chattingSompi == null ? null : BigInt(chattingSompi);
+  return { chatting, spending, total: walletTotalSompi(chatting, spending) };
+}
+
 /** `format` for a known amount, the dash for an unknown one. */
 export function walletAmountText(sompi, format) {
   return sompi == null ? "--" : format(sompi);
 }
 
+/** Currencies written without minor units (audit 2026-11-29 wallet 9): "¥1,235", never "¥1,234.56". */
+export const ZERO_DECIMAL_CURRENCIES = Object.freeze(new Set([
+  "jpy", "krw", "idr", "vnd", "clp", "isk", "pyg", "ugx", "xaf", "xof", "xpf", "kmf", "rwf", "bif", "djf", "gnf", "vuv",
+]));
+
+/** The places a fixed fiat figure gets in `currency`: none for a zero-decimal one, else `decimals`. */
+export function fiatDecimalsFor(currency, decimals = 2) {
+  return ZERO_DECIMAL_CURRENCIES.has(String(currency || "").toLowerCase()) ? 0 : decimals;
+}
+
 /** A fiat figure to the cent ("$0.14", "$1,234.50"; 8 places for bitcoin), as K's Wallet card and
  *  address cards show it (K 01f71184 formatFiatAmount's default: the Wallet card had "$0.1399"
- *  beside "$0.14" on Manage Addresses). "" for a value that isn't a number. */
-export function fiatFixedText(value, symbol, { decimals = 2, locale = undefined } = {}) {
+ *  beside "$0.14" on Manage Addresses). "" for a value that isn't a number. `currency`: a
+ *  zero-decimal one is whole units ("¥15"). A value that rounds to nothing has no minus sign. */
+export function fiatFixedText(value, symbol, { decimals = 2, locale = undefined, currency = "" } = {}) {
   const v = Number(value);
   if (!Number.isFinite(v)) return "";
+  decimals = fiatDecimalsFor(currency, decimals);
   const text = Math.abs(v).toLocaleString(locale, { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
   return `${v < 0 && text.replace(/[^1-9]/g, "") ? "-" : ""}${symbol}${text}`;
 }

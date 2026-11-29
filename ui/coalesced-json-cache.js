@@ -68,7 +68,15 @@ export function createCoalescedJsonCache({
     dirty.delete(key);
   }
 
-  return { read, update, flush, forget, pending: () => dirty.size };
+  /** Everything dropped: memory, the writes pending and their timer (Settings > Cache clears the
+   *  stored copies, which nothing held here may write back; audit 2026-11-29 wallet 12). */
+  function clear() {
+    if (timer != null) { clearTimer(timer); timer = null; }
+    memory.clear();
+    dirty.clear();
+  }
+
+  return { read, update, flush, forget, clear, pending: () => dirty.size };
 }
 
 /** The last list per key, reused for `maxAgeMs` (K RecentSpendingList, 20 s). */

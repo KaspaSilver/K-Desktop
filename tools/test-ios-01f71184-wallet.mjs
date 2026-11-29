@@ -51,9 +51,9 @@ await test("the Wallet card's worth is to the cent, as the address cards", () =>
   assert.equal(fiatFixedText(0.00001234, "₿", { decimals: 8, locale: "en-US" }), "₿0.00001234");
   assert.equal(fiatFixedText(NaN, "$"), "");
   assert.match(app, /kasFiatTextNow\(Number\(total\) \/ 1e8, renderProfileAccountTotal, \{ decimals: 2 \}\)/);
-  assert.match(app, /renderSpendingList\(\); \}, \{ decimals: 2 \}\);/);
+  assert.match(app, /kasFiatTextNow\(kas, repaintSpendingCardsWorth, \{ decimals: 2 \}\);/);
   assert.match(app, /kasFiatText: \(kas, onPrice\) => \(IS_TESTNET \? null : kasFiatTextNow\(kas, onPrice, \{ decimals: 2 \}\)\)/);
-  assert.match(app, /if \(decimals != null\) return fiatFixedText\(value, currencyMeta\(\)\.symbol, \{ decimals: selectedCurrency === "btc" \? 8 : decimals \}\);/);
+  assert.match(app, /if \(decimals != null\) return fiatFixedText\(value, currencyMeta\(\)\.symbol, \{ decimals: selectedCurrency === "btc" \? 8 : decimals, currency: selectedCurrency \}\);/);
 });
 
 await test("Choose an Address: regular addresses by number, then quantum ones, each quantum one tagged", () => {

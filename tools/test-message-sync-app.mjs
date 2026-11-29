@@ -34,6 +34,7 @@ function syncHarness(work) {
     renderChats: () => {},
     appendEngineLog: (line) => log.push(line),
     syncOneConversationWork: (...args) => work(...args),
+    stateWritesPausedForOtherTab: false, // the one-tab pause (audit 2026-11-29)
   };
   const names = Object.keys(env);
   const exportsList = "({ syncOneConversation, rewindConversationCursor, conversationRewindCount, conversationSyncInFlight })";

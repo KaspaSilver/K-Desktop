@@ -134,10 +134,20 @@ export function moveHubSection(order, tab, delta) {
   list.splice(to, 0, tab);
   return list;
 }
+/** The order Settings > Customization > Kaspa Hub starts from: the saved one; never reordered,
+ *  what the person sees now - More's alphabetical list on a phone or narrow window, the left dock's
+ *  own order (RAIL_ORDER's Hub sections) on a computer, so one drag there moves only what was
+ *  dragged instead of saving the alphabetical list over the dock (audit 2026-11-29). */
+export function hubSettingsStartOrder(savedOrder, nameOf, { wide = false } = {}) {
+  const saved = savedOrder ? knownSections(savedOrder) : [];
+  if (saved.length || !wide) return orderedHubSections(saved.length ? saved : null, nameOf);
+  return [...HUB_SECTIONS];
+}
 /** What Save writes for the order (K DockLayout.setHubOrder): the new order only when it differs
- *  from the one shown before, else what was saved (null: never reordered, still alphabetical). */
-export function hubOrderToSave(draftOrder, savedOrder, nameOf) {
-  const shown = orderedHubSections(savedOrder, nameOf);
+ *  from the one shown before (hubSettingsStartOrder, so `wide` as the screen opened), else what was
+ *  saved (null: never reordered, still alphabetical under More and RAIL_ORDER on a computer). */
+export function hubOrderToSave(draftOrder, savedOrder, nameOf, { wide = false } = {}) {
+  const shown = hubSettingsStartOrder(savedOrder, nameOf, { wide });
   const next = Array.isArray(draftOrder) ? knownSections(draftOrder) : null;
   if (!next || next.length !== shown.length || next.every((tab, i) => tab === shown[i])) return savedOrder ? knownSections(savedOrder) : null;
   return next;

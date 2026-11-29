@@ -100,7 +100,11 @@ function gateWith({ operational = true, covers = true } = {}) {
   return {
     gate, timers, flags, pushes,
     advance(ms) { t += ms; },
-    async prove() { pushes.add("proof"); gate.observeIncoming("proof"); await timers.runAll(); },
+    // each kind is proven by its own push (audit 2026-11-29 #2): all three unless named
+    async prove(kinds = ["chat", "group", "room"]) {
+      for (const kind of kinds) { pushes.add(`proof-${kind}`); gate.observeIncoming(`proof-${kind}`, kind); }
+      await timers.runAll();
+    },
   };
 }
 
@@ -267,7 +271,7 @@ await test("app: the sweep's inbox and group pass ask the gate; pushes and incom
   assert.ok(onPush.indexOf("pushPollGate.pushed(data.type);") < onPush.indexOf("if (pushFetchTimer || !engine.address) return;"));
   assert.match(app, /pushPollGate\.configure\(\{\n  operational: \(\) => pushNotificationsEnabled\(\) && webPushStatus\(\)\?\.state === "on",/);
   assert.match(app, /arrived: \(txId\) => pushArrivedRecently\(txId\),/);
-  assert.match(app, /return streams <= PUSH_LIMITS\.groups;/);
+  assert.match(app, /return streams\.allPushed && new Set\(streams\.ids\)\.size <= PUSH_LIMITS\.groups;/);
 });
 
 await test("app: rooms pin while growing, jump buttons glide only the last screen, midnight redraws Chats", () => {
@@ -282,10 +286,10 @@ await test("app: rooms pin while growing, jump buttons glide only the last scree
 await test("rooms: a push-covered room is skipped between safety-net sweeps, after its first sweep", () => {
   const sweep = fnSource(rooms, "sweepClosedRooms");
   assert.match(sweep, /const coveredDue = pushPollGate\.takeCoveredRoomsTurn\(\);/);
-  assert.match(sweep, /if \(!coveredDue && roomPushCovers\(name\) && sweptRooms\.has\(name\)\) continue;/);
+  assert.match(sweep, /if \(!coveredDue && roomPushCovers\(name, registered\) && sweptRooms\.has\(name\) && !pushPollGate\.roomForced\(name\)\) continue;/);
   assert.match(sweep, /sweptRooms\.add\(name\);/);
   const covers = fnSource(rooms, "roomPushCovers");
-  for (const part of ["notifyByChannel[name]", "isIndexerTrackedBroadcastChannel(name)", "curatedShown(name)", "!indexerOverrideFor(name)"]) assert.ok(covers.includes(part), part);
+  for (const part of ["notifyByChannel[name]", "isIndexerTrackedBroadcastChannel(name)", "curatedShown(name)", "!indexerOverrideFor(name)", "registered.has("]) assert.ok(covers.includes(part), part);
   // the open room keeps its own poll; a room push still fetches its room
   assert.match(rooms, /pollTimer = window\.setInterval\(\(\) => \{ if \(!document\.hidden\) backfillChannel\(channel\); \}, POLL_MS\);/);
   assert.match(rooms, /export function fetchRoomBeforePushBanner\(/);

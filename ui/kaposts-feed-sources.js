@@ -26,3 +26,15 @@ export function restoredFeedIsFresh(saved, now, staleAfterMs) {
   if (!saved || !saved.posts?.length || !saved.pager || !saved.loadedAt) return false;
   return now - saved.loadedAt < staleAfterMs;
 }
+
+/** The page-one time a source is set aside with (audit 2026-11-29): 0 - so coming back loads page
+ *  one again - while page one is still out (loadFeed's fresh pager has no cursor yet, and the posts
+ *  are the ones before the refresh) or its pager has nothing to page on with. Back within 5 minutes
+ *  such a stash skipped the reload, and Load More fetched page one again, appending newer posts at
+ *  the bottom. */
+export function feedStashLoadedAt({ loadedAt, pageOneLoading, pager }) {
+  if (pageOneLoading || !pager) return 0;
+  if (pager.firstPageGeneration != null) return 0;
+  if (pager.hasMore && !pager.cursor) return 0;
+  return Number(loadedAt) || 0;
+}

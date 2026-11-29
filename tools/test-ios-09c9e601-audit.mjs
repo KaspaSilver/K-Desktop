@@ -169,8 +169,9 @@ test("L8: older mentions don't refill a cleared bell", () => {
   assert.match(app, /notifCenterMentionsClearedThrough = engine\.address \? loadMentionsClearedThrough\(localStorage, \(base\) => accountScopedKey\(base\)\) : 0;/);
   const record = app.slice(app.indexOf("function recordGlobalNotification(item)"), app.indexOf("globalNotifications.unshift({", app.indexOf("function recordGlobalNotification(item)")));
   assert.match(record, /if \(isMentionBeforeClear\(item, notifCenterMentionsClearedThrough\)\) return;/);
-  const clear = app.slice(app.indexOf("function clearWalletNotifications()"), app.indexOf("globalNotifications = [];", app.indexOf("function clearWalletNotifications()")));
-  assert.match(clear, /notifCenterMentionsClearedThrough = saveMentionsClearedThrough\(localStorage, \(base\) => accountScopedKey\(base\), globalNotifications, notifCenterMentionsClearedThrough\);\s*rememberRemovedNotifications/);
+  // of the rows Clear All takes, the ones the bell last drew (audit 2026-11-29)
+  const clear = app.slice(app.indexOf("function clearWalletNotifications(drawnIds)"), app.indexOf("persistNotifCenter();", app.indexOf("function clearWalletNotifications(drawnIds)")));
+  assert.match(clear, /notifCenterMentionsClearedThrough = saveMentionsClearedThrough\(localStorage, \(base\) => accountScopedKey\(base\), cleared, notifCenterMentionsClearedThrough\);\s*rememberRemovedNotifications/);
 });
 
 test("M7: a sheet of rows scrolls instead of cutting off its last row", () => {

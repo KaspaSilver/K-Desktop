@@ -37,10 +37,12 @@ import {
   mergePortfolioSync, portfolioSyncFromDesktop, portfolioSyncToDesktop, portfolioSyncFromArchive,
   portfolioSyncToArchive, portfolioSyncForArchive, portfolioSyncForUpload, isPortfolioSyncEmpty,
   portfolioCsvText, importPortfolioCsv, portfolioCsvImportMessage, PORTFOLIO_MAX_KAS,
+  portfolioFiatCurrency, convertPortfolioFiat, stampPortfolioFiatCurrency,
 } from "./portfolio-sync.js";
 // Imported, not a string path: Vite only rewrites and emits assets it can SEE, and a path inside
 // a template literal is invisible to it - which left this 404ing on the built site.
 import kaspaLogoUrl from "./assets/kaspa-logo.png";
+import { fiatDecimalsFor } from "./wallet-balance.js";
 import "./portfolio-actions.css";
 
 const PORTFOLIO_KEY = "kachat-portfolios-v1"; // account-scoped: { activeId, portfolios: [{id, name, transactions: [...] }] }
@@ -236,6 +238,43 @@ function currencySymbol() {
   return deps?.currencySymbol?.() || CURRENCY_SYMBOLS[currencyCode()] || "$";
 }
 
+// Each stored value keeps the currency it was recorded in (audit 2026-11-29 wallet 7). After a
+// currency switch it's shown converted at the current KAS price ratio, never added up as if it
+// were in the new one. The other currency's price is the last one this device saw, asked again
+// (once per 10 minutes per currency) so the ratio is current; a repaint follows.
+const RATE_PRICE_MAX_AGE_MS = 10 * 60 * 1000;
+const ratePriceAsked = new Map(); // code -> ms
+function kasPriceIn(code) {
+  if (price?.currency === code && price.price > 0) return price.price;
+  const cached = peekKasPrice(code);
+  return cached?.price > 0 ? cached.price : null;
+}
+function wantRatePrice(code) {
+  const cached = peekKasPrice(code);
+  if (cached && Date.now() - (cached.fetchedAt || 0) < RATE_PRICE_MAX_AGE_MS) return;
+  if (Date.now() - (ratePriceAsked.get(code) || 0) < RATE_PRICE_MAX_AGE_MS) return;
+  ratePriceAsked.set(code, Date.now());
+  fetchKasPrice({ currency: code }).then((result) => { if (result) render(); }).catch(() => {});
+}
+/** A row's (or fee's) value in the currency counted in now; null when it has none (an unpriced
+ *  fee) or it can't be converted yet. */
+function fiatNowOf(row) {
+  const raw = row?.fiatValue;
+  if (raw === null || raw === undefined || !Number.isFinite(Number(raw))) return null;
+  const to = currencyCode();
+  const from = portfolioFiatCurrency(row.fiatCurrency) || to;
+  if (from === to || Number(raw) === 0) return Number(raw);
+  wantRatePrice(from);
+  return convertPortfolioFiat(raw, from, to, kasPriceIn);
+}
+/** A row's value for its line: in the currency counted in now, else in its own. */
+function rowFiatText(row) {
+  if (amountsHidden) return MASKED_AMOUNT;
+  const now = fiatNowOf(row);
+  if (now !== null) return currencyText(now);
+  return currencyText(Number(row?.fiatValue) || 0, portfolioFiatCurrency(row?.fiatCurrency) || currencyCode());
+}
+
 
 /** A new portfolio or row id: an uppercase UUID, as iOS writes them (the backup matches portfolio
  *  deletions by that string). */
@@ -256,6 +295,12 @@ function loadState() {
     if (parsed?.portfolios?.length) state = parsed;
   } catch { /* fall through */ }
   if (migrateForSync()) writeState();
+  // rows saved before each value carried its currency are in the one counted in now (audit
+  // 2026-11-29 wallet 7); not an edit, so nothing is stamped
+  if (stampPortfolioFiatCurrency(state.portfolios, fees, currencyCode())) {
+    writeState();
+    try { localStorage.setItem(deps.accountScopedKey(FEES_KEY), JSON.stringify(fees)); } catch { /* quota */ }
+  }
   savedPortfolios = snapshotPortfolios();
 }
 
@@ -298,6 +343,8 @@ function writeState() {
 /// as deleted (iOS 11f1548 PortfolioManager/PortfolioViewModel.persist). Picking the active portfolio
 /// changes nothing here.
 function saveState() {
+  // a row added without a currency (a CSV import) is in the one counted in now
+  stampPortfolioFiatCurrency(state.portfolios, [], currencyCode());
   const now = Date.now();
   const result = stampPortfolioChanges(savedPortfolios, state.portfolios, now);
   if (result.tombstones.length) {
@@ -328,6 +375,7 @@ function loadFees() {
 }
 
 function saveFees() {
+  stampPortfolioFiatCurrency([], fees, currencyCode());
   try { localStorage.setItem(deps.accountScopedKey(FEES_KEY), JSON.stringify(fees)); } catch { /* quota */ }
   notePortfolioChanged();
 }
@@ -371,7 +419,8 @@ function computeSummary(transactions, priceUsd) {
   let totalBoughtKas = 0;
   for (const tx of transactions) {
     const amount = Number(tx.amountKas) || 0;
-    const fiat = Number(tx.fiatValue) || 0;
+    // in the currency counted in now (audit 2026-11-29 wallet 7)
+    const fiat = fiatNowOf(tx) ?? 0;
     // A transfer is your own KAS changing address: a record only, counted nowhere (iOS 7423330).
     if (tx.type === "transfer") continue;
     if (tx.type === "sell") {
@@ -429,11 +478,14 @@ function computeRealizedPL(transactions, year) {
   });
   for (const tx of ordered) {
     const sompi = toSompi(tx.amountKas);
-    const fiat = Number(tx.fiatValue) || 0;
+    const fiatNow = fiatNowOf(tx);
+    const fiat = fiatNow ?? 0;
+    // one not converted yet counts as still loading (audit 2026-11-29 wallet 7)
+    const pending = isPricePending(tx.notes) || (fiatNow === null && Number(tx.fiatValue) !== 0);
     if (tx.type === "buy") {
       if (sompi <= 0) continue;
       lots.push({ sompi, costPerSompi: fiat / sompi });
-      if (isPricePending(tx.notes)) result.pendingPriceCount += 1;
+      if (pending) result.pendingPriceCount += 1;
     } else if (tx.type === "sell") {
       let remaining = sompi;
       let cost = 0;
@@ -449,7 +501,7 @@ function computeRealizedPL(transactions, year) {
       result.costBasis += cost;
       result.sellCount += 1;
       uncoveredSompi += Math.max(remaining, 0);
-      if (isPricePending(tx.notes)) result.pendingPriceCount += 1;
+      if (pending) result.pendingPriceCount += 1;
     }
     // transfer: your own KAS changing address - not a sale, and its cost stays with it.
   }
@@ -465,7 +517,10 @@ function computeFeeSummary(portfolioId) {
     if (fee.portfolioId !== portfolioId) continue;
     summary.totalKas += (Number(fee.amountSompi) || 0) / 1e8;
     summary.count += 1;
-    if (Number.isFinite(fee.fiatValue)) summary.totalFiat += fee.fiatValue;
+    // in the currency counted in now; one not converted yet counts as still loading (audit
+    // 2026-11-29 wallet 7)
+    const fiat = fiatNowOf(fee);
+    if (fiat !== null) summary.totalFiat += fiat;
     else summary.unpricedCount += 1;
   }
   return summary;
@@ -532,11 +587,15 @@ function fmtBitcoin(value) {
 }
 
 /// iOS PortfolioFormat.currency: symbol prefix, 2 grouped decimals - bitcoin in full.
+//  A zero-decimal currency (JPY, KRW, IDR...) in whole units, and a value that rounds to nothing
+//  has no minus sign ("$0.00", never "-$0.00"), as ui/wallet-balance.js fiatFixedText (audit
+//  2026-11-29 wallet 9).
 function currencyText(value, code = currencyCode()) {
   if (code === "btc") return fmtBitcoin(value);
   const v = Number(value) || 0;
-  const sign = v < 0 ? "-" : "";
-  const magnitude = Math.abs(v).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const decimals = fiatDecimalsFor(code, 2);
+  const magnitude = Math.abs(v).toLocaleString(undefined, { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
+  const sign = v < 0 && /[1-9]/.test(magnitude) ? "-" : "";
   return `${sign}${symbolFor(code)}${magnitude}`;
 }
 
@@ -783,10 +842,10 @@ function pickerCard(portfolio) {
   const change = computeTodayChange(computeValueHistory(portfolio.transactions || [], sevenDayHistory));
   const positive = (change?.amount ?? 0) >= 0;
   return `
-    <div class="portfolio-card${isActive ? " active" : ""}" data-portfolio-select="${portfolio.id}" role="button" tabindex="0">
+    <div class="portfolio-card${isActive ? " active" : ""}" data-portfolio-select="${deps.escapeHtml(portfolio.id)}" role="button" tabindex="0">
       <div class="portfolio-card-top">
         <span class="portfolio-card-name">${deps.escapeHtml(portfolio.name)}</span>
-        <button class="portfolio-card-menu-btn" type="button" data-portfolio-card-menu="${portfolio.id}" aria-label="Edit ${deps.escapeHtml(portfolio.name)}" title="Edit ${deps.escapeHtml(portfolio.name)}"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
+        <button class="portfolio-card-menu-btn" type="button" data-portfolio-card-menu="${deps.escapeHtml(portfolio.id)}" aria-label="Edit ${deps.escapeHtml(portfolio.name)}" title="Edit ${deps.escapeHtml(portfolio.name)}"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
       </div>
       <div class="portfolio-card-value">${price ? fmtFiat(summary.currentValue) : "--"}</div>
       ${change
@@ -813,7 +872,9 @@ function transactionRowHtml(tx, { preview = false } = {}) {
   const picked = selectingRow && selectedTxIds.has(tx.id);
   // In select mode the row toggles instead of opening the editor, and the row-level delete goes
   // away: two ways to delete on one row, one of them ignoring the selection, is a trap.
-  const attr = preview ? "" : selecting ? `data-portfolio-tx-select="${tx.id}"` : `data-portfolio-tx-edit="${tx.id}"`;
+  // escaped: a row id comes from the store or a synced file (audit 2026-11-29 wallet 8)
+  const txId = deps.escapeHtml(String(tx.id ?? ""));
+  const attr = preview ? "" : selecting ? `data-portfolio-tx-select="${txId}"` : `data-portfolio-tx-edit="${txId}"`;
   return `
     <div class="portfolio-tx-row${selectingRow ? " selecting" : ""}${picked ? " picked" : ""}" ${attr} ${preview ? "" : `role="button" tabindex="0"`} ${selectingRow ? `aria-pressed="${picked}"` : ""}>
       ${selectingRow ? `<span class="portfolio-tx-check${picked ? " on" : ""}" aria-hidden="true">${picked ? "✓" : ""}</span>` : ""}
@@ -825,9 +886,9 @@ function transactionRowHtml(tx, { preview = false } = {}) {
       </div>
       <div class="portfolio-tx-amounts">
         <span class="portfolio-tx-amount">${fmtKas(tx.amountKas)}</span>
-        <span class="portfolio-tx-fiat">${fmtFiat(tx.fiatValue || 0)}</span>
+        <span class="portfolio-tx-fiat">${rowFiatText(tx)}</span>
       </div>
-      ${selecting || preview ? "" : `<button class="portfolio-tx-delete" type="button" data-portfolio-tx-delete="${tx.id}" aria-label="Delete transaction">×</button>`}
+      ${selecting || preview ? "" : `<button class="portfolio-tx-delete" type="button" data-portfolio-tx-delete="${txId}" aria-label="Delete transaction">×</button>`}
     </div>`;
 }
 
@@ -982,7 +1043,7 @@ function renderMoveSheet() {
           ${others.map((p) => {
             const duplicate = alreadyHolding.has(p.id);
             return `
-              <button type="button" class="cold-action-row" data-portfolio-move-to="${p.id}" ${duplicate ? "disabled" : ""}>
+              <button type="button" class="cold-action-row" data-portfolio-move-to="${deps.escapeHtml(p.id)}" ${duplicate ? "disabled" : ""}>
                 <span class="cold-action-copy"><strong>${deps.escapeHtml(p.name)}</strong><small>${duplicate ? "Already has this transaction." : "Move this transaction here."}</small></span>
               </button>`;
           }).join("")}
@@ -1828,20 +1889,24 @@ function setEditorType(type) {
 function openTxEditor(txId) {
   const portfolio = activePortfolio();
   const tx = txId ? (portfolio.transactions || []).find((t) => t.id === txId) : null;
-  editingTx = { id: tx?.id || null };
+  // typed in the currency counted in now, or the row's own when it can't be converted yet (audit
+  // 2026-11-29 wallet 7)
+  const fiatNow = tx ? fiatNowOf(tx) : null;
+  const editCurrency = tx && fiatNow === null ? (portfolioFiatCurrency(tx.fiatCurrency) || currencyCode()) : currencyCode();
+  editingTx = { id: tx?.id || null, currency: editCurrency };
   const backdrop = modalsEl.querySelector("[data-portfolio-editor-modal]");
   modalsEl.querySelector("[data-portfolio-editor-title]").textContent = tx ? "Edit Transaction" : "Add Transaction";
   modalsEl.querySelector("[data-portfolio-editor-amount]").value = tx && tx.amountKas > 0 ? trimmedNumber(tx.amountKas) : "";
   // A new transaction is prefilled with the live price - recording a trade that just happened
   // needs no lookup - and stays editable for backdated entries (iOS).
   modalsEl.querySelector("[data-portfolio-editor-price]").value = tx && tx.amountKas > 0
-    ? trimmedNumber((Number(tx.fiatValue) || 0) / tx.amountKas)
+    ? trimmedNumber((fiatNow ?? (Number(tx.fiatValue) || 0)) / tx.amountKas)
     : (price?.price > 0 ? trimmedNumber(price.price) : "");
   modalsEl.querySelector("[data-portfolio-editor-fee]").value = "";
   modalsEl.querySelector("[data-portfolio-editor-date]").value = toDatetimeLocal(tx?.timestamp ?? Date.now());
   const notes = isPricePending(tx?.notes) ? "" : (tx?.notes || "");
   modalsEl.querySelector("[data-portfolio-editor-notes]").value = notes;
-  modalsEl.querySelectorAll("[data-portfolio-editor-symbol]").forEach((el) => { el.textContent = symbolFor(currencyCode()); });
+  modalsEl.querySelectorAll("[data-portfolio-editor-symbol]").forEach((el) => { el.textContent = symbolFor(editCurrency); });
   modalsEl.querySelector("[data-portfolio-editor-delete]").hidden = !tx;
   modalsEl.querySelector("[data-portfolio-editor-save]").textContent = tx ? "Save" : "Add";
   setEditorType(tx ? txKind(tx) : "buy");
@@ -1876,7 +1941,7 @@ function updateEditorHint() {
   const save = modalsEl.querySelector("[data-portfolio-editor-save]");
   if (label) label.textContent = v.type === "buy" ? "Total Spent" : v.type === "sell" ? "Total Received" : "Value at the Time";
   // Not masked by the eye - it is the figure being typed (iOS editor's Total).
-  if (total) total.textContent = currencyText(v.total ?? 0);
+  if (total) total.textContent = currencyText(v.total ?? 0, editingTx?.currency || currencyCode());
   if (save) save.disabled = !v.valid;
 }
 
@@ -1890,6 +1955,7 @@ function saveTxEditor() {
   const dateRaw = modalsEl.querySelector("[data-portfolio-editor-date]")?.value;
   const timestamp = dateRaw ? new Date(dateRaw).getTime() : Date.now();
   const notes = modalsEl.querySelector("[data-portfolio-editor-notes]")?.value?.trim() || null;
+  const fiatCurrency = editingTx?.currency || currencyCode();
 
   const portfolio = activePortfolio();
   portfolio.transactions ||= [];
@@ -1898,10 +1964,10 @@ function saveTxEditor() {
     if (index >= 0) {
       // Preserve on-chain provenance fields; a manual edit clears the needs-price warning.
       const existing = portfolio.transactions[index];
-      portfolio.transactions[index] = { ...existing, type, amountKas: amount, fiatValue, timestamp, notes };
+      portfolio.transactions[index] = { ...existing, type, amountKas: amount, fiatValue, fiatCurrency, timestamp, notes };
     }
   } else {
-    portfolio.transactions.push({ id: nowId(), type, amountKas: amount, fiatValue, timestamp, notes });
+    portfolio.transactions.push({ id: nowId(), type, amountKas: amount, fiatValue, fiatCurrency, timestamp, notes });
   }
   saveState();
   closeTxEditor();
@@ -1916,7 +1982,7 @@ function saveTxEditor() {
 function buildCsvExport() {
   const portfolio = activePortfolio();
   if (!(portfolio.transactions || []).length) { deps.showToast?.("Nothing to export yet. Add a transaction first"); return null; }
-  return { filename: `${portfolioExportBaseName(portfolio)}.csv`, csv: portfolioCsvText(portfolio) };
+  return { filename: `${portfolioExportBaseName(portfolio)}.csv`, csv: portfolioCsvText(portfolio, { fiatOf: fiatNowOf }) };
 }
 
 /** The export's file name: the name the portfolio has in the app ("Long Term.csv"), so each portfolio
@@ -2366,6 +2432,7 @@ async function runAddressImport(addressRaw) {
         type: c.isOutgoing ? "sell" : "buy",
         amountKas: c.amountKas,
         fiatValue: priced ? c.amountKas * dayPrice : 0,
+        fiatCurrency: currency,
         timestamp: c.timestamp,
         notes: priced ? null : PRICE_PENDING_NOTE,
         sourceAddress: address,
@@ -2381,6 +2448,7 @@ async function runAddressImport(addressRaw) {
         amountSompi: c.sompi,
         timestamp: c.timestamp,
         fiatValue: Number.isFinite(dayPrice) ? (c.sompi / 1e8) * dayPrice : null,
+        ...(Number.isFinite(dayPrice) ? { fiatCurrency: currency } : {}),
       });
     }
     // Saved BEFORE any pricing network call — this is the whole point: the ledger survives a
@@ -2488,6 +2556,7 @@ async function runPriceBackfillPass(stillCurrent) {
       const dayPrice = prices[utcDayKey(tx.timestamp)];
       if (!Number.isFinite(dayPrice)) continue;
       tx.fiatValue = (Number(tx.amountKas) || 0) * dayPrice;
+      tx.fiatCurrency = currency;
       tx.notes = null;
       changed = true;
     }
@@ -2499,6 +2568,7 @@ async function runPriceBackfillPass(stillCurrent) {
     const dayPrice = prices[utcDayKey(fee.timestamp)];
     if (!Number.isFinite(dayPrice)) continue;
     fee.fiatValue = ((Number(fee.amountSompi) || 0) / 1e8) * dayPrice;
+    fee.fiatCurrency = currency;
     feesChanged = true;
   }
   if (feesChanged) saveFees();
@@ -2962,6 +3032,8 @@ export function importPortfolioSync(incoming) {
   if (!state.portfolios.some((p) => p.id === state.activeId)) state.activeId = state.portfolios[0].id;
   fees = next.fees;
   tombstones = next.tombstones;
+  // a row from a file without currencies (older ones, iOS) is in the one counted in now
+  stampPortfolioFiatCurrency(state.portfolios, fees, currencyCode());
   // Written as is: a restore came FROM the backup, so nothing is stamped or marked to upload.
   writeState();
   try { localStorage.setItem(deps.accountScopedKey(FEES_KEY), JSON.stringify(fees)); } catch { /* quota */ }
@@ -3003,7 +3075,7 @@ export async function historicalKasPrice(timestamp) {
 /** Appends a transaction to a specific portfolio (used by Cold Storage's Add to Portfolio). */
 export function addTransactionToPortfolio(portfolioId, {
   type, amountKas, fiatValue = null, notes = null,
-  timestamp = null, sourceTxId = null, sourceAddress = null,
+  timestamp = null, sourceTxId = null, sourceAddress = null, fiatCurrency = null,
 } = {}) {
   const portfolio = state.portfolios.find((p) => p.id === portfolioId) || activePortfolio();
   if (!(Math.abs(Number(amountKas) || 0) <= PORTFOLIO_MAX_KAS)) return;
@@ -3012,6 +3084,8 @@ export function addTransactionToPortfolio(portfolioId, {
     type: type === "sell" || type === "transfer" ? type : "buy",
     amountKas: Number(amountKas) || 0,
     fiatValue: Number(fiatValue) || 0,
+    // the caller priced it in the currency counted in now (historicalKasPrice)
+    fiatCurrency: portfolioFiatCurrency(fiatCurrency) || currencyCode(),
     notes: notes || null,
     // The time it HAPPENED, not the time it was recorded - a chart replayed over the ledger puts
     // the transaction on the wrong day otherwise.

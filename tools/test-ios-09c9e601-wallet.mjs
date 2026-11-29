@@ -124,7 +124,8 @@ test("app.js / kusdt-screens.js: kUSDT Receive and the card buy's Fresh Address 
 test("Hide All takes every empty address off Manage kUSDT's list first", () => {
   const hideAll = app.slice(app.indexOf('spendingVisHideAllBtn?.addEventListener("click"'), app.indexOf("spendingVisibilityDoneBtn?.addEventListener"));
   assert.ok(hideAll.indexOf("kusdtWallet?.clearShownEmpty?.()") < hideAll.indexOf("hideAllKeepingListed("), "cleared before the listed set is read");
-  assert.match(kusdtWallet, /function clearShownEmpty\(\) \{\n    const owner = current\(\);\n    if \(!owner \|\| !shownIndices\(owner\)\.length\) return;\n    writeList\(keys\(owner\)\.shown, \[\]\);/);
+  // not while the holdings aren't known (audit 2026-11-29 wallet 6)
+  assert.match(kusdtWallet, /function clearShownEmpty\(\) \{\n    const owner = current\(\);\n    if \(!owner \|\| holdings == null\) return false;\n    if \(!shownIndices\(owner\)\.length\) return true;\n    writeList\(keys\(owner\)\.shown, \[\]\);/);
   assert.match(kusdtWallet, /hideAll, clearShownEmpty, hiddenCount,/);
 });
 

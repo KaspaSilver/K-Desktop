@@ -155,3 +155,25 @@ export function clearKaPostNotificationsThrough(storage, scopedKey, throughMs) {
   if (through <= clearedThrough) return;
   write(storage, scopedKey(KAPOSTS_NOTIF_CLEARED_THROUGH_KEY), String(through));
 }
+
+/** Clear All of KaPost rows with no time (audit 2026-11-29): no cut-off can reach them, so they go
+ *  by id; every other row goes by clearAllThroughTime. */
+export function untimedRowIds(items) {
+  return (items || []).filter((item) => !timeMs(item?.timestamp)).map((item) => String(item?.id ?? "")).filter(Boolean);
+}
+/** Deletes several KaPost rows by id at once (one read, one write). */
+export function dismissKaPostNotifications(storage, scopedKey, ids) {
+  const clean = (ids || []).map((id) => String(id ?? "")).filter(Boolean);
+  if (!clean.length) return;
+  const { dismissedList } = loadKaPostBellRemoval(storage, scopedKey);
+  write(storage, scopedKey(KAPOSTS_NOTIF_DISMISSED_KEY), JSON.stringify(rememberRemovedIds(dismissedList, clean)));
+}
+
+/** The wallet rows Clear All takes (audit 2026-11-29): only those the bell last drew, when it says
+ *  which (`drawnIds`), so a row that arrived after the redraw - never seen - stays. No list: all. */
+export function walletRowsToClear(rows, drawnIds) {
+  const all = Array.isArray(rows) ? rows : [];
+  if (!Array.isArray(drawnIds)) return all;
+  const drawn = new Set(drawnIds.map((id) => String(id ?? "")));
+  return all.filter((row) => drawn.has(String(row?.id ?? "")));
+}

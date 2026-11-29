@@ -27,6 +27,7 @@ import {
 } from "./web-push-core.js";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { shouldRegisterServiceWorker } from "./origin-migration.js";
+import { WEB_PUSH_OWNER_KEY, WEB_PUSH_OWNER_HEARTBEAT_MS, parseWebPushOwner, webPushOwnerDecision } from "./web-push-owner.js";
 
 const REG_KEY_PREFIX = "kachat-web-push-registration-v1";
 const CONFIG_CACHE_KEY = "kachat-web-push-config-v1";
@@ -53,6 +54,38 @@ let retryDelayMs = 0;
 let lastFocusKey = null;
 let lastBadge = null;
 let lastMirrorJson = "";
+
+// ---- which tab owns the registration (audit 2026-11-29, ui/web-push-owner.js) -------------------
+// Two tabs on two accounts each moved the browser's one registration to their own account every
+// minute. One tab owns it now: the newest signed-in tab takes it once, the others leave it alone
+// while its heartbeat is live.
+const PUSH_TAB_ID = (() => { try { return crypto.randomUUID(); } catch { return `${Date.now()}-${Math.random()}`; } })();
+let claimedWallet = "";
+function readPushOwner() {
+  try { return parseWebPushOwner(localStorage.getItem(WEB_PUSH_OWNER_KEY)); } catch { return null; }
+}
+function writePushOwner(wallet) {
+  try { localStorage.setItem(WEB_PUSH_OWNER_KEY, JSON.stringify({ tabId: PUSH_TAB_ID, wallet, at: Date.now() })); } catch { /* storage full: decided again next round */ }
+}
+/** Gives the registration up if this tab holds it (closing, signing out): another tab takes it on its next round. */
+function releasePushOwner() {
+  claimedWallet = "";
+  try { if (readPushOwner()?.tabId === PUSH_TAB_ID) localStorage.removeItem(WEB_PUSH_OWNER_KEY); } catch { /* expires on its own */ }
+}
+function pushOwnerHeartbeat() {
+  const owner = readPushOwner();
+  if (owner?.tabId === PUSH_TAB_ID) writePushOwner(owner.wallet);
+}
+/** This round's say: "claim" (and the claim is written), "leave" or "none". `walletAddress` is
+ *  empty when this tab would not register (signed out, switched off, not allowed): it then claims
+ *  nothing, and gives up what it held. */
+function takePushOwnership(walletAddress) {
+  const wallet = String(walletAddress || "");
+  const decision = webPushOwnerDecision({ owner: readPushOwner(), tabId: PUSH_TAB_ID, wallet, claimedWallet });
+  if (decision === "claim") { writePushOwner(wallet); claimedWallet = wallet; }
+  else if (decision === "none") releasePushOwner();
+  return decision;
+}
 
 // ---- the store shared with public/sw.js ------------------------------------------------------
 const PUSH_DB = "kachat-push";
@@ -141,6 +174,7 @@ export function webPushStatusText(value = status) {
     case "denied": return `${prefix} blocked in your browser's settings for this site.`;
     case "unavailable": return `${prefix} not available on this server yet. K notifies you while it is open.`;
     case "signed-out": return `${prefix} open your account to turn them on.`;
+    case "other-tab": return `${prefix} on for the account open in another tab. This browser gets them for one account at a time.`;
     case "error": return `${prefix} couldn't turn on${value.detail ? ` (${value.detail})` : ""}. Trying again.`;
     default: return `${prefix} connecting...`;
   }
@@ -328,7 +362,17 @@ async function syncOnce(force) {
   if (signOutRunning) { try { await signOutRunning; } catch { /* its own log */ } }
   const generation = signOutGeneration;
   if (!pushSupported()) { setStatus(needsHomeScreenInstall() ? "needs-install" : "unsupported"); return; }
+  // Another live tab owns this browser's registration: nothing here registers, removes or moves
+  // it, nor writes the worker's mirror (audit 2026-11-29: two accounts took it back every minute).
+  // A tab that would not register claims nothing: an account with these off must not take the
+  // registration from the one that has them on.
   const enabled = Boolean(deps.enabled());
+  let ownerWallet = "";
+  try {
+    const signedIn = deps.wallet?.();
+    if (enabled && Notification.permission === "granted" && !isSessionLoggedOut() && signedIn?.privateKeyHex) ownerWallet = signedIn.address || "";
+  } catch { ownerWallet = ""; }
+  if (takePushOwnership(ownerWallet) === "leave") { setStatus(enabled ? "other-tab" : "off"); return; }
   await writeMirror(enabled);
   const stored = loadRegistration();
   const permission = Notification.permission;
@@ -474,6 +518,7 @@ export function scheduleWebPushSync({ force = false, delayMs = 2500 } = {}) {
 export async function webPushSignOut(wallet = null) {
   if (!deps) return;
   signOutGeneration += 1;
+  releasePushOwner();
   const run = (async () => {
     const stored = loadRegistration();
     if (stored?.endpoint) await removeStored(stored, wallet);
@@ -621,6 +666,8 @@ export function initWebPush(dependencies) {
   window.addEventListener("focus", () => writeFocus());
   setInterval(() => { if (document.visibilityState === "visible") writeFocus(); }, 1500);
   setInterval(() => scheduleWebPushSync({ delayMs: 0 }), TICK_MS);
+  setInterval(pushOwnerHeartbeat, WEB_PUSH_OWNER_HEARTBEAT_MS);
+  window.addEventListener("pagehide", releasePushOwner);
   scheduleWebPushSync({ delayMs: 4000 });
   setStatus(pushSupported() ? "starting" : (needsHomeScreenInstall() ? "needs-install" : "unsupported"));
 }

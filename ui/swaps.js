@@ -56,7 +56,7 @@ import {
   KAS, KUSDT_COIN, CURATED_COINS, USDC_POLYGON, GROUPED_TICKERS, PINNED_GROUP_TICKERS, SWAP_UNAVAILABLE_TITLE,
   sameCoin, isTrestlyCoin, coinByKey, needsMemo, isValidMemo, payoutExtraIdFor, cleanSwapAmount, answerMatches,
   swapStatusName, formatQuotedAmount, createChangeNowClient, createSwapQuoter, rateLine, portfolioPrefill,
-  swapSourceTxId, displayTicker, kusdtSwapHistoryEntry,
+  swapSourceTxId, displayTicker, kusdtSwapHistoryEntry, changeNowFromAmountText, recordDepositSend,
 } from "./swap-quote.js";
 import { getEndpoint } from "../engine/endpoints.js";
 import {
@@ -110,6 +110,9 @@ export const SWAP_TEXT = Object.freeze({
   tagHint: "Only if the receiving address needs one, as most exchanges do. Without it, the exchange can't credit your coins.",
   tagRequired: "Required: send with this destination tag (memo), or the deposit can't be credited and may be lost.",
   swapFailed: "Swap failed",
+  // K's send of the deposit that the network took without answering (audit 2026-11-29 #2)
+  kasSendPendingTitle: "Sent — waiting for ChangeNOW",
+  kasSendPendingNote: "The network didn't confirm this send, but it may have gone through. Don't send again: check the status first.",
 });
 
 /** Brand art for the coins that have it (iOS swapCoinLogoAssetNames, the same images). */
@@ -202,6 +205,9 @@ let estimateTimer = null;
 let estimateToken = 0;
 // kUSDT (Trestly)
 let kusdtFrom = null;              // { label, address, spendingIndex } or null: the Chatting Address
+// kusdtFrom was tapped on an address step, not set as its default (K pickedByPerson, audit
+// 2026-11-29 #1): only then does Buy kUSDT keep the Chatting Address over another that can pay.
+let kusdtFromPickedByPerson = false;
 // A sale's address, picked on Sell's first step, by ChangeNOW exchange id: "Send KAS from K" on its
 // deposit screen sends from it (K 09c9e601 sellSourceBySwapId). In memory: a sale reopened after a
 // reload asks for the address again. Cleared with the account (audit 2026-11-28 L7).
@@ -383,11 +389,33 @@ function coinIcon(coin) {
 // ---------------------------------------------------------------------------
 // Payout address (iOS refreshToAddress): a preview of the next legacy slot until the swap is real.
 // ---------------------------------------------------------------------------
+// The fresh slot as checked on chain, for the account and the slot the check started from:
+// { key, index } (index null while it's being checked). The preview shows the one the payout takes,
+// not merely the next one along (audit 2026-11-29 #4: revealNextSwapAddress skips used slots).
+let freshPreview = null;
 function refreshToAddress() {
   try {
-    const index = toAddressOverrideIndex ?? deps.nextFreshSpendingIndex();
-    toAddress = index == null ? "" : (deps.spendingAddressAt(index) || "");
+    if (toAddressOverrideIndex != null) { toAddress = deps.spendingAddressAt(toAddressOverrideIndex) || ""; return; }
+    const start = deps.nextFreshSpendingIndex();
+    if (start == null) { toAddress = ""; return; }
+    const key = `${account()}:${start}`;
+    const index = freshPreview?.key === key && freshPreview.index != null ? freshPreview.index : start;
+    toAddress = deps.spendingAddressAt(index) || "";
+    checkFreshPreview(key);
   } catch { toAddress = ""; }
+}
+function checkFreshPreview(key) {
+  if (!deps.checkedFreshSpendingIndex || freshPreview?.key === key) return;
+  const mine = { key, index: null };
+  freshPreview = mine;
+  Promise.resolve().then(() => deps.checkedFreshSpendingIndex()).then((index) => {
+    if (freshPreview !== mine) return;
+    // none could be checked: asked again next time (the payout itself refuses meanwhile)
+    if (index == null) { freshPreview = null; return; }
+    mine.index = index;
+    refreshToAddress();
+    if (currentStep().kind === "destination" && !destinationChoosing) render();
+  }).catch(() => { if (freshPreview === mine) freshPreview = null; });
 }
 
 /** The kUSDT swap's address: the Chatting Address unless another was picked. */
@@ -621,12 +649,15 @@ function sellFromRows(anyCoin) {
  *  it in kusdtTarget(), but Buy kUSDT then defaults to another address that can pay). */
 function setKusdtFrom(target) {
   kusdtFrom = !target ? null : { label: target.label, address: target.address, spendingIndex: target.spendingIndex ?? null };
+  if (!target) kusdtFromPickedByPerson = false;
   kusdtQuote = null;
 }
 function renderSellFrom(anyCoin) {
   const { st, choices } = sellFromRows(anyCoin);
-  // nothing picked yet, or a pick no longer listed: the first address that can (K pickDefaultIfNeeded)
-  const pick = defaultSellPick({ anyCoin, target: kusdtTarget(), picked: Boolean(kusdtFrom), choices, kept: KUSDT_BUY_KEEP_SOMPI });
+  // nothing picked yet, or a pick no longer listed: the first address that can (K pickDefaultIfNeeded).
+  // `picked` is the person's tap only: a default set earlier (the saved list's, or Sell's) never
+  // holds once the node's list offers an address that can pay (audit 2026-11-29 #1)
+  const pick = defaultSellPick({ anyCoin, target: kusdtTarget(), picked: kusdtFromPickedByPerson, choices, kept: KUSDT_BUY_KEEP_SOMPI });
   if (pick) setKusdtFrom(pick);
   const current = kusdtTarget()?.address;
   const canContinue = hasValidSellPick({ target: kusdtTarget(), choices });
@@ -842,6 +873,15 @@ function renderDeposit(id) {
 /** "Send KAS from K", only while the order waits for its deposit and K hasn't sent it; once sent,
  *  the transaction instead (K d88891ea M1: the deposit could be paid twice before ChangeNOW saw it). */
 function depositSendKasHtml(swap) {
+  // sent, but the network never answered (audit 2026-11-29 #2): its status to check, never the button
+  if (swap.kasSendUnconfirmed) {
+    const id = String(swap.kasSendTxId || "");
+    return `<div class="profile-card swap-deposit-card swap-deposit-pending"><small>${esc(SWAP_TEXT.kasSendPendingTitle)}</small>
+      ${id ? `<code>${esc(id)}</code>
+      <button type="button" class="swap-copy-pill" data-swap-copy-txid="${esc(id)}">${ICONS.copy}<span>Copy</span></button>` : ""}
+      <p class="swap-step-note">${esc(SWAP_TEXT.kasSendPendingNote)}</p>
+      <button type="button" class="secondary-button" data-swap-refresh="${esc(swap.id)}">Check Status</button></div>`;
+  }
   if (swap.kasSendTxId) {
     return `<div class="profile-card swap-deposit-card"><small>Sent from K</small><code>${esc(swap.kasSendTxId)}</code>
       <button type="button" class="swap-copy-pill" data-swap-copy-txid="${esc(swap.kasSendTxId)}">${ICONS.copy}<span>Copy</span></button></div>`;
@@ -1412,7 +1452,9 @@ export function swapRecord(response, from, to, amountStr, payoutAddress, extraId
     id: String(response.id),
     fromTicker: from.ticker, fromNetwork: from.network,
     toTicker: to.ticker, toNetwork: to.network,
-    fromAmount: amountStr,
+    // what ChangeNOW's exchange asks for, not the typed figure (within 1% of it, answerMatches): the
+    // deposit screen shows it and Send KAS from K sends it (audit 2026-11-29 #5)
+    fromAmount: changeNowFromAmountText(response?.fromAmount, amountStr, from.ticker === "kas" ? 8 : 18),
     toAmount: response.toAmount != null ? String(response.toAmount) : "",
     payinAddress: String(response.payinAddress).trim(),
     payoutAddress,
@@ -1627,25 +1669,51 @@ function renderCoinPicker({ keepSearchFocus = false } = {}) {
  *  holding Kaspa is listed, not pickable). A chat's funding card starts on Choose an Address with
  *  the Chatting Address picked. Resolves { kind: "fresh" } | { kind: "chatting", address } |
  *  { kind: "spending", index, address, label }, or null when closed. */
-export function chooseCardBuyAddress({ freshAddress = null, freshTitle = "Fresh Address", toChatting = false, message = "" } = {}) {
+//  `verifyFresh` (audit 2026-11-29 wallet 5): answers the fresh address checked on chain,
+//  { index, address, title }, or { address: null, message } when none could be; until it does the
+//  card says Checking and Continue waits, so the address shown is the one copied. Without one the
+//  Fresh Address goes, with why. The fresh answer carries { address, index }.
+export function chooseCardBuyAddress({ freshAddress = null, freshTitle = "Fresh Address", freshIndex = null, verifyFresh = null, toChatting = false, message = "" } = {}) {
   if (!started) return Promise.resolve(null);
   closeSheet("card-buy");
   return new Promise((resolve) => {
     const chatting = account();
     const useFresh = Boolean(freshAddress) && !toChatting;
-    sheetState["card-buy"] = {
-      resolve, freshAddress, freshTitle, message, useFresh,
+    const st = {
+      resolve, freshAddress, freshTitle, freshIndex, message, useFresh,
+      freshChecking: Boolean(freshAddress) && typeof verifyFresh === "function",
       picked: !useFresh && chatting ? { kind: "chatting", address: chatting } : null,
     };
+    sheetState["card-buy"] = st;
     renderCardBuyAddress();
+    if (!st.freshChecking) return;
+    Promise.resolve().then(verifyFresh).catch(() => null).then((verified) => {
+      if (sheetState["card-buy"] !== st) return;
+      st.freshChecking = false;
+      if (verified?.address) {
+        st.freshAddress = verified.address;
+        st.freshIndex = verified.index ?? st.freshIndex;
+        if (verified.title) st.freshTitle = verified.title;
+        if (st.useFresh) renderCardBuyAddress();
+        return;
+      }
+      // none could be checked: no unchecked address is offered (audit 2026-11-29 #4)
+      st.freshAddress = null;
+      st.freshNote = String(verified?.message || "K couldn't check a fresh address. Choose an Address instead.");
+      if (st.useFresh) {
+        st.useFresh = false;
+        if (!st.picked && chatting) st.picked = { kind: "chatting", address: chatting };
+      }
+      renderCardBuyAddress();
+    });
   });
 }
 function renderCardBuyAddress() {
   const st = sheetState["card-buy"];
   if (!st) return;
-  const canContinue = st.useFresh ? Boolean(st.freshAddress) : Boolean(st.picked);
+  const canContinue = st.useFresh ? Boolean(st.freshAddress) && !st.freshChecking : Boolean(st.picked);
   const fresh = st.freshAddress
-    ? `<div class="profile-card swap-dest-fresh"><strong>${esc(st.freshTitle)}</strong><code>${esc(shortMiddle(st.freshAddress))}</code>
+    ? `<div class="profile-card swap-dest-fresh"><strong>${esc(st.freshChecking ? "Fresh Address" : st.freshTitle)}</strong>${st.freshChecking ? `<code class="swap-dest-checking"><span class="kaposts-spinner small" aria-hidden="true"></span> Checking</code>` : `<code>${esc(shortMiddle(st.freshAddress))}</code>`}
         <p>A new address that has never been used, so this purchase stays apart from your username and chats.</p></div>`
     : "";
   const el = openSheet("card-buy", `${sheetHeader("Buy Kaspa")}
@@ -1656,6 +1724,7 @@ function renderCardBuyAddress() {
         <button type="button" class="swap-pill${st.useFresh ? "" : " selected"}" data-swap-card-choose>Choose an Address</button>
       </div>
       ${st.useFresh ? fresh : `<div class="sk-source-list ss-address-list swap-dest-list" data-swap-card-list role="listbox" aria-label="Your addresses"></div>`}
+      ${st.freshNote ? `<p class="swap-step-note">${esc(st.freshNote)}</p>` : ""}
       ${st.message ? `<p class="swap-step-note">${esc(st.message)}</p>` : ""}
       <button type="button" class="primary-button swap-continue" data-swap-card-continue ${canContinue ? "" : "disabled"}>Continue</button>
     </div>`, "swap-sheet-tall");
@@ -1864,6 +1933,23 @@ function putOffAgreement() {
   deps.leaveSwap?.();
   render();
 }
+/** "Swap kUSDT instead" (ChangeNOW's agreement, or ChangeNOW out of reach): kUSDT's own address
+ *  step, never the order switched to kUSDT in place past it (audit 2026-11-29 #3). Selling Kaspa is
+ *  Buy kUSDT ("Which address pays?" first); buying Kaspa goes to kUSDT's "where from" step. */
+function swapKusdtInstead() {
+  agreementChecked = false;
+  if (kasIsSendSide) {
+    // the address the person tapped on Sell stays picked there when kUSDT can use it
+    const keep = kusdtFromPickedByPerson && kusdtFrom && sellOffersKusdt(kusdtFrom) ? kusdtFrom : null;
+    openSwapFlow("buyKusdt");
+    if (keep) { setKusdtFrom(keep); kusdtFromPickedByPerson = true; render(); }
+    return;
+  }
+  flowStart = "buy";
+  flowPath = [];
+  setKusdtFrom(null);
+  choosePair(KUSDT_COIN, false);
+}
 
 // ---------------------------------------------------------------------------
 // Public API (ui/app.js)
@@ -1909,6 +1995,7 @@ export function resetSwapsForAccount() {
   estimateToken += 1;
   if (estimateTimer) window.clearTimeout(estimateTimer);
   kusdtFrom = null;
+  kusdtFromPickedByPerson = false;
   kusdtQuote = null;
   // a sale's address belongs to the account it was picked on (audit 2026-11-28 L7)
   sellSourceBySwapId.clear();
@@ -1931,6 +2018,11 @@ export function openSwapFlow(start = "home", { toChatting = false } = {}) {
   toChattingStart = Boolean(toChatting);
   coinListState = { query: "", expanded: new Set() };
   clearCreatedSwap();
+  // each flow picks its own address: Sell's (or a default) never carries into Buy kUSDT (audit
+  // 2026-11-29 #1, K pickedByPerson reset on appear)
+  kusdtFrom = null;
+  kusdtFromPickedByPerson = false;
+  kusdtQuote = null;
   // Buy kUSDT: the pair set up on its address step (K: preparePair onAppear)
   if (flowStart === "buyKusdt" && (!kasIsSendSide || !isKusdt())) preparePair(KUSDT_COIN, true);
   render();
@@ -2010,7 +2102,14 @@ export function initSwaps(dependencies) {
       return;
     }
     if (event.target.closest("[data-swap-back]")) {
-      if (flowPath.length) flowPath.pop(); else flowStart = "home";
+      if (flowPath.length) flowPath.pop();
+      else {
+        flowStart = "home";
+        // Buy/Sell switched off in Settings > Customization > Kaspa Hub: the flow came from Wallet (or
+        // the fund button, a chat's funding card), and Back from its first step goes back there, not
+        // to Buy/Sell's own home (audit 2026-11-29, K sectionWithoutHub)
+        if (deps.sectionSwitchedOff?.()) deps.leaveSwap?.();
+      }
       render();
       return;
     }
@@ -2044,6 +2143,7 @@ export function initSwaps(dependencies) {
       const c = sellFromChoiceAt(Number(sellFrom.dataset.swapSellFrom));
       if (!c || c.blocked) return;
       setKusdtFrom(c.target);
+      kusdtFromPickedByPerson = true; // the only place a pick is the person's (audit 2026-11-29 #1)
       render();
       return;
     }
@@ -2120,20 +2220,24 @@ export function initSwaps(dependencies) {
     const sendKas = event.target.closest("[data-swap-send-kas]");
     if (sendKas) {
       const swap = history.find((x) => x.id === sendKas.dataset.swapSendKas);
-      if (swap) {
+      // one already sent from K (or maybe sent) is never sent again from here (audit 2026-11-29 #2)
+      if (swap && !swap.kasSendTxId && !swap.kasSendUnconfirmed) {
+        const note = (what) => {
+          const now = history.find((x) => x.id === swap.id);
+          if (!recordDepositSend(now, what)) return;
+          saveHistory();
+          render();
+        };
         deps.sendKasTo?.({
           address: swap.payinAddress, amountText: swap.fromAmount,
           // from the address the sale was picked on, locked (K 09c9e601 sellSourceBySwapId)
           source: sellSendSource(sellSourceBySwapId.get(swap.id)),
-          // the send is recorded on the swap: the button gives way to it (K d88891ea M1)
-          onClosed: ({ sent, txid } = {}) => {
-            if (!sent) return;
-            const now = history.find((x) => x.id === swap.id);
-            if (!now) return;
-            now.kasSendTxId = txid || "sent";
-            saveHistory();
-            render();
-          },
+          // the send is recorded on the swap the moment the node takes it: the button gives way to
+          // it (K d88891ea M1), even before the sheet closes (audit 2026-11-29 #2)
+          onSubmitted: (txid) => note({ txid }),
+          // the network never answered: kept as pending, its status to check, not sent again
+          onOutcomeUnknown: (txid) => note({ txid, unconfirmed: true }),
+          onClosed: ({ sent, txid } = {}) => { if (sent) note({ txid }); },
         });
       }
       return;
@@ -2153,7 +2257,7 @@ export function initSwaps(dependencies) {
       return;
     }
     if (event.target.closest("[data-swap-not-now]")) { putOffAgreement(); return; }
-    if (event.target.closest("[data-swap-pick-kusdt]")) { setOtherCoin(KUSDT_COIN); render(); return; }
+    if (event.target.closest("[data-swap-pick-kusdt]")) { swapKusdtInstead(); return; }
     if (event.target.closest("[data-swap-flip]")) { flipDirection(); return; }
     if (event.target.closest("[data-swap-create]")) { executeSwap(); return; }
     if (event.target.closest("[data-swap-pick-coin]")) {
@@ -2230,7 +2334,8 @@ export function initSwaps(dependencies) {
       if (event.target.closest("[data-swap-card-fresh]")) { st.useFresh = true; renderCardBuyAddress(); return; }
       if (event.target.closest("[data-swap-card-choose]")) { st.useFresh = false; renderCardBuyAddress(); return; }
       if (event.target.closest("[data-swap-card-continue]")) {
-        const answer = st.useFresh ? (st.freshAddress ? { kind: "fresh" } : null) : st.picked;
+        if (st.useFresh && st.freshChecking) return;
+        const answer = st.useFresh ? (st.freshAddress ? { kind: "fresh", address: st.freshAddress, index: st.freshIndex } : null) : st.picked;
         if (!answer) return;
         const done = st.resolve;
         st.resolve = null;

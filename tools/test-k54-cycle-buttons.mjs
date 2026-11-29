@@ -258,7 +258,7 @@ await test("Edit Profile: the Username section first, Get a username opens the U
   assert.match(form, /Get a username/);
   assert.doesNotMatch(form, /Get a \.kachat name|header: "\.kachat Name"/);
   assert.match(live, /if \(event\.target\.closest\("\[data-kl-get-kachat-name\]"\)\) \{\n\s*kit\.closeLayer\(layer\);\n\s*deps\(\)\.openKachatNames\?\.\(\);/);
-  assert.match(app, /openKachatNames: \(\) => setActiveAppTab\("kachat-names"\),/);
+  assert.match(app, /openKachatNames: \(\) => setActiveAppTab\("kachat-names", \{ fromEntryPoint: true \}\),/);
 });
 
 // --- Audit #26 and #27 ----------------------------------------------------------------------------

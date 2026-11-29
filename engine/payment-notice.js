@@ -17,6 +17,7 @@
 
 import { parseTokenPaymentNoticeText, TOKEN_PAYMENT_NOTICE_TYPE } from "./token-payment-notice.js";
 import { checkedSompiSum } from "./amounts.js";
+import { parseExactJson, jsonU64 } from "./kusdt.js";
 
 /** The longest note a notice carries or shows (iOS PaymentNoticeContent.maxMemoLength). */
 export const PAYMENT_NOTICE_MAX_MEMO_LENGTH = 500;
@@ -54,7 +55,8 @@ export function parsePaymentPoolEnvelope(text) {
   const trimmed = String(text || "").trim();
   if (!trimmed.startsWith("{") || trimmed.length > 100_000) return null;
   let parsed;
-  try { parsed = JSON.parse(trimmed); } catch { return null; }
+  // every integer of 16+ digits kept exact (audit 2026-11-29 #7): a big amountSompi never rounds
+  try { parsed = parseExactJson(trimmed); } catch { return null; }
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
   if (parsed.type === "addr_pool") return Array.isArray(parsed.addresses) ? { kind: "pool" } : null;
   if (parsed.type === "addr_pool_request") return { kind: "request" };
@@ -63,16 +65,19 @@ export function parsePaymentPoolEnvelope(text) {
     return notice ? { kind: "tokenNotice", notice } : null;
   }
   if (parsed.type === "payment_notice") {
-    // Codable's shape: strings, a non-negative integer amount, an optional string memo.
+    // Codable's shape: strings, a non-negative integer amount (a UInt64, read exactly: a JSON
+    // number, or the digit string parseExactJson made of a 16+ digit one), an optional string memo.
     const amount = parsed.amountSompi;
     if (typeof parsed.txId !== "string" || typeof parsed.address !== "string") return null;
-    if (typeof amount !== "number" || !Number.isInteger(amount) || amount < 0) return null;
+    if (typeof amount !== "number" && !(typeof amount === "string" && /^[0-9]{16,}$/.test(amount))) return null;
+    const amountSompi = jsonU64(amount);
+    if (amountSompi == null) return null;
     if (parsed.memo != null && typeof parsed.memo !== "string") return null;
     return {
       kind: "notice",
       notice: {
         txId: parsed.txId,
-        amountSompi: BigInt(amount),
+        amountSompi,
         address: parsed.address,
         memo: typeof parsed.memo === "string" ? parsed.memo : "",
       },

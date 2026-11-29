@@ -11,14 +11,19 @@
 //     a group is open, or when any group or member isn't pushed (muted, hidden, past the cap).
 //   - inbox: every second beat instead of every 5 s sweep.
 // A push opens a 20 s window in which its kind is read on every sweep (the indexer may push a
-// moment before it serves the row), and coming back to the page reads everything again.
+// moment before it serves the row) - a room push its own room (audit 2026-11-29 #3) - and coming
+// back to the page reads everything again. A turn whose read failed is due again at once (#5).
 // Anything else, and everything while push isn't registered or not yet proven, is unchanged.
 //
-// "Reliable" is K's PushReliabilityState, kept in memory per account: an incoming 1:1 message from
-// a chat the push watches is looked for in public/sw.js's arrivals ledger a minute later
-// (pushArrivedRecently). Found: reliable. Three misses in a row: unreliable. A browser that
-// subscribes but never delivers (Brave without push messaging, a blocked push service) is never
-// trusted, and a page load starts over as unknown.
+// "Reliable" is K's PushReliabilityState, kept in memory per account and per kind (audit
+// 2026-11-29 #2): an incoming 1:1 message from a chat the push watches, a room message in a room it
+// covers, a group message from a stream it watches, is looked for in public/sw.js's arrivals ledger
+// a minute later (pushArrivedRecently), or among the pushes the open page heard (a group push in
+// front skips the ledger). Found: that kind is reliable. Three misses in a row:
+// unreliable. The inbox goes by the 1:1 kind, the group pass by the group kind, the rooms by the
+// room kind, so a server that sends chat pushes but no room pushes never slows the rooms. A
+// browser that subscribes but never delivers (Brave without push messaging, a blocked push
+// service) is never trusted, and a page load starts over as unknown.
 //
 // No DOM at import beyond an optional visibilitychange listener: tools/test-ios-01f71184-chats.mjs
 // runs it in node.
@@ -32,12 +37,22 @@ export const PUSH_SAFETY_NET_MS = 5 * 60_000;
 export const GROUP_PASS_PUSH_MS = 3 * 60_000;
 /** After a push, its kind is read on every sweep for this long. */
 export const PUSH_FORCE_WINDOW_MS = 20_000;
+/** A message older than this when it's found isn't checked: its push may be off the arrivals
+ *  ledger (30 min) by the time the grace is over. Wider than the 3-minute banner rule, so a room or
+ *  group found by the slowed safety net still counts as a miss. */
+export const PUSH_OBSERVE_MAX_AGE_MS = 20 * 60_000;
+/** How long the open page remembers a push it heard (the ledger's half hour). */
+const HEARD_MS = 30 * 60_000;
 /** Slack: a beat-aligned timer lands a moment either side of an interval. */
 const SLACK_MS = 5_000;
 
 const GROUP_PUSH_TYPES = new Set(["group_message", "group_control"]);
 /** Push kinds that aren't 1:1 or inbox traffic. */
 const OTHER_PUSH_TYPES = new Set(["broadcast", "kaposts", "name_event", "address_activity"]);
+/** The kinds whose pushes are proven apart: 1:1 (and the inbox), group, room. */
+export const PUSH_RELIABILITY_KINDS = Object.freeze(["chat", "group", "room"]);
+const reliabilityKind = (kind) => (PUSH_RELIABILITY_KINDS.includes(kind) ? kind : "chat");
+const roomKey = (name) => String(name || "").trim().replace(/^#/, "").toLowerCase();
 
 /** K's PushReliabilityState for one account: "unknown" | "reliable" | "unreliable". */
 export function createPushReliability({
@@ -107,22 +122,37 @@ export function createPushPollGate({
   listen = true,
 } = {}) {
   let deps = { operational: () => false, account: () => "", arrived: null, pushCoversGroups: () => false };
-  const reliability = createPushReliability({ arrived: (key) => deps.arrived?.(key), setTimer });
+  // Pushes the open page heard (public/sw.js "kachat:push"), by txid: a group push while the app
+  // is in front is held back from the worker's arrivals ledger (the app banners it), so the ledger
+  // alone would count it as a miss.
+  const heard = new Map();
+  const heardRecently = (key) => { const at = heard.get(key); return Boolean(at) && now() - at < HEARD_MS; };
+  const arrived = async (key) => heardRecently(key) || Boolean(await deps.arrived?.(key));
+  const reliabilities = Object.fromEntries(PUSH_RELIABILITY_KINDS.map((kind) => [kind, createPushReliability({ arrived, setTimer })]));
   let inboxAt = 0;
   let groupsAt = 0;
   let roomsAt = 0;
   let inboxForcedUntil = 0;
   let groupsForcedUntil = 0;
+  /** room -> until when a push for it has it read on every sweep */
+  const roomsForcedUntil = new Map();
   const safe = (fn, fallback) => { try { return fn(); } catch { return fallback; } };
 
-  function pushIsReliable() {
+  /** The account push is working for, or "" (each kind's proof then starts over). */
+  function pushAccount() {
     const account = String(safe(() => deps.account(), "") || "").toLowerCase();
+    const all = Object.values(reliabilities);
     if (!account || !safe(() => deps.operational(), false)) {
-      if (reliability.account() || reliability.state() !== "unknown") reliability.reset("");
-      return false;
+      for (const r of all) if (r.account() || r.state() !== "unknown") r.reset("");
+      return "";
     }
-    if (reliability.account() !== account) reliability.reset(account);
-    return reliability.state() === "reliable";
+    for (const r of all) if (r.account() !== account) r.reset(account);
+    return account;
+  }
+  /** Web Push is on, registered and proven for this kind ("chat" | "group" | "room"). */
+  function pushIsReliable(kind = "chat") {
+    if (!pushAccount()) return false;
+    return reliabilities[reliabilityKind(kind)].state() === "reliable";
   }
 
   /** The page is back in front: the next turn of each kind reads everything (K resets its sweeps
@@ -132,46 +162,77 @@ export function createPushPollGate({
   const gate = {
     configure(next = {}) { deps = { ...deps, ...next }; },
     pushIsReliable,
-    reliabilityState: () => { pushIsReliable(); return reliability.state(); },
+    reliabilityState: (kind = "chat") => { pushIsReliable(kind); return reliabilities[reliabilityKind(kind)].state(); },
     backInFront,
-    /** A live incoming 1:1 message from a chat the push watches (its txid). */
-    observeIncoming(txId) {
-      if (!pushIsReliable() && reliability.account() === "") return false;
-      return reliability.observe(txId);
+    /** A live incoming message the push should have announced (its txid): a 1:1 message from a
+     *  chat the push watches ("chat"), a group message from a watched stream ("group"), a room
+     *  message in a room the push covers ("room"). */
+    observeIncoming(txId, kind = "chat", at = 0) {
+      if (!pushAccount()) return false;
+      // found too late for its push to be on record (`at`: its block time)
+      if (Number(at) > 0 && now() - Number(at) > PUSH_OBSERVE_MAX_AGE_MS) return false;
+      return reliabilities[reliabilityKind(kind)].observe(txId);
     },
-    /** A push reached the open page (public/sw.js "kachat:push"): its kind is read at once. */
-    pushed(type) {
+    /** The open page heard a push (any kind) for this txid. */
+    heard(txId) {
+      const key = String(txId || "").trim().toLowerCase();
+      if (!key) return;
+      const t = now();
+      heard.set(key, t);
+      if (heard.size > 500) for (const [k, at] of heard) if (t - at >= HEARD_MS || heard.size > 500) heard.delete(k);
+    },
+    /** A push reached the open page (public/sw.js "kachat:push"): its kind is read at once - a
+     *  room push its room (`channel`). */
+    pushed(type, channel = "") {
       const kind = String(type || "");
       const until = now() + PUSH_FORCE_WINDOW_MS;
       if (GROUP_PUSH_TYPES.has(kind)) groupsForcedUntil = until;
+      else if (kind === "broadcast") { const name = roomKey(channel); if (name) roomsForcedUntil.set(name, until); }
       else if (!OTHER_PUSH_TYPES.has(kind)) inboxForcedUntil = until;
+    },
+    /** A push for this room came in the last 20 s: the sweep reads it, whatever its pace. */
+    roomForced(name) {
+      const key = roomKey(name);
+      const until = roomsForcedUntil.get(key) || 0;
+      if (!until) return false;
+      if (now() < until) return true;
+      roomsForcedUntil.delete(key);
+      return false;
     },
     /** The sweep's inbox read: every sweep, or every second beat while push is reliable. */
     takeInboxTurn({ catchUp = false } = {}) {
       const t = now();
-      const due = catchUp || !pushIsReliable() || t < inboxForcedUntil || intervalDue(inboxAt, 2 * beatMs(), t);
+      const due = catchUp || !pushIsReliable("chat") || t < inboxForcedUntil || intervalDue(inboxAt, 2 * beatMs(), t);
       if (due) inboxAt = t;
       return due;
     },
-    /** The sweep's group pass: every sweep, or at least every GROUP_PASS_PUSH_MS while push is
-     *  reliable, covers every group and none is open. */
+    /** The sweep's group pass: every sweep, or at least every GROUP_PASS_PUSH_MS while group
+     *  pushes are reliable, push covers every group and none is open. */
     takeGroupTurn({ catchUp = false, groupOpen = false } = {}) {
       const t = now();
-      const due = catchUp || groupOpen || t < groupsForcedUntil || !pushIsReliable()
+      const due = catchUp || groupOpen || t < groupsForcedUntil || !pushIsReliable("group")
         || !safe(() => deps.pushCoversGroups(), false) || intervalDue(groupsAt, GROUP_PASS_PUSH_MS, t);
       if (due) groupsAt = t;
       return due;
     },
-    /** The closed-room sweep: true when the push-covered rooms are due too (always, unless push is
-     *  reliable and a covered sweep ran in the last 5 minutes). */
+    /** The read a turn was taken for failed ("inbox" | "groups" | "rooms"): the next sweep reads
+     *  it again instead of waiting out the slot. */
+    turnFailed(kind) {
+      if (kind === "inbox") inboxAt = 0;
+      else if (kind === "groups") groupsAt = 0;
+      else if (kind === "rooms") roomsAt = 0;
+    },
+    /** The closed-room sweep: true when the push-covered rooms are due too (always, unless room
+     *  pushes are reliable and a covered sweep ran in the last 5 minutes). */
     takeCoveredRoomsTurn() {
       const t = now();
-      const due = !pushIsReliable() || intervalDue(roomsAt, PUSH_SAFETY_NET_MS, t);
+      const due = !pushIsReliable("room") || intervalDue(roomsAt, PUSH_SAFETY_NET_MS, t);
       if (due) roomsAt = t;
       return due;
     },
     // for tests
-    _reliability: reliability,
+    _reliability: reliabilities.chat,
+    _reliabilities: reliabilities,
   };
   if (listen && typeof document !== "undefined" && document?.addEventListener) {
     document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") backInFront(); });

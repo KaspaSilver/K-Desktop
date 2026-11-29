@@ -114,7 +114,8 @@ await test("R1: a quiet address's receive is filed in the bell with no notificat
   assert.equal(quiet.some((w) => w[0] === "notify"), false, "no ping for a quiet address");
   assert.deepEqual(quiet.find((w) => w[0] === "fetch"), ["fetch", 3]);
   const loud = await activityRun({ rings: true, txs });
-  assert.deepEqual(loud.filter((w) => w[0] !== "fetch").map((w) => w[0]), ["floor", "notify", "bell", "handled"]);
+  // the floor moves once the receives were handled, not before (audit 2026-11-29)
+  assert.deepEqual(loud.filter((w) => w[0] !== "fetch").map((w) => w[0]), ["notify", "bell", "floor", "handled"]);
 });
 
 await test("R2: a quiet address seen for the first time files nothing, not even Balance increased", async () => {

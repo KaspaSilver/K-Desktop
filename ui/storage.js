@@ -39,6 +39,23 @@ const cache = new Map(); // key -> stored value (mirror of the kv store)
 const pendingWrites = new Map(); // key -> value | DELETE_SENTINEL
 let flushTimer = null;
 let flushErrorHandler = null;
+// Overlapping flushes (audit 2026-11-29): a write's sequence number per key, so a failed batch
+// re-queues a value only if nothing newer was written for that key since (whether still queued or
+// already taken by a later flush). IndexedDB itself runs readwrite transactions on the store in the
+// order they were created, so a later batch always lands after an earlier one; each flush still
+// opens its transaction synchronously, which is what lets a pagehide flush finish.
+const writeSeq = new Map(); // key -> sequence number of its latest set/remove
+let nextWriteSeq = 0;
+let flushCount = 0;
+// The id of the last flush issued when a failed batch re-queued values: a flush that lands is only
+// "everything is safe" (the success handler, which drops the emergency localStorage copies) when it
+// was started after that, and so carried what was re-queued.
+let lastRequeueFlushId = 0;
+const RETRY_FIRST_MS = 1000;
+const RETRY_MAX_MS = 30_000;
+let retryDelayMs = 0;
+// Another tab took this account (ui/app.js pauseForOtherTab): nothing more is written from here.
+let writesPaused = false;
 
 function openDatabase() {
   return new Promise((resolve, reject) => {
@@ -198,31 +215,61 @@ export function chatStorageGetSync(key) {
  * (persistState) keep their legacy quota handling for exactly that case.
  */
 export function chatStorageSetSync(key, value) {
+  if (writesPaused) return;
   if (!durable) {
     localStorage.setItem(key, value);
     return;
   }
   cache.set(key, value);
-  pendingWrites.set(key, value);
-  scheduleFlush();
+  queueWrite(key, value);
 }
 
 export function chatStorageRemoveSync(key) {
+  if (writesPaused) return;
   if (!durable) {
     try { localStorage.removeItem(key); } catch { /* ignore */ }
     return;
   }
   cache.delete(key);
-  pendingWrites.set(key, DELETE_SENTINEL);
+  queueWrite(key, DELETE_SENTINEL);
+}
+
+/** Every key the chat storage holds (the warmed cache, or localStorage in fallback mode). */
+export function chatStorageKeysSync() {
+  if (durable) return [...cache.keys()];
+  const keys = [];
+  try {
+    for (let i = 0; i < localStorage.length; i += 1) {
+      const key = localStorage.key(i);
+      if (key) keys.push(key);
+    }
+  } catch { /* localStorage itself unavailable */ }
+  return keys;
+}
+
+/** Another tab has this account now (audit 2026-11-29): every later set and remove from this page
+ *  is dropped. Whatever was queued before is written first. */
+export function pauseChatStorageWrites() {
+  if (writesPaused) return Promise.resolve();
+  const flushed = flushChatStorage();
+  writesPaused = true;
+  return flushed;
+}
+export function chatStorageWritesPaused() { return writesPaused; }
+
+function queueWrite(key, value) {
+  nextWriteSeq += 1;
+  writeSeq.set(key, nextWriteSeq);
+  pendingWrites.set(key, value);
   scheduleFlush();
 }
 
-function scheduleFlush() {
+function scheduleFlush(delayMs = FLUSH_DEBOUNCE_MS) {
   if (flushTimer !== null) return;
   flushTimer = setTimeout(() => {
     flushTimer = null;
     flushPendingWrites();
-  }, FLUSH_DEBOUNCE_MS);
+  }, delayMs);
 }
 
 /**
@@ -241,16 +288,33 @@ export function flushChatStorage() {
 function flushPendingWrites() {
   if (!durable || pendingWrites.size === 0) return Promise.resolve();
   const batch = new Map(pendingWrites);
+  const seqs = new Map([...batch.keys()].map((key) => [key, writeSeq.get(key)]));
   pendingWrites.clear();
+  flushCount += 1;
+  const flushId = flushCount;
   return writeEntries(db, batch).then(() => {
+    retryDelayMs = 0;
+    // Started before an earlier batch failed and re-queued its values: those are not written yet,
+    // so the emergency copies covering them stay.
+    if (flushId <= lastRequeueFlushId) return;
     try { flushSuccessHandler?.(); } catch { /* the handler's own problem */ }
   }, (error) => {
-    // Re-queue what failed so the next flush retries it — unless a newer write
-    // for the same key superseded it in the meantime.
+    // Re-queue what failed so a later flush retries it — unless a newer write for the same key
+    // came after it (still queued, or already taken by a flush started meanwhile): written back,
+    // this older value would land over it.
+    let requeued = false;
     for (const [key, value] of batch) {
-      if (!pendingWrites.has(key)) pendingWrites.set(key, value);
+      if (writeSeq.get(key) !== seqs.get(key) || pendingWrites.has(key)) continue;
+      pendingWrites.set(key, value);
+      requeued = true;
     }
+    if (requeued) lastRequeueFlushId = flushCount;
     try { flushErrorHandler?.(error); } catch { /* handler must not break flushing */ }
+    // Nothing else may write for a while: the retry is scheduled here, backing off to 30 s.
+    if (pendingWrites.size > 0) {
+      retryDelayMs = retryDelayMs ? Math.min(retryDelayMs * 2, RETRY_MAX_MS) : RETRY_FIRST_MS;
+      scheduleFlush(retryDelayMs);
+    }
   });
 }
 

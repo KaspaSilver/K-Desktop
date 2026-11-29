@@ -13,6 +13,7 @@ import { allowsPreview } from "../engine/link-preview-policy.js";
 import { stripBidiControls } from "./kaposts-markdown.js";
 import { onForegroundBeat, BEAT_MS } from "./foreground-beat.js";
 import { pushPollGate } from "./push-poll-gate.js";
+import { registeredPushRooms } from "./web-push-core.js";
 import { jumpToLatest } from "./jump-to-latest.js";
 import { sompiFromUserText, kasTextFromSompi } from "../engine/amounts.js";
 import {
@@ -160,12 +161,39 @@ let voiceRecordingChannel = null;
 const READ_KEY = "kachat-broadcast-read-v1";
 let readMarkerByChannel = {};   // { [channel]: ms }
 let markedUnread = {};          // { [channel]: true } - "Mark as Unread" with nothing new
+// Rows that arrived after the room was read with a block time at or before its marker - indexed
+// late, or brought by a block scan that missed them (audit 2026-11-29 #7): the marker alone left
+// them read without ever being shown. Counted by txid until the room is read again.
+let lateUnread = {};            // { [channel]: [txId] }
+const LATE_UNREAD_LIMIT = 200;
+/** Only a row this close behind the marker is "late"; anything older is history paged in (10
+ *  minutes and at most 200 a room, as K's late-unread rule). */
+const LATE_ROW_WINDOW_MS = 10 * 60_000;
 function saveRead() {
-  try { localStorage.setItem(deps.accountScopedKey(READ_KEY), JSON.stringify({ markers: readMarkerByChannel, unread: markedUnread })); } catch { /* fine */ }
+  try { localStorage.setItem(deps.accountScopedKey(READ_KEY), JSON.stringify({ markers: readMarkerByChannel, unread: markedUnread, late: lateUnread })); } catch { /* fine */ }
+}
+/** The txids in `rows` (being merged into a room that holds `existing`) that arrive late: from
+ *  someone else, at or before the read marker, inside the span the room already holds (not older
+ *  history) and at most LATE_ROW_WINDOW_MS behind the marker. Pure, for the test. */
+export function lateArrivals({ existing = [], rows = [], marker = null, me = "" } = {}) {
+  if (marker == null || !Array.isArray(existing) || !existing.length || !Array.isArray(rows)) return [];
+  const mark = Number(marker) || 0;
+  let oldest = Infinity;
+  for (const m of existing) { const t = Number(m?.blockTime) || 0; if (t && t < oldest) oldest = t; }
+  if (!Number.isFinite(oldest)) return [];
+  const known = new Set(existing.map((m) => m?.txId));
+  const out = [];
+  for (const row of rows) {
+    if (!row?.txId || known.has(row.txId) || String(row.senderAddress || "") === me) continue;
+    const t = Number(row.blockTime) || 0;
+    if (t && t <= mark && t >= oldest && mark - t <= LATE_ROW_WINDOW_MS) out.push(row.txId);
+  }
+  return out;
 }
 function unreadFor(channel) {
   if (readMarkerByChannel[channel] == null) { readMarkerByChannel[channel] = Date.now(); saveRead(); }
   const marker = Number(readMarkerByChannel[channel]) || 0;
+  const late = new Set(lateUnread[channel] || []);
   const me = deps.engine.address || "";
   const hidden = hiddenIn(channel);
   let count = 0;
@@ -174,7 +202,7 @@ function unreadFor(channel) {
     if (m.senderAddress === me || m.status) continue;
     if (hidden.has(m.senderAddress)) continue;
     if (deps.parseReactionEnvelope?.(m.content)) continue;
-    if (Number(m.blockTime || 0) <= marker) continue;
+    if (Number(m.blockTime || 0) <= marker && !late.has(m.txId)) continue;
     const before = seenNotes.size;
     const note = roomNoteKey(m);
     if (note) { seenNotes.add(note); if (seenNotes.size === before) continue; }
@@ -197,6 +225,7 @@ function markChannelRead(channel) {
   for (const m of messageCache[channel] || []) if (!m.status && Number(m.blockTime) > newest) newest = Number(m.blockTime);
   readMarkerByChannel[channel] = newest ? Math.max(newest, Number(readMarkerByChannel[channel]) || 0) : Math.max(Date.now(), Number(readMarkerByChannel[channel]) || 0);
   delete markedUnread[channel];
+  delete lateUnread[channel];
   saveRead();
   if (before > 0) deps.onUnreadChanged?.();
 }
@@ -376,7 +405,8 @@ function loadState({ caches = true } = {}) {
     const read = JSON.parse(localStorage.getItem(deps.accountScopedKey(READ_KEY)) || "{}") || {};
     readMarkerByChannel = read.markers && typeof read.markers === "object" ? read.markers : {};
     markedUnread = read.unread && typeof read.unread === "object" ? read.unread : {};
-  } catch { readMarkerByChannel = {}; markedUnread = {}; }
+    lateUnread = read.late && typeof read.late === "object" ? read.late : {};
+  } catch { readMarkerByChannel = {}; markedUnread = {}; lateUnread = {}; }
   try {
     hiddenByRoom = JSON.parse(localStorage.getItem(deps.accountScopedKey(HIDDEN_KEY)) || "{}") || {};
   } catch { hiddenByRoom = {}; }
@@ -604,9 +634,10 @@ function forgetRoom(name) {
   }
   appliedRowsByChannel.delete(name); // rejoining must apply its reactions and edits again
   // rejoining counts from then, not every message since this account last read it (audit 2026-11-27)
-  if (readMarkerByChannel[name] != null || markedUnread[name]) {
+  if (readMarkerByChannel[name] != null || markedUnread[name] || lateUnread[name]) {
     delete readMarkerByChannel[name];
     delete markedUnread[name];
+    delete lateUnread[name];
     saveRead();
   }
   delete listenByChannel[name];
@@ -731,7 +762,7 @@ function moveRetiredChannels() {
         localStorage.setItem(pinsKey, JSON.stringify(pins));
       }
     } catch { /* pins are best-effort */ }
-    if (readMarkerByChannel[old] != null || markedUnread[old]) { delete readMarkerByChannel[old]; delete markedUnread[old]; saveRead(); }
+    if (readMarkerByChannel[old] != null || markedUnread[old] || lateUnread[old]) { delete readMarkerByChannel[old]; delete markedUnread[old]; delete lateUnread[old]; saveRead(); }
     dropRoom(old);
   }
   if (changed) { try { localStorage.setItem(key, JSON.stringify(moved)); } catch { /* moved again next load: nothing left to move */ } }
@@ -1260,6 +1291,7 @@ function mergeMessages(channel, rows, { live = false } = {}) {
   const unprovenDeletes = [];
   // the room's own array, so a delete in this batch can take a row this batch just added
   const existing = (messageCache[channel] ||= []);
+  const lateCandidates = new Set(lateArrivals({ existing, rows, marker: readMarkerByChannel[channel], me: deps.engine.address || "" }));
   const seen = new Set(existing.map((m) => m.txId));
   const truncatedIds = new Set(existing.filter((m) => m.truncated).map((m) => m.txId));
   const applied = appliedRowsFor(channel);
@@ -1348,6 +1380,12 @@ function mergeMessages(channel, rows, { live = false } = {}) {
   }
   existing.sort((a, b) => a.blockTime - b.blockTime);
   messageCache[channel] = existing;
+  // only the late rows that became messages here (not reactions, edits, deletes)
+  const lateHere = freshIncoming.filter((row) => lateCandidates.has(row.txId)).map((row) => row.txId);
+  if (lateHere.length) {
+    lateUnread[channel] = [...new Set([...(lateUnread[channel] || []), ...lateHere])].slice(-LATE_UNREAD_LIMIT);
+    saveRead();
+  }
   if (added > 0 || removed > 0) saveCache();
   if (added > 0 || removed > 0) {
     if (channel === activeChannel && tabVisible && roomOnScreen && !document.hidden) markChannelRead(channel);
@@ -1385,6 +1423,16 @@ function mergeMessages(channel, rows, { live = false } = {}) {
     && Date.now() - Number(row.blockTime || 0) <= ROOM_BANNER_MAX_AGE_MS
     // A later part of a long voice note isn't news of its own (KaChat's one ring per note).
     && firstOfNote(row));
+  // Its push should have come: proof that room pushes work, or a miss (ui/push-poll-gate.js,
+  // audit 2026-11-29 #2). A live row from someone not hidden, in a room the registration covers -
+  // the open one too (its push still comes) - up to 20 minutes old (the gate drops older), so a
+  // row the slowed sweep finds late still counts; a long voice note by its first part only.
+  const observable = freshIncoming.filter((row) => !hiddenHere.has(row.senderAddress)
+    && Number(row.blockTime || 0) >= broadcastSessionStartMs && (!roomNoteKey(row) || pingable.includes(row)));
+  if (observable.length) {
+    const registered = pushRegisteredRoomSet();
+    for (const row of observable) if (roomPushCovers(row.channel, registered)) pushPollGate.observeIncoming(row.txId, "room", Number(row.blockTime) || 0);
+  }
   // One per message (K 428a797b), no longer the first three of a poll.
   for (const row of pingable) {
     deps.postDesktopNotification?.({
@@ -2682,6 +2730,10 @@ function restoreRoomScrollPlace() {
 }
 function loadEarlierRoomMessages() {
   if (!roomBodyEl) return;
+  // The rows it adds go above the reader: the bottom pin (ui/app.js keepChatPinnedWhileGrowing)
+  // lets this growth be, as it does for a click, whatever pressed the button - Enter or Space
+  // included (audit 2026-11-29 #9).
+  try { roomBodyEl.dispatchEvent(new Event("kachat:pin-hold")); } catch { /* no pin */ }
   keepInPlaceAfterOlderLoad = { height: roomBodyEl.scrollHeight, top: roomBodyEl.scrollTop };
   roomWindow += ROOM_WINDOW;
   renderRoom();
@@ -3689,10 +3741,17 @@ let sweepRunning = false;
 /** Rooms swept at least once this session (for this account). */
 const sweptRooms = new Set();
 let sweptRoomsGeneration = -1;
-/** The push registration watches this room (broadcastPushWatch: bell on, indexer-tracked, shown)
- *  and it's read from the app-wide indexer the push service follows (K pushCoversRoom). */
-function roomPushCovers(name) {
-  return Boolean(notifyByChannel[name]) && isIndexerTrackedBroadcastChannel(name) && curatedShown(name) && !indexerOverrideFor(name);
+/** The rooms the push registration sends: broadcastPushWatch's list within its cap (the first 64,
+ *  ui/web-push-core.js registeredPushRooms), so a room past the cap is never taken as pushed
+ *  (audit 2026-11-29 #1). */
+function pushRegisteredRoomSet() {
+  try { return new Set(registeredPushRooms(broadcastPushWatch().channels)); } catch { return new Set(); }
+}
+/** The push registration watches this room (broadcastPushWatch: bell on, indexer-tracked, shown,
+ *  within the cap) and it's read from the app-wide indexer the push service follows (K pushCoversRoom). */
+function roomPushCovers(name, registered = pushRegisteredRoomSet()) {
+  return Boolean(notifyByChannel[name]) && isIndexerTrackedBroadcastChannel(name) && curatedShown(name) && !indexerOverrideFor(name)
+    && registered.has(String(name || "").toLowerCase());
 }
 function startClosedRoomSweep() {
   if (sweepTimer) return;
@@ -3707,11 +3766,13 @@ async function sweepClosedRooms() {
   // every 5 minutes as a safety net, its push fetching it at once; each still gets one sweep first.
   const coveredDue = pushPollGate.takeCoveredRoomsTurn();
   if (sweptRoomsGeneration !== generation) { sweptRooms.clear(); sweptRoomsGeneration = generation; }
+  const registered = coveredDue ? null : pushRegisteredRoomSet();
   try {
     for (const name of listedChannels()) {
       if (generation !== roomAccountGeneration) return;
       if (name === activeChannel || !notifyByChannel[name] || !isIndexerTrackedBroadcastChannel(name)) continue;
-      if (!coveredDue && roomPushCovers(name) && sweptRooms.has(name)) continue;
+      // a room pushed in the last 20 s is read on every sweep (audit 2026-11-29 #3)
+      if (!coveredDue && roomPushCovers(name, registered) && sweptRooms.has(name) && !pushPollGate.roomForced(name)) continue;
       try {
         const result = await fetchBroadcastHistory({ channel: name, limit: 50, baseUrl: indexerOverrideFor(name) || null });
         if (generation !== roomAccountGeneration) return;
@@ -3719,7 +3780,10 @@ async function sweepClosedRooms() {
         // a message a moderator removed goes from closed rooms too, not only when one opens (K e4062188)
         const changed = mergeMessages(name, result.messages) + dropRowsTheIndexerNoLongerHas(name, result.messages);
         if (changed > 0) renderChannelList();
-      } catch { /* the next sweep tries again */ }
+      } catch {
+        // the next sweep tries again, a covered room too, not after the 5-minute net (audit 2026-11-29 #5)
+        sweptRooms.delete(name);
+      }
     }
   } finally { sweepRunning = false; }
 }
@@ -3766,7 +3830,11 @@ export function checkListedRoomsAgainstIndexer() {
 // time left: one that takes longer keeps running and merges when it answers, but nobody waits for
 // it. An indexer marked down isn't asked. public/sw.js holds the notification for the answer.
 const ROOM_PUSH_WAIT_MS = 4000;
-const roomPushFetches = new Map(); // channel -> the fetch under way, so two asks share one
+// channel -> the fetch under way and the pushes waiting on it, so pushes for one room share one
+// fetch. Each push waits for its own message, at most its own `timeoutMs`: a second push with
+// another txid keeps the fetch asking until that one is here too (audit 2026-11-29 #3), where it
+// used to get the first push's answer.
+const roomPushFetches = new Map();
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, Math.max(0, ms)));
 export function fetchRoomBeforePushBanner(rawChannel, txId = "", { timeoutMs = ROOM_PUSH_WAIT_MS } = {}) {
   if (!deps || !deps.engine?.address) return Promise.resolve(false);
@@ -3776,17 +3844,36 @@ export function fetchRoomBeforePushBanner(rawChannel, txId = "", { timeoutMs = R
   const baseUrl = indexerOverrideFor(name) || null;
   if (!baseUrl && !hasBroadcastIndexer()) return Promise.resolve(false);
   if (isIndexerDown(roomIndexerBase(name))) return Promise.resolve(false);
-  const running = roomPushFetches.get(name);
-  if (running) return running;
   const wanted = /^[0-9a-f]{64}$/i.test(String(txId || "")) ? String(txId).toLowerCase() : "";
-  const generation = roomAccountGeneration;
-  const arrived = () => (messageCache[name] || []).some((m) => String(m.txId || "").toLowerCase() === wanted)
+  const wait = Math.max(0, Number(timeoutMs) || 0);
+  return new Promise((resolve) => {
+    let timer = 0;
+    const waiter = { txId: wanted, deadline: Date.now() + wait, done: false };
+    waiter.finish = (value) => {
+      if (waiter.done) return;
+      waiter.done = true;
+      clearTimeout(timer);
+      resolve(value);
+    };
+    // its own cap, whatever the fetch is doing
+    timer = setTimeout(() => waiter.finish(false), wait);
+    const running = roomPushFetches.get(name);
+    if (running) { running.waiters.push(waiter); return; }
+    const job = { waiters: [waiter] };
+    roomPushFetches.set(name, job);
+    runRoomPushFetch(name, job, baseUrl, roomAccountGeneration);
+  });
+}
+async function runRoomPushFetch(name, job, baseUrl, generation) {
+  const arrived = (wanted) => (messageCache[name] || []).some((m) => String(m.txId || "").toLowerCase() === wanted)
     || (reactionsCache[name]?.txIds || []).some((id) => String(id).toLowerCase() === wanted);
-  const job = (async () => {
-    const deadline = Date.now() + Math.max(0, Number(timeoutMs) || 0);
+  const waiting = () => (job.waiters = job.waiters.filter((w) => !w.done));
+  const lastDeadline = () => Math.max(0, ...job.waiters.map((w) => w.deadline));
+  try {
     for (;;) {
-      const left = deadline - Date.now();
-      if (left <= 0) return false;
+      if (!waiting().length) return;
+      const left = lastDeadline() - Date.now();
+      if (left <= 0) return;
       const fetched = fetchBroadcastHistory({ channel: name, limit: 50, baseUrl })
         .then((result) => {
           if (generation !== roomAccountGeneration) return false;
@@ -3795,14 +3882,17 @@ export function fetchRoomBeforePushBanner(rawChannel, txId = "", { timeoutMs = R
         })
         .catch(() => false);
       const ok = await Promise.race([fetched, pause(left).then(() => false)]);
-      if (!ok || generation !== roomAccountGeneration) return false;
-      if (!wanted || arrived()) return true;
-      if (Date.now() + 800 >= deadline) return false;
+      if (!ok || generation !== roomAccountGeneration) return;
+      for (const w of waiting()) if (!w.txId || arrived(w.txId)) w.finish(true);
+      // another ask only for a push with time left for one
+      for (const w of waiting()) if (Date.now() + 800 >= w.deadline) w.finish(false);
+      if (!waiting().length) return;
       await pause(800);
     }
-  })().finally(() => roomPushFetches.delete(name));
-  roomPushFetches.set(name, job);
-  return job;
+  } finally {
+    for (const w of job.waiters) w.finish(false);
+    if (roomPushFetches.get(name) === job) roomPushFetches.delete(name);
+  }
 }
 
 export function stopBroadcastPolling() {

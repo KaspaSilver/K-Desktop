@@ -273,6 +273,15 @@ function cappedUnique(values, limit, normalize = (v) => String(v || "").trim()) 
   return out;
 }
 
+/** The most rooms a registration watches (K's PushRegistrationRequest cap). */
+export const PUSH_ROOM_LIMIT = 64;
+/** The rooms a registration sends for `channels` (broadcastPushWatch's list): lowercased, the
+ *  first PUSH_ROOM_LIMIT distinct ones, sorted. What the push covers is this list, never a room
+ *  past the cap (audit 2026-11-29 #1). */
+export function registeredPushRooms(channels) {
+  return cappedUnique(channels, PUSH_ROOM_LIMIT, (v) => String(v || "").trim().toLowerCase()).sort();
+}
+
 /** `kaposts` for a registration while Posts is switched off (Settings > Customization > Kaspa Hub,
  *  K 09c9e601 audit M3): no KaPost key AND every kind false, so a service that reads a missing key
  *  as "unchanged" still stops the KaPost pushes. No watched authors or blocked keys either. */
@@ -303,7 +312,7 @@ export function buildRegistrationFields(input) {
     app: "k",
     watched_addresses: watchedAddresses,
     watched_group_ids: watchedGroupIds,
-    watched_broadcast_channels: cappedUnique(input.broadcastChannels, 64, (v) => String(v || "").trim().toLowerCase()).sort(),
+    watched_broadcast_channels: registeredPushRooms(input.broadcastChannels),
     hidden_broadcast_senders: hidden,
     kaposts_pubkey: kaposts?.pubkey || null,
     kaposts_notify_likes: kaposts ? kaposts.likes !== false : true,

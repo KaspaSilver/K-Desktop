@@ -11,6 +11,7 @@ import { attachRowSwipes } from "./row-swipe.js";
 import {
   loadKaPostBellRemoval, isKaPostNotificationRemoved, oldestNotificationTime, reachedClearedThrough,
   clearAllThroughTime, dismissKaPostNotification, clearKaPostNotificationsThrough,
+  untimedRowIds, dismissKaPostNotifications,
 } from "./bell-removed.js";
 import { setSettingItem } from "./settings-storage.js";
 import { primary as primaryName } from "../engine/name-services.js";
@@ -92,7 +93,9 @@ import { kasTextFromSompi } from "../engine/amounts.js";
 import { renderKaPostsMarkdown, applyKaPostsMarkdownAction } from "./kaposts-markdown.js";
 import { accountGuard } from "./account-guard.js";
 import { createRepostOrigins, isPlainRepost, quoteCardShown, composerQuoteShown } from "./kaposts-repost-origins.js";
-import { stashFeedSource, restoredFeedIsFresh } from "./kaposts-feed-sources.js";
+import { stashFeedSource, restoredFeedIsFresh, feedStashLoadedAt } from "./kaposts-feed-sources.js";
+import { setCapped } from "./capped-map.js";
+import { translationHttpStatusIsFinal, translationVerdictKey, withoutRetryableVerdicts } from "./kaposts-translate-verdicts.js";
 import { isRecentForBanner, bellTimestamp, KAPOST_BANNER_MAX_AGE_MS } from "./notification-recency.js";
 import {
   kapostsOwnedAction, dropKaPostsHeldActions, kapostsCanReplyTo, KAPOSTS_REPLY_NOT_ON_NETWORK,
@@ -1613,6 +1616,33 @@ function dropAllUndoables() {
   stopTickerIfIdle();
 }
 
+// Posts switched off (audit 2026-11-29): every post, like, reply, edit and delete still in its
+// countdown is called off as its Undo would - nothing goes out once Posts is off. Writing an Undo
+// would put back in the composer is saved as a draft instead (restoreComposerDraft, the reply's
+// Undo), since the composer is closed with Posts.
+let undoToDrafts = false;
+function cancelAllUndoables() {
+  undoToDrafts = true;
+  try {
+    for (const key of [...pendingActions.keys()]) {
+      try { cancelUndoable(key); } catch { /* the rest still go */ }
+    }
+  } finally {
+    undoToDrafts = false;
+  }
+  dropAllUndoables();
+}
+/// Undone writing kept as a saved draft (Posts switched off mid-countdown).
+function keepUndoneAsDraft(text, { quoteTarget = null, replyTarget = null, segments = [] } = {}) {
+  const value = String(text || "");
+  if (![value, ...segments].some((segment) => String(segment || "").trim())) return;
+  kapostDrafts = [{
+    id: nowId(), text: value, threadSegments: [...segments],
+    ...draftSourceIds({ quoteTarget, replyTarget }), savedAt: Date.now(),
+  }, ...kapostDrafts];
+  saveDrafts();
+}
+
 // ---------------------------------------------------------------------------
 // Rendering
 // ---------------------------------------------------------------------------
@@ -1781,6 +1811,14 @@ async function mentionedPubkeysFor(text) {
   const seen = new Set();
   return [...found].filter((k) => { const x = String(k).toLowerCase().slice(2); if (seen.has(x)) return false; seen.add(x); return true; });
 }
+/// The mentions for `text`, for the account `owner` took before the lookup (audit 2026-11-29, as
+/// continueThread does): the lookup awaits the network, and a switch meanwhile would sign the post
+/// with the new account's key. Desktop reloads on a switch, so this is the backstop K needed.
+async function mentionsForOwner(text, owner) {
+  const keys = await mentionedPubkeysFor(text);
+  if (!owner.still()) throw kapostsAccountChangedError();
+  return keys;
+}
 // Real mention keys, per x-only key, for this run: the lookup reads the indexer.
 const realMentionKeys = new Map();
 async function realMentionKey(address) {
@@ -1789,7 +1827,7 @@ async function realMentionKey(address) {
   const xOnly = String(guess).toLowerCase().slice(2);
   if (realMentionKeys.has(xOnly)) return realMentionKeys.get(xOnly);
   const real = await resolveKaPostsPubkey(address).catch(() => null);
-  if (real) realMentionKeys.set(xOnly, real);
+  if (real) setCapped(realMentionKeys, xOnly, real); // the oldest out past a few hundred (audit 2026-11-29)
   return real;
 }
 
@@ -2870,8 +2908,9 @@ function schedulePost(text) {
   const key = `post:${post.id}`;
   scheduleUndoable(key, async () => {
     renderToasts();
+    const owner = accountGuard(() => deps?.engine?.address);
     try {
-      const txid = await submitKaPost({ engine: deps.engine, text, mentionedPubkeys: await mentionedPubkeysFor(text) });
+      const txid = await submitKaPost({ engine: deps.engine, text, mentionedPubkeys: await mentionsForOwner(text, owner) });
       mutatePost(post.id, (p) => { p.remoteId = txid; p.delivery = "sent"; });
     } catch (error) {
       // The red Retry on the card is the whole report (iOS schedulePost): no toast.
@@ -2899,8 +2938,9 @@ function schedulePoll(question, options, lengthMs) {
   localPosts.unshift(post);
   scheduleUndoable(`post:${post.id}`, async () => {
     renderToasts();
+    const owner = accountGuard(() => deps?.engine?.address);
     try {
-      const txid = await submitKaPoll({ engine: deps.engine, question, options, closesAtMs: closesAt, mentionedPubkeys: await mentionedPubkeysFor(question) });
+      const txid = await submitKaPoll({ engine: deps.engine, question, options, closesAtMs: closesAt, mentionedPubkeys: await mentionsForOwner(question, owner) });
       mutatePost(post.id, (p) => { p.remoteId = txid; p.delivery = "sent"; });
     } catch (error) {
       mutatePost(post.id, (p) => { p.delivery = kapostsFailureDelivery(error); p.failureReason = error?.message || String(error); });
@@ -3507,11 +3547,12 @@ async function submitReply(parent, text) {
   // immediately, the on-chain submit fires when the toast's countdown runs out,
   // and Undo removes the comment before anything hits the network.
   scheduleUndoable(`comment:${comment.id}`, async () => {
+    const owner = accountGuard(() => deps?.engine?.address);
     try {
       const txid = await submitKaPostReply({
         engine: deps.engine, text, postId: parent.remoteId, parentAuthorPubkey: parent.posterPubkey,
         // @mentions work in comments exactly like in posts: resolved client-side to pubkeys.
-        mentionedPubkeys: await mentionedPubkeysFor(text),
+        mentionedPubkeys: await mentionsForOwner(text, owner),
       });
       sessionReplyIds.add(txid);
       mutatePost(comment.id, (p) => { p.remoteId = txid; p.delivery = "sent"; });
@@ -3524,6 +3565,8 @@ async function submitReply(parent, text) {
   }, () => {
     mutatePost(parent.id, (p) => { p.comments = p.comments.filter((c) => c.id !== comment.id); });
     renderThread();
+    // Posts switched off: the words are kept as a draft instead (audit 2026-11-29)
+    if (undoToDrafts) { keepUndoneAsDraft(text, { replyTarget: parent }); return; }
     // An undone reply reopens the reply composer with its parent attached and the words still in
     // it, wherever it was written - the pinned box or the composer (iOS restoreDraft).
     openComposer(null, { replyTarget: parent });
@@ -3548,6 +3591,7 @@ function retryPost(post) {
   // A failed REPLY goes out again as a reply to the post it answers (iOS retryPost resolves the
   // parent); re-sending it as a top-level post would put a stray answer in the feed.
   const parent = findParentOf(post.id);
+  const owner = accountGuard(() => deps?.engine?.address);
   (async () => {
     try {
       let txid;
@@ -3555,7 +3599,7 @@ function retryPost(post) {
         if (!parent.remoteId) throw new Error("The post this replies to is not on the network yet.");
         txid = await submitKaPostReply({
           engine: deps.engine, text: post.text, postId: parent.remoteId, parentAuthorPubkey: parent.posterPubkey,
-          mentionedPubkeys: await mentionedPubkeysFor(post.text),
+          mentionedPubkeys: await mentionsForOwner(post.text, owner),
         });
         sessionReplyIds.add(txid);
       } else if (post.parentRemoteId) {
@@ -3563,7 +3607,7 @@ function retryPost(post) {
         // (iOS ee5ec98): it never falls through to a top-level post.
         txid = await submitKaPostReply({
           engine: deps.engine, text: post.text, postId: post.parentRemoteId, parentAuthorPubkey: post.parentPosterPubkey,
-          mentionedPubkeys: await mentionedPubkeysFor(post.text),
+          mentionedPubkeys: await mentionsForOwner(post.text, owner),
         });
         sessionReplyIds.add(txid);
       } else if (post.quoted) {
@@ -3582,9 +3626,9 @@ function retryPost(post) {
         const length = Math.max(Number.isFinite(chosen) && chosen > 0 ? chosen : (Number(post.poll.closesAt) || 0) - (Number(post.timestamp) || 0), 60 * 1000);
         const closesAt = Date.now() + length;
         mutatePost(post.id, (p) => { if (p.poll) p.poll.closesAt = closesAt; });
-        txid = await submitKaPoll({ engine: deps.engine, question: post.text, options: post.poll.options, closesAtMs: closesAt, mentionedPubkeys: await mentionedPubkeysFor(post.text) });
+        txid = await submitKaPoll({ engine: deps.engine, question: post.text, options: post.poll.options, closesAtMs: closesAt, mentionedPubkeys: await mentionsForOwner(post.text, owner) });
       } else {
-        txid = await submitKaPost({ engine: deps.engine, text: post.text, mentionedPubkeys: await mentionedPubkeysFor(post.text) });
+        txid = await submitKaPost({ engine: deps.engine, text: post.text, mentionedPubkeys: await mentionsForOwner(post.text, owner) });
       }
       mutatePost(post.id, (p) => { p.remoteId = txid; p.delivery = "sent"; });
     } catch (error) {
@@ -3719,6 +3763,9 @@ function renderComposerThreadUi() {
 function restoreComposerDraft(text, { quoted = null, segments = [], pollOptions = null } = {}) {
   const value = String(text || "");
   if (!value.trim()) return;
+  // Posts switched off with this still counting down: kept as a draft, the composer stays shut
+  // (audit 2026-11-29)
+  if (undoToDrafts) { keepUndoneAsDraft(value, { quoteTarget: quoted, segments }); return; }
   // Straight back into the composer, as iOS restoreDraft does: the zero-balance gate guards the
   // create-post button, not the way back to writing already done.
   openComposer(quoted);
@@ -3898,9 +3945,10 @@ function submitQuickComposer() {
   if (!text) return;
   closeComposer({ keepDraft: false });
   try { handlers.onPosting(); } catch { /* the caller's state only */ }
+  const owner = accountGuard(() => deps?.engine?.address);
   (async () => {
     try {
-      const txid = await submitKaPost({ engine: deps.engine, text, mentionedPubkeys: await mentionedPubkeysFor(text) });
+      const txid = await submitKaPost({ engine: deps.engine, text, mentionedPubkeys: await mentionsForOwner(text, owner) });
       const post = makeLocalPost(text);
       post.remoteId = txid;
       post.delivery = "sent";
@@ -4095,8 +4143,9 @@ function scheduleEdit(post, text) {
   mutatePost(post.id, (p) => { p.text = next; p.editedAt = Date.now(); p.delivery = "pending"; });
   renderAll();
   scheduleUndoable(`edit:${post.id}`, async () => {
+    const owner = accountGuard(() => deps?.engine?.address);
     try {
-      await submitKaPostEdit({ engine: deps.engine, postId: post.remoteId, text: next, mentionedPubkeys: await mentionedPubkeysFor(next) });
+      await submitKaPostEdit({ engine: deps.engine, postId: post.remoteId, text: next, mentionedPubkeys: await mentionsForOwner(next, owner) });
       mutatePost(post.id, (p) => { p.sentAt = Date.now(); p.delivery = "sent"; });
     } catch (error) {
       // It may have landed, so the new text stays up, marked as unconfirmed (iOS ee5ec98).
@@ -4599,6 +4648,8 @@ function renderPanel() {
     const walletRows = (deps.walletNotifications?.() || []).map((row) => ({ ...row, wallet: true }));
     const items = [...(postsFeatureOn() ? panel.items || [] : []), ...walletRows]
       .sort((a, b) => (Number(b.timestamp) || 0) - (Number(a.timestamp) || 0));
+    // What Clear All may take of the wallet's: only rows on screen (audit 2026-11-29)
+    bellDrawnWalletIds = panel.loading && items.length === 0 ? [] : walletRows.map((row) => row.id);
     panelBodyEl.innerHTML = `<div class="kaposts-panel-list" data-kaposts-panel-list>${
       panel.loading && items.length === 0
       ? `<div class="kaposts-feed-status">Loading…</div>`
@@ -4613,7 +4664,7 @@ function renderPanel() {
               <div class="kaposts-notification-main">
                 <span><strong>${deps.escapeHtml(posterName(item.actorAddress))}</strong> ${deps.escapeHtml(item.action)}</span>
                 ${item.snippet ? `<span class="kaposts-notification-snippet">${deps.escapeHtml(item.snippet)}</span>` : ""}
-                <span class="kaposts-cell-time">${deps.escapeHtml(formatRelativeTime(item.timestamp))}</span>
+                <span class="kaposts-cell-time">${item.timestamp ? deps.escapeHtml(formatRelativeTime(item.timestamp)) : ""}</span>
               </div>
               <svg class="kaposts-search-chevron kaposts-notification-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="${PANEL_ICONS.chevron}"/></svg>
             </div>`).join("")
@@ -5424,6 +5475,8 @@ function postsFeatureOn() {
 export function kaPostsFeatureChanged() {
   if (!deps) return;
   if (!postsFeatureOn()) {
+    // nothing still counting down goes out once Posts is off (audit 2026-11-29)
+    cancelAllUndoables();
     stopKaPostsPolling();
     pendingComposeText = null;
     // asks first only when something is written in it, as its own X does
@@ -5549,7 +5602,8 @@ async function pollKaPostNotificationsForPings() {
       // Land on the exact post/comment: switch to the KaPosts tab first (the
       // notification can arrive while another tab is active), then deep-open.
       onClick: () => {
-        deps.openKaPostsTab?.();
+        // false: Posts was switched off since (Settings > Customization > Kaspa Hub)
+        if (deps.openKaPostsTab?.() === false) return;
         if (target) resolveAndOpenPost(target, { parentRemoteIdHint: notificationParentTxId(n) });
         else openNotificationsPanel();
       },
@@ -5641,7 +5695,7 @@ export function peekKaPostLinkPreview(txId) {
   if (!id || !deps) return null;
   if (kaPostLinkPreviews.has(id)) return kaPostLinkPreviewShown(kaPostLinkPreviews.get(id));
   const local = findPostByRemoteId(id);
-  if (local) { const entry = kaPostLinkPreviewEntry(local); kaPostLinkPreviews.set(id, entry); return kaPostLinkPreviewShown(entry); }
+  if (local) { const entry = kaPostLinkPreviewEntry(local); setCapped(kaPostLinkPreviews, id, entry); return kaPostLinkPreviewShown(entry); }
   return null;
 }
 export async function resolveKaPostLinkPreview(txId) {
@@ -5654,10 +5708,11 @@ export async function resolveKaPostLinkPreview(txId) {
   if (missedAt && Date.now() - missedAt < KAPOST_LINK_PREVIEW_RETRY_MS) return null;
   const promise = kaPostLinkPost(id).then((post) => {
     const entry = kaPostLinkPreviewEntry(post);
-    if (entry) { kaPostLinkPreviews.set(id, entry); kaPostLinkPreviewMisses.delete(id); }
-    else kaPostLinkPreviewMisses.set(id, Date.now());
+    // both kept for the run, the oldest out past a few hundred (audit 2026-11-29)
+    if (entry) { setCapped(kaPostLinkPreviews, id, entry); kaPostLinkPreviewMisses.delete(id); }
+    else setCapped(kaPostLinkPreviewMisses, id, Date.now());
     return kaPostLinkPreviewShown(entry);
-  }).catch(() => { kaPostLinkPreviewMisses.set(id, Date.now()); return null; }).finally(() => kaPostLinkPreviewPending.delete(id));
+  }).catch(() => { setCapped(kaPostLinkPreviewMisses, id, Date.now()); return null; }).finally(() => kaPostLinkPreviewPending.delete(id));
   kaPostLinkPreviewPending.set(id, promise);
   return promise;
 }
@@ -5741,7 +5796,9 @@ function mapNotificationRow(n) {
   return {
     kind,
     id: n.id, actorAddress, action, snippet: text || null,
-    timestamp: Number(n.timestamp) || Date.now(),
+    // no time stays 0 (audit 2026-11-29): "now" made Clear All's cut-off now, and the row came
+    // back newer than it on every load; Clear All takes such rows by id
+    timestamp: Number(n.timestamp) || 0,
     targetTxId, parentTxId: notificationParentTxId(n),
   };
 }
@@ -5848,6 +5905,23 @@ function loadMoreNotifications() {
 
 let notifRowSwipes = null;
 let notifClearAllEl = null;
+// The wallet rows the bell last drew: all Clear All takes of them (audit 2026-11-29).
+let bellDrawnWalletIds = [];
+
+/** The bell list is on screen: the KaPost tab showing, its panel up, the window visible. */
+function bellOnScreen() {
+  if (activePanel?.type !== "notifications" || !panelEl || panelEl.hidden || document.hidden) return false;
+  return !panelEl.closest("[data-app-tab-screen]")?.hidden;
+}
+
+/** The wallet's rows changed (ui/app.js recordGlobalNotification and co, audit 2026-11-29): an open
+ *  bell redraws, so Clear All never takes a row it didn't show, and while it is on screen they are
+ *  seen, as opening it sees them. */
+export function kaPostsWalletNotificationsChanged() {
+  if (!deps || activePanel?.type !== "notifications") return;
+  renderPanel();
+  if (bellOnScreen()) deps.markWalletNotificationsSeen?.();
+}
 const BELL_DELETE_ACTIONS = { left: [{ id: "delete", title: "Delete", icon: "trash", tint: "red" }], right: [], fullLeft: true };
 
 /** What this account removed of KaPost's rows. */
@@ -5894,7 +5968,10 @@ function clearAllBellNotifications() {
   // unseen for good (K 09c9e601, audit 2026-11-28 M9; clearAllThroughTime is then 0).
   const through = clearAllThroughTime((panel.items || []).map((item) => item.timestamp));
   clearKaPostNotificationsThrough(localStorage, (base) => deps.accountScopedKey(base), through);
-  deps.clearWalletNotifications?.();
+  // rows with no time: no cut-off reaches them, so by id (audit 2026-11-29)
+  dismissKaPostNotifications(localStorage, (base) => deps.accountScopedKey(base), untimedRowIds(panel.items));
+  // the wallet's rows the list last drew, not one recorded since (audit 2026-11-29)
+  deps.clearWalletNotifications?.(bellDrawnWalletIds.slice());
   panel.items = [];
   // A fresh pager: a page still loading sees it was replaced and drops out, so it can't put
   // cleared rows back (K page.reset()).
@@ -6657,7 +6734,8 @@ let kapostTerminalVerdicts = {};
 function loadTranslationVerdicts() {
   try {
     const raw = JSON.parse(localStorage.getItem(deps.accountScopedKey(KAPOSTS_TRANSLATION_VERDICTS_KEY)) || "{}");
-    kapostTerminalVerdicts = raw && typeof raw === "object" ? raw : {};
+    // a timeout or rate limit older builds kept as final offers Translate again (audit 2026-11-29)
+    kapostTerminalVerdicts = withoutRetryableVerdicts(raw && typeof raw === "object" ? raw : {});
   } catch { kapostTerminalVerdicts = {}; }
 }
 
@@ -6673,11 +6751,11 @@ function saveTranslationVerdicts() {
   } catch { /* a full quota costs the memo, not the translation */ }
 }
 
-/// The post's TRANSACTION id plus the reader's language. A local session post has no txid, so its
-/// verdict stays in memory - there is nothing stable to file it under.
+/// The post's TRANSACTION id plus the reader's language, and the text's hash once it was edited
+/// (audit 2026-11-29: the answer was about the text before the edit). A local session post has no
+/// txid, so its verdict stays in memory - there is nothing stable to file it under.
 function verdictKeyFor(post) {
-  const txId = /^[0-9a-f]{64}$/i.test(String(post?.remoteId || "")) ? String(post.remoteId).toLowerCase() : null;
-  return txId ? `${txId}:${readerLanguage()}` : null;
+  return translationVerdictKey(post, readerLanguage(), textHash);
 }
 
 function rememberTerminalVerdict(post, reason) {
@@ -6767,6 +6845,12 @@ let kapostDetectRepaintTimer = null;
 function strippedForDetection(text) {
   return String(text || "").replace(/https?:\/\/\S+/g, " ").replace(/@[A-Za-z0-9._-]+/g, " ");
 }
+/// The detection cache's key: the trimmed text, stripped (audit 2026-11-29). canOfferTranslation
+/// looks up the trimmed text, and a post ending in a space or newline was filed untrimmed, so it
+/// never offered Translate.
+function detectionKeyFor(text) {
+  return strippedForDetection(String(text || "").trim());
+}
 
 function detectableLetterCount(text) {
   const matched = String(text || "").match(/\p{L}/gu);
@@ -6842,7 +6926,7 @@ function scheduleDetectionRepaint() {
 /// Fills the detection cache for a post, then schedules the repaint that reveals or withholds its
 /// Translate link. Rendering is synchronous and detection is not, hence cache-first.
 function detectLanguageSoon(post) {
-  const stripped = strippedForDetection(post?.text);
+  const stripped = detectionKeyFor(post?.text);
   if (kapostDetected.has(stripped) || kapostDetecting.has(stripped)) return;
   // Too little text, or Hangul jamo alone (L10): "could not tell", which offers nothing - so no
   // repaint either (M10).
@@ -6946,7 +7030,7 @@ function canOfferTranslation(post) {
   if (rememberedVerdict(post)) return false;
   // Withheld while detection is pending rather than shown-then-retracted: a link that appears and
   // vanishes is the same wrong affordance, just briefly.
-  const detected = kapostDetected.get(strippedForDetection(text));
+  const detected = kapostDetected.get(detectionKeyFor(text));
   if (detected === undefined) {
     detectLanguageSoon(post);
     return false;
@@ -7011,8 +7095,9 @@ async function translatePost(post) {
     if (!response.ok) {
       let message = `HTTP ${response.status}`;
       try { message = (await response.json())?.error || message; } catch {}
-      // 4xx is the server saying this will never work; 5xx and the rest are worth another tap.
-      const terminal = response.status >= 400 && response.status < 500;
+      // 4xx is the server saying this will never work; 408, 429, 5xx and the rest are worth
+      // another tap (audit 2026-11-29: a timeout or rate limit was kept as final, forever).
+      const terminal = translationHttpStatusIsFinal(response.status);
       kapostTranslations.set(key, terminal ? { status: "unavailable", reason: message } : { status: "failed" });
       if (terminal) rememberTerminalVerdict(post, message);
       renderAll();
@@ -7030,7 +7115,7 @@ async function translatePost(post) {
       rememberTerminalVerdict(post, "Already in your language");
       // The server just said what the post's language is; believe it, so every other copy of this
       // text on screen stops offering too.
-      if (entry.source) kapostDetected.set(strippedForDetection(post.text), String(entry.source).split("-")[0].toLowerCase());
+      if (entry.source) kapostDetected.set(detectionKeyFor(post.text), String(entry.source).split("-")[0].toLowerCase());
     } else {
       kapostTranslations.set(key, {
         status: "translated",
@@ -7057,7 +7142,7 @@ export function canOfferTextTranslation(key, text) {
   if (!hasEnoughTextToDetect(clean)) return false;
   const state = kapostTranslations.get(key);
   if (state?.status === "unavailable") return false;
-  const detected = kapostDetected.get(strippedForDetection(clean));
+  const detected = kapostDetected.get(detectionKeyFor(clean));
   if (detected === undefined) { detectLanguageSoon({ text: clean }); return false; }
   return detectionOffers(clean, detected);
 }
@@ -7098,7 +7183,7 @@ export async function translateText(key, text) {
     if (!response.ok) {
       let message = `HTTP ${response.status}`;
       try { message = (await response.json())?.error || message; } catch {}
-      const terminal = response.status >= 400 && response.status < 500;
+      const terminal = translationHttpStatusIsFinal(response.status);
       kapostTranslations.set(key, terminal ? { status: "unavailable", reason: message } : { status: "failed" });
     } else {
       const entry = (await response.json())?.translations?.[0];
@@ -7106,7 +7191,7 @@ export async function translateText(key, text) {
         kapostTranslations.set(key, { status: "unavailable", reason: entry?.error || "Translation unavailable" });
       } else if (entry.untranslated || !entry.text || entry.source === target) {
         kapostTranslations.set(key, { status: "unavailable", reason: "Already in your language" });
-        if (entry.source) kapostDetected.set(strippedForDetection(String(text || "")), String(entry.source).split("-")[0].toLowerCase());
+        if (entry.source) kapostDetected.set(detectionKeyFor(text), String(entry.source).split("-")[0].toLowerCase());
       } else {
         kapostTranslations.set(key, { status: "translated", text: String(entry.text), sourceName: languageDisplayName(entry.source) });
       }
@@ -7395,7 +7480,9 @@ function switchFeedSource(source) {
   if (outgoing && outgoing !== source && lastFeedLoadAt) {
     stashedFeeds.set(outgoing, stashFeedSource({
       posts: remotePosts, pager: feedPager, pendingNewPosts, pendingNewPostsHaveGap,
-      loadedAt: lastFeedLoadAt, scrollTop: kapostsScrollEl()?.scrollTop || 0,
+      // page one still out (a refresh): kept with no time, so the way back loads it (audit 2026-11-29)
+      loadedAt: feedStashLoadedAt({ loadedAt: lastFeedLoadAt, pageOneLoading: feedLoading, pager: feedPager }),
+      scrollTop: kapostsScrollEl()?.scrollTop || 0,
     }));
   }
   const saved = stashedFeeds.get(source) || null;

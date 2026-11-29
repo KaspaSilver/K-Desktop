@@ -510,6 +510,22 @@ export async function buildEncryptedHandshake({
 // sender) can read it back. Readers accept the legacy ciph_msg:1:pay: and ciph_msg:pay: roots too.
 export const PAYMENT_PAYLOAD_ROOTS = Object.freeze(["kchat:1:pay:", "ciph_msg:1:pay:", "ciph_msg:pay:"]);
 
+/** The payment record's JSON, exactly as JSON.stringify wrote it for {type, message, amount,
+ *  timestamp, version} - the same bytes for every amount it could write - with the amount an exact
+ *  integer from a BigInt, a digit string or a safe integer (audit 2026-11-29 #7: never through a
+ *  float, so an amount past 2^53 sompi is written as itself). Throws without a positive amount. */
+export function paymentRecordJson({ note = "", amountSompi, createdAt = Date.now() } = {}) {
+  let amount = null;
+  try {
+    if (typeof amountSompi === "bigint") amount = amountSompi;
+    else if (typeof amountSompi === "number") amount = Number.isSafeInteger(amountSompi) ? BigInt(amountSompi) : null;
+    else if (typeof amountSompi === "string" && /^[0-9]+$/.test(amountSompi.trim())) amount = BigInt(amountSompi.trim());
+  } catch { amount = null; }
+  if (amount == null || amount <= 0n) throw new Error("Payment amount is required for the payment payload.");
+  const timestamp = Number(createdAt) || Date.now();
+  return `{"type":"payment","message":${JSON.stringify(String(note || ""))},"amount":${amount.toString()},"timestamp":${JSON.stringify(timestamp)},"version":1}`;
+}
+
 // The sealed payment record on its own (iOS a6bd60a KasiaTransactionBuilder.sealedPaymentHex): the
 // cipher bytes of that JSON as lowercase hex - what follows kchat:1:pay: (as raw bytes), and the
 // last field of a KaPosts tip (as text, see KAPOSTS_TIP_PREFIX).
@@ -517,15 +533,7 @@ export async function sealPaymentRecord({ receiver, note = "", amountSompi, crea
   if (typeof encryptMessage !== "function") throw new Error("Kasia cipher encryptor is required.");
   const normalizedReceiver = normalizeAddress(receiver);
   if (!normalizedReceiver) throw new Error("A valid kaspa: receiver address is required for the payment.");
-  const amount = Number(amountSompi);
-  if (!Number.isSafeInteger(amount) || amount <= 0) throw new Error("Payment amount is required for the payment payload.");
-  const clearText = JSON.stringify({
-    type: "payment",
-    message: String(note || ""),
-    amount,
-    timestamp: Number(createdAt) || Date.now(),
-    version: 1,
-  });
+  const clearText = paymentRecordJson({ note, amountSompi, createdAt });
   const encrypted = await encryptMessage(normalizedReceiver, clearText);
   const encryptedHex = String(encrypted?.encryptedHex || "").replace(/^0x/i, "").toLowerCase();
   if (!encryptedHex) throw new Error("Kasia cipher returned an empty payment payload.");

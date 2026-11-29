@@ -23,6 +23,16 @@ const fee = (txId, portfolioId, fiatValue = null) =>
   ({ txId, portfolioId, sourceAddress: "kaspa:qpsource", amountSompi: 2000, timestamp: at(0), fiatValue });
 const tomb = (kind, id, deletedAt) => ({ kind, id, deletedAt });
 const side = ({ portfolios = [], transactions = [], fees = [], tombstones = [] } = {}) => ({ portfolios, transactions, fees, tombstones });
+// Row ids are UUIDs, as portfolio ids are (audit 2026-11-29 wallet 8): one that isn't is dropped.
+const R1 = "C0000000-0000-4000-8000-000000000001";
+const R2 = "C0000000-0000-4000-8000-000000000002";
+// device A / B rows, in the same order their names sorted in
+const A1 = "A1000000-0000-4000-8000-000000000000";
+const A2 = "A2000000-0000-4000-8000-000000000000";
+const AM = "A9000000-0000-4000-8000-000000000000";
+const B1 = "B1000000-0000-4000-8000-000000000000";
+const B3 = "B3000000-0000-4000-8000-000000000000";
+const BM = "B9000000-0000-4000-8000-000000000000";
 
 const tests = [];
 function test(name, fn) { tests.push([name, fn]); }
@@ -144,7 +154,7 @@ test("archive round trip: ISO whole seconds, uppercase portfolio ids, optional f
   const archive = {
     portfolios: [{ id: lower, name: "Mine", sortOrder: 0, createdAt: "2026-10-09T12:00:00Z", updatedAt: "2026-10-09T12:00:05.250Z" }],
     portfolioTransactions: [
-      { id: "ROW-1", type: "sell", amountSompi: 150000000, fiatValue: 3.5, timestamp: "2026-10-01T00:00:00Z", portfolioId: lower },
+      { id: R1, type: "sell", amountSompi: 150000000, fiatValue: 3.5, timestamp: "2026-10-01T00:00:00Z", portfolioId: lower },
       { id: "bad", type: "mint", amountSompi: 1, fiatValue: 1, timestamp: "2026-10-01T00:00:00Z", portfolioId: lower },
     ],
     portfolioFees: [{ txId: "abc", portfolioId: lower, sourceAddress: "kaspa:q", amountSompi: 2000, timestamp: "2026-10-01T00:00:00Z" }],
@@ -165,20 +175,20 @@ test("archive round trip: ISO whole seconds, uppercase portfolio ids, optional f
 test("shared-file merge: deletion on one device, edit on another, seed and empty keys", () => {
   const local = {
     portfolios: [{ id: P1, name: "Trading", sortOrder: 0, createdAt: iso(at(0)), updatedAt: iso(at(10)) }],
-    portfolioTransactions: [{ id: "r1", type: "buy", amountSompi: 1, fiatValue: 1, timestamp: iso(at(0)), portfolioId: P1, updatedAt: iso(at(10)) }],
-    portfolioDeleted: [{ kind: "transaction", id: "r2", deletedAt: iso(at(40)) }],
+    portfolioTransactions: [{ id: R1, type: "buy", amountSompi: 1, fiatValue: 1, timestamp: iso(at(0)), portfolioId: P1, updatedAt: iso(at(10)) }],
+    portfolioDeleted: [{ kind: "transaction", id: R2, deletedAt: iso(at(40)) }],
   };
   const remote = {
     portfolios: [
       { id: P1, name: "Trading (renamed)", sortOrder: 0, createdAt: iso(at(0)), updatedAt: iso(at(20)) },
       { id: P3, name: PORTFOLIO_SEED_NAME, sortOrder: 1, createdAt: iso(at(0)) },
     ],
-    portfolioTransactions: [{ id: "r2", type: "buy", amountSompi: 1, fiatValue: 1, timestamp: iso(at(0)), portfolioId: P1, updatedAt: iso(at(30)) }],
+    portfolioTransactions: [{ id: R2, type: "buy", amountSompi: 1, fiatValue: 1, timestamp: iso(at(0)), portfolioId: P1, updatedAt: iso(at(30)) }],
   };
   const merged = mergePortfolioArchives(local, remote);
   assert.deepEqual(merged.portfolios.map((p) => p.name), ["Trading (renamed)"]);
-  assert.deepEqual(merged.portfolioTransactions.map((t) => t.id), ["r1"]);
-  assert.deepEqual(merged.portfolioDeleted, [{ kind: "transaction", id: "r2", deletedAt: iso(at(40)) }]);
+  assert.deepEqual(merged.portfolioTransactions.map((t) => t.id), [R1]);
+  assert.deepEqual(merged.portfolioDeleted, [{ kind: "transaction", id: R2, deletedAt: iso(at(40)) }]);
   assert.ok(!("portfolioFees" in merged), "an empty key is left out");
   assert.deepEqual(mergePortfolioArchives({}, null), {});
 });
@@ -217,7 +227,7 @@ test("stamping: added, renamed, moved and edited are stamped; gone becomes a tom
 
 test("Desktop store round trip keeps order, KAS amounts and stamps", () => {
   const stored = [
-    { id: P2, name: "Second", createdAt: at(0), updatedAt: at(3), transactions: [{ id: "r1", type: "transfer", amountKas: 0.12345678, fiatValue: 0, timestamp: at(1), notes: "n", sourceAddress: "kaspa:q", sourceTxId: "t" }] },
+    { id: P2, name: "Second", createdAt: at(0), updatedAt: at(3), transactions: [{ id: R1, type: "transfer", amountKas: 0.12345678, fiatValue: 0, timestamp: at(1), notes: "n", sourceAddress: "kaspa:q", sourceTxId: "t" }] },
     { id: P1, name: "First", createdAt: at(1), transactions: [] },
   ];
   const fees = [fee("f", P2, null)];
@@ -238,12 +248,12 @@ test("Desktop store round trip keeps order, KAS amounts and stamps", () => {
 const imported = (id, portfolioId, sourceTxId, opts = {}) => ({ ...row(id, portfolioId, opts), type: "transfer", sourceTxId });
 const deviceA = () => side({
   portfolios: [portfolio(P1, "Portfolio 1", { createdAt: at(0) })],
-  transactions: [imported("a-1", P1, "txid-1"), imported("a-2", P1, "txid-2"), row("a-manual", P1)],
+  transactions: [imported(A1, P1, "txid-1"), imported(A2, P1, "txid-2"), row(AM, P1)],
   fees: [fee("txid-1", P1, 3)],
 });
 const deviceB = () => side({
   portfolios: [portfolio(P2, "Portfolio 1", { createdAt: at(5) })],
-  transactions: [imported("b-1", P2, "txid-1", { updatedAt: at(9), notes: "edited on B" }), imported("b-3", P2, "txid-3"), row("b-manual", P2)],
+  transactions: [imported(B1, P2, "txid-1", { updatedAt: at(9), notes: "edited on B" }), imported(B3, P2, "txid-3"), row(BM, P2)],
   fees: [fee("txid-1", P2, 3), fee("txid-3", P2, null)],
 });
 
@@ -251,7 +261,7 @@ test("fold: same-named portfolios without updatedAt become one, rows and fees mo
   const merged = mergePortfolioSync([deviceA(), deviceB()]);
   assert.deepEqual(merged.portfolios.map((p) => p.id), [P1], "the oldest id stays");
   assert.ok(merged.transactions.every((t) => t.portfolioId === P1));
-  assert.deepEqual(merged.transactions.map((t) => t.id).sort(), ["a-2", "a-manual", "b-1", "b-3", "b-manual"]);
+  assert.deepEqual(merged.transactions.map((t) => t.id).sort(), [A2, AM, B1, B3, BM]);
   assert.equal(merged.transactions.find((t) => t.sourceTxId === "txid-1").notes, "edited on B", "the newest edit stays");
   assert.deepEqual(merged.fees.map((f) => `${f.portfolioId}:${f.txId}`), [`${P1}:txid-1`, `${P1}:txid-3`]);
   // no updatedAt anywhere on the duplicate: ties keep the smaller id
@@ -307,7 +317,7 @@ const FILE_P1 = "AAAAAAAA-0000-4000-8000-000000000001";
 const FILE_P2 = "AAAAAAAA-0000-4000-8000-000000000002";
 const fileSync = {
   portfolios: [{ id: FILE_P1, name: "Long Term", sortOrder: 0, createdAt: 1780000000123, updatedAt: null }],
-  transactions: [{ id: "t", type: "buy", amountSompi: 5, fiatValue: 1.5, timestamp: 1780000000456, notes: null, portfolioId: FILE_P1, sourceAddress: null, sourceTxId: "x", updatedAt: 1780000000789 }],
+  transactions: [{ id: R1, type: "buy", amountSompi: 5, fiatValue: 1.5, timestamp: 1780000000456, notes: null, portfolioId: FILE_P1, sourceAddress: null, sourceTxId: "x", updatedAt: 1780000000789 }],
   fees: [{ txId: "x", portfolioId: FILE_P1, sourceAddress: "a", amountSompi: 1, timestamp: 1780000000000, fiatValue: null }],
   tombstones: [{ kind: "transaction", id: "gone", deletedAt: 1780000000000 }],
 };
@@ -357,8 +367,8 @@ tests.push(["portfolio file names: own name, numbered only on a clash, the same 
   assert.equal(Array.from(portfolioFileNames([{ id: FILE_P1, name: "x".repeat(90), createdAt: 1 }], new Set()).get(FILE_P1)).length, 65);
 }]);
 tests.push(["portfolio file: narrowed to one portfolio, with every deletion", () => {
-  const one = portfolioSyncFor({ ...fileSync, transactions: [...fileSync.transactions, { ...fileSync.transactions[0], id: "o", portfolioId: FILE_P2 }] }, FILE_P1);
-  assert.deepEqual(one.transactions.map((t) => t.id), ["t"]);
+  const one = portfolioSyncFor({ ...fileSync, transactions: [...fileSync.transactions, { ...fileSync.transactions[0], id: R2, portfolioId: FILE_P2 }] }, FILE_P1);
+  assert.deepEqual(one.transactions.map((t) => t.id), [R1]);
   assert.equal(one.tombstones.length, 1);
 }]);
 

@@ -3,10 +3,11 @@
 // focused handle does the same). Nothing changes until Save (top right), which applies everything
 // and closes the screen; Back leaves without saving. The rules (what is hidden where, the order on
 // a computer's dock) live in ui/dock-arrangement.js; ui/app.js applies a Save.
-import { orderedHubSections, moveHubSection, hubOrderToSave } from "./dock-arrangement.js";
+import { hubSettingsStartOrder, moveHubSection, hubOrderToSave } from "./dock-arrangement.js";
 
 let deps = null;
-/** The screen's edits: { order: [tab], hidden: Set<tab> }. null while the screen is shut. */
+/** The screen's edits: { order: [tab], hidden: Set<tab>, wide }. null while the screen is shut.
+ *  `wide`: a computer's window when it opened, which sets the order it started from. */
 let draft = null;
 
 const HANDLE_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 8h15M4.5 12h15M4.5 16h15"/></svg>';
@@ -14,7 +15,7 @@ const HANDLE_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 8h
 function listEl() { return document.querySelector("[data-hub-settings-list]"); }
 
 /** `dependencies`: saved() -> {hidden, order}; nameOf(tab); iconOf(tab) (markup); escapeHtml;
- *  save({hidden, order}) applies them; close() leaves the screen. */
+ *  save({hidden, order}) applies them; close() leaves the screen; wide() -> a computer's dock. */
 export function initHubSettings(dependencies) {
   deps = dependencies;
   const list = listEl();
@@ -38,18 +39,20 @@ export function initHubSettings(dependencies) {
   document.querySelector("[data-hub-settings-save]")?.addEventListener("click", () => {
     if (!draft) return;
     const saved = deps.saved();
-    const result = { hidden: [...draft.hidden], order: hubOrderToSave(draft.order, saved.order, deps.nameOf) };
+    const result = { hidden: [...draft.hidden], order: hubOrderToSave(draft.order, saved.order, deps.nameOf, { wide: draft.wide }) };
     draft = null;
     deps.save(result);
     deps.close();
   });
 }
 
-/** The screen opens on what is saved now; unsaved edits from a visit left by Back are gone. */
+/** The screen opens on what is saved now; unsaved edits from a visit left by Back are gone. Never
+ *  reordered, it lists the sections as the dock beside it shows them (hubSettingsStartOrder). */
 export function openHubSettings() {
   if (!deps) return;
   const saved = deps.saved();
-  draft = { order: orderedHubSections(saved.order, deps.nameOf), hidden: new Set(saved.hidden) };
+  const wide = Boolean(deps.wide?.());
+  draft = { order: hubSettingsStartOrder(saved.order, deps.nameOf, { wide }), hidden: new Set(saved.hidden), wide };
   render();
 }
 

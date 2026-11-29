@@ -91,12 +91,18 @@ await test("an open room starts polling again when its screen comes back, and is
 await test("a chat or group counts as on screen only while Chats shows it", () => {
   const { fns, scope } = (() => {
     const ctx = sandbox([extractFunction(app, "chatOnScreen"), extractFunction(app, "groupOnScreen")], {
-      activeConversationId: "c1", activeGroupId: "g1", currentAppTab: "chats",
+      activeConversationId: "c1", activeGroupId: "g1", currentAppTab: "chats", front: true,
+      appIsInFront() { return this.front; },
     });
     return ctx;
   })();
   assert.equal(fns.chatOnScreen("c1"), true);
   assert.equal(fns.groupOnScreen("g1"), true);
+  // a hidden tab or a window behind another app isn't reading it (audit 2026-11-29 #6)
+  scope.front = false;
+  assert.equal(fns.chatOnScreen("c1"), false);
+  assert.equal(fns.groupOnScreen("g1"), false);
+  scope.front = true;
   scope.currentAppTab = "broadcasts";
   assert.equal(fns.chatOnScreen("c1"), false);
   assert.equal(fns.groupOnScreen("g1"), false);

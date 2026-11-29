@@ -29,7 +29,7 @@ test("K Explorer: first in Settings, the default, everyone moved once; its links
   assert.match(fn("explorerTxUrl"), /if \(currentExplorer\(\)\.internal\) return internalExplorerUrl\("tx", txid\);/);
   assert.match(fn("explorerAddressUrl"), /if \(currentExplorer\(\)\.internal\) return internalExplorerUrl\("address", address\);/);
   assert.match(app, /window\.open = \(url, \.\.\.rest\) => \(openInternalExplorerUrl\(url\) \? null : nativeOpen\(url, \.\.\.rest\)\);/);
-  assert.match(fn("openInternalExplorerUrl"), /setActiveAppTab\("explorer"\);\n\s*try \{ openExplorerRoute\(route\); \}/);
+  assert.match(fn("openInternalExplorerUrl"), /if \(!setActiveAppTab\("explorer"\)\) return true;\n\s*try \{ openExplorerRoute\(route\); \}/);
   assert.match(explorer, /export function openExplorerRoute\(route\)/);
   // only this page's own tx / address links count
   const route = fn("internalExplorerRoute");

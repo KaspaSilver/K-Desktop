@@ -77,17 +77,27 @@ const LOCAL_BULK_STORAGE = Object.freeze({
   set: (key, value) => localStorage.setItem(key, value),
 });
 let bulkStorage = LOCAL_BULK_STORAGE;
-/** `{ get(key), set(key, value) }` for GROUP_BULK_STORE_KEYS, or null for localStorage. */
+/** `{ get(key), set(key, value) }` for GROUP_BULK_STORE_KEYS, or null for localStorage. Or
+ *  `{ loadMap(key), saveMap(key, map) }`: the app's per-wallet stores (audit 2026-11-29,
+ *  engine/wallet-bucket-store.js), which keep each account's bucket under its own key so a tab on
+ *  another account never writes this one's. */
 export function setGroupBulkStorage(storage) {
-  bulkStorage = storage && typeof storage.get === "function" && typeof storage.set === "function" ? storage : LOCAL_BULK_STORAGE;
+  const valid = storage && ((typeof storage.loadMap === "function" && typeof storage.saveMap === "function")
+    || (typeof storage.get === "function" && typeof storage.set === "function"));
+  bulkStorage = valid ? storage : LOCAL_BULK_STORAGE;
 }
 function loadBulkMap(key) {
-  try { return JSON.parse(bulkStorage.get(key) || "{}") || {}; }
-  catch { return {}; }
+  try {
+    if (typeof bulkStorage.loadMap === "function") return bulkStorage.loadMap(key) || {};
+    return JSON.parse(bulkStorage.get(key) || "{}") || {};
+  } catch { return {}; }
 }
 function saveBulkMap(key, map) {
-  try { bulkStorage.set(key, JSON.stringify(map)); return true; }
-  catch { return false; }
+  try {
+    if (typeof bulkStorage.saveMap === "function") bulkStorage.saveMap(key, map);
+    else bulkStorage.set(key, JSON.stringify(map));
+    return true;
+  } catch { return false; }
 }
 // Thrown by a write that must not be lost (a group key) when it could not be saved: the control
 // walks stop before their cursor passes it, so it is read and applied again (audit 2026-11-25).

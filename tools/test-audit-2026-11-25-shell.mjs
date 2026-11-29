@@ -82,6 +82,7 @@ await test("#5 a sweep that throws is rescheduled, backs off, and recovers", asy
     indexerAvailabilityHooked: true,
     sweepLoopRunning: false,
     lastSweepFailed: false,
+    stateWritesPausedForOtherTab: false, // the one-tab pause (audit 2026-11-29) ends the loop
     MESSAGE_REFRESH_MS: 5000,
     MESSAGE_REFRESH_MAX_MS: 60000,
     lastKnsRevealCheckAt: Date.now(),

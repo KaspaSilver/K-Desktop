@@ -23,7 +23,8 @@ function test(name, fn) { fn(); passed += 1; console.log(`ok - ${name}`); }
 test("M1: the deposit is sent from K once, and the send is recorded on the swap", () => {
   assert.match(swaps, /if \(swap\.kasSendTxId\) \{\n\s+return `<div class="profile-card swap-deposit-card"><small>Sent from K<\/small>/);
   assert.match(swaps, /if \(status !== "new" && status !== "waiting"\) return "";/);
-  assert.match(swaps, /now\.kasSendTxId = txid \|\| "sent";/);
+  // recorded by recordDepositSend (swap-quote.js), as the node takes it (audit 2026-11-29 #2)
+  assert.match(swaps, /if \(!recordDepositSend\(now, what\)\) return;/);
   assert.match(app, /onClosed\(\{ sent: sendKaspaSentThisOpen, txid: sendKaspaSentTxIdThisOpen \}\)/);
   // from the address the sale was picked on (K 09c9e601 sellSourceBySwapId)
   assert.match(app, /openSendKaspaModal\(\{\n\s+paymentRequest: makePaymentRequest\(\{ address, amountSompi \}\), onClosed,/);

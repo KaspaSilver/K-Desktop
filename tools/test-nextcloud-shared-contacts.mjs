@@ -702,7 +702,9 @@ test("switching account mid-backup writes nothing", async () => {
 const PF_LONG = "AAAAAAAA-0000-4000-8000-000000000001";
 const PF_SHORT = "AAAAAAAA-0000-4000-8000-000000000002";
 const pfRow = (id, name, createdAt = 1_780_000_000_000, updatedAt = 1_780_000_000_000) => ({ id, name, sortOrder: 0, createdAt, updatedAt });
-const pfTx = (id, portfolioId) => ({ id, type: "buy", amountSompi: 100_000_000, fiatValue: 12.5, timestamp: 1_780_000_000_000, notes: null, portfolioId, sourceAddress: null, sourceTxId: null, updatedAt: 1_780_000_000_000 });
+// a row id is a UUID (audit 2026-11-29 wallet 8): "t9" stands for ...-000000000009
+const pfTxId = (name) => `DDDDDDDD-0000-4000-8000-${String(name).replace(/\D/g, "").padStart(12, "0")}`;
+const pfTx = (id, portfolioId) => ({ id: pfTxId(id), type: "buy", amountSompi: 100_000_000, fiatValue: 12.5, timestamp: 1_780_000_000_000, notes: null, portfolioId, sourceAddress: null, sourceTxId: null, updatedAt: 1_780_000_000_000 });
 const pfState = (rows, transactions = [], tombstones = []) => ({ portfolios: rows, transactions, fees: [], tombstones });
 function pfFake(walletAddress = WALLET_A, fields = { autoBackup: false }) {
   toFake(walletAddress, { backupFolder: "K", singlePortfolioMerged: true, ...fields });
@@ -728,8 +730,8 @@ test("portfolio: each gets its own encrypted file named after it, with its owner
   assert.equal(long.version, 2);
   assert.equal(long.walletAddress, WALLET_A);
   assert.deepEqual(long.portfolios.map((p) => p.name), ["Long Term"]);
-  assert.deepEqual(long.transactions.map((t) => t.id), ["t1"]);
-  assert.deepEqual((await pfFile("Short.json")).transactions.map((t) => t.id), ["t2"]);
+  assert.deepEqual(long.transactions.map((t) => t.id), [pfTxId("t1")]);
+  assert.deepEqual((await pfFile("Short.json")).transactions.map((t) => t.id), [pfTxId("t2")]);
   assert.equal(typeof long.portfolios[0].createdAt, "number", "KaPay's decoder takes seconds since 2001");
   assert.ok(long.portfolios[0].createdAt < 1e9);
 });
@@ -770,7 +772,7 @@ test("portfolio: another device's edits and deletions come in, and a renamed por
   assert.equal(dav.get("sam", "K/Long Term.json"), undefined);
   assert.equal((await pfFile("Renamed.json")).portfolios[0].name, "Renamed");
   assert.deepEqual(portfolios.local.portfolios.map((p) => p.name).sort(), ["Other", "Renamed"]);
-  assert.deepEqual(portfolios.local.transactions.map((t) => t.id), ["t9"]);
+  assert.deepEqual(portfolios.local.transactions.map((t) => t.id), [pfTxId("t9")]);
 });
 
 test("portfolio: a deleted one's file goes, and one this device doesn't know of stays", async () => {
@@ -844,7 +846,7 @@ test("portfolio: the file is the contacts' envelope, with a fresh nonce on every
   await runPortfolioBackup();
   const second = JSON.parse(dav.get("sam", "K/Long Term.json"));
   assert.notEqual(second.nonce, first.nonce);
-  assert.deepEqual((await pfFile("Long Term.json")).transactions.map((t) => t.id), ["t1", "t2"]);
+  assert.deepEqual((await pfFile("Long Term.json")).transactions.map((t) => t.id), [pfTxId("t1"), pfTxId("t2")]);
 });
 
 test("portfolio: an earlier plain file of this account's is read, then written encrypted though unchanged", async () => {
@@ -852,7 +854,7 @@ test("portfolio: an earlier plain file of this account's is read, then written e
   dav.put("sam", "K/Long Term.json", pfJson([pfRow(PF_LONG, "Long Term")], [pfTx("t1", PF_LONG)]));
   portfolios.local = pfState([]);
   await runPortfolioBackup();
-  assert.deepEqual(portfolios.local.transactions.map((t) => t.id), ["t1"]);
+  assert.deepEqual(portfolios.local.transactions.map((t) => t.id), [pfTxId("t1")]);
   assert.equal(JSON.parse(dav.get("sam", "K/Long Term.json")).kachatEncryptedBackup, 1);
   assert.equal(dav.get("sam", "K/Long Term 2.json"), undefined);
   dav.log = [];
@@ -976,7 +978,7 @@ test("portfolio: after one encrypted backup a plain file is nobody's, and its na
   dav.put("sam", "K/Long Term.json", pfJson([pfRow(PF_LONG, "Long Term")], [pfTx("t1", PF_LONG)]));
   portfolios.local = pfState([]);
   await runPortfolioBackup();
-  assert.deepEqual(portfolios.local.transactions.map((t) => t.id), ["t1"], "read while this account's files were still plain");
+  assert.deepEqual(portfolios.local.transactions.map((t) => t.id), [pfTxId("t1")], "read while this account's files were still plain");
   assert.equal(ncState().plainPortfoliosRetired, true);
   // Anyone can write a plain file naming this account: it no longer counts.
   const planted = pfJson([pfRow(PF_SHORT, "Short")], [pfTx("t9", PF_SHORT)]);

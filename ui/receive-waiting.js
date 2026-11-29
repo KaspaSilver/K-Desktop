@@ -31,6 +31,16 @@ export function writeWaitingSet(storage, key, set) {
   } catch { /* best-effort: the address only shows sooner */ }
 }
 
+/** The slots already handed out to be paid (audit 2026-11-29 wallet 1): the waiting fresh receive
+ *  addresses and Receive's stored pointer. Generate's recycling, Receive's own next slot, the debit
+ *  card buy's and kUSDT's fresh one all skip these, so one address is never handed out twice. */
+export function reservedReceiveIndices(waiting = [], pointer = null) {
+  const set = new Set([...(waiting || [])].map(Number).filter((n) => Number.isInteger(n) && n >= 0));
+  const p = Number(pointer);
+  if (pointer != null && pointer !== "" && Number.isInteger(p) && p >= 0) set.add(p);
+  return set;
+}
+
 /**
  * The reveal of `index` on its own chain (K revealSpendingAddress(at:owner:shown:)): the chain's
  * bound raised to it with the slots between hidden. `shown: true` shows the slot itself (Generate,
@@ -96,6 +106,12 @@ export const RECEIVE_CHOICE = Object.freeze({
     Object.freeze({ id: "fresh", title: "Fresh Address", subtitle: "A new address that has never been used, so this payment stays apart from your username and chats." }),
   ]),
 });
+
+/** Receive's rows for this account (audit 2026-11-29 wallet 4): without 12 or 24 words there is no
+ *  fresh address to make, so only the Chatting Address, which Receive then opens straight away. */
+export function receiveChoiceOptions(hasWords) {
+  return hasWords ? RECEIVE_CHOICE.options : RECEIVE_CHOICE.options.filter((o) => o.id !== "fresh");
+}
 
 /** The fund button's Buy half sheet row (K BuyKaspaSheet onReceive). */
 export const FUND_RECEIVE_OPTION = Object.freeze({

@@ -157,7 +157,8 @@ await test("the account screen shows every funded address and counts it in the T
   ];
   const shown = coldShownEntries(entries, [1, 2, 3]);
   assert.deepEqual(shown.map((e) => e.index), [0, 2], "hidden #2 holds Kaspa, so it shows");
-  assert.equal(coldTotalSompi(entries), 35, "hidden funds count");
+  assert.equal(coldTotalSompi(entries.slice(0, 3)), 35, "hidden funds count");
+  assert.equal(coldTotalSompi(entries), null, "an unknown balance makes the Total unknown (audit 2026-11-29)");
   assert.equal(coldTotalSompi([]), 0);
 
   const render = fn("renderDetail");
@@ -196,8 +197,10 @@ await test("coldScreenName picks the screen as render() does", () => {
 await test("price callbacks repaint only the screen they were drawn for", () => {
   assert.match(fn("render"), /const screen = currentColdScreen\(\);/);
   assert.match(fn("repaintIfShowing"), /if \(rootEl\?\.isConnected && currentColdScreen\(\) === screen\) render\(\);/);
-  assert.match(fn("cardWorthHtml"), /\(\) => repaintIfShowing\(screen\)/);
-  assert.match(fn("balanceCardHtml"), /\(\) => repaintIfShowing\(screen\)/);
+  // one repainter per screen (audit 2026-11-29 wallet 10)
+  assert.match(fn("repainterFor"), /\(\) => repaintIfShowing\(screen\)/);
+  assert.match(fn("cardWorthHtml"), /repainterFor\(screen\)/);
+  assert.match(fn("balanceCardHtml"), /repainterFor\(screen\)/);
   assert.match(cold, /function balanceCardHtml\(label, sompi, screen = "detail", address = ""\)/);
   assert.match(fn("addressCardHtml"), /cardWorthHtml\(entry\.balanceSompi, "detail"\)/);
   assert.match(fn("accountCardHtml"), /cardWorthHtml\(sompi, "list"\)/);
