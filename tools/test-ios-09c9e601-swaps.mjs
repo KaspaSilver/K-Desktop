@@ -3,7 +3,7 @@
 // nothing here reaches a network, and no key is real. Covers:
 //   - Sell's "Where are you selling from?": every address holding Kaspa, the Chatting Address and
 //     quantum ones too; then "What do you want for your Kaspa?", kUSDT only from a regular address
-//     other than the Chatting Address, else left out with K's note;
+//     the Chatting Address too since K efebfbf2, never a quantum one (else K's note);
 //   - a ChangeNOW sale: red when bigger than the picked address holds (L5), a refundAddress (L6),
 //     Send KAS from K locked to the address sold from (sellSourceBySwapId), cleared with the account;
 //   - Buy kUSDT's "Which address pays for the kUSDT?" (L14): regular addresses holding Kaspa or
@@ -69,31 +69,34 @@ await check("Sell lists every address holding Kaspa: the Chatting Address first,
   assert.equal(spent.find((c) => c.target.label === "Quantum #1").quantum, "revealedWithFunds");
 });
 
-await check("Buy kUSDT: never the Chatting Address; funded quantum listed but blocked; the first that can buy picked", () => {
+await check("Buy kUSDT: the Chatting Address last, pickable, never the default; funded quantum blocked (K efebfbf2)", () => {
   const list = SF.sellFromChoices({ anyCoin: false, chatting, entries, unitsOf });
-  assert.ok(!list.some((c) => c.target.address === chatting.address), "no Chatting Address");
+  assert.deepEqual(list.map((c) => c.target.label), ["Address #1", "Address #2", "Address #3", "Address #5", "Chatting Address", "Quantum #1"]);
+  assert.equal(list.find((c) => c.target.label === "Chatting Address").blocked, false);
   assert.equal(list.find((c) => c.target.label === "Quantum #1").blocked, true);
-  // nothing picked (the Chatting Address is the fallback): not a valid pick here
+  // nothing picked (the Chatting Address is the fallback): listed, but another that can pay is the default
   const fallback = { label: "Chatting Address", address: chatting.address, spendingIndex: null };
-  assert.equal(SF.hasValidSellPick({ anyCoin: false, target: fallback, choices: list }), false);
-  assert.equal(SF.hasValidSellPick({ anyCoin: true, target: fallback, choices: SF.sellFromChoices({ anyCoin: true, chatting, entries }) }), true);
+  assert.equal(SF.hasValidSellPick({ target: fallback, choices: list }), true);
   // Address #1 holds 0.5 KAS (no more than the 1.8 a buy keeps): Address #2 is picked
   const pick = SF.defaultSellPick({ anyCoin: false, target: fallback, choices: list });
   assert.equal(pick.label, "Address #2");
+  // the Chatting Address picked by the person stays
+  assert.equal(SF.defaultSellPick({ anyCoin: false, target: fallback, picked: true, choices: list }), null);
   // a valid pick stays
-  assert.equal(SF.defaultSellPick({ anyCoin: false, target: list[0].target, choices: list }), null);
+  assert.equal(SF.defaultSellPick({ anyCoin: false, target: list[0].target, picked: true, choices: list }), null);
   // a quantum pick (from Sell) isn't valid here: replaced (audit 2026-11-28 M5)
   const quantum = { label: "Quantum #1", address: "kaspa:pq0", spendingIndex: Q0 };
-  assert.equal(SF.hasValidSellPick({ anyCoin: false, target: quantum, choices: list }), false);
+  assert.equal(SF.hasValidSellPick({ target: quantum, choices: list }), false);
   assert.equal(SF.defaultSellPick({ anyCoin: false, target: quantum, choices: list }).label, "Address #2");
-  // none can buy: none listed but the quantum one, the red note
+  // no other address can pay: the Chatting Address is the default
   const none = SF.sellFromChoices({ anyCoin: false, chatting, entries: [entries[5]] });
-  assert.equal(SF.noAddressCanBuy(none), true);
-  assert.equal(SF.defaultSellPick({ anyCoin: false, target: fallback, choices: none }), null);
-  assert.equal(SF.noAddressCanBuy(list), false);
-  // only too-little addresses: the first one, still (its row says why)
+  assert.equal(SF.defaultSellPick({ anyCoin: false, target: fallback, choices: none }).label, "Chatting Address");
+  // the only other address holds too little: the funded Chatting Address can pay, so it's picked
   const little = SF.sellFromChoices({ anyCoin: false, chatting, entries: [entries[0]] });
-  assert.equal(SF.defaultSellPick({ anyCoin: false, target: fallback, choices: little }).label, "Address #1");
+  assert.equal(SF.defaultSellPick({ anyCoin: false, target: fallback, choices: little }).label, "Chatting Address");
+  // nothing can pay at all: the first one listed, still (its row says why)
+  const broke = SF.sellFromChoices({ anyCoin: false, chatting: { ...chatting, balanceSompi: 0n }, entries: [entries[0]] });
+  assert.equal(SF.defaultSellPick({ anyCoin: false, target: fallback, choices: broke }).label, "Address #1");
 });
 
 await check("K's words, exactly", () => {
@@ -101,18 +104,18 @@ await check("K's words, exactly", () => {
   assert.equal(SF.SELL_FROM_TEXT.buyKusdtQuestion, "Which address pays for the kUSDT?");
   assert.equal(SF.SELL_FROM_TEXT.sellNote, "Your Kaspa is sent from this address.");
   assert.equal(SF.SELL_FROM_TEXT.buyKusdtNote, "Your Kaspa is sent from this address, and your kUSDT lands on that same address.");
-  assert.equal(SF.SELL_FROM_TEXT.noneCanBuy, "None of your addresses other than the Chatting Address holds Kaspa. Send some to another of your addresses first: kUSDT isn't bought on the Chatting Address.");
-  assert.equal(SF.SELL_FROM_TEXT.quantumBlocked, "kUSDT can't be held on a quantum-protected address, so it can't be sold from here.");
-  assert.equal(SF.SELL_FROM_TEXT.noKusdtFootnote, "To sell for kUSDT, pick a regular address other than the Chatting Address.");
+  assert.equal(SF.SELL_FROM_TEXT.noneCanBuy, undefined, "the red note is gone (K efebfbf2)");
+  assert.equal(SF.SELL_FROM_TEXT.quantumBlocked, "kUSDT can't be held on a quantum-protected address, so it can't pay for kUSDT.");
+  assert.equal(SF.SELL_FROM_TEXT.noKusdtFootnote, "To sell for kUSDT, pick a regular address: kUSDT can't be held on a quantum-protected one.");
   assert.equal(SF.SELL_FROM_TEXT.buyKusdtRowSubtitle, "Pay with Kaspa from one of your addresses. The kUSDT lands on that address.");
   assert.equal(SF.needsMoreToBuyText(), "Needs more than 1.8 KAS to buy kUSDT.");
   assert.equal(SK.QUANTUM_NOT_USABLE_HERE, "A quantum-protected address can't be used here.");
   assert.equal(SK.LOCKED_SOURCE_NOT_IN_ACCOUNT, "This address isn't part of the account you're signed in to.");
 });
 
-await check("Sell's coins: kUSDT only from a regular address other than the Chatting Address", () => {
-  assert.equal(SF.sellOffersKusdt(null), false, "nothing picked: the Chatting Address");
-  assert.equal(SF.sellOffersKusdt({ address: "kaspa:qchat", spendingIndex: null }), false);
+await check("Sell's coins: kUSDT from a regular address, the Chatting Address too (K efebfbf2)", () => {
+  assert.equal(SF.sellOffersKusdt(null), false, "no address at all");
+  assert.equal(SF.sellOffersKusdt({ address: "kaspa:qchat", spendingIndex: null }), true);
   assert.equal(SF.sellOffersKusdt({ address: "kaspa:pq0", spendingIndex: Q0 }), false);
   assert.equal(SF.sellOffersKusdt({ address: "kaspa:qa1", spendingIndex: 1 }), true);
 });
@@ -275,7 +278,7 @@ await check("Sell: where from first, the Chatting Address picked; a quantum addr
   await click("data-swap-sell-continue");
   const coins = root.innerHTML;
   assert.match(coins, /What do you want for your Kaspa\?/);
-  assert.match(coins, /To sell for kUSDT, pick a regular address other than the Chatting Address\./);
+  assert.match(coins, /To sell for kUSDT, pick a regular address: kUSDT can(?:'|&#39;)t be held on a quantum-protected one\./);
   assert.doesNotMatch(coins, /data-swap-choice="kusdt"/, "no kUSDT from a quantum address");
   // a kUSDT click there anyway does nothing
   await click("data-swap-choice", { swapChoice: "kusdt" });
@@ -338,10 +341,10 @@ await check("Buy kUSDT: which address pays, never the Chatting Address, the firs
   assert.match(html, /<h1 class="kaposts-title">Buy kUSDT<\/h1>/);
   assert.match(html, /Which address pays for the kUSDT\?/);
   assert.match(html, /Your Kaspa is sent from this address, and your kUSDT lands on that same address\./);
-  assert.doesNotMatch(html, /<strong>Chatting Address<\/strong>/);
+  assert.match(html, /<strong>Address #5<\/strong>[\s\S]*?<strong>Chatting Address<\/strong>[\s\S]*?<strong>Quantum #1<\/strong>/, "the Chatting Address after the regular ones");
   assert.match(html, /swap-sell-from-row picked"[^>]*>[\s\S]*?<strong>Address #2<\/strong>/, "Address #1 holds too little: Address #2");
   assert.match(html, /<strong>Address #1<\/strong>[\s\S]*?Needs more than 1\.8 KAS to buy kUSDT\./);
-  assert.match(html, /swap-sell-from-row blocked"[^>]*aria-disabled="true">[\s\S]*?<strong>Quantum #1<\/strong>[\s\S]*?kUSDT can(?:'|&#39;)t be held on a quantum-protected address, so it can(?:'|&#39;)t be sold from here\./);
+  assert.match(html, /swap-sell-from-row blocked"[^>]*aria-disabled="true">[\s\S]*?<strong>Quantum #1<\/strong>[\s\S]*?kUSDT can(?:'|&#39;)t be held on a quantum-protected address, so it can(?:'|&#39;)t pay for kUSDT\./);
   assert.match(html, /<strong>Address #5<\/strong>/, "a hidden one holding only kUSDT");
   assert.match(html, /<strong>Address #3<\/strong>/, "a hidden one holding Kaspa");
   // a blocked row can't be picked
@@ -352,17 +355,17 @@ await check("Buy kUSDT: which address pays, never the Chatting Address, the firs
   assert.doesNotMatch(root.innerHTML, /Swap From/, "the order has no Swap From row");
 });
 
-await check("Buy kUSDT with no other address holding Kaspa: the red note, Continue off", async () => {
+await check("Buy kUSDT with no other address holding Kaspa: the Chatting Address is picked, Continue on (K efebfbf2)", async () => {
   account = "kaspa:qbob";
   swaps.resetSwapsForAccount();
   listed = { chatting: { address: "kaspa:qbob", balanceSompi: 4n * KAS }, spending: [{ index: Q0, address: "kaspa:pqb", label: "Quantum #1", balanceSompi: KAS, hidden: false }] };
   swaps.openSwapFlow("buyKusdt");
   await settle();
-  assert.match(root.innerHTML, /<p class="swap-sell-from-none">None of your addresses other than the Chatting Address holds Kaspa\./);
-  assert.match(root.innerHTML, /data-swap-sell-continue disabled/);
-  const before = root.innerHTML;
+  assert.doesNotMatch(root.innerHTML, /swap-sell-from-none|None of your addresses/);
+  assert.match(root.innerHTML, /swap-sell-from-row picked"[^>]*>[\s\S]*?<strong>Chatting Address<\/strong>/);
+  assert.doesNotMatch(root.innerHTML, /data-swap-sell-continue disabled/);
   await click("data-swap-sell-continue");
-  assert.equal(root.innerHTML, before, "Continue does nothing");
+  assert.match(root.innerHTML, /Sell Kaspa for kUSDT/);
 });
 
 await check("M5: Buy Kaspa with kUSDT drops an address picked on another step that its list doesn't offer", async () => {

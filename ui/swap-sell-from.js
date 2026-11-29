@@ -3,9 +3,10 @@
 // tools/test-ios-09c9e601-swaps.mjs runs it in plain node; ui/swaps.js draws it.
 //
 // - Sell (`anyCoin`): every address holding Kaspa, the Chatting Address and quantum ones too.
-// - Buy kUSDT: every regular address holding Kaspa or kUSDT, hidden ones too, never the Chatting
-//   Address (buying kUSDT there is discouraged); funded quantum ones are listed with their tag but
-//   can't be picked (kUSDT is never held on a quantum address).
+// - Buy kUSDT: every regular address holding Kaspa or kUSDT, hidden ones too, then the Chatting
+//   Address (K efebfbf2, owner 2026-11-28: allowed if the person picks it, but another address that
+//   can pay is the default); funded quantum ones are listed with their tag but can't be picked
+//   (kUSDT is never held on a quantum address).
 // Also here: what Sell's coin list leaves out, the refund address a ChangeNOW sale sends (audit
 // 2026-11-28 L6) and the red notes on the order (L5).
 
@@ -24,10 +25,9 @@ export const SELL_FROM_TEXT = Object.freeze({
   buyKusdtQuestion: "Which address pays for the kUSDT?",
   sellNote: "Your Kaspa is sent from this address.",
   buyKusdtNote: "Your Kaspa is sent from this address, and your kUSDT lands on that same address.",
-  noneCanBuy: "None of your addresses other than the Chatting Address holds Kaspa. Send some to another of your addresses first: kUSDT isn't bought on the Chatting Address.",
-  quantumBlocked: "kUSDT can't be held on a quantum-protected address, so it can't be sold from here.",
+  quantumBlocked: "kUSDT can't be held on a quantum-protected address, so it can't pay for kUSDT.",
   sellCoinQuestion: "What do you want for your Kaspa?",
-  noKusdtFootnote: "To sell for kUSDT, pick a regular address other than the Chatting Address.",
+  noKusdtFootnote: "To sell for kUSDT, pick a regular address: kUSDT can't be held on a quantum-protected one.",
   continue: "Continue",
   buyKusdtRowTitle: "Buy kUSDT",
   buyKusdtRowSubtitle: "Pay with Kaspa from one of your addresses. The kUSDT lands on that address.",
@@ -44,7 +44,8 @@ export function needsMoreToBuyText(kept = SELL_FROM_KAS_KEPT_FOR_BUY) {
 
 /**
  * The step's rows, in K's order: Sell's Chatting Address first, then every regular address holding
- * Kaspa or kUSDT (hidden ones too), then the quantum ones holding Kaspa.
+ * Kaspa or kUSDT (hidden ones too), then Buy kUSDT's Chatting Address (K efebfbf2), then the
+ * quantum ones holding Kaspa.
  *
  * `chatting`: { address, balanceSompi } or null. `entries`: [{ index, address, label, balanceSompi,
  * hidden }] (saved or live). `unitsOf(address)`: its kUSDT units. `quantumSpent(address)`: a spend
@@ -54,12 +55,11 @@ export function needsMoreToBuyText(kept = SELL_FROM_KAS_KEPT_FOR_BUY) {
 export function sellFromChoices({ anyCoin = false, chatting = null, entries = [], unitsOf = () => 0n, quantumSpent = () => false } = {}) {
   const units = (address) => { try { return big(unitsOf(address)); } catch { return 0n; } };
   const list = [];
-  if (anyCoin && chatting?.address) {
-    list.push({
-      target: { label: "Chatting Address", address: chatting.address, spendingIndex: null, units: units(chatting.address) },
-      kasSompi: big(chatting.balanceSompi), quantum: null, blocked: false,
-    });
-  }
+  const chattingRow = chatting?.address ? {
+    target: { label: "Chatting Address", address: chatting.address, spendingIndex: null, units: units(chatting.address) },
+    kasSompi: big(chatting.balanceSompi), quantum: null, blocked: false,
+  } : null;
+  if (anyCoin && chattingRow) list.push(chattingRow);
   const sorted = [...(entries || [])].filter((e) => e?.address && Number.isInteger(e.index)).sort((a, b) => a.index - b.index);
   for (const e of sorted) {
     if (isQuantumIndex(e.index)) continue;
@@ -69,6 +69,7 @@ export function sellFromChoices({ anyCoin = false, chatting = null, entries = []
     if (kas <= 0n && u <= 0n) continue;
     list.push({ target: { label: e.label, address: e.address, spendingIndex: e.index, units: u }, kasSompi: kas, quantum: null, blocked: false });
   }
+  if (!anyCoin && chattingRow) list.push(chattingRow);
   for (const e of sorted) {
     if (!isQuantumIndex(e.index) || big(e.balanceSompi) <= 0n) continue;
     let spent = false;
@@ -81,33 +82,30 @@ export function sellFromChoices({ anyCoin = false, chatting = null, entries = []
   return list;
 }
 
-/** A pick that can go on: one of the listed addresses; for Buy kUSDT a regular one that isn't the
- *  Chatting Address (`target` is the swap's address, the Chatting Address when nothing is picked). */
-export function hasValidSellPick({ anyCoin = false, target = null, choices = [] } = {}) {
+/** A pick that can go on: one of the listed addresses, not a blocked (quantum) one (`target` is the
+ *  swap's address, the Chatting Address when nothing is picked). */
+export function hasValidSellPick({ target = null, choices = [] } = {}) {
   if (!target?.address) return false;
-  if (anyCoin) return choices.some((c) => c.target.address === target.address);
-  if (target.spendingIndex == null) return false;
   return choices.some((c) => c.target.address === target.address && !c.blocked);
 }
 
 /** Nothing picked yet, or a pick no longer listed: the first address that can buy (more than a buy
- *  keeps back), else the first one that can be picked. null: keep the pick as it is. */
-export function defaultSellPick({ anyCoin = false, target = null, choices = [], kept = SELL_FROM_KAS_KEPT_FOR_BUY } = {}) {
-  if (hasValidSellPick({ anyCoin, target, choices })) return null;
+ *  keeps back), else the first one that can be picked. For Buy kUSDT that's another address before
+ *  the Chatting Address (listed last), which is kept only once the person `picked` it or when
+ *  nothing else can pay (K efebfbf2). null: keep the pick as it is. */
+export function defaultSellPick({ anyCoin = false, target = null, picked = false, choices = [], kept = SELL_FROM_KAS_KEPT_FOR_BUY } = {}) {
+  if (hasValidSellPick({ target, choices }) && (anyCoin || picked)) return null;
   const usable = choices.filter((c) => !c.blocked);
   const enough = anyCoin ? 0n : kept;
   const pick = usable.find((c) => c.kasSompi > enough) || usable[0];
   return pick ? pick.target : null;
 }
 
-/** Buy kUSDT with nothing that can be picked: the red note shows (once the live list is in). */
-export function noAddressCanBuy(choices = []) {
-  return !choices.some((c) => !c.blocked);
-}
-
-/** Sell's coin list offers kUSDT only from a regular address other than the Chatting Address. */
+/** Sell's coin list offers kUSDT from any regular address, the Chatting Address too (K efebfbf2),
+ *  never a quantum one. */
 export function sellOffersKusdt(target) {
-  return target?.spendingIndex != null && !isQuantumIndex(target.spendingIndex);
+  if (!target?.address) return false;
+  return target.spendingIndex == null || !isQuantumIndex(target.spendingIndex);
 }
 
 /** Where ChangeNOW refunds a Kaspa sale (audit 2026-11-28 L6): the address sold from when it's a

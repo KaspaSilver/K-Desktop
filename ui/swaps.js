@@ -67,7 +67,7 @@ import { formatKusdt, typedKusdt, KUSDT_TOKEN } from "../engine/kusdt.js";
 import { kasTextFromSompi, sompiFromUserText } from "../engine/amounts.js";
 import { approvalSheetHtml, approvalBlocked, APPROVE_ARM_MS } from "./swap-approval.js";
 import {
-  SELL_FROM_TEXT, sellFromChoices, hasValidSellPick, defaultSellPick, noAddressCanBuy, sellOffersKusdt,
+  SELL_FROM_TEXT, sellFromChoices, hasValidSellPick, defaultSellPick, sellOffersKusdt,
   saleRefundAddress, sellShortfallText, sellSendSource, needsMoreToBuyText,
 } from "./swap-sell-from.js";
 import { ownAddressQuantumTagHtml, blockedAddressNoteHtml } from "./send-kaspa-components.js";
@@ -541,8 +541,8 @@ function renderCoinChoiceList() {
       </button>`;
   }).join("");
 }
-/** Sell's coin list offers kUSDT only from a regular address other than the Chatting Address
- *  (K 09c9e601 sellCoinScreen: kUSDT isn't bought there, and can't be held on a quantum one). */
+/** Sell's coin list offers kUSDT from a regular address, the Chatting Address too (K efebfbf2),
+ *  never a quantum one (kUSDT can't be held there). */
 function coinChoiceOffersKusdt() {
   return currentStep().kind !== "sellCoin" || sellOffersKusdt(kusdtTarget());
 }
@@ -561,7 +561,8 @@ function renderCoinChoice(question, footnote = "") {
 // ---------------------------------------------------------------------------
 // Sell's first step and Buy kUSDT's (K 09c9e601 SwapSellFromStep): which address the Kaspa goes
 // from. Sell: every address holding Kaspa, the Chatting Address and quantum ones too. Buy kUSDT:
-// every regular address holding Kaspa or kUSDT, hidden ones too, never the Chatting Address; funded
+// every regular address holding Kaspa or kUSDT, hidden ones too, then the Chatting Address (K
+// efebfbf2: pickable, never the default when another can pay); funded
 // quantum ones listed with their tag, not pickable. The saved balances show at once, the node's
 // replace them. kUSDT is looked up only where the wallet already looks (its poll targets), never on
 // every revealed address (audit 2026-11-28 M6).
@@ -616,18 +617,19 @@ function sellFromRows(anyCoin) {
   });
   return { st, choices };
 }
-/** The picked address: the Chatting Address is kept as none (kusdtTarget() falls back to it). */
+/** The picked address, the Chatting Address too once picked (K efebfbf2: none picked falls back to
+ *  it in kusdtTarget(), but Buy kUSDT then defaults to another address that can pay). */
 function setKusdtFrom(target) {
-  kusdtFrom = !target || target.spendingIndex == null ? null : { label: target.label, address: target.address, spendingIndex: target.spendingIndex };
+  kusdtFrom = !target ? null : { label: target.label, address: target.address, spendingIndex: target.spendingIndex ?? null };
   kusdtQuote = null;
 }
 function renderSellFrom(anyCoin) {
   const { st, choices } = sellFromRows(anyCoin);
   // nothing picked yet, or a pick no longer listed: the first address that can (K pickDefaultIfNeeded)
-  const pick = defaultSellPick({ anyCoin, target: kusdtTarget(), choices, kept: KUSDT_BUY_KEEP_SOMPI });
+  const pick = defaultSellPick({ anyCoin, target: kusdtTarget(), picked: Boolean(kusdtFrom), choices, kept: KUSDT_BUY_KEEP_SOMPI });
   if (pick) setKusdtFrom(pick);
   const current = kusdtTarget()?.address;
-  const canContinue = hasValidSellPick({ anyCoin, target: kusdtTarget(), choices });
+  const canContinue = hasValidSellPick({ target: kusdtTarget(), choices });
   const rows = choices.map((c, i) => {
     const on = !c.blocked && c.target.address === current;
     const short = c.target.address.length > 20 ? `${c.target.address.slice(0, 10)}...${c.target.address.slice(-6)}` : c.target.address;
@@ -643,12 +645,10 @@ function renderSellFrom(anyCoin) {
       ${tooLittle ? `<span class="swap-sell-from-short">${esc(needsMoreToBuyText(KUSDT_BUY_KEEP_SOMPI))}</span>` : ""}
     </button>`;
   }).join("");
-  const none = !anyCoin && !st.loading && st.live && noAddressCanBuy(choices);
   return `<div class="swap-dest swap-sell-from">
     <h2 class="swap-step-question">${esc(anyCoin ? SELL_FROM_TEXT.sellQuestion : SELL_FROM_TEXT.buyKusdtQuestion)}</h2>
     <p class="swap-step-note">${esc(anyCoin ? SELL_FROM_TEXT.sellNote : SELL_FROM_TEXT.buyKusdtNote)}</p>
     ${rows}
-    ${none ? `<p class="swap-sell-from-none">${esc(SELL_FROM_TEXT.noneCanBuy)}</p>` : ""}
     ${st.loading ? `<div class="swap-checking"><span class="kaposts-spinner" aria-hidden="true"></span></div>` : ""}
     <button type="button" class="primary-button swap-continue" data-swap-sell-continue ${canContinue ? "" : "disabled"}>${esc(SELL_FROM_TEXT.continue)}</button>
   </div>`;
@@ -2034,7 +2034,7 @@ export function initSwaps(dependencies) {
     const choice = event.target.closest("[data-swap-choice]");
     if (choice) {
       const coin = choice.dataset.swapChoice === "kusdt" ? KUSDT_COIN : coinByKey(choice.dataset.swapChoice);
-      // kUSDT isn't offered from the Chatting Address or a quantum one (K sellCoinScreen)
+      // kUSDT isn't offered from a quantum one (K sellCoinScreen, efebfbf2)
       if (coin && isTrestlyCoin(coin) && !coinChoiceOffersKusdt()) return;
       if (coin) choosePair(coin, currentStep().kind === "sellCoin");
       return;
@@ -2051,7 +2051,7 @@ export function initSwaps(dependencies) {
       const kind = currentStep().kind;
       if (kind !== "sell" && kind !== "buyKusdt") return;
       const anyCoin = kind === "sell";
-      if (!hasValidSellPick({ anyCoin, target: kusdtTarget(), choices: sellFromRows(anyCoin).choices })) return;
+      if (!hasValidSellPick({ target: kusdtTarget(), choices: sellFromRows(anyCoin).choices })) return;
       if (anyCoin) {
         coinListState = { query: "", expanded: new Set() };
         flowPath.push({ kind: "sellCoin" });

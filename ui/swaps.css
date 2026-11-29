@@ -368,9 +368,8 @@
 .swap-sell-from-balances small { font-size: 13px; }
 .swap-sell-from-row.blocked { cursor: default; }
 .swap-sell-from-row.blocked .swap-sell-from-main { opacity: .55; }
-.swap-sell-from-short, .swap-sell-from-none { color: var(--ios-red); font-weight: 600; line-height: 1.4; }
+.swap-sell-from-short { color: var(--ios-red); font-weight: 600; line-height: 1.4; }
 .swap-sell-from-short { font-size: 12.5px; }
-.swap-sell-from-none { margin: 2px 0 0; font-size: 14px; }
 .swap-choice-footnote { margin: -2px 0 4px; }
 /* the order's red note: the picked address can't cover it (audit 2026-11-28 L5) */
 .swap-max-note.swap-shortfall { color: var(--ios-red); font-size: 13px; font-weight: 600; }
