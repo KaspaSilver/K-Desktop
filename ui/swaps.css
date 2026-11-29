@@ -27,18 +27,21 @@
 .swap-card .profile-card-label { margin: 0 0 8px; font-size: 12px; }
 .swap-card-row { display: flex; align-items: center; gap: 12px; min-height: 34px; }
 .swap-amount-input {
-  flex: 1; min-width: 0; border: 0; padding: 0; background: transparent; color: var(--text);
+  flex: 1; min-width: 90px; border: 0; padding: 0; background: transparent; color: var(--text);
   font: inherit; font-size: 22px; font-weight: 600; outline: none;
 }
 .swap-amount-input::placeholder { color: var(--muted); opacity: .7; }
 .swap-amount-quoting { flex: 1; min-width: 0; display: flex; align-items: center; height: 34px; }
 .swap-amount-quoting .kaposts-spinner { width: 18px; height: 18px; }
 .swap-coin-badge {
-  display: inline-flex; align-items: center; gap: 6px; flex: 0 1 auto; min-width: 0; max-width: 62%;
-  padding: 6px 10px; border: 0; border-radius: 999px; background: var(--ios-gray5);
-  color: var(--text); font: inherit; font-size: 15px; font-weight: 700; white-space: nowrap;
+  display: inline-flex; align-items: center; gap: 6px; flex: 0 1 auto; min-width: 0;
+  padding: 6px 10px; border: 0; border-radius: 18px; background: var(--ios-gray5);
+  color: var(--text); font: inherit; font-size: 15px; font-weight: 700;
 }
-.swap-coin-badge > span { overflow: hidden; text-overflow: ellipsis; }
+/* the coin's whole name, never cut: a long one ("USDC Coin (Polygon)") wraps to a second line, and
+   the amount field gives way first (K 4ada9c85, owner 2026-11-29); a rounded rectangle, not a
+   capsule, so two lines fit */
+.swap-coin-badge > span { min-width: 0; line-height: 1.2; overflow-wrap: break-word; }
 .swap-coin-badge.pickable { cursor: pointer; }
 .swap-coin-badge .swap-chevron { width: 12px; height: 12px; flex: 0 0 auto; fill: none; stroke: var(--muted); stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
 .swap-coin-icon { width: 20px; height: 20px; flex: 0 0 auto; object-fit: contain; }
@@ -216,7 +219,7 @@
 
 @media (max-width: 620px) {
   .swap-amount-input { font-size: 22px !important; }
-  .swap-coin-badge { font-size: 14px; max-width: 58%; }
+  .swap-coin-badge { font-size: 14px; }
   .swap-disclaimer-overlay { padding-top: 8vh; }
   .swap-disclaimer-card { top: 8vh; }
 }
@@ -303,6 +306,11 @@
    the Kaspa lands, the deposit, and Purchase / Sale Complete or Order Sent. */
 .swap-flow-header { display: flex; align-items: center; gap: 10px; }
 .swap-flow-header .kaposts-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* the order's title: the coin's whole name, on two lines if it needs them (K 4ada9c85) */
+.swap-flow-header .kaposts-title.swap-form-title {
+  white-space: normal; text-overflow: clip; line-height: 1.15; overflow-wrap: break-word;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2;
+}
 .swap-flow-back { flex: 0 0 auto; width: 32px; height: 32px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 50%; background: var(--fill-tertiary); color: var(--text); cursor: pointer; }
 .swap-flow-back svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
 .swap-flow-done { flex: 0 0 auto; }
@@ -371,6 +379,10 @@
 .swap-choice-footnote { margin: -2px 0 4px; }
 /* the order's red note: the picked address can't cover it (audit 2026-11-28 L5) */
 .swap-max-note.swap-shortfall { color: var(--ios-red); font-size: 13px; font-weight: 600; }
+/* Buying Kaspa with kUSDT and none is held (K 4ada9c85): why Buy Kaspa is off, and Buy kUSDT */
+.swap-no-kusdt { display: grid; gap: 12px; margin: -4px 4px 4px; }
+.swap-no-kusdt .swap-max-note { margin: 0; }
+.swap-no-kusdt-buy { width: 100%; min-height: 46px; }
 /* Choose an Address on the swap steps and Buy Kaspa with Debit Card: the send's address list */
 .swap-dest-list { min-height: 0; }
 .swap-card-buy { padding: 0 2px 4px; }

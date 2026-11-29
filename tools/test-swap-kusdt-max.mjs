@@ -62,7 +62,8 @@ test("the note says what stays behind and why", () => {
 test("the form shows Available and Max only on kUSDT swaps, the note only on a buy", () => {
   assert.match(src, /if \(kusdt\) \{\n\s*refreshKusdtBalances\(\);/);
   // the note, unless the address can't cover the buy: then the red note instead (K 09c9e601)
-  assert.match(src, /\$\{shortfall \? `<p class="swap-max-note swap-shortfall">\$\{esc\(shortfall\)\}<\/p>` : kusdt && kasIsSendSide \? `<p class="swap-max-note">/);
+  // (K 4ada9c85: buying Kaspa with no kUSDT shows its own red note in between)
+  assert.match(src, /\$\{shortfall \? `<p class="swap-max-note swap-shortfall">\$\{esc\(shortfall\)\}<\/p>`\n\s+: lacksKusdt \? `<div class="swap-no-kusdt"[\s\S]*?\n\s+: kusdt && kasIsSendSide \? `<p class="swap-max-note">/);
   assert.match(src, /<span class="swap-available">Available: /);
   assert.match(src, /data-swap-max>Max<\/button>/);
   // read again after each of the trade's follow-up lookups (K 961fc05a), once with no txid

@@ -146,3 +146,42 @@ export function sellSendSource(target) {
   if (!target?.address) return { spendingIndex: null, address: null, locked: false };
   return { spendingIndex: target.spendingIndex ?? null, address: target.address, locked: true };
 }
+
+/** Buying Kaspa with kUSDT, with none to pay (K 4ada9c85, owner 2026-11-29). */
+export const NO_KUSDT_TEXT = Object.freeze({
+  none: "You don't have any kUSDT. Buy kUSDT first, then use it to buy Kaspa.",
+  failed: "K couldn't check your kUSDT balance. Try again in a moment, or buy kUSDT first.",
+  buyKusdt: "Buy kUSDT",
+});
+
+/** Buying Kaspa with kUSDT (`kusdt`, KAS not the side sent) from an address that holds none, once
+ *  balances are known for the signed-in account (K TokenWallet.holdingsKnown: looked up at least
+ *  once): Buy Kaspa stays off and Buy kUSDT is offered (K 4ada9c85 lacksKusdtToPay). `units`: the
+ *  picked address's kUSDT. */
+export function lacksKusdtToPay({ kusdt = false, kasIsSendSide = false, holdingsKnown = false, units = null } = {}) {
+  return Boolean(kusdt) && !kasIsSendSide && Boolean(holdingsKnown) && big(units) === 0n;
+}
+
+/** The order's red note in its place: the last kUSDT lookup failed, or there's none. */
+export function noKusdtNoteText({ failed = false } = {}) {
+  return failed ? NO_KUSDT_TEXT.failed : NO_KUSDT_TEXT.none;
+}
+
+/** "Where should your Kaspa land?" with kUSDT (K 4ada9c85 pickHoldingAddressIfNeeded): the picked
+ *  address (`pickedAddress`, the Chatting Address when none is) holds no kUSDT but another listed
+ *  one does: the one holding most. `choices`: [{ label, address, spendingIndex, units }]. Returns
+ *  { pick } (null pick = the Chatting Address, K setKusdtFrom(nil)), or null to leave it as it is.
+ *  Never over an address the person tapped (`pickedByPerson`, audit 2026-11-29 #1). */
+export function kusdtHoldingPick({ choices = [], pickedAddress = null, pickedByPerson = false } = {}) {
+  if (pickedByPerson) return null;
+  const list = Array.isArray(choices) ? choices : [];
+  const picked = list.find((c) => c?.address && c.address === pickedAddress);
+  if (big(picked?.units) > 0n) return null;
+  let best = null;
+  for (const c of list) {
+    if (!c?.address || big(c.units) <= 0n) continue;
+    if (!best || big(c.units) > big(best.units)) best = c;
+  }
+  if (!best) return null;
+  return { pick: best.spendingIndex == null ? null : best };
+}

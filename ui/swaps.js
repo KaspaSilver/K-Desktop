@@ -69,6 +69,7 @@ import { approvalSheetHtml, approvalBlocked, APPROVE_ARM_MS } from "./swap-appro
 import {
   SELL_FROM_TEXT, sellFromChoices, hasValidSellPick, defaultSellPick, sellOffersKusdt,
   saleRefundAddress, sellShortfallText, sellSendSource, needsMoreToBuyText,
+  NO_KUSDT_TEXT, lacksKusdtToPay, noKusdtNoteText, kusdtHoldingPick,
 } from "./swap-sell-from.js";
 import { ownAddressQuantumTagHtml, blockedAddressNoteHtml } from "./send-kaspa-components.js";
 
@@ -426,6 +427,19 @@ function kusdtTarget() {
   const chatting = account();
   return chatting ? { label: "Chatting Address", address: chatting, spendingIndex: null } : null;
 }
+/** kUSDT's balances for the signed-in account: { known } once looked up (K holdingsKnown),
+ *  { failed } when the last lookup failed (K lastError). */
+function kusdtHoldingsState() {
+  try { return deps?.kusdt?.holdingsState?.() || { known: false, failed: false }; } catch { return { known: false, failed: false }; }
+}
+/** Buying Kaspa with kUSDT from an address holding none, once that's known (K 4ada9c85). */
+function lacksKusdtNow() {
+  if (!isKusdt() || kasIsSendSide) return false;
+  const address = kusdtTarget()?.address;
+  let units = 0n;
+  try { units = address ? (deps.addressChoices?.kusdtUnitsOf?.(address) ?? 0n) : 0n; } catch { units = 0n; }
+  return lacksKusdtToPay({ kusdt: true, kasIsSendSide, holdingsKnown: kusdtHoldingsState().known, units });
+}
 
 // ---------------------------------------------------------------------------
 // Rendering
@@ -455,7 +469,7 @@ function render() {
   const canBack = !finished && (flowPath.length > 0 || flowStart !== "home");
   const header = `<div class="kaposts-header swap-flow-header">
       ${canBack ? `<button type="button" class="swap-flow-back" data-swap-back aria-label="Back">${svg('<path d="M15 5 8 12l7 7"/>')}</button>` : ""}
-      <h1 class="kaposts-title">${esc(stepTitle(step))}</h1>
+      <h1 class="kaposts-title${step.kind === "form" ? " swap-form-title" : ""}">${esc(stepTitle(step))}</h1>
       ${finished && step.kind === "deposit" ? `<button type="button" class="swap-link strong swap-flow-done" data-swap-done>Done</button>` : ""}
     </div>`;
   const kind = currentKind();
@@ -789,6 +803,9 @@ async function loadKusdtDestinations() {
   const st = { choices: [], loading: true };
   sheetState.destinationKusdt = st;
   let choices = [];
+  // kUSDT looked up first when stale (K refreshIfStale), so the list and its pick have it
+  try { await deps.addressChoices?.refreshKusdt?.(); } catch { /* the saved balances stand */ }
+  if (sheetState.destinationKusdt !== st) return;
   try { choices = (await deps.kusdt?.fromChoices?.()) || []; } catch { choices = []; }
   if (sheetState.destinationKusdt !== st) return;
   // the Chatting Address first, then every address holding kUSDT, most first (K kusdtChoices)
@@ -797,6 +814,10 @@ async function loadKusdtDestinations() {
   // an address picked on another step (Sell's, possibly quantum) that this list doesn't offer never
   // carries into the trade (audit 2026-11-28 M5)
   resetPickedAddressUnlessListed(st.choices);
+  // never blocks for kUSDT (the order's Buy Kaspa does): the picked address holds none but another
+  // does, the one holding most (K 4ada9c85 pickHoldingAddressIfNeeded)
+  const best = kusdtHoldingPick({ choices: st.choices, pickedAddress: kusdtTarget()?.address, pickedByPerson: kusdtFromPickedByPerson });
+  if (best) setKusdtFrom(best.pick);
   if (currentStep().kind === "destination") render();
 }
 /** M5: the picked address goes back to the Chatting Address when `choices` don't list it. */
@@ -1058,7 +1079,9 @@ function rateText() {
 function renderSwapForm() {
   const busy = createState.status === "creating";
   const kusdt = isKusdt();
-  const canSwap = estimateState.status === "success" && !busy && (!kusdt || kusdtQuote != null);
+  // no kUSDT to pay with, once that's known: Buy Kaspa stays off, Buy kUSDT offered (K 4ada9c85)
+  const lacksKusdt = lacksKusdtNow();
+  const canSwap = estimateState.status === "success" && !busy && (!kusdt || kusdtQuote != null) && !lacksKusdt;
   const loading = estimateState.status === "loading";
   const needsPayout = toCoin().ticker !== "kas" && !kusdt;
   // the address picked first: a kUSDT trade's, or the one a Kaspa sale goes from (K 09c9e601)
@@ -1086,7 +1109,12 @@ function renderSwapForm() {
   }) : null;
   return `
     ${amountCard({ label: "You Pay", coin: fromCoin(), value: amountText, field: "send", quoting: editedSide === "get" && loading, available, max: canMax })}
-    ${shortfall ? `<p class="swap-max-note swap-shortfall">${esc(shortfall)}</p>` : kusdt && kasIsSendSide ? `<p class="swap-max-note">${esc(kusdtBuyKeepNote())}</p>` : ""}
+    ${shortfall ? `<p class="swap-max-note swap-shortfall">${esc(shortfall)}</p>`
+      : lacksKusdt ? `<div class="swap-no-kusdt" role="note">
+        <p class="swap-max-note swap-shortfall">${esc(noKusdtNoteText({ failed: kusdtHoldingsState().failed }))}</p>
+        <button type="button" class="primary-button swap-no-kusdt-buy" data-swap-buy-kusdt-first>${esc(NO_KUSDT_TEXT.buyKusdt)}</button>
+      </div>`
+      : kusdt && kasIsSendSide ? `<p class="swap-max-note">${esc(kusdtBuyKeepNote())}</p>` : ""}
     ${amountCard({ label: "You Get", coin: toCoin(), value: receiveAmountText, field: "get", quoting: editedSide === "send" && loading, editable: !kusdt })}
     ${needsPayout ? `<input class="field-input swap-payout-input" type="text" data-swap-payout placeholder="Receive ${esc(toCoin().displayName)} at" value="${esc(payoutAddressText)}" autocomplete="off" autocapitalize="none" spellcheck="false" />` : ""}
     ${needsPayout && needsMemo(toCoin()) ? `<div class="swap-payout-tag">
@@ -1969,6 +1997,17 @@ function swapKusdtInstead() {
   setKusdtFrom(null);
   choosePair(KUSDT_COIN, false);
 }
+/** Buying Kaspa with kUSDT and none is held (K 4ada9c85 buyKusdtInstead): Buy kUSDT in place of
+ *  this purchase, on its address step ("Which address pays for the kUSDT?"); Back returns to what
+ *  to pay with. The address step picks its own default (K pickedByPerson reset on appear). */
+function buyKusdtInstead() {
+  preparePair(KUSDT_COIN, true);
+  kusdtFromPickedByPerson = false;
+  kusdtQuote = null;
+  flowStart = "buy";
+  flowPath = [{ kind: "buyKusdt" }];
+  render();
+}
 
 // ---------------------------------------------------------------------------
 // Public API (ui/app.js)
@@ -2166,6 +2205,10 @@ export function initSwaps(dependencies) {
       render();
       return;
     }
+    if (event.target.closest("[data-swap-buy-kusdt-first]")) {
+      if (currentStep().kind === "form" && lacksKusdtNow()) buyKusdtInstead();
+      return;
+    }
     if (event.target.closest("[data-swap-sell-continue]")) {
       const kind = currentStep().kind;
       if (kind !== "sell" && kind !== "buyKusdt") return;
@@ -2211,6 +2254,8 @@ export function initSwaps(dependencies) {
       if (!c) return;
       kusdtFrom = c.spendingIndex == null ? null : { label: c.label, address: c.address, spendingIndex: c.spendingIndex };
       kusdtQuote = null;
+      // tapped: the address holding most kUSDT is never put over it (K 4ada9c85, audit 2026-11-29 #1)
+      kusdtFromPickedByPerson = true;
       render();
       return;
     }
