@@ -10,8 +10,8 @@
 //                               fiatCurrency? }]
 // fiatCurrency (audit 2026-11-29 wallet 7): the currency fiatValue is in, a lowercase code ("usd").
 // Older files and iOS leave it out; a row without one is taken as in the currency the app counts
-// in when it arrives (ui/portfolio.js stamps it then), and is shown converted at the current KAS
-// price ratio after a currency switch.
+// in when it arrives (ui/portfolio.js stamps it then, once). Each row is shown and edited in its
+// own currency; totals that would add two currencies together show "—" instead (K e0ecf6ec).
 //   - portfolioDeleted       [{ kind: "portfolio" | "transaction", id, deletedAt }]
 // Dates are whole-second ISO 8601 (Swift's .iso8601 rejects fractions); portfolio ids are UUIDs,
 // written uppercase as iOS's uuidString is, because iOS matches portfolio tombstones by that string.
@@ -49,21 +49,26 @@ export function portfolioFiatCurrency(value) {
   return /^[a-z]{3,5}$/.test(code) ? code : null;
 }
 
-/** `value`, stored in `from`, in `to` at the current KAS price ratio (audit 2026-11-29 wallet 7):
- *  `priceOf(code)` answers KAS's current price in that currency, null when unknown. As is in the
- *  same currency; null when it can't be converted (a price unknown, or not a number). */
-export function convertPortfolioFiat(value, from, to, priceOf) {
-  if (value === null || value === undefined || value === "") return null;
-  const v = Number(value);
-  if (!Number.isFinite(v)) return null;
-  const a = portfolioFiatCurrency(from);
-  const b = portfolioFiatCurrency(to);
-  if (!a || !b) return null;
-  if (a === b) return v;
-  const pa = Number(priceOf?.(a));
-  const pb = Number(priceOf?.(b));
-  if (!(pa > 0) || !(pb > 0) || !Number.isFinite(pa) || !Number.isFinite(pb)) return null;
-  return v * (pb / pa);
+/** True when `row`'s value can be added to figures in `currency` (K e0ecf6ec fiatIsIn): the same
+ *  currency, or none yet (a row saved before it, stamped on load - so only ever a moment). */
+export function portfolioFiatIsIn(row, currency) {
+  const own = portfolioFiatCurrency(row?.fiatCurrency);
+  return own === null || own === portfolioFiatCurrency(currency);
+}
+
+/** K e0ecf6ec hasFiatCurrencyMismatch: true when a buy or sell's value is in another currency than
+ *  `currency`, so Total Invested, Total P&L and its percent, Avg. Buy Price and the realized P&L
+ *  would add two currencies together - they show "—" instead. Transfers are left out (counted
+ *  nowhere), and so are rows whose price is still loading (`isPending(row)`): they count 0 and the
+ *  backfill prices them in the app currency. */
+export function portfolioFiatCurrencyMismatch(transactions, currency, isPending = () => false) {
+  return (transactions || []).some((tx) => Boolean(tx) && tx.type !== "transfer" && !isPending(tx) && !portfolioFiatIsIn(tx, currency));
+}
+
+/** K e0ecf6ec feeSummary.fiatCurrencyMismatch: a priced fee in another currency than `currency`,
+ *  so the fees total isn't one figure. An unpriced fee has no currency yet. */
+export function portfolioFeeFiatMismatch(fee, currency) {
+  return fee?.fiatValue !== null && fee?.fiatValue !== undefined && !portfolioFiatIsIn(fee, currency);
 }
 
 /** Every row without a currency gets `code` (in place): the store's rows (portfolios' transactions)
@@ -772,12 +777,11 @@ function parseHeaderUtcOffsetMinutes(header) {
 const csvQuoted = (value) => `"${String(value ?? "").replace(/"/g, '""')}"`;
 
 /** One portfolio's rows as the CSV text, oldest first, its name and then its currency in the last
- *  columns. `fiatOf(tx)`: the row's value in the currency the app counts in, `currency` (audit
- *  2026-11-29 wallet 7: one file never mixes currencies); the stored value, in its own currency,
- *  when it isn't given or can't say. The header names the rows' currency when they share one, else
- *  the app's; each row's own is in the last column and as its Fee Currency (K e0ecf6ec: the header
- *  said USD whatever the figures were in). */
-export function portfolioCsvText(portfolio, { fiatOf = null, currency = "usd" } = {}) {
+ *  columns. Each row is written in the currency it was recorded in (K e0ecf6ec exportCsv): its own
+ *  code as its Fee Currency and in the last column, a row without one in `currency` (the app's).
+ *  The header names the rows' currency when they share one, else the app's (the header said USD
+ *  whatever the figures were in). */
+export function portfolioCsvText(portfolio, { currency = "usd" } = {}) {
   const app = portfolioFiatCurrency(currency) || "usd";
   const rows = [...(portfolio?.transactions || [])].sort((a, b) => a.timestamp - b.timestamp);
   const pad = (n) => String(n).padStart(2, "0");
@@ -787,9 +791,8 @@ export function portfolioCsvText(portfolio, { fiatOf = null, currency = "usd" } 
     const d = new Date(tx.timestamp);
     const date = `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())} ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}:${pad(d.getUTCSeconds())}`;
     const amount = Number(tx.amountKas) || 0;
-    const converted = typeof fiatOf === "function" ? fiatOf(tx) : null;
-    const fiat = Number(converted ?? tx.fiatValue) || 0;
-    const code = (converted != null ? app : (portfolioFiatCurrency(tx.fiatCurrency) || app)).toUpperCase();
+    const fiat = Number(tx.fiatValue) || 0;
+    const code = (portfolioFiatCurrency(tx.fiatCurrency) || app).toUpperCase();
     codes.add(code);
     const perKas = amount !== 0 ? fiat / amount : 0;
     const kind = tx?.type === "sell" || tx?.type === "transfer" ? tx.type : "buy";

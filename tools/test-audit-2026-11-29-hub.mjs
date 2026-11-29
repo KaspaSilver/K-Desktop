@@ -54,36 +54,27 @@ test("#1 setActiveAppTab answers: false when refused, true once shown", () => {
   assert.equal((active.match(/\breturn\b/g) || []).length, 2);
 });
 
-test("#1 the Explorer off: a K Explorer link opens kaspa.stream, and the Explorer isn't started", () => {
-  const run = ({ off, shown = true, testnet = false }) => {
+test("#1 the Explorer off: View in Explorer still opens K Explorer, as its own entry point (K sectionWithoutHub)", () => {
+  const run = ({ shown = true }) => {
     const calls = [];
     const ctx = {
-      IS_TESTNET: testnet,
-      KASPA_EXPLORERS: { k: { internal: true }, kaspaStream: { tx: "https://kaspa.stream/transactions/", address: "https://kaspa.stream/addresses/" } },
-      currentExplorer: () => ({ internal: true }),
       internalExplorerRoute: (url) => (url === "k" ? { type: "tx", id: "ab".repeat(32) } : null),
-      hubSectionSwitchedOff: (tab) => off && tab === "explorer",
       closeOpenSheets: () => calls.push("close"),
-      setActiveAppTab: (tab) => { calls.push(`tab:${tab}`); return shown; },
+      setActiveAppTab: (tab, opts) => { calls.push(`tab:${tab}:${Boolean(opts?.fromEntryPoint)}`); return shown; },
       openExplorerRoute: () => calls.push("route"),
-      window: { open: (url, target, features) => calls.push(`open:${url}|${target}|${features}`) },
     };
     vm.createContext(ctx);
-    vm.runInContext(`${fnSource("openInternalExplorerUrl")}; ${fnSource("externalExplorerUrl")}; this.open = openInternalExplorerUrl; this.ext = externalExplorerUrl;`, ctx);
-    return { result: ctx.open("k"), other: ctx.open("x"), calls, ext: ctx.ext };
+    vm.runInContext(`${fnSource("openInternalExplorerUrl")}; this.open = openInternalExplorerUrl;`, ctx);
+    return { result: ctx.open("k"), other: ctx.open("x"), calls };
   };
-  const off = run({ off: true });
-  assert.equal(off.result, true);
-  assert.equal(off.other, false, "not a K Explorer link: the browser has it");
-  assert.deepEqual(off.calls, [`open:https://kaspa.stream/transactions/${"ab".repeat(32)}|_blank|noopener,noreferrer`]);
-  assert.equal(run({ off: true, testnet: true }).ext("address", "kaspatest:qq"), "https://tn10.kaspa.stream/addresses/kaspatest:qq");
-  const on = run({ off: false });
-  assert.deepEqual(on.calls, ["close", "tab:explorer", "route"]);
-  const refused = run({ off: false, shown: false });
-  assert.deepEqual(refused.calls, ["close", "tab:explorer"], "refused: no route opened off screen");
-  // the links themselves point outside while it's off
-  assert.match(fnSource("explorerTxUrl"), /if \(currentExplorer\(\)\.internal && hubSectionSwitchedOff\("explorer"\)\) return externalExplorerUrl\("tx", txid\);/);
-  assert.match(fnSource("explorerAddressUrl"), /if \(currentExplorer\(\)\.internal && hubSectionSwitchedOff\("explorer"\)\) return externalExplorerUrl\("address", address\);/);
+  const on = run({});
+  assert.equal(on.result, true);
+  assert.equal(on.other, false, "not a K Explorer link: the browser has it");
+  assert.deepEqual(on.calls, ["close", "tab:explorer:true", "route"]);
+  const refused = run({ shown: false });
+  assert.deepEqual(refused.calls, ["close", "tab:explorer:true"], "refused: no route opened off screen");
+  assert.doesNotMatch(fnSource("explorerTxUrl"), /hubSectionSwitchedOff/);
+  assert.doesNotMatch(fnSource("explorerAddressUrl"), /hubSectionSwitchedOff/);
 });
 
 test("#1 KaPlay links, KaPost notifications and .kachat rows stop on a refusal", () => {

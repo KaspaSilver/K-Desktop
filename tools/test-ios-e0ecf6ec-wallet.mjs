@@ -234,8 +234,8 @@ await check("9: zero-decimal currencies are K's; Portfolio shows no -0 or +$0.00
   assert.equal(f.fmtPrice(1523.4, "jpy"), "¥1523", "whole above");
   assert.equal(f.fmtPrice(0.0512345, "usd"), "$0.05123");
   assert.equal(f.fmtPrice(-0.000001, "usd"), "$0.00000");
-  assert.match(portfolio, /const plText = amountsHidden \? MASKED_AMOUNT : `\$\{plShown > 0 \? "\+" : ""\}\$\{fmtFiat\(pl\.amount\)\}`;/);
-  assert.match(portfolio, /statRowHtml\("Total P&amp;L", plText, plShown === 0 \? "" : plShown > 0 \? "gain" : "loss"\)/);
+  assert.match(portfolio, /const plText = amountsHidden \? MASKED_AMOUNT : plMixed \? MIXED_CURRENCY_DASH : `\$\{plShown > 0 \? "\+" : ""\}\$\{fmtFiat\(pl\.amount\)\}`;/);
+  assert.match(portfolio, /statRowHtml\("Total P&amp;L", plText, mixed \|\| plShown === 0 \? "" : plShown > 0 \? "gain" : "loss"\)/);
 });
 
 // MARK: 10 Cold Storage
@@ -252,16 +252,16 @@ await check("11: the CSV names its currency and each row's; an import stamps it"
     { id: "a", type: "buy", amountKas: 2, fiatValue: 9, fiatCurrency: "eur", timestamp: Date.UTC(2026, 0, 1), notes: null },
     { id: "b", type: "sell", amountKas: 1, fiatValue: 3, fiatCurrency: "usd", timestamp: Date.UTC(2026, 0, 2), notes: "n" },
   ];
-  // converted to the app's currency: one currency, named in the header
-  const converted = parsePortfolioCsvRecords(portfolioCsvText({ name: "Main", transactions: rows }, { fiatOf: (tx) => tx.fiatValue * 2, currency: "eur" }));
-  assert.equal(converted[0][3], "Price (EUR)");
-  assert.equal(converted[0][5], "Total value (EUR)");
-  assert.equal(converted[0][10], "Currency");
-  assert.deepEqual(converted.slice(1).map((r) => [r[7], r[10]]), [["EUR", "EUR"], ["EUR", "EUR"]]);
-  // one that can't be converted keeps its own value and says so; the header falls back to the app's
-  const mixed = parsePortfolioCsvRecords(portfolioCsvText({ name: "Main", transactions: rows }, { fiatOf: () => null, currency: "gbp" }));
+  // each row in its own currency (K e0ecf6ec exportCsv); rows sharing one name it in the header
+  const shared = parsePortfolioCsvRecords(portfolioCsvText({ name: "Main", transactions: rows.map((r) => ({ ...r, fiatCurrency: "eur" })) }, { currency: "usd" }));
+  assert.equal(shared[0][3], "Price (EUR)");
+  assert.equal(shared[0][5], "Total value (EUR)");
+  assert.equal(shared[0][10], "Currency");
+  assert.deepEqual(shared.slice(1).map((r) => [r[5], r[7], r[10]]), [["9", "EUR", "EUR"], ["3", "EUR", "EUR"]]);
+  // rows in more than one: the header falls back to the app's, each row keeps its own
+  const mixed = parsePortfolioCsvRecords(portfolioCsvText({ name: "Main", transactions: rows }, { currency: "gbp" }));
   assert.equal(mixed[0][5], "Total value (GBP)");
-  assert.deepEqual(mixed.slice(1).map((r) => [r[5], r[10]]), [["9", "EUR"], ["3", "USD"]]);
+  assert.deepEqual(mixed.slice(1).map((r) => [r[5], r[7], r[10]]), [["9", "EUR", "EUR"], ["3", "USD", "USD"]]);
   // back in: each row in its own currency, a fee in the row's currency folded in
   const state = { activeId: "P", portfolios: [{ id: "P", name: "Main", createdAt: 1, updatedAt: 2, transactions: [] }] };
   const known = (c) => ["usd", "eur", "gbp"].includes(c);
@@ -272,7 +272,7 @@ await check("11: the CSV names its currency and each row's; an import stamps it"
   const s2 = { activeId: "P", portfolios: [{ id: "P", name: "Main", createdAt: 1, updatedAt: 2, transactions: [] }] };
   importPortfolioCsv(s2, cmc, { currency: "eur", knownCurrency: known, newId: () => "C1" });
   assert.deepEqual(s2.portfolios[0].transactions.map((t) => [t.fiatValue, t.fiatCurrency]), [[6, "usd"]], "fee folded: USD is the row's currency");
-  assert.match(portfolio, /portfolioCsvText\(portfolio, \{ fiatOf: fiatNowOf, currency: currencyCode\(\) \}\)/);
+  assert.match(portfolio, /portfolioCsvText\(portfolio, \{ currency: currencyCode\(\) \}\)/);
   assert.match(portfolio, /currency: currencyCode\(\), knownCurrency: \(code\) => Object\.prototype\.hasOwnProperty\.call\(CURRENCY_SYMBOLS, code\),/);
 });
 

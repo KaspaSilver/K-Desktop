@@ -1330,13 +1330,12 @@ function currentExplorer() {
 // explorer.kaspa.org has no live testnet-10 site (iOS 421a832).
 // K Explorer covers testnet too (K bfb902b7: on mainnet and testnet).
 function explorerTxUrl(txid) {
-  // K Explorer switched off in Settings > Customization > Kaspa Hub: kaspa.stream's page (audit 2026-11-29)
-  if (currentExplorer().internal && hubSectionSwitchedOff("explorer")) return externalExplorerUrl("tx", txid);
+  // K Explorer switched off in Kaspa Hub still opens here, as its own entry point (K e0ecf6ec /
+  // sectionWithoutHub, owner 2026-11-29)
   if (currentExplorer().internal) return internalExplorerUrl("tx", txid);
   return (IS_TESTNET ? "https://tn10.kaspa.stream/transactions/" : currentExplorer().tx) + txid;
 }
 function explorerAddressUrl(address) {
-  if (currentExplorer().internal && hubSectionSwitchedOff("explorer")) return externalExplorerUrl("address", address);
   if (currentExplorer().internal) return internalExplorerUrl("address", address);
   return (IS_TESTNET ? "https://tn10.kaspa.stream/addresses/" : currentExplorer().address) + address;
 }
@@ -1366,24 +1365,12 @@ function internalExplorerRoute(url) {
 function openInternalExplorerUrl(url) {
   const route = internalExplorerRoute(url);
   if (!route) return false;
-  if (hubSectionSwitchedOff("explorer")) {
-    // through window.open, which hands a link that isn't K Explorer's to the browser
-    window.open(externalExplorerUrl(route.type, route.id), "_blank", "noopener,noreferrer");
-    return true;
-  }
   try { closeOpenSheets(); } catch { /* none open */ }
-  if (!setActiveAppTab("explorer")) return true;
+  // "View in Explorer" opens K Explorer even with its Kaspa Hub section switched off, as K's
+  // sectionWithoutHub does (owner, 2026-11-29): the section is only off in the dock and More
+  if (!setActiveAppTab("explorer", { fromEntryPoint: true })) return true;
   try { openExplorerRoute(route); } catch { /* not started */ }
   return true;
-}
-/** A transaction's or an address's page on an outside explorer: the one picked in Settings, or
- *  kaspa.stream while K Explorer is the pick (the Explorer switched off). */
-function externalExplorerUrl(type, id) {
-  const picked = currentExplorer();
-  const explorer = picked.internal ? KASPA_EXPLORERS.kaspaStream : picked;
-  const clean = String(id || "");
-  if (IS_TESTNET) return `${type === "tx" ? "https://tn10.kaspa.stream/transactions/" : "https://tn10.kaspa.stream/addresses/"}${clean}`;
-  return (type === "tx" ? explorer.tx : explorer.address) + clean;
 }
 // Every "View in Explorer" goes through explorerTxUrl / explorerAddressUrl, as a link (target
 // _blank) or window.open. K Explorer's are this page's own address: caught here and opened in the
@@ -14520,7 +14507,7 @@ document.querySelector("[data-help-kusdt]")?.addEventListener("click", () => { o
 // --- Settings > About: Version (iOS d1844582 AccountAboutPage).
 const APP_VERSION = "5.4";
 // Bumped by one on every push, so About says exactly which build is running.
-const APP_BUILD = 380;
+const APP_BUILD = 381;
 // "5.2.2 (194)", as iOS AppVersion.display writes it.
 const APP_VERSION_LABEL = `${APP_VERSION} (${APP_BUILD})`;
 // Stay on the newest build without a manual reload (ui/app-update.js): never while a message of

@@ -5,7 +5,7 @@
 //  4. Receive offers no Fresh Address without words.
 //  5. The debit card sheet shows the fresh address checked on chain, the one that is copied.
 //  6. Hide All waits for the kUSDT holdings, refusing while they aren't known.
-//  7. Portfolio values keep their currency and are converted at the current price ratio.
+//  7. Portfolio values keep their currency; mixed totals show "—" (K e0ecf6ec, tools/test-portfolio-mixed-currency.mjs).
 //  8. Portfolio row ids are UUIDs and escaped.
 //  9. Zero-decimal currencies have no ".00"; nothing rounds to "-$0.00".
 // 10. Every screen waiting on a KAS price repaints; Manage Addresses from what it shows.
@@ -20,7 +20,7 @@ import { addressListTotals, fiatFixedText, fiatDecimalsFor, ZERO_DECIMAL_CURRENC
 import { coldTotalSompi } from "../ui/cold-cards.js";
 import { createCoalescedJsonCache } from "../ui/coalesced-json-cache.js";
 import {
-  portfolioFiatCurrency, convertPortfolioFiat, stampPortfolioFiatCurrency, portfolioSyncFromArchive,
+  portfolioFiatCurrency, portfolioFiatIsIn, stampPortfolioFiatCurrency, portfolioSyncFromArchive,
   portfolioSyncToArchive, portfolioSyncFromDesktop, portfolioSyncToDesktop, portfolioBackupFileJson,
   parsePortfolioBackupFile, portfolioCsvText, mergePortfolioSync, stampPortfolioChanges, uuidForRowId,
 } from "../ui/portfolio-sync.js";
@@ -156,17 +156,13 @@ test("6: Hide All refuses while the kUSDT holdings aren't known", () => {
 
 // MARK: 7
 
-test("7: a stored value keeps its currency and converts at the price ratio", () => {
+test("7: a stored value keeps its currency, never converted", () => {
   assert.equal(portfolioFiatCurrency("EUR"), "eur");
   assert.equal(portfolioFiatCurrency(""), null);
   assert.equal(portfolioFiatCurrency("<b>"), null);
-  const prices = { usd: 0.1, eur: 0.09, jpy: 15 };
-  const priceOf = (code) => prices[code] ?? null;
-  assert.equal(convertPortfolioFiat(10, "usd", "usd", priceOf), 10);
-  assert.ok(Math.abs(convertPortfolioFiat(10, "usd", "eur", priceOf) - 9) < 1e-9);
-  assert.ok(Math.abs(convertPortfolioFiat(1500, "jpy", "usd", priceOf) - 10) < 1e-9);
-  assert.equal(convertPortfolioFiat(10, "gbp", "usd", priceOf), null, "no price: not converted");
-  assert.equal(convertPortfolioFiat(null, "usd", "eur", priceOf), null);
+  assert.equal(portfolioFiatIsIn({ fiatCurrency: "usd" }, "usd"), true);
+  assert.equal(portfolioFiatIsIn({ fiatCurrency: "eur" }, "usd"), false);
+  assert.equal(portfolioFiatIsIn({}, "usd"), true, "not stamped yet: only for a moment");
 });
 
 test("7: rows without a currency get the one counted in when they're migrated", () => {
@@ -212,20 +208,22 @@ test("7: a value moved to another currency is an edit; the migration isn't", () 
   assert.equal(stampPortfolioChanges(migrated, moved, 5).changed, true);
 });
 
-test("7: the CSV export writes one currency", () => {
-  const csv = portfolioCsvText({ name: "A", transactions: [{ id: ROW, type: "buy", amountKas: 2, fiatValue: 9, fiatCurrency: "eur", timestamp: 0, notes: null }] }, { fiatOf: () => 10 });
-  assert.match(csv, /"KAS","buy","5","2","10"/);
+test("7: the CSV export writes each row in its own currency (K e0ecf6ec)", () => {
+  const csv = portfolioCsvText({ name: "A", transactions: [{ id: ROW, type: "buy", amountKas: 2, fiatValue: 9, fiatCurrency: "eur", timestamp: 0, notes: null }] }, { currency: "usd" });
+  assert.match(csv, /"KAS","buy","4\.5","2","9","0\.00","EUR"/);
+  assert.match(csv.split("\n")[0], /Total value \(EUR\)/, "the rows' shared currency in the header");
   const plain = portfolioCsvText({ name: "A", transactions: [{ id: ROW, type: "buy", amountKas: 2, fiatValue: 9, timestamp: 0, notes: null }] });
-  assert.match(plain, /"KAS","buy","4\.5","2","9"/, "as stored without a converter");
+  assert.match(plain, /"KAS","buy","4\.5","2","9","0\.00","USD"/, "no currency: the app's");
 });
 
-test("7: Portfolio adds up and shows values in the currency counted in now", () => {
-  assert.match(fnOf(portfolio, "fiatNowOf"), /convertPortfolioFiat\(raw, from, to, kasPriceIn\)/);
-  assert.match(fnOf(portfolio, "computeSummary"), /const fiat = fiatNowOf\(tx\) \?\? 0;/);
-  assert.match(fnOf(portfolio, "computeRealizedPL"), /const fiatNow = fiatNowOf\(tx\);/);
-  assert.match(fnOf(portfolio, "computeFeeSummary"), /const fiat = fiatNowOf\(fee\);/);
+test("7: Portfolio shows each row in its own currency and flags mixed totals (K e0ecf6ec)", () => {
+  assert.doesNotMatch(portfolio, /fiatNowOf|convertPortfolioFiat|wantRatePrice/, "nothing converted");
+  assert.match(fnOf(portfolio, "computeSummary"), /const fiat = Number\(tx\.fiatValue\) \|\| 0;/);
+  assert.match(fnOf(portfolio, "computeSummary"), /fiatCurrencyMismatch = hasFiatCurrencyMismatch\(transactions\)/);
+  assert.match(fnOf(portfolio, "computeRealizedPL"), /result\.fiatCurrencyMismatch = hasFiatCurrencyMismatch\(transactions\);/);
+  assert.match(fnOf(portfolio, "computeFeeSummary"), /portfolioFeeFiatMismatch\(fee, currency\)/);
   assert.match(fnOf(portfolio, "transactionRowHtml"), /\$\{rowFiatText\(tx\)\}/);
-  assert.match(fnOf(portfolio, "rowFiatText"), /currencyText\(Number\(row\?\.fiatValue\) \|\| 0, portfolioFiatCurrency\(row\?\.fiatCurrency\) \|\| currencyCode\(\)\)/, "its own currency when it can't convert");
+  assert.match(fnOf(portfolio, "rowFiatText"), /currencyText\(Number\(row\?\.fiatValue\) \|\| 0, rowCurrencyOf\(row\)\)/, "in its own currency");
   assert.match(fnOf(portfolio, "loadState"), /stampPortfolioFiatCurrency\(state\.portfolios, fees, currencyCode\(\)\)/);
   assert.match(fnOf(portfolio, "saveTxEditor"), /fiatValue, fiatCurrency, timestamp, notes/);
   assert.match(fnOf(portfolio, "runPriceBackfillPass"), /tx\.fiatCurrency = currency;/);

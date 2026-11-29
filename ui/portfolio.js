@@ -37,7 +37,7 @@ import {
   mergePortfolioSync, portfolioSyncFromDesktop, portfolioSyncToDesktop, portfolioSyncFromArchive,
   portfolioSyncToArchive, portfolioSyncForArchive, portfolioSyncForUpload, isPortfolioSyncEmpty,
   portfolioCsvText, importPortfolioCsv, portfolioCsvImportMessage, PORTFOLIO_MAX_KAS,
-  portfolioFiatCurrency, convertPortfolioFiat, stampPortfolioFiatCurrency,
+  portfolioFiatCurrency, stampPortfolioFiatCurrency, portfolioFiatCurrencyMismatch, portfolioFeeFiatMismatch,
 } from "./portfolio-sync.js";
 // Imported, not a string path: Vite only rewrites and emits assets it can SEE, and a path inside
 // a template literal is invisible to it - which left this 404ing on the built site.
@@ -108,7 +108,7 @@ let historyByRange = {};
 let historyCurrency = null;
 let rangeDays = 1; // iOS PortfolioViewModel.priceRangeDays starts on 1D
 let loading = false;
-let editingTx = null;      // null = closed; { id } editing; { id: null } adding
+let editingTx = null;      // null = closed; { id, currency } editing; { id: null, currency } adding
 // null = closed; otherwise { busy, progress, input, resolving, resolvedAddress, resolvedDomain,
 // notFound } — the username resolution state for the Add Kaspa Address sheet.
 let addressImport = null;
@@ -238,41 +238,24 @@ function currencySymbol() {
   return deps?.currencySymbol?.() || CURRENCY_SYMBOLS[currencyCode()] || "$";
 }
 
-// Each stored value keeps the currency it was recorded in (audit 2026-11-29 wallet 7). After a
-// currency switch it's shown converted at the current KAS price ratio, never added up as if it
-// were in the new one. The other currency's price is the last one this device saw, asked again
-// (once per 10 minutes per currency) so the ratio is current; a repaint follows.
-const RATE_PRICE_MAX_AGE_MS = 10 * 60 * 1000;
-const ratePriceAsked = new Map(); // code -> ms
-function kasPriceIn(code) {
-  if (price?.currency === code && price.price > 0) return price.price;
-  const cached = peekKasPrice(code);
-  return cached?.price > 0 ? cached.price : null;
+// Each stored value keeps the currency it was recorded in (K e0ecf6ec, audit 2026-11-29 wallet 7)
+// and is shown, edited and exported in it. Totals that would add two currencies together show "—"
+// with "Some entries are in another currency." (MIXED_CURRENCY_NOTE); nothing is converted.
+const MIXED_CURRENCY_NOTE = "Some entries are in another currency.";
+const MIXED_CURRENCY_DASH = "—";
+/** The currency a row's (or fee's) value is in: its own, else the app's (a row saved before it
+ *  carried one is stamped on load). */
+function rowCurrencyOf(row) {
+  return portfolioFiatCurrency(row?.fiatCurrency) || currencyCode();
 }
-function wantRatePrice(code) {
-  const cached = peekKasPrice(code);
-  if (cached && Date.now() - (cached.fetchedAt || 0) < RATE_PRICE_MAX_AGE_MS) return;
-  if (Date.now() - (ratePriceAsked.get(code) || 0) < RATE_PRICE_MAX_AGE_MS) return;
-  ratePriceAsked.set(code, Date.now());
-  fetchKasPrice({ currency: code }).then((result) => { if (result) render(); }).catch(() => {});
-}
-/** A row's (or fee's) value in the currency counted in now; null when it has none (an unpriced
- *  fee) or it can't be converted yet. */
-function fiatNowOf(row) {
-  const raw = row?.fiatValue;
-  if (raw === null || raw === undefined || !Number.isFinite(Number(raw))) return null;
-  const to = currencyCode();
-  const from = portfolioFiatCurrency(row.fiatCurrency) || to;
-  if (from === to || Number(raw) === 0) return Number(raw);
-  wantRatePrice(from);
-  return convertPortfolioFiat(raw, from, to, kasPriceIn);
-}
-/** A row's value for its line: in the currency counted in now, else in its own. */
+/** A row's value for its line, in the currency it was recorded in (K e0ecf6ec). */
 function rowFiatText(row) {
   if (amountsHidden) return MASKED_AMOUNT;
-  const now = fiatNowOf(row);
-  if (now !== null) return currencyText(now);
-  return currencyText(Number(row?.fiatValue) || 0, portfolioFiatCurrency(row?.fiatCurrency) || currencyCode());
+  return currencyText(Number(row?.fiatValue) || 0, rowCurrencyOf(row));
+}
+/** K e0ecf6ec hasFiatCurrencyMismatch over `transactions` against the app currency. */
+function hasFiatCurrencyMismatch(transactions) {
+  return portfolioFiatCurrencyMismatch(transactions, currencyCode(), (tx) => isPricePending(tx.notes));
 }
 
 
@@ -419,8 +402,7 @@ function computeSummary(transactions, priceUsd) {
   let totalBoughtKas = 0;
   for (const tx of transactions) {
     const amount = Number(tx.amountKas) || 0;
-    // in the currency counted in now (audit 2026-11-29 wallet 7)
-    const fiat = fiatNowOf(tx) ?? 0;
+    const fiat = Number(tx.fiatValue) || 0;
     // A transfer is your own KAS changing address: a record only, counted nowhere (iOS 7423330).
     if (tx.type === "transfer") continue;
     if (tx.type === "sell") {
@@ -436,7 +418,10 @@ function computeSummary(transactions, priceUsd) {
   const totalPL = (currentValue + totalProceeds) - totalInvested;
   const totalPLPercent = totalInvested > 0 ? (totalPL / totalInvested) * 100 : 0;
   const averageBuyPriceUsd = totalBoughtKas > 0 ? totalInvested / totalBoughtKas : null;
-  return { holdingsKas, totalInvested, totalProceeds, currentValue, totalPL, totalPLPercent, averageBuyPriceUsd };
+  // a buy or sell in another currency: Invested, P&L, its percent and Avg. Buy Price would add two
+  // currencies together, so they show "—"; Holdings and Current Value don't depend on it (K e0ecf6ec)
+  const fiatCurrencyMismatch = hasFiatCurrencyMismatch(transactions);
+  return { holdingsKas, totalInvested, totalProceeds, currentValue, totalPL, totalPLPercent, averageBuyPriceUsd, fiatCurrencyMismatch };
 }
 
 /** Replays the ledger against each price point to get holdings *as of that moment* — a
@@ -468,7 +453,7 @@ function toSompi(amountKas) {
  *  to the result. Same timestamp: the buy goes first. A sell larger than the lots left counts the
  *  rest at zero cost (`uncoveredKas`). Transfers are skipped: their cost stays with the KAS. */
 function computeRealizedPL(transactions, year) {
-  const result = { year, proceeds: 0, costBasis: 0, sellCount: 0, uncoveredKas: 0, pendingPriceCount: 0, amount: 0 };
+  const result = { year, proceeds: 0, costBasis: 0, sellCount: 0, uncoveredKas: 0, pendingPriceCount: 0, amount: 0, fiatCurrencyMismatch: false };
   const lots = [];
   let lotStart = 0;
   let uncoveredSompi = 0;
@@ -478,10 +463,8 @@ function computeRealizedPL(transactions, year) {
   });
   for (const tx of ordered) {
     const sompi = toSompi(tx.amountKas);
-    const fiatNow = fiatNowOf(tx);
-    const fiat = fiatNow ?? 0;
-    // one not converted yet counts as still loading (audit 2026-11-29 wallet 7)
-    const pending = isPricePending(tx.notes) || (fiatNow === null && Number(tx.fiatValue) !== 0);
+    const fiat = Number(tx.fiatValue) || 0;
+    const pending = isPricePending(tx.notes);
     if (tx.type === "buy") {
       if (sompi <= 0) continue;
       lots.push({ sompi, costPerSompi: fiat / sompi });
@@ -507,21 +490,26 @@ function computeRealizedPL(transactions, year) {
   }
   result.uncoveredKas = uncoveredSompi / 1e8;
   result.amount = result.proceeds - result.costBasis;
+  // a buy or sell in another currency: the sums would mix the two, so the card shows "—" (K e0ecf6ec)
+  result.fiatCurrencyMismatch = hasFiatCurrencyMismatch(transactions);
   return result;
 }
 
 /** The Fees Spent card's numbers for one portfolio (iOS feeSummary). */
 function computeFeeSummary(portfolioId) {
-  const summary = { totalKas: 0, totalFiat: 0, count: 0, unpricedCount: 0 };
+  const summary = { totalKas: 0, totalFiat: 0, count: 0, unpricedCount: 0, fiatCurrencyMismatch: false };
+  const currency = currencyCode();
   for (const fee of fees) {
     if (fee.portfolioId !== portfolioId) continue;
     summary.totalKas += (Number(fee.amountSompi) || 0) / 1e8;
     summary.count += 1;
-    // in the currency counted in now; one not converted yet counts as still loading (audit
-    // 2026-11-29 wallet 7)
-    const fiat = fiatNowOf(fee);
-    if (fiat !== null) summary.totalFiat += fiat;
-    else summary.unpricedCount += 1;
+    if (Number.isFinite(fee.fiatValue)) {
+      summary.totalFiat += fee.fiatValue;
+      // a priced fee in another currency: the total isn't one figure, so it shows "—" (K e0ecf6ec)
+      if (portfolioFeeFiatMismatch(fee, currency)) summary.fiatCurrencyMismatch = true;
+    } else {
+      summary.unpricedCount += 1;
+    }
   }
   return summary;
 }
@@ -1534,20 +1522,23 @@ function insightCardsHtml(portfolio) {
     }
   }
   if (pl.pendingPriceCount > 0) notes.push("Some prices are still loading.");
+  // buys or sells in another currency can't be netted against this one (K e0ecf6ec)
+  const plMixed = pl.fiatCurrencyMismatch && pl.sellCount > 0;
+  if (plMixed) notes.push(MIXED_CURRENCY_NOTE);
   // "+" and the colour only for what is still a gain or a loss once rounded (K e0ecf6ec)
   const plShown = displayedFiat(pl.amount);
-  const plText = amountsHidden ? MASKED_AMOUNT : `${plShown > 0 ? "+" : ""}${fmtFiat(pl.amount)}`;
-  const plClass = amountsHidden || pl.sellCount === 0 || plShown === 0 ? "" : (plShown > 0 ? "gain" : "loss");
+  const plText = amountsHidden ? MASKED_AMOUNT : plMixed ? MIXED_CURRENCY_DASH : `${plShown > 0 ? "+" : ""}${fmtFiat(pl.amount)}`;
+  const plClass = amountsHidden || plMixed || pl.sellCount === 0 || plShown === 0 ? "" : (plShown > 0 ? "gain" : "loss");
 
   const fee = computeFeeSummary(portfolio.id);
   const feeBody = fee.count === 0
     ? `<span class="portfolio-hashrate-value">--</span>
        <span class="portfolio-insight-note">Add your chatting address with + to count the network fees it has paid.</span>`
     : `<span class="portfolio-hashrate-value">${amountsHidden ? MASKED_AMOUNT : fmtFeeKas(fee.totalKas)}</span>
-       <span class="portfolio-insight-sub">${fmtFiat(fee.totalFiat)}</span>
+       <span class="portfolio-insight-sub">${amountsHidden ? MASKED_AMOUNT : fee.fiatCurrencyMismatch ? MIXED_CURRENCY_DASH : currencyText(fee.totalFiat)}</span>
        <span class="portfolio-insight-note">${fee.unpricedCount > 0
          ? `Transactions: ${fee.count}. Some prices are still loading.`
-         : `Transactions: ${fee.count}, at each day's price.`}</span>`;
+         : `Transactions: ${fee.count}, at each day's price.`}${fee.fiatCurrencyMismatch ? ` ${MIXED_CURRENCY_NOTE}` : ""}</span>`;
 
   return `
     <div class="portfolio-insights">
@@ -1666,8 +1657,11 @@ function priceViewHtml() {
 }
 
 // Value-over-time stats (iOS statsCard): in the app currency, every amount masked by the eye.
+//  Rows in another currency (K e0ecf6ec): the figures built from what was paid would add two
+//  currencies together, so they read "—" with a note under them; Holdings and Current Value stay.
 function valueStatsHtml(summary) {
-  const plText = amountsHidden
+  const mixed = Boolean(summary.fiatCurrencyMismatch);
+  const plText = mixed ? MIXED_CURRENCY_DASH : amountsHidden
     ? `${percentText(summary.totalPLPercent)}%`
     : `${currencyText(summary.totalPL)} (${percentText(summary.totalPLPercent)}%)`;
   const plShown = displayedFiat(summary.totalPL);
@@ -1675,9 +1669,10 @@ function valueStatsHtml(summary) {
     <div class="profile-card portfolio-summary">
       ${statRowHtml("Holdings", fmtKas(summary.holdingsKas))}
       ${statRowHtml("Current Value", fmtFiat(summary.currentValue))}
-      ${statRowHtml("Total Invested", fmtFiat(summary.totalInvested))}
-      ${statRowHtml("Total P&amp;L", plText, plShown === 0 ? "" : plShown > 0 ? "gain" : "loss")}
-      ${summary.averageBuyPriceUsd !== null ? statRowHtml("Avg. Buy Price", fmtPrice(summary.averageBuyPriceUsd)) : ""}
+      ${statRowHtml("Total Invested", mixed ? MIXED_CURRENCY_DASH : fmtFiat(summary.totalInvested))}
+      ${statRowHtml("Total P&amp;L", plText, mixed || plShown === 0 ? "" : plShown > 0 ? "gain" : "loss")}
+      ${summary.averageBuyPriceUsd !== null ? statRowHtml("Avg. Buy Price", mixed ? MIXED_CURRENCY_DASH : fmtPrice(summary.averageBuyPriceUsd)) : ""}
+      ${mixed ? `<div class="portfolio-stat-row"><span class="portfolio-insight-note">${MIXED_CURRENCY_NOTE}</span></div>` : ""}
     </div>`;
 }
 
@@ -1928,10 +1923,9 @@ function setEditorType(type) {
 function openTxEditor(txId) {
   const portfolio = activePortfolio();
   const tx = txId ? (portfolio.transactions || []).find((t) => t.id === txId) : null;
-  // typed in the currency counted in now, or the row's own when it can't be converted yet (audit
-  // 2026-11-29 wallet 7)
-  const fiatNow = tx ? fiatNowOf(tx) : null;
-  const editCurrency = tx && fiatNow === null ? (portfolioFiatCurrency(tx.fiatCurrency) || currencyCode()) : currencyCode();
+  // an existing row in its own currency (its price is shown and saved in it), else the app's
+  // (K e0ecf6ec PortfolioTransactionEditor.currency)
+  const editCurrency = tx ? rowCurrencyOf(tx) : currencyCode();
   editingTx = { id: tx?.id || null, currency: editCurrency };
   const backdrop = modalsEl.querySelector("[data-portfolio-editor-modal]");
   modalsEl.querySelector("[data-portfolio-editor-title]").textContent = tx ? "Edit Transaction" : "Add Transaction";
@@ -1939,7 +1933,7 @@ function openTxEditor(txId) {
   // A new transaction is prefilled with the live price - recording a trade that just happened
   // needs no lookup - and stays editable for backdated entries (iOS).
   modalsEl.querySelector("[data-portfolio-editor-price]").value = tx && tx.amountKas > 0
-    ? trimmedNumber((fiatNow ?? (Number(tx.fiatValue) || 0)) / tx.amountKas)
+    ? trimmedNumber((Number(tx.fiatValue) || 0) / tx.amountKas)
     : (price?.price > 0 ? trimmedNumber(price.price) : "");
   modalsEl.querySelector("[data-portfolio-editor-fee]").value = "";
   modalsEl.querySelector("[data-portfolio-editor-date]").value = toDatetimeLocal(tx?.timestamp ?? Date.now());
@@ -2021,7 +2015,7 @@ function saveTxEditor() {
 function buildCsvExport() {
   const portfolio = activePortfolio();
   if (!(portfolio.transactions || []).length) { deps.showToast?.("Nothing to export yet. Add a transaction first"); return null; }
-  return { filename: `${portfolioExportBaseName(portfolio)}.csv`, csv: portfolioCsvText(portfolio, { fiatOf: fiatNowOf, currency: currencyCode() }) };
+  return { filename: `${portfolioExportBaseName(portfolio)}.csv`, csv: portfolioCsvText(portfolio, { currency: currencyCode() }) };
 }
 
 /** The export's file name: the name the portfolio has in the app ("Long Term.csv"), so each portfolio
