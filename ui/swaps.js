@@ -104,6 +104,8 @@ const AGREEMENTS = Object.freeze({
 });
 
 export const SWAP_TEXT = Object.freeze({
+  // the payout isn't the address the swap previewed (K e0ecf6ec SwapService.executeSwap)
+  payoutUnset: "K couldn't set up the address your Kaspa lands on. Nothing was sent. Try again.",
   answerMismatch: "ChangeNOW's answer doesn't match this swap, so K didn't show its deposit address. Nothing was sent.",
   noDeposit: "ChangeNOW didn't return a deposit address.",
   badTag: "This destination tag isn't valid. It's a whole number, with no letters or spaces.",
@@ -1370,7 +1372,7 @@ async function executeSwap() {
   // a sale: its Kaspa goes from the address picked first (Send KAS from K), and ChangeNOW refunds to
   // it when it's a regular one, else to the Chatting Address (audit 2026-11-28 L6)
   const soldFrom = from.ticker === "kas" ? kusdtTarget() : null;
-  const refundAddress = saleRefundAddress({ fromIsKas: from.ticker === "kas", target: soldFrom, chatting: startedOn });
+  const refundAddress = saleRefundAddress({ fromIsKas: from.ticker === "kas", target: soldFrom, chatting: startedOn, addressAt: (index) => deps.spendingAddressAt(index) });
   const historyKey = deps.accountScopedKey(HISTORY_KEY);
   const sameAccount = () => account() === startedOn;
   createState = { status: "creating", result: null, errorMessage: null };
@@ -1385,9 +1387,15 @@ async function executeSwap() {
       } else if (toAddressOverrideIndex != null) {
         payoutAddress = deps.spendingAddressAt(toAddressOverrideIndex) || "";
       } else {
-        const freshIndex = await deps.revealNextSwapAddress();
+        // exactly the address previewed (K e0ecf6ec): its slot, checked and revealed now; never one
+        // worked out again here. One that differs, or none shown, refuses the swap.
+        const previewed = String(toAddress || "").trim();
+        if (!previewed) throw new Error(SWAP_TEXT.payoutUnset);
+        const freshIndex = await deps.revealNextSwapAddress({ expectedAddress: previewed });
         if (!sameAccount()) return;
-        payoutAddress = freshIndex != null ? (deps.spendingAddressAt(freshIndex) || "") : "";
+        const revealed = freshIndex != null ? (deps.spendingAddressAt(freshIndex) || "") : "";
+        if (!revealed || revealed.toLowerCase() !== previewed.toLowerCase()) throw new Error(SWAP_TEXT.payoutUnset);
+        payoutAddress = revealed;
       }
     } else {
       payoutAddress = payoutAddressText.trim();
@@ -1441,6 +1449,8 @@ async function executeSwap() {
     if (noteUnavailable(error)) { createState = { status: "idle", result: null, errorMessage: null }; return; }
     createState = { status: "failed", result: null, errorMessage: swapErrorText(error, SWAP_TEXT.swapFailed) };
     deps.showToast?.(createState.errorMessage);
+    // a payout that wasn't the one shown: the preview is worked out again (K refreshToAddress)
+    if (error?.message === SWAP_TEXT.payoutUnset) { freshPreview = null; refreshToAddress(); }
   }
   render();
 }
@@ -1856,10 +1866,18 @@ function renderSwapDetails(id) {
 }
 
 // --- Add to Portfolio (iOS 9df2847: chooses the portfolio on a half sheet) --------------------
-/** One whole sentence per side (K audit 2026-11-24 #34). */
+/** One whole sentence per side (K audit 2026-11-24 #34). A dollar stablecoin's swap is priced in
+ *  US dollars ("$"), whatever the app's currency; any other coin's has no price yet, and says its
+ *  value fills in by itself (K e0ecf6ec portfolioPrompt). `symbol`: the app currency's, for a
+ *  prefill that names none (older callers). */
 export function portfolioPromptText(prefill, symbol) {
   const amount = formatQuotedAmount(prefill.amountKas);
-  const price = `${symbol}${Number(prefill.fiatValue).toFixed(2)}`;
+  if (prefill.fiatCurrency === null) {
+    return prefill.type === "buy"
+      ? `Buy ${amount} KAS - choose which portfolio to add it to. Its value fills in automatically.`
+      : `Sell ${amount} KAS - choose which portfolio to add it to. Its value fills in automatically.`;
+  }
+  const price = `${prefill.fiatCurrency === "usd" ? "$" : symbol}${Number(prefill.fiatValue).toFixed(2)}`;
   return prefill.type === "buy"
     ? `Buy ${amount} KAS at ${price} - choose which portfolio to add it to.`
     : `Sell ${amount} KAS at ${price} - choose which portfolio to add it to.`;
@@ -1895,7 +1913,8 @@ function openAddToPortfolio(swap) {
 function confirmAddToPortfolio(portfolioId) {
   const st = sheetState.portfolio;
   if (!st) return;
-  addTransactionToPortfolio(portfolioId, { ...st.prefill, sourceTxId: st.sourceTxId });
+  // unpriced (another coin than dollars): the marker Portfolio's backfill prices by date (K e0ecf6ec)
+  addTransactionToPortfolio(portfolioId, { ...st.prefill, sourceTxId: st.sourceTxId, pricePending: st.prefill.fiatCurrency === null });
   const swap = history.find((s) => s.id === st.swapId);
   if (swap) { swap.addedToPortfolio = true; saveHistory(); }
   const name = st.portfolios.find((p) => p.id === portfolioId)?.name || "portfolio";

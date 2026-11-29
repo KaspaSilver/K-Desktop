@@ -382,9 +382,27 @@ export function joinBroadcastRoom(rawName) {
   if (!deps) return false;
   const name = replacementBroadcastChannel(rawName);
   if (broadcastJoinProblem(name)) return false;
+  const isNew = !joinedChannels.includes(name);
   addJoinedChannel(name);
   renderChannelList();
+  if (isNew) readJoinedRoomNow(name);
   return true;
+}
+/** A room just joined from Add Room reads its newest page at once (K e0ecf6ec E3): nothing read
+ *  it until the next sweep, so its row said "No messages yet" meanwhile. For the account that
+ *  joined it, and only while it's still joined. */
+function readJoinedRoomNow(name) {
+  if (isServiceBroadcastChannel(name) || !deps?.engine?.address) return;
+  const baseUrl = indexerOverrideFor(name) || null;
+  if (!baseUrl && !hasBroadcastIndexer()) return;
+  if (isIndexerDown(roomIndexerBase(name))) return;
+  const generation = roomAccountGeneration;
+  fetchBroadcastHistory({ channel: name, limit: 50, baseUrl })
+    .then((result) => {
+      if (generation !== roomAccountGeneration || !joinedChannels.includes(name)) return;
+      if (mergeMessages(name, result.messages) > 0) renderChannelList();
+    })
+    .catch(() => { /* the sweep reads it */ });
 }
 /** Add Room asks the indexer for its rooms within a minute (K: maxAge 60) and redraws when the list
  *  changes; returns the stop function. */
@@ -3770,8 +3788,11 @@ async function sweepClosedRooms() {
   try {
     for (const name of listedChannels()) {
       if (generation !== roomAccountGeneration) return;
-      if (name === activeChannel || !notifyByChannel[name] || !isIndexerTrackedBroadcastChannel(name)) continue;
-      // a room pushed in the last 20 s is read on every sweep (audit 2026-11-29 #3)
+      if (name === activeChannel || !isIndexerTrackedBroadcastChannel(name)) continue;
+      // a pushed room is read in its window even with its bell off: a mention's push (K e0ecf6ec)
+      if (!notifyByChannel[name] && !pushPollGate.roomForced(name)) continue;
+      // a pushed room is read on every beat until its message is in, about 30 s (audit 2026-11-29
+      // #3, K e0ecf6ec pushedRoomWindows)
       if (!coveredDue && roomPushCovers(name, registered) && sweptRooms.has(name) && !pushPollGate.roomForced(name)) continue;
       try {
         const result = await fetchBroadcastHistory({ channel: name, limit: 50, baseUrl: indexerOverrideFor(name) || null });
@@ -3780,6 +3801,7 @@ async function sweepClosedRooms() {
         // a message a moderator removed goes from closed rooms too, not only when one opens (K e4062188)
         const changed = mergeMessages(name, result.messages) + dropRowsTheIndexerNoLongerHas(name, result.messages);
         if (changed > 0) renderChannelList();
+        pushPollGate.roomArrived(name, (txId) => roomHoldsTxId(name, txId));
       } catch {
         // the next sweep tries again, a covered room too, not after the 5-minute net (audit 2026-11-29 #5)
         sweptRooms.delete(name);
@@ -3845,6 +3867,10 @@ export function fetchRoomBeforePushBanner(rawChannel, txId = "", { timeoutMs = R
   if (!baseUrl && !hasBroadcastIndexer()) return Promise.resolve(false);
   if (isIndexerDown(roomIndexerBase(name))) return Promise.resolve(false);
   const wanted = /^[0-9a-f]{64}$/i.test(String(txId || "")) ? String(txId).toLowerCase() : "";
+  // Until its message is in, the room is read on every beat for about 30 s (K e0ecf6ec): giving
+  // up after 4 s left it to the 5-minute push pacing. Ended as soon as the message is found.
+  pushPollGate.pushed("broadcast", name, wanted);
+  if (wanted && roomHoldsTxId(name, wanted)) pushPollGate.roomArrived(name, (id) => roomHoldsTxId(name, id));
   const wait = Math.max(0, Number(timeoutMs) || 0);
   return new Promise((resolve) => {
     let timer = 0;
@@ -3864,9 +3890,13 @@ export function fetchRoomBeforePushBanner(rawChannel, txId = "", { timeoutMs = R
     runRoomPushFetch(name, job, baseUrl, roomAccountGeneration);
   });
 }
-async function runRoomPushFetch(name, job, baseUrl, generation) {
-  const arrived = (wanted) => (messageCache[name] || []).some((m) => String(m.txId || "").toLowerCase() === wanted)
+/** The room holds this transaction: a message or a reaction (lowercase txid). */
+function roomHoldsTxId(name, wanted) {
+  return (messageCache[name] || []).some((m) => String(m.txId || "").toLowerCase() === wanted)
     || (reactionsCache[name]?.txIds || []).some((id) => String(id).toLowerCase() === wanted);
+}
+async function runRoomPushFetch(name, job, baseUrl, generation) {
+  const arrived = (wanted) => roomHoldsTxId(name, wanted);
   const waiting = () => (job.waiters = job.waiters.filter((w) => !w.done));
   const lastDeadline = () => Math.max(0, ...job.waiters.map((w) => w.deadline));
   try {
@@ -3884,6 +3914,7 @@ async function runRoomPushFetch(name, job, baseUrl, generation) {
       const ok = await Promise.race([fetched, pause(left).then(() => false)]);
       if (!ok || generation !== roomAccountGeneration) return;
       for (const w of waiting()) if (!w.txId || arrived(w.txId)) w.finish(true);
+      pushPollGate.roomArrived(name, arrived);
       // another ask only for a push with time left for one
       for (const w of waiting()) if (Date.now() + 800 >= w.deadline) w.finish(false);
       if (!waiting().length) return;

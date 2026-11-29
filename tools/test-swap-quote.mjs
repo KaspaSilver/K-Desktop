@@ -206,7 +206,8 @@ await test("You Get: a flat or falling line is refused as unusable", async () =>
 // --- Portfolio hooks ---------------------------------------------------------------------------
 await test("Add to Portfolio prefill: KAS in is a buy, KAS out is a sell, unreadable is null", () => {
   const buy = portfolioPrefill({ id: "ex1", fromTicker: "usdc", toTicker: "kas", fromAmount: "10", toAmount: "70.75", createdAt: 1_700_000_000_000 });
-  assert.deepEqual(buy, { type: "buy", amountKas: 70.75, fiatValue: 10, timestamp: 1_700_000_000_000, notes: "ChangeNOW swap ex1" });
+  // a dollar stablecoin's amount is US dollars (K e0ecf6ec)
+  assert.deepEqual(buy, { type: "buy", amountKas: 70.75, fiatValue: 10, fiatCurrency: "usd", timestamp: 1_700_000_000_000, notes: "ChangeNOW swap ex1" });
   const sell = portfolioPrefill({ id: "ex2", fromTicker: "kas", toTicker: "usdt", fromAmount: "1000", toAmount: "79.4", createdAt: 5 });
   assert.equal(sell.type, "sell");
   assert.equal(sell.amountKas, 1000);

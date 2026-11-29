@@ -42,10 +42,10 @@ test("Debit Card: where the kUSDT lands, copied, then Trestly's /buy in a new ta
   assert.match(swaps, /data-swap-card-choose>Choose an Address<\/button>/);
   assert.match(swaps, /picked: !useFresh && chatting \? \{ kind: "chatting", address: chatting \} : null,/, "the funding card picks the Chatting Address");
   assert.match(swaps, /excludeQuantum: true,\n\s+onPick:/, "regular addresses only");
-  assert.match(card, /freshRegularIndex\(getSpendingState\(owner\)\.maxIndex, \[\.\.\.kusdtListedSpendingIndices\(\), \.\.\.reservedReceiveIndexSet\(owner\)\]\)/, "a regular address, never a quantum one, past the kUSDT ones and those handed out (audit 2026-11-29 wallet 1)");
+  assert.match(card, /freshRegularIndex\(getSpendingState\(owner\)\.maxIndex, \[\.\.\.kusdtListedSpendingIndices\(\), \.\.\.reservedReceiveIndexSet\(owner, \{ except: purpose \}\)\]\)/, "a regular address, never a quantum one, past the kUSDT ones and those handed out (audit 2026-11-29 wallet 1), its own hold aside (K e0ecf6ec)");
   // checked on chain while the sheet is up (audit 2026-11-27; drawn again with the checked one
   // before Continue, audit 2026-11-29 wallet 5): the address copied is the one shown
-  assert.match(card, /const slot = await verifiedFreshRegularSlot\(owner\);/);
+  assert.match(card, /const slot = await verifiedFreshRegularSlot\(owner, \{ purpose \}\);/);
   assert.match(card, /verifyFresh,\n/);
   assert.match(card, /freshAddress = picked\.address;/);
   // every candidate checked, a failed lookup never taken as fresh (audit 2026-11-29 #4)

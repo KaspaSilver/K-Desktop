@@ -579,11 +579,38 @@ function symbolFor(code) {
 /// digits of it show rather than a row of zeros. Rounded to two places it read ₿0.00 for everything.
 function fmtBitcoin(value) {
   const v = Number(value) || 0;
-  const sign = v < 0 ? "-" : "";
   const magnitude = Math.abs(v);
   let decimals = 8;
   if (magnitude > 0 && magnitude < 0.0001) decimals = Math.min(12, Math.max(8, Math.ceil(-Math.log10(magnitude)) + 3));
-  return `${sign}₿${magnitude.toFixed(decimals)}`;
+  const text = magnitude.toFixed(decimals);
+  // the sign after rounding: no "-₿0.00000000" (K e0ecf6ec)
+  const sign = v < 0 && /[1-9]/.test(text) ? "-" : "";
+  return `${sign}₿${text}`;
+}
+
+/** `value` as `currencyText` writes it, for a figure's colour and its "+": what rounds to nothing
+ *  is neither a gain nor a loss (K e0ecf6ec PortfolioFormat.displayed). */
+function displayedFiat(value, code = currencyCode()) {
+  const v = Number(value) || 0;
+  if (code === "btc") {
+    const magnitude = Math.abs(v);
+    const decimals = magnitude > 0 && magnitude < 0.0001 ? Math.min(12, Math.max(8, Math.ceil(-Math.log10(magnitude)) + 3)) : 8;
+    return roundedForDisplay(v, decimals);
+  }
+  return roundedForDisplay(v, fiatDecimalsFor(code, 2));
+}
+/** `value` rounded to `decimals` places with no negative zero (K e0ecf6ec roundedForDisplay). */
+function roundedForDisplay(value, decimals) {
+  const v = Number(value);
+  if (!Number.isFinite(v)) return v;
+  const factor = 10 ** Math.max(0, decimals);
+  // half away from zero, as Swift's rounded() (Math.round takes -12.5 to -12)
+  const rounded = (Math.sign(v) * Math.round(Math.abs(v) * factor)) / factor;
+  return Number.isFinite(rounded) ? (rounded === 0 ? 0 : rounded) : v;
+}
+/** A percent to one place, never "-0.0" (K e0ecf6ec PortfolioView.percent). */
+function percentText(value) {
+  return roundedForDisplay(Number(value) || 0, 1).toFixed(1);
 }
 
 /// iOS PortfolioFormat.currency: symbol prefix, 2 grouped decimals - bitcoin in full.
@@ -621,15 +648,24 @@ function fmtCompactFiat(value) {
   for (const [size, unit] of units) {
     if (magnitude >= size) { scaled = magnitude / size; suffix = unit; break; }
   }
-  const decimals = scaled < 10 ? 2 : scaled < 100 ? 1 : 0;
-  return `${v < 0 ? "-" : ""}${symbolFor(currencyCode())}${scaled.toFixed(decimals)}${suffix}`;
+  // a zero-decimal currency's figure under a thousand is whole (K e0ecf6ec)
+  const decimals = !suffix && fiatDecimalsFor(currencyCode(), 2) === 0 ? 0 : scaled < 10 ? 2 : scaled < 100 ? 1 : 0;
+  const text = scaled.toFixed(decimals);
+  // the sign after rounding, so nothing reads "-$0.00"
+  return `${v < 0 && /[1-9]/.test(text) ? "-" : ""}${symbolFor(currencyCode())}${text}${suffix}`;
 }
 
-// iOS PortfolioFormat.price: 5 decimals under a unit, else 2 - bitcoin in full.
+// iOS PortfolioFormat.price: 5 decimals under a unit, else the currency's own - a zero-decimal one
+// (yen, won, rupiah) keeps two under 100, so ¥15.23 isn't ¥15 (K e0ecf6ec) - bitcoin in full. The
+// sign after rounding.
 function fmtPrice(value, code = currencyCode()) {
   if (code === "btc") return fmtBitcoin(value);
   const v = Number(value) || 0;
-  return `${symbolFor(code)}${v.toFixed(v < 1 ? 5 : 2)}`;
+  const magnitude = Math.abs(v);
+  const minor = fiatDecimalsFor(code, 2);
+  const decimals = magnitude < 1 ? 5 : minor === 0 && magnitude < 100 ? 2 : minor;
+  const rounded = roundedForDisplay(v, decimals);
+  return `${rounded < 0 ? "-" : ""}${symbolFor(code)}${Math.abs(rounded).toFixed(decimals)}`;
 }
 
 function fmtKas(value) {
@@ -1498,8 +1534,10 @@ function insightCardsHtml(portfolio) {
     }
   }
   if (pl.pendingPriceCount > 0) notes.push("Some prices are still loading.");
-  const plText = amountsHidden ? MASKED_AMOUNT : `${pl.amount > 0 ? "+" : ""}${fmtFiat(pl.amount)}`;
-  const plClass = amountsHidden || pl.sellCount === 0 ? "" : (pl.amount >= 0 ? "gain" : "loss");
+  // "+" and the colour only for what is still a gain or a loss once rounded (K e0ecf6ec)
+  const plShown = displayedFiat(pl.amount);
+  const plText = amountsHidden ? MASKED_AMOUNT : `${plShown > 0 ? "+" : ""}${fmtFiat(pl.amount)}`;
+  const plClass = amountsHidden || pl.sellCount === 0 || plShown === 0 ? "" : (plShown > 0 ? "gain" : "loss");
 
   const fee = computeFeeSummary(portfolio.id);
   const feeBody = fee.count === 0
@@ -1630,14 +1668,15 @@ function priceViewHtml() {
 // Value-over-time stats (iOS statsCard): in the app currency, every amount masked by the eye.
 function valueStatsHtml(summary) {
   const plText = amountsHidden
-    ? `${summary.totalPLPercent.toFixed(1)}%`
-    : `${currencyText(summary.totalPL)} (${summary.totalPLPercent.toFixed(1)}%)`;
+    ? `${percentText(summary.totalPLPercent)}%`
+    : `${currencyText(summary.totalPL)} (${percentText(summary.totalPLPercent)}%)`;
+  const plShown = displayedFiat(summary.totalPL);
   return `
     <div class="profile-card portfolio-summary">
       ${statRowHtml("Holdings", fmtKas(summary.holdingsKas))}
       ${statRowHtml("Current Value", fmtFiat(summary.currentValue))}
       ${statRowHtml("Total Invested", fmtFiat(summary.totalInvested))}
-      ${statRowHtml("Total P&amp;L", plText, summary.totalPL >= 0 ? "gain" : "loss")}
+      ${statRowHtml("Total P&amp;L", plText, plShown === 0 ? "" : plShown > 0 ? "gain" : "loss")}
       ${summary.averageBuyPriceUsd !== null ? statRowHtml("Avg. Buy Price", fmtPrice(summary.averageBuyPriceUsd)) : ""}
     </div>`;
 }
@@ -1982,7 +2021,7 @@ function saveTxEditor() {
 function buildCsvExport() {
   const portfolio = activePortfolio();
   if (!(portfolio.transactions || []).length) { deps.showToast?.("Nothing to export yet. Add a transaction first"); return null; }
-  return { filename: `${portfolioExportBaseName(portfolio)}.csv`, csv: portfolioCsvText(portfolio, { fiatOf: fiatNowOf }) };
+  return { filename: `${portfolioExportBaseName(portfolio)}.csv`, csv: portfolioCsvText(portfolio, { fiatOf: fiatNowOf, currency: currencyCode() }) };
 }
 
 /** The export's file name: the name the portfolio has in the app ("Long Term.csv"), so each portfolio
@@ -2036,7 +2075,11 @@ function importFromNextcloud() {
 function importCsvText(content) {
   ensureDefaultPortfolio();
   const before = state.activeId;
-  const result = importPortfolioCsv(state, content, { fees, maxPortfolios: MAX_PORTFOLIOS, newId: nowId });
+  // the rows' currency: their Currency column, the header's, else the app's (K e0ecf6ec)
+  const result = importPortfolioCsv(state, content, {
+    fees, maxPortfolios: MAX_PORTFOLIOS, newId: nowId,
+    currency: currencyCode(), knownCurrency: (code) => Object.prototype.hasOwnProperty.call(CURRENCY_SYMBOLS, code),
+  });
   if (result.count > 0) {
     if (state.activeId !== before) exitSelectMode();
     saveState();
@@ -3072,10 +3115,12 @@ export async function historicalKasPrice(timestamp) {
   catch { return null; }
 }
 
-/** Appends a transaction to a specific portfolio (used by Cold Storage's Add to Portfolio). */
+/** Appends a transaction to a specific portfolio (used by Cold Storage's Add to Portfolio).
+ *  `pricePending`: it has no value yet (a swap for a coin that isn't money, K e0ecf6ec): it goes
+ *  in at 0 with the pending marker, and the backfill prices it by its date. */
 export function addTransactionToPortfolio(portfolioId, {
   type, amountKas, fiatValue = null, notes = null,
-  timestamp = null, sourceTxId = null, sourceAddress = null, fiatCurrency = null,
+  timestamp = null, sourceTxId = null, sourceAddress = null, fiatCurrency = null, pricePending = false,
 } = {}) {
   const portfolio = state.portfolios.find((p) => p.id === portfolioId) || activePortfolio();
   if (!(Math.abs(Number(amountKas) || 0) <= PORTFOLIO_MAX_KAS)) return;
@@ -3083,10 +3128,11 @@ export function addTransactionToPortfolio(portfolioId, {
     id: nowId(),
     type: type === "sell" || type === "transfer" ? type : "buy",
     amountKas: Number(amountKas) || 0,
-    fiatValue: Number(fiatValue) || 0,
-    // the caller priced it in the currency counted in now (historicalKasPrice)
-    fiatCurrency: portfolioFiatCurrency(fiatCurrency) || currencyCode(),
-    notes: notes || null,
+    fiatValue: pricePending ? 0 : Number(fiatValue) || 0,
+    // the caller priced it in the currency counted in now (historicalKasPrice), or names its own
+    // (a dollar stablecoin's swap: "usd"); a pending one is priced in the app's
+    fiatCurrency: (!pricePending && portfolioFiatCurrency(fiatCurrency)) || currencyCode(),
+    notes: pricePending ? PRICE_PENDING_NOTE : notes || null,
     // The time it HAPPENED, not the time it was recorded - a chart replayed over the ledger puts
     // the transaction on the wrong day otherwise.
     timestamp: Number(timestamp) || Date.now(),
@@ -3096,6 +3142,7 @@ export function addTransactionToPortfolio(portfolioId, {
   });
   saveState();
   render();
+  if (pricePending) startPriceBackfillIfNeeded();
 }
 
 export function refreshPortfolio() {

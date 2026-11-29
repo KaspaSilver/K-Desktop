@@ -31,14 +31,59 @@ export function writeWaitingSet(storage, key, set) {
   } catch { /* best-effort: the address only shows sooner */ }
 }
 
+/** Every receive address ever handed out to wait for its payment, per account (K e0ecf6ec
+ *  `receiveHandedOut`): kept after it stops waiting (Hide All, a hide or show by hand), since unpaid
+ *  it still reads unused on chain and recycling it would give the same address to a second payer.
+ *  Removed with the account (it's account-scoped). */
+export const RECEIVE_HANDED_OUT_KEY = "kachat-receive-handed-out-v1";
+
 /** The slots already handed out to be paid (audit 2026-11-29 wallet 1): the waiting fresh receive
- *  addresses and Receive's stored pointer. Generate's recycling, Receive's own next slot, the debit
- *  card buy's and kUSDT's fresh one all skip these, so one address is never handed out twice. */
-export function reservedReceiveIndices(waiting = [], pointer = null) {
-  const set = new Set([...(waiting || [])].map(Number).filter((n) => Number.isInteger(n) && n >= 0));
+ *  addresses and Receive's stored pointer, plus `extra` (K e0ecf6ec isFreshRegularIndexTaken: the
+ *  handed-out receive addresses and the fresh slots a screen holds). Generate's recycling, Receive's
+ *  own next slot, the debit card buy's, kUSDT's fresh one and a swap's payout all skip these, so one
+ *  address is never handed out twice. */
+export function reservedReceiveIndices(waiting = [], pointer = null, extra = []) {
+  const set = new Set([...(waiting || []), ...(extra || [])].map(Number).filter((n) => Number.isInteger(n) && n >= 0));
   const p = Number(pointer);
   if (pointer != null && pointer !== "" && Number.isInteger(p) && p >= 0) set.add(p);
   return set;
+}
+
+/** Who holds a fresh slot it shows but hasn't revealed yet (K e0ecf6ec FreshSlotPurpose; Desktop
+ *  has no in-app Trestly sheet, so no `trestlyOpen`). */
+export const FRESH_SLOT_PURPOSE = Object.freeze({ cardBuy: "cardBuy", kusdtReceive: "kusdtReceive", swapPayout: "swapPayout" });
+
+/**
+ * The fresh regular slots shown on a screen and not yet revealed (K e0ecf6ec holdFreshRegularIndex /
+ * releaseFreshRegularIndex): in memory, one per purpose and account. Every other hand-out skips them
+ * (`indices(owner, { except })`), so two flows open at once never show the same address.
+ */
+export function createFreshSlotHolds() {
+  const holds = new Map(); // `${owner}|${purpose}` -> public index
+  const keyOf = (owner, purpose) => `${owner}|${purpose}`;
+  return {
+    hold(owner, purpose, index) {
+      if (!owner || !purpose || !Number.isInteger(index) || index < 0) return;
+      holds.set(keyOf(owner, purpose), index);
+    },
+    held(owner, purpose) {
+      const index = owner && purpose ? holds.get(keyOf(owner, purpose)) : undefined;
+      return Number.isInteger(index) ? index : null;
+    },
+    release(owner, purpose) {
+      if (owner && purpose) holds.delete(keyOf(owner, purpose));
+    },
+    /** The slots `owner`'s screens hold, but `except`'s own. */
+    indices(owner, { except = null } = {}) {
+      const out = new Set();
+      if (!owner) return out;
+      const prefix = `${owner}|`;
+      const own = except ? keyOf(owner, except) : null;
+      for (const [key, index] of holds) if (key.startsWith(prefix) && key !== own) out.add(index);
+      return out;
+    },
+    clear() { holds.clear(); },
+  };
 }
 
 /**

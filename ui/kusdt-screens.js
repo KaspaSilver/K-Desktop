@@ -1398,7 +1398,7 @@ function mountReceive() {
         <div class="receive-notes" data-kusdt-receive-notes></div>
       </div>
     </div>`);
-  receiveEl.querySelector("[data-kusdt-receive-done]").addEventListener("click", () => { receiveEl.hidden = true; });
+  receiveEl.querySelector("[data-kusdt-receive-done]").addEventListener("click", () => { receiveEl.hidden = true; releaseReceiveHold(); });
   receiveEl.querySelector(".kusdt-receive-body").addEventListener("click", async (event) => {
     const pill = event.target.closest("[data-kusdt-receive-kind]");
     if (pill) {
@@ -1442,9 +1442,15 @@ export function openKusdtReceive({ fixedHolding = null } = {}) {
   const owner = deps.account();
   if (!owner) return;
   mountReceive();
-  Object.assign(R, { fixed: fixedHolding, useFresh: true, owner, fresh: fixedHolding ? null : wallet.freshReceive() });
+  // the fresh address is held while it's shown, so no other screen gives it out (K e0ecf6ec)
+  Object.assign(R, { fixed: fixedHolding, useFresh: true, owner, fresh: fixedHolding ? null : wallet.freshReceive({ hold: true }) });
   receiveEl.hidden = false;
   paintReceive();
+}
+/** Receive kUSDT closed: a fresh address it showed is let go (one copied is revealed, so it's
+ *  waiting and stays reserved anyway). Only the account that opened it. */
+function releaseReceiveHold() {
+  if (R.fresh && deps.account() === R.owner) { try { wallet.releaseFreshReceive?.(); } catch { /* nothing held */ } }
 }
 
 // MARK: §12 The kUSDT Guide
@@ -1517,6 +1523,8 @@ export function initKusdtScreens(dependencies) {
  *  closes, and a send or combine still building is dropped (a send already going out finishes on
  *  its own account and keeps its screen). */
 export function closeKusdtForAccountSwitch() {
+  // the old account's hold (holds are per account; the new account's has its own)
+  if (R.fresh && R.owner) { try { deps.releaseFreshReceiveFor?.(R.owner); } catch { /* nothing held */ } }
   for (const el of [receiveEl, guideEl, visEl, pageEl, manageEl]) if (el) el.hidden = true;
   if (sheetHost && !sheetHost.hidden) closeSheet(null);
   if (send && !send.swipe.sending) closeSend();

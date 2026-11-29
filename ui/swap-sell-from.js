@@ -109,10 +109,16 @@ export function sellOffersKusdt(target) {
 }
 
 /** Where ChangeNOW refunds a Kaspa sale (audit 2026-11-28 L6): the address sold from when it's a
- *  regular one, else the Chatting Address. None when Kaspa isn't what's sold (paid from elsewhere). */
-export function saleRefundAddress({ fromIsKas = false, target = null, chatting = "" } = {}) {
+ *  regular one, else the Chatting Address. None when Kaspa isn't what's sold (paid from elsewhere).
+ *  `addressAt(index)`: this account's regular address there (K e0ecf6ec isOwnRegularAddress): a
+ *  pick that isn't it (carried over from another account, or stale) is never a refund address,
+ *  and the Chatting Address stands in. */
+export function saleRefundAddress({ fromIsKas = false, target = null, chatting = "", addressAt = null } = {}) {
   if (!fromIsKas) return null;
-  if (target?.address && target.spendingIndex != null && !isQuantumIndex(target.spendingIndex)) return target.address;
+  if (target?.address && target.spendingIndex != null && !isQuantumIndex(target.spendingIndex)) {
+    const own = typeof addressAt === "function" ? String(addressAt(target.spendingIndex) || "") : String(target.address);
+    if (own && own.toLowerCase() === String(target.address).toLowerCase()) return target.address;
+  }
   return chatting || null;
 }
 

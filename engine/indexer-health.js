@@ -163,6 +163,16 @@ const browserIsOffline =() => globalThis.navigator?.onLine === false;
  *  indexer (K 01f71184 KaPostsIndexerHealth.networkChangeGrace, release audit B1: timeouts on a
  *  network switch turned the outage's block stream on). An HTTP answer still counts. */
 export const INDEXER_NETWORK_CHANGE_GRACE_MS = 30_000;
+/** On cellular (an expensive connection: cellular or Save-Data, as the foreground beat reads it) a
+ *  slow link times out for longer after a handoff, so it waits 2 minutes (K e0ecf6ec
+ *  KasiaAPIClient.cellularChangeGrace, audit 2026-11-29 R8). */
+export const INDEXER_CELLULAR_CHANGE_GRACE_MS = 120_000;
+/** The grace for the connection now (Network Information API where the browser has it). */
+export function networkChangeGraceMs(nav = globalThis.navigator) {
+  const connection = nav?.connection;
+  const expensive = Boolean(connection) && (connection.saveData === true || connection.type === "cellular");
+  return expensive ? INDEXER_CELLULAR_CHANGE_GRACE_MS : INDEXER_NETWORK_CHANGE_GRACE_MS;
+}
 let lastNetworkChangeAt = -Infinity;
 /** The connection changed (online/offline, or navigator.connection's change event). */
 export function noteNetworkChange(at = Date.now()) { lastNetworkChangeAt = at; }
@@ -177,11 +187,12 @@ try {
 
 /** What one finished fetch says about the indexer: "answered", "down" or "inconclusive".
  *  `relayLimited`: a 429 from the app's own relay, which says nothing about the indexer.
- *  `sinceNetworkChangeMs`: a failed request within 30 s of a network change says nothing either. */
-export function indexerFetchOutcome({ response = null, error = null, elapsedMs = 0, relayLimited = false, offline = browserIsOffline(), sinceNetworkChangeMs = msSinceNetworkChange() } = {}) {
+ *  `sinceNetworkChangeMs`: a failed request within 30 s of a network change (`graceMs`: 2 minutes on
+ *  cellular) says nothing either. */
+export function indexerFetchOutcome({ response = null, error = null, elapsedMs = 0, relayLimited = false, offline = browserIsOffline(), sinceNetworkChangeMs = msSinceNetworkChange(), graceMs = networkChangeGraceMs() } = {}) {
   if (offline || relayLimited) return "inconclusive";
   if (error) {
-    if (sinceNetworkChangeMs < INDEXER_NETWORK_CHANGE_GRACE_MS) return "inconclusive";
+    if (sinceNetworkChangeMs < graceMs) return "inconclusive";
     if (error?.name === "AbortError") return elapsedMs >= INDEXER_TIMEOUT_ABORT_MS ? "down" : "inconclusive";
     return "down";
   }

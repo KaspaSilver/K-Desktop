@@ -90,8 +90,9 @@ await check("#4 the app: the payout refuses with why; the preview starts where t
   assert.match(slot, /return address \? spendingAddressUsedState\(address, owner\) : undefined;/);
   assert.doesNotMatch(fnSource(app, "verifiedFreshRegularIndex"), /used !== true/, "a failed lookup isn't fresh");
   assert.match(app, /if \(slot\.index == null\) throw new Error\(slot\.message \|\| "K couldn't find a fresh address\. Try again\."\);/);
-  assert.match(app, /nextFreshSpendingIndex: \(\) => \(activeAccountMnemonic\(\) \? freshRegularIndex\(getSpendingState\(\)\.maxIndex, \[\.\.\.kusdtListedSpendingIndices\(\), \.\.\.reservedReceiveIndexSet\(engine\.address\)\]\) : null\),/);
-  assert.match(app, /checkedFreshSpendingIndex: async \(\) => \(await verifiedFreshRegularSlot\(engine\.address\)\)\.index,/);
+  // the swap's own hold aside, and the checked slot held for it (K e0ecf6ec holdFreshRegularIndex(.swapPayout))
+  assert.match(app, /nextFreshSpendingIndex: \(\) => \(activeAccountMnemonic\(\) \? freshRegularIndex\(getSpendingState\(\)\.maxIndex, \[\.\.\.kusdtListedSpendingIndices\(\), \.\.\.reservedReceiveIndexSet\(engine\.address, \{ except: FRESH_SLOT_PURPOSE\.swapPayout \}\)\]\) : null\),/);
+  assert.match(app, /checkedFreshSpendingIndex: async \(\) => \(await verifiedFreshRegularSlot\(engine\.address, \{ purpose: FRESH_SLOT_PURPOSE\.swapPayout \}\)\)\.index,/);
 });
 
 await check("#5 changeNowFromAmountText: ChangeNOW's figure, exact, Kaspa rounded up to a sompi", () => {

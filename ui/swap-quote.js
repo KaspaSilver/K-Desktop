@@ -453,15 +453,27 @@ export function portfolioPrefill(swap) {
   const kasText = kasReceived ? swap?.toAmount : swap?.fromAmount;
   const otherText = kasReceived ? swap?.fromAmount : swap?.toAmount;
   const amountKas = kasText === "" || kasText == null ? NaN : Number(kasText);
-  const fiatValue = otherText === "" || otherText == null ? NaN : Number(otherText);
-  if (!Number.isFinite(amountKas) || !Number.isFinite(fiatValue)) return null;
+  const otherAmount = otherText === "" || otherText == null ? NaN : Number(otherText);
+  if (!Number.isFinite(amountKas) || !Number.isFinite(otherAmount)) return null;
+  // A dollar stablecoin's amount is US dollars; any other coin's (BTC, ETH...) is no price at all:
+  // that entry goes in unpriced, and Portfolio's backfill prices it by its date (K e0ecf6ec
+  // SwapService.portfolioPrefill: it used to record the coin's amount as money).
+  const dollar = isDollarTicker(kasReceived ? swap?.fromTicker : swap?.toTicker);
   return {
     type: kasReceived ? "buy" : "sell",
     amountKas,
-    fiatValue,
+    fiatValue: dollar ? otherAmount : 0,
+    fiatCurrency: dollar ? "usd" : null,
     timestamp: Number(swap.createdAt) || Date.now(),
     notes: swap?.provider === "trestly" ? `kUSDT swap (Trestly) ${swap.id}` : `ChangeNOW swap ${swap.id}`,
   };
+}
+
+/** Tickers whose amount is a US dollar figure (K e0ecf6ec isDollarTicker): kUSDT, DAI and ChangeNOW's
+ *  USDT / USDC on any network. */
+export function isDollarTicker(ticker) {
+  const t = String(ticker || "").toLowerCase();
+  return t === "kusdt" || t === "dai" || t.startsWith("usdt") || t.startsWith("usdc");
 }
 
 /** The key a ChangeNOW swap is recorded under in a portfolio (iOS PortfolioViewModel.swapSourceTxId):

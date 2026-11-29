@@ -11,7 +11,8 @@
 //     a group is open, or when any group or member isn't pushed (muted, hidden, past the cap).
 //   - inbox: every second beat instead of every 5 s sweep.
 // A push opens a 20 s window in which its kind is read on every sweep (the indexer may push a
-// moment before it serves the row) - a room push its own room (audit 2026-11-29 #3) - and coming
+// moment before it serves the row) - a room push its own room (audit 2026-11-29 #3), on every beat
+// until its message is in or about 30 s pass (K e0ecf6ec, roomPushWindowMs) - and coming
 // back to the page reads everything again. A turn whose read failed is due again at once (#5).
 // Anything else, and everything while push isn't registered or not yet proven, is unchanged.
 //
@@ -37,6 +38,14 @@ export const PUSH_SAFETY_NET_MS = 5 * 60_000;
 export const GROUP_PASS_PUSH_MS = 3 * 60_000;
 /** After a push, its kind is read on every sweep for this long. */
 export const PUSH_FORCE_WINDOW_MS = 20_000;
+/** A pushed room's window (K e0ecf6ec PublicChatService.pushedRoomWindowLength): at least one beat
+ *  falls inside it - 30 s, or the beat when longer (60 s on an expensive connection) - plus 5 s.
+ *  It ends early once every pushed message it waits for is in the room (`roomArrived`). */
+export const ROOM_PUSH_WINDOW_MIN_MS = 30_000;
+export function roomPushWindowMs(beatMs = 30_000) {
+  return Math.max(ROOM_PUSH_WINDOW_MIN_MS, Number(beatMs) || 0) + 5_000;
+}
+const TXID_SHAPED = /^[0-9a-f]{64}$/i;
 /** A message older than this when it's found isn't checked: its push may be off the arrivals
  *  ledger (30 min) by the time the grace is over. Wider than the 3-minute banner rule, so a room or
  *  group found by the slowed safety net still counts as a miss. */
@@ -134,7 +143,8 @@ export function createPushPollGate({
   let roomsAt = 0;
   let inboxForcedUntil = 0;
   let groupsForcedUntil = 0;
-  /** room -> until when a push for it has it read on every sweep */
+  /** room -> { until, txIds }: until when a push for it has it read on every sweep, and the pushed
+   *  messages it still waits for (K e0ecf6ec pushedRoomWindows) */
   const roomsForcedUntil = new Map();
   const safe = (fn, fallback) => { try { return fn(); } catch { return fallback; } };
 
@@ -182,22 +192,41 @@ export function createPushPollGate({
       if (heard.size > 500) for (const [k, at] of heard) if (t - at >= HEARD_MS || heard.size > 500) heard.delete(k);
     },
     /** A push reached the open page (public/sw.js "kachat:push"): its kind is read at once - a
-     *  room push its room (`channel`). */
-    pushed(type, channel = "") {
+     *  room push its room (`channel`), on every beat until its message (`txId`) is in or about
+     *  30 s pass (K e0ecf6ec); another push for the room extends the window. */
+    pushed(type, channel = "", txId = "") {
       const kind = String(type || "");
       const until = now() + PUSH_FORCE_WINDOW_MS;
       if (GROUP_PUSH_TYPES.has(kind)) groupsForcedUntil = until;
-      else if (kind === "broadcast") { const name = roomKey(channel); if (name) roomsForcedUntil.set(name, until); }
+      else if (kind === "broadcast") {
+        const name = roomKey(channel);
+        if (!name) return;
+        const entry = roomsForcedUntil.get(name) || { until: 0, txIds: new Set() };
+        entry.until = Math.max(entry.until, now() + roomPushWindowMs(safe(() => beatMs(), 30_000)));
+        const id = String(txId || "").trim().toLowerCase();
+        if (TXID_SHAPED.test(id)) entry.txIds.add(id);
+        roomsForcedUntil.set(name, entry);
+      }
       else if (!OTHER_PUSH_TYPES.has(kind)) inboxForcedUntil = until;
     },
-    /** A push for this room came in the last 20 s: the sweep reads it, whatever its pace. */
+    /** A push for this room is still waiting for its message: the sweep reads it, whatever its
+     *  pace (and with its bell off: a mention's push). */
     roomForced(name) {
       const key = roomKey(name);
-      const until = roomsForcedUntil.get(key) || 0;
+      const until = roomsForcedUntil.get(key)?.until || 0;
       if (!until) return false;
       if (now() < until) return true;
       roomsForcedUntil.delete(key);
       return false;
+    },
+    /** After a read of the room: its window ends once every pushed message it waited for is in
+     *  (`has(txId)`). A push with no txid keeps the window for its time. */
+    roomArrived(name, has) {
+      const key = roomKey(name);
+      const entry = roomsForcedUntil.get(key);
+      if (!entry || !entry.txIds.size || typeof has !== "function") return;
+      for (const id of [...entry.txIds]) if (safe(() => has(id), false)) entry.txIds.delete(id);
+      if (!entry.txIds.size) roomsForcedUntil.delete(key);
     },
     /** The sweep's inbox read: every sweep, or every second beat while push is reliable. */
     takeInboxTurn({ catchUp = false } = {}) {

@@ -1,8 +1,8 @@
 // Sends left pending by a run that ended (iOS fdb32549, MESSAGING.md "When a send's outcome isn't
 // known"). A closed tab takes the send's work with it, so its bubble would stay on Sending for good.
 // After the account's first look at that chat this run, a delivered copy replaces the row and
-// anything left is marked failed so Retry appears (room rows: "Not confirmed", iOS 33095ac). A copy
-// delivered later still replaces it. No DOM,
+// anything left is marked failed so Retry appears (room rows: "Not confirmed", iOS 33095ac; group
+// rows too, K e0ecf6ec). A copy delivered later still replaces it. No DOM,
 // so tools/test-leftover-sends.mjs runs it under node.
 
 import { sniffPartTag } from "../engine/voice-parts.js";
@@ -20,23 +20,37 @@ export function isLeftoverSend(message, { idOf = (m) => m.txid, runStartedAt = R
   return Number(message.createdAt || 0) < runStartedAt;
 }
 
-/** The oldest row a delivered copy stands for: unsent or failed, with the same text, not newer. */
-export function undeliveredRowFor(messages, delivered, { idOf = (m) => m.txid, mine = (m) => m.direction === "outgoing", runStartedAt = RUN_STARTED_AT } = {}) {
+/** How far apart a Failed row's send and a copy read back may be for the copy to be that send (K
+ *  e0ecf6ec ChatService.failedRowTakeoverWindowMs, audit 2026-11-29 C3): an old identical message
+ *  read back from history, or sent from another device, turned an unrelated Failed one into Sent. */
+export const FAILED_ROW_TAKEOVER_WINDOW_MS = 5 * 60 * 1000;
+
+/** The oldest row a delivered copy stands for: unsent or failed, with the same text, not newer.
+ *  `failedWindowMs` (1:1): a Failed row only for a copy sent within that long of it; a copy with no
+ *  time yet (the mempool) counts as now. */
+export function undeliveredRowFor(messages, delivered, { idOf = (m) => m.txid, mine = (m) => m.direction === "outgoing", runStartedAt = RUN_STARTED_AT, failedWindowMs = null, now = Date.now() } = {}) {
   const text = String(delivered?.text ?? "");
   if (!text) return null;
   const deliveredAt = Number(delivered.createdAt || 0);
+  const copyAt = deliveredAt > 0 ? deliveredAt : Number(now) || Date.now();
   let found = null;
   for (const row of messages || []) {
     if (row === delivered || !mine(row) || idOf(row) || String(row.text ?? "") !== text) continue;
     if (row.status !== FAILED && !isLeftoverSend(row, { idOf, runStartedAt })) continue;
     if (deliveredAt && Number(row.createdAt || 0) > deliveredAt + CLOCK_SLACK_MS) continue;
+    if (failedWindowMs != null && row.status === FAILED && Math.abs(copyAt - Number(row.createdAt || 0)) > failedWindowMs) continue;
     if (!found || Number(row.createdAt || 0) < Number(found.createdAt || 0)) found = row;
   }
   return found;
 }
 
-/** Group rows: those with a delivered copy go, and the rest are marked failed. Changes `messages`
- *  in place and returns how many rows changed. */
+/** A group send left by an ended run (K e0ecf6ec GroupStore.settlePendingMessages, audit 2026-11-29
+ *  G4): it may have gone out, so it shows "Not confirmed" (no Retry, which could send it twice),
+ *  not Failed. A delivered copy arriving later still takes its place. */
+export const GROUP_UNCONFIRMED = "unconfirmed";
+
+/** Group rows: those with a delivered copy go, and the rest are marked Not confirmed. Changes
+ *  `messages` in place and returns how many rows changed. */
 export function settleLeftoverGroupRows(messages, { mine, runStartedAt = RUN_STARTED_AT } = {}) {
   const idOf = (m) => m.txId;
   let changed = 0;
@@ -46,7 +60,8 @@ export function settleLeftoverGroupRows(messages, { mine, runStartedAt = RUN_STA
     const delivered = messages.some((other) => other !== row && mine(other) && other.txId && String(other.text ?? "") === String(row.text ?? "")
       && Number(other.createdAt || 0) + CLOCK_SLACK_MS >= Number(row.createdAt || 0));
     if (delivered) messages.splice(index, 1);
-    else row.status = FAILED;
+    else if (row.status !== GROUP_UNCONFIRMED) row.status = GROUP_UNCONFIRMED;
+    else continue; // settled on an earlier run already
     changed += 1;
   }
   return changed;

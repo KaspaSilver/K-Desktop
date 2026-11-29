@@ -83,7 +83,8 @@ test("Max: the exact sompi in either unit, and a late balance for another From i
 });
 test("fresh addresses are checked on chain and skip kUSDT ones (debit card, Buy/Sell)", () => {
   // the slot with why none could be had (audit 2026-11-29 #4)
-  assert.match(app, /const slot = await verifiedFreshRegularSlot\(owner\);/);
+  // the card buy's and the swap payout's each hold the slot found (K e0ecf6ec holdFreshRegularIndex)
+  assert.match(app, /const slot = await verifiedFreshRegularSlot\(owner, \{ purpose \}\);/);
   assert.match(fnSource("verifiedFreshRegularSlot"), /start: freshRegularIndex\(getSpendingState\(owner\)\.maxIndex, taken\),/);
 });
 test("the bell counts a row unread by when it arrived", () => {

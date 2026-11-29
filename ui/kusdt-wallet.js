@@ -329,6 +329,11 @@ export function makeHolding(spendingIndex, address, units, coinCount) {
  *   engine                      the KaspaEngine (getUtxosWithCovenants, submitRpcTransaction, kaspa)
  *   fetchImpl                   fetch for Trestly (direct, never the relay)
  *   maxSpendingIndex()          the active account's last revealed regular index
+ *   reservedSpendingIndices({ exceptReceiveHold })  regular slots handed out elsewhere (waiting,
+ *                               Receive's pointer, other screens' holds; Receive kUSDT's own hold
+ *                               too unless `exceptReceiveHold`)
+ *   heldFreshReceiveIndex() / holdFreshReceiveIndex(index) / releaseFreshReceiveIndex()
+ *                               Receive kUSDT's held fresh slot (K e0ecf6ec .kusdtReceive)
  *   spendingAddressAt(index)    a regular address of the active account (memoized), or null
  *   spendingAddressesInRange(start, end) -> Promise<Map(index -> address)> (Discover)
  *   revealSpendingSlot(index, owner)    puts a slot on Manage Addresses' list (Discover, Generate)
@@ -737,15 +742,26 @@ export function createKusdtWallet(deps) {
     return Boolean((heldHoldings() || []).length || shownIndices(owner).length || store.activity().length
       || store.expectedCoins().length || knownIndices(owner).length);
   }
-  /** A fresh regular address to receive on (iOS freshReceiveAddress): derived only. */
-  function freshReceive() {
+  /** A fresh regular address to receive on (iOS freshReceiveAddress): derived only. `hold`: Receive
+   *  kUSDT shows it, so it's held (K e0ecf6ec freshReceiveAddress(for: .kusdtReceive)) - the same one
+   *  again while it's still unrevealed and free, and skipped by every other hand-out until
+   *  `releaseFreshReceive`. Without it (Generate New Address) Receive kUSDT's held one is skipped. */
+  function freshReceive({ hold = false } = {}) {
     current();
     // and never one already handed out to be paid (audit 2026-11-29 wallet 1)
     const taken = [...(heldHoldings() || []).map((h) => h.spendingIndex).filter((i) => i != null),
-      ...(deps.reservedSpendingIndices?.() || [])];
-    const index = freshRegularIndex(Number(deps.maxSpendingIndex?.() ?? -1), taken);
+      ...(deps.reservedSpendingIndices?.({ exceptReceiveHold: hold }) || [])];
+    const max = Number(deps.maxSpendingIndex?.() ?? -1);
+    const held = hold ? deps.heldFreshReceiveIndex?.() : null;
+    const index = Number.isInteger(held) && held > max && !taken.map(Number).includes(held) ? held : freshRegularIndex(max, taken);
     const address = deps.spendingAddressAt?.(index);
-    return address ? { index, address } : null;
+    if (!address) return null;
+    if (hold) deps.holdFreshReceiveIndex?.(index);
+    return { index, address };
+  }
+  /** Receive kUSDT closed: its fresh address is no longer held. */
+  function releaseFreshReceive() {
+    deps.releaseFreshReceiveIndex?.();
   }
   /** Generate New Address (iOS generateFreshAddress): the next unused regular address, revealed and
    *  checked on in Manage kUSDT's list. Answers its number, or null. */
@@ -871,7 +887,7 @@ export function createKusdtWallet(deps) {
     subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); },
     refresh, refreshIfStale, discover, discoverIfStale, submit, startPolling, stopPolling, forgetAccount, followTrade,
     heldHoldings, balance, listed, listedSpendingIndices, isListed, toggleListed, hideAll, clearShownEmpty, hiddenCount,
-    holdingById, coinsOf, activity, usesTokens, freshReceive, generateFresh, ownTokenAddress, addShown,
+    holdingById, coinsOf, activity, usesTokens, freshReceive, releaseFreshReceive, generateFresh, ownTokenAddress, addShown,
     labelOf, heldOnText: () => heldOnText(heldHoldings(), labelOf), kasHeld: () => kasHeldSompi(heldHoldings() || []),
     storeFor, canHold: (address) => canHoldKusdt(address, deps.network),
     get account() { return current(); },

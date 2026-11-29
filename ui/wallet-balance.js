@@ -43,10 +43,10 @@ export function walletAmountText(sompi, format) {
   return sompi == null ? "--" : format(sompi);
 }
 
-/** Currencies written without minor units (audit 2026-11-29 wallet 9): "¥1,235", never "¥1,234.56". */
-export const ZERO_DECIMAL_CURRENCIES = Object.freeze(new Set([
-  "jpy", "krw", "idr", "vnd", "clp", "isk", "pyg", "ugx", "xaf", "xof", "xpf", "kmf", "rwf", "bif", "djf", "gnf", "vuv",
-]));
+/** Currencies written without minor units (audit 2026-11-29 wallet 9): "¥1,235", never "¥1,234.56".
+ *  K's list word for word (K e0ecf6ec CurrencyFormat.currencyMinorUnits): of the currencies the app
+ *  offers (Settings > Currency, the same as K's AppCurrency), the yen, won and rupiah. */
+export const ZERO_DECIMAL_CURRENCIES = Object.freeze(new Set(["jpy", "krw", "idr"]));
 
 /** The places a fixed fiat figure gets in `currency`: none for a zero-decimal one, else `decimals`. */
 export function fiatDecimalsFor(currency, decimals = 2) {

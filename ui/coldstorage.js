@@ -4142,11 +4142,15 @@ async function handleAddressAction(action, index) {
       form: { address: record.address, number: Number.isInteger(record.unitIndex) ? String(record.unitIndex) : "", chain: record.chain, error: null },
     });
   } else if (action === "stop-watching" && isColdQuantumIndex(index)) {
-    // With coins on it, only after saying so: they stay on chain, on the unit (K 961fc05a).
-    if ((entry.balanceSompi || 0) > 0) {
+    // With coins on it, only after saying so: they stay on chain, on the unit (K 961fc05a). A balance
+    // the read couldn't learn may be coins: asked first too (K e0ecf6ec).
+    const balanceUnknown = entry.balanceSompi === null || entry.balanceSompi === undefined;
+    if (balanceUnknown || (entry.balanceSompi || 0) > 0) {
       const confirmed = await confirmModal({
         title: "Stop Watching This Address?",
-        message: `Its ${fmtKasExact(entry.balanceSompi)} ${KAS_UNIT} stay on chain at this address, on your KasSigner; K only stops showing them. Scan the address again from KasSigner to watch it again.`,
+        message: balanceUnknown
+          ? "K couldn't read this address's balance just now. Any Kaspa on it stays on chain at this address, on your KasSigner; K only stops showing it. Scan the address again from KasSigner to watch it again."
+          : `Its ${fmtKasExact(entry.balanceSompi)} ${KAS_UNIT} stay on chain at this address, on your KasSigner; K only stops showing them. Scan the address again from KasSigner to watch it again.`,
         okLabel: "Stop Watching",
       });
       if (!confirmed) return;

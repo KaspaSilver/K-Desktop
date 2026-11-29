@@ -114,7 +114,8 @@ test("app.js / kusdt-screens.js: kUSDT Receive and the card buy's Fresh Address 
   assert.match(app, /if \(choice === "fresh"\) kusdtRevealSpendingSlot\(freshIndex, owner, \{ waiting: true \}\);/);
   const slot = app.slice(app.indexOf("function kusdtRevealSpendingSlot("), app.indexOf("async function kusdtTransactionInputs("));
   assert.match(slot, /const newly = index > getSpendingState\(owner\)\.maxIndex;/);
-  assert.match(slot, /if \(newly && !holdsKusdt\) revealWaitingReceiveAddress\(index, owner\);/);
+  // and a fresh slot another reveal passed over (kept hidden there) waits too (K e0ecf6ec)
+  assert.match(slot, /if \(\(newly \|\| passedOver\) && !holdsKusdt\) revealWaitingReceiveAddress\(index, owner\);/);
   // Generate New Address stays shown: generateFresh reveals without { waiting }
   assert.match(kusdtWallet, /await deps\.revealSpendingSlot\?\.\(fresh\.index, owner\);/);
 });

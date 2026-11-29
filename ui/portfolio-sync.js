@@ -691,7 +691,23 @@ export function stampPortfolioChanges(previous, current, now) {
 // updatedAt?, transactions: [...] }] }, rows in KAS).
 
 export const PORTFOLIO_CSV_COLUMN = "Portfolio";
-const CSV_HEADER = `Date (UTC+0:00),Token,Type,Price (USD),Amount,Total value (USD),Fee,Fee Currency,Notes,${PORTFOLIO_CSV_COLUMN}`;
+/** The last column of an export from here (K e0ecf6ec currencyColumn): each row's currency code
+ *  ("EUR"), so rows keep their currency through a re-import. Read by name. */
+export const PORTFOLIO_CSV_CURRENCY_COLUMN = "Currency";
+const csvHeader = (code) => `Date (UTC+0:00),Token,Type,Price (${code}),Amount,Total value (${code}),Fee,Fee Currency,Notes,${PORTFOLIO_CSV_COLUMN},${PORTFOLIO_CSV_CURRENCY_COLUMN}`;
+
+/** The currency a CSV header's money columns name - "Total value (EUR)", as CoinMarketCap writes
+ *  it (K e0ecf6ec headerCurrency) - lowercased, when `known(code)` takes it; else null. */
+function csvHeaderCurrency(headerFields, known) {
+  for (const field of headerFields || []) {
+    const text = String(field);
+    if (!/value|price/i.test(text)) continue;
+    const match = /\(([^()]*)\)\s*$/.exec(text);
+    const code = portfolioFiatCurrency(match?.[1]);
+    if (code && known(code)) return code;
+  }
+  return null;
+}
 
 /** Splits a CSV document into records of fields (RFC 4180, iOS parseCsvRecords): commas and
  *  line breaks inside double quotes belong to the field, "" inside quotes is one literal quote,
@@ -755,24 +771,32 @@ function parseHeaderUtcOffsetMinutes(header) {
 
 const csvQuoted = (value) => `"${String(value ?? "").replace(/"/g, '""')}"`;
 
-/** One portfolio's rows as the CSV text, oldest first, its name in the last column. `fiatOf(tx)`:
- *  the row's value in the currency the app counts in (audit 2026-11-29 wallet 7: one file never
- *  mixes currencies); the stored value when it isn't given or can't say. */
-export function portfolioCsvText(portfolio, { fiatOf = null } = {}) {
+/** One portfolio's rows as the CSV text, oldest first, its name and then its currency in the last
+ *  columns. `fiatOf(tx)`: the row's value in the currency the app counts in, `currency` (audit
+ *  2026-11-29 wallet 7: one file never mixes currencies); the stored value, in its own currency,
+ *  when it isn't given or can't say. The header names the rows' currency when they share one, else
+ *  the app's; each row's own is in the last column and as its Fee Currency (K e0ecf6ec: the header
+ *  said USD whatever the figures were in). */
+export function portfolioCsvText(portfolio, { fiatOf = null, currency = "usd" } = {}) {
+  const app = portfolioFiatCurrency(currency) || "usd";
   const rows = [...(portfolio?.transactions || [])].sort((a, b) => a.timestamp - b.timestamp);
   const pad = (n) => String(n).padStart(2, "0");
-  let csv = `${CSV_HEADER}\n`;
+  const lines = [];
+  const codes = new Set();
   for (const tx of rows) {
     const d = new Date(tx.timestamp);
     const date = `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())} ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}:${pad(d.getUTCSeconds())}`;
     const amount = Number(tx.amountKas) || 0;
     const converted = typeof fiatOf === "function" ? fiatOf(tx) : null;
     const fiat = Number(converted ?? tx.fiatValue) || 0;
+    const code = (converted != null ? app : (portfolioFiatCurrency(tx.fiatCurrency) || app)).toUpperCase();
+    codes.add(code);
     const perKas = amount !== 0 ? fiat / amount : 0;
     const kind = tx?.type === "sell" || tx?.type === "transfer" ? tx.type : "buy";
-    csv += `"${date}","KAS","${kind}","${perKas}","${amount}","${fiat}","0.00","USD",${csvQuoted(tx.notes)},${csvQuoted(portfolio?.name)}\n`;
+    lines.push(`"${date}","KAS","${kind}","${perKas}","${amount}","${fiat}","0.00","${code}",${csvQuoted(tx.notes)},${csvQuoted(portfolio?.name)},"${code}"\n`);
   }
-  return csv;
+  const headerCode = codes.size === 1 ? [...codes][0] : app.toUpperCase();
+  return `${csvHeader(headerCode)}\n${lines.join("")}`;
 }
 
 /** Desktop's untouched seed (rows live inside their portfolio here). */
@@ -795,7 +819,7 @@ function isPristineDesktopSeed(p, fees) {
  *
  * Returns { count, portfolioIds, portfolioNames } - the portfolios in file order.
  */
-export function importPortfolioCsv(state, content, { fees = [], maxPortfolios = 5, newId = newPortfolioUuid, now = Date.now() } = {}) {
+export function importPortfolioCsv(state, content, { fees = [], maxPortfolios = 5, newId = newPortfolioUuid, now = Date.now(), currency = null, knownCurrency = (code) => Boolean(portfolioFiatCurrency(code)) } = {}) {
   const empty = { count: 0, portfolioIds: [], portfolioNames: [] };
   const active = state?.portfolios?.find((p) => p.id === state.activeId);
   if (!active) return empty;
@@ -805,6 +829,16 @@ export function importPortfolioCsv(state, content, { fees = [], maxPortfolios = 
   const offsetMinutes = parseHeaderUtcOffsetMinutes(headerFields.join(","));
   const nameColumnIndex = headerFields.findIndex((f) => String(f).trim().toLowerCase() === PORTFOLIO_CSV_COLUMN.toLowerCase());
   const nameColumn = nameColumnIndex >= 0 ? nameColumnIndex : null;
+  // Which currency the money columns are in (K e0ecf6ec): a row's Currency column (exports from
+  // here), else what the header names ("Total value (USD)"), else the app's, `currency`. Each row
+  // is stamped with it, so it's never read as another currency later.
+  const currencyColumnIndex = headerFields.findIndex((f) => String(f).trim().toLowerCase() === PORTFOLIO_CSV_CURRENCY_COLUMN.toLowerCase());
+  const currencyColumn = currencyColumnIndex >= 0 ? currencyColumnIndex : null;
+  const fileCurrency = csvHeaderCurrency(headerFields, knownCurrency) || portfolioFiatCurrency(currency);
+  const rowCurrency = (fields) => {
+    const own = currencyColumn !== null && fields.length > currencyColumn ? portfolioFiatCurrency(fields[currencyColumn]) : null;
+    return own && knownCurrency(own) ? own : fileCurrency;
+  };
 
   const resolve = (name) => {
     const wanted = name.toLowerCase();
@@ -874,7 +908,9 @@ export function importPortfolioCsv(state, content, { fees = [], maxPortfolios = 
     if (kas === null || totalValue === null) continue;
 
     let fiatValue = totalValue;
-    if (fields.length > 7 && String(fields[7]).trim().toUpperCase() === "USD") {
+    const fiatCurrency = rowCurrency(fields);
+    // a fee in the row's own currency folds in; any other can't be added to it
+    if (fields.length > 7 && String(fields[7]).trim().toUpperCase() === (fiatCurrency || "usd").toUpperCase()) {
       const fee = parseLenientDouble(fields[6]);
       if (fee !== null) {
         if (type === "buy") fiatValue += fee;
@@ -882,7 +918,8 @@ export function importPortfolioCsv(state, content, { fees = [], maxPortfolios = 
         // transfer: no fee - it counts for nothing anyway.
       }
     }
-    const notes = fields.length > 8 && fields[8] && nameColumn !== 8 ? fields[8] : null;
+    const notes = fields.length > 8 && fields[8] && nameColumn !== 8 && currencyColumn !== 8 ? fields[8] : null;
+    const stamp = fiatCurrency ? { fiatCurrency } : {};
     const portfolio = target(fields);
     if (!targets.includes(portfolio)) targets.push(portfolio);
     portfolio.transactions ||= [];
@@ -891,9 +928,9 @@ export function importPortfolioCsv(state, content, { fees = [], maxPortfolios = 
     if (existingIndex !== undefined) {
       const existing = portfolio.transactions[existingIndex];
       // Same second: the row keeps its own milliseconds.
-      portfolio.transactions[existingIndex] = { ...existing, type, amountKas: kas, fiatValue, timestamp: existing.timestamp, notes };
+      portfolio.transactions[existingIndex] = { ...existing, type, amountKas: kas, fiatValue, ...stamp, timestamp: existing.timestamp, notes };
     } else {
-      portfolio.transactions.push({ id: newId(), type, amountKas: kas, fiatValue, timestamp, notes });
+      portfolio.transactions.push({ id: newId(), type, amountKas: kas, fiatValue, ...stamp, timestamp, notes });
     }
     count += 1;
   }

@@ -30,6 +30,9 @@ import { sompiFromUserText, kasTextFromSompi, kasToSompi, fiatTextFloorFromSompi
 import { makePaymentRequest, signPaymentRequest, parsePaymentRequestLink, paymentRequestAmountText, paymentRequestUniversalLink, clampMemoText, memoCharacters, PAYMENT_REQUEST_MEMO_LIMIT } from "../engine/payment-request.js";
 import { excludeReservedUtxos, excludeJustSpentUtxos, noteSpentOutpoints, excludeCovenantUtxos, totalUtxoSompi, isTransactionKnown, maxSendOutpointKeys, MAX_AMOUNT_CHANGED, MAX_AMOUNT_CHANGED_MESSAGE, MAX_SEND_INPUT_LIMIT, SEND_FEE_CHANGED, SEND_OUTCOME_UNKNOWN, SEND_OUTCOME_UNKNOWN_MESSAGE } from "../engine/transactions.js";
 import { isLeftoverSend, undeliveredRowFor, settleLeftoverGroupRows } from "./leftover-sends.js";
+import { FAILED_ROW_TAKEOVER_WINDOW_MS } from "./leftover-sends.js";
+import { fullHistoryWindow } from "./chat-history-cap.js";
+import { setCapped } from "./capped-map.js";
 import { parsePaymentPoolEnvelope, validPaymentNotice, encodePaymentNotice, paymentNoticeText, paymentNoticePlacement, checkPaymentNoticeTx, chatPaymentNotificationBody } from "../engine/payment-notice.js";
 import { isScriptAddress, isKachatContractTransaction, legacyWireAliases, transactionBelongsInHistory, restPaymentSompiTo, restPaymentSender, fetchHeldPaymentRows, strangerPaymentStep } from "../engine/sync.js";
 import { KASIA_PROTOCOL } from "../engine/kasia-protocol.js";
@@ -157,7 +160,7 @@ import { getEndpoint, getEndpoints, getEndpointOverride, setEndpoint, ENDPOINT_D
 import { isBip39Word, bip39Matches } from "./bip39-english.js";
 import { createAccountBackupStatus, nextDefaultAccountName, accountHasFunds } from "./account-backup-status.js";
 import { walletTotalSompi, spendingTotalAfterRead, sumBalancesSompi, walletAmountText, fiatFixedText, fiatDecimalsFor, addressCardKasText, addressListTotals } from "./wallet-balance.js";
-import { RECEIVE_WAITING_KEY, readWaitingSet, writeWaitingSet, reservedReceiveIndices, revealReceivePatch, releaseFundedWaiting, showsFundButton, RECEIVE_CHOICE, receiveChoiceOptions, FUND_RECEIVE_OPTION, FUND_BUTTON_TEXT } from "./receive-waiting.js";
+import { RECEIVE_WAITING_KEY, RECEIVE_HANDED_OUT_KEY, FRESH_SLOT_PURPOSE, createFreshSlotHolds, readWaitingSet, writeWaitingSet, reservedReceiveIndices, revealReceivePatch, releaseFundedWaiting, showsFundButton, RECEIVE_CHOICE, receiveChoiceOptions, FUND_RECEIVE_OPTION, FUND_BUTTON_TEXT } from "./receive-waiting.js";
 import { createCoalescedJsonCache, createRecentList } from "./coalesced-json-cache.js";
 import { configureAccountBackup, openAccountBackup, openBackupHygiene, closeAccountBackup } from "./account-backup.js";
 import { ownedNamesStorageKey } from "../engine/kachat-names/owned-names-cache.js";
@@ -3525,7 +3528,9 @@ function resolveLinkPreview(url) {
     // entry so a later render retries.
     if (!data) {
       const attempts = (linkPreviewFailCounts.get(url) || 0) + 1;
-      linkPreviewFailCounts.set(url, attempts);
+      // capped for the session (K e0ecf6ec, as its Nextcloud failures): a dropped count only lets a
+      // dead link try again
+      setCapped(linkPreviewFailCounts, url, attempts);
       // Retry a transient failure a few times, then give up for the session — a permanently
       // dead link used to re-fetch (and rebuild the whole thread) every 30 seconds forever.
       if (attempts < 3) {
@@ -3614,7 +3619,7 @@ function resolveKaPostWebPreview(url) {
   const p = fetcher.catch(() => null).then((data) => {
     kapostPreviewPending.delete(url);
     // a failure isn't kept: the next paint tries again
-    if (data) kapostPreviewCache.set(url, data);
+    if (data) setCapped(kapostPreviewCache, url, data); // the oldest out past 500 (K e0ecf6ec)
     return data || null;
   });
   kapostPreviewPending.set(url, p);
@@ -4174,7 +4179,8 @@ document.querySelector(".conversation-header")?.addEventListener("click", (event
   // The whole history first (iOS jumpToChatStart loads every page), then the very top.
   const conversationEntry = state.conversations.find((entry) => entry.id === activeConversationId);
   if (conversationEntry && Number(messageArea.dataset.hiddenCount || 0) > 0) {
-    messageWindowByThread.set(`c:${conversationEntry.id}`, Number.MAX_SAFE_INTEGER);
+    // at most 20,000 rows or about 48 MB; older ones still page in as you scroll up (K e0ecf6ec R3)
+    messageWindowByThread.set(`c:${conversationEntry.id}`, fullHistoryWindow(conversationEntry.messages));
     renderMessages(conversationEntry);
   }
   const first = messageArea.querySelector("[data-message-id]");
@@ -7892,7 +7898,8 @@ async function syncOneConversationWork(conversationEntry, { quiet, catchUp, cont
         applyMessagePatch(message, outgoing);
         if (placeholder) message.id = placeholder.id;
         // A send marked failed or left by an ended run did go out after all: this is that row.
-        const undelivered = placeholder ? null : undeliveredRowFor(conversationEntry.messages, message);
+        // A Failed row only for a copy sent within 5 minutes of it (K e0ecf6ec C3).
+        const undelivered = placeholder ? null : undeliveredRowFor(conversationEntry.messages, message, { failedWindowMs: FAILED_ROW_TAKEOVER_WINDOW_MS });
         if (undelivered) {
           conversationEntry.messages = conversationEntry.messages.filter((m) => m !== undelivered);
           message.id = undelivered.id;
@@ -9626,10 +9633,32 @@ function saveSpendingState(patch, address = engine.address) {
 function waitingReceiveIndices(owner = engine.address) {
   return owner ? readWaitingSet(localStorage, accountScopedKey(RECEIVE_WAITING_KEY, owner)) : new Set();
 }
+/** Every receive address handed out to wait for its payment, kept after it stops waiting
+ *  (K e0ecf6ec handedOutReceiveIndices): Hide All or a hide by hand forgets the waiting set, and
+ *  unpaid it still reads unused on chain, so recycling it would give it to a second payer. */
+function handedOutReceiveIndices(owner = engine.address) {
+  return owner ? readWaitingSet(localStorage, accountScopedKey(RECEIVE_HANDED_OUT_KEY, owner)) : new Set();
+}
+function noteHandedOutReceive(index, owner = engine.address) {
+  if (!owner || !Number.isInteger(index) || index < 0 || !spendingAccountStillSaved(owner)) return;
+  const set = handedOutReceiveIndices(owner);
+  if (set.has(index)) return;
+  set.add(index);
+  writeWaitingSet(localStorage, accountScopedKey(RECEIVE_HANDED_OUT_KEY, owner), set);
+}
+// The fresh slots a screen shows but hasn't revealed (K e0ecf6ec holdFreshRegularIndex): the card
+// buy's, Receive kUSDT's and a swap's payout, in memory, per account. Made on first use, so an
+// early caller never meets it uninitialized.
+function freshSlotHolds() {
+  return (freshSlotHolds.store ||= createFreshSlotHolds());
+}
 /** Slots handed out and not to be handed out again: the waiting ones and Receive's pointer
- *  (audit 2026-11-29 wallet 1). */
-function reservedReceiveIndexSet(owner = engine.address) {
-  return owner ? reservedReceiveIndices(waitingReceiveIndices(owner), receiveIndexOf(owner)) : new Set();
+ *  (audit 2026-11-29 wallet 1), every receive address ever handed out to wait, and the fresh slots
+ *  other screens hold (`except`: the asking screen's own hold; K e0ecf6ec isFreshRegularIndexTaken). */
+function reservedReceiveIndexSet(owner = engine.address, { except = null } = {}) {
+  return owner
+    ? reservedReceiveIndices(waitingReceiveIndices(owner), receiveIndexOf(owner), [...handedOutReceiveIndices(owner), ...freshSlotHolds().indices(owner, { except })])
+    : new Set();
 }
 function setWaitingReceiveIndices(set, owner = engine.address) {
   if (owner) writeWaitingSet(localStorage, accountScopedKey(RECEIVE_WAITING_KEY, owner), set);
@@ -9650,6 +9679,7 @@ function revealWaitingReceiveAddress(index, owner = engine.address) {
     const set = waitingReceiveIndices(owner);
     set.add(index);
     setWaitingReceiveIndices(set, owner);
+    noteHandedOutReceive(index, owner);
   }
   return waiting;
 }
@@ -11511,63 +11541,102 @@ async function openFundChattingAddress() {
 async function verifiedFreshRegularIndex(owner = engine.address) {
   return (await verifiedFreshRegularSlot(owner)).index;
 }
-/** { index } or { index: null, message } (no words: no message). */
-async function verifiedFreshRegularSlot(owner = engine.address) {
+/** { index } or { index: null, message } (no words: no message). `purpose` (FRESH_SLOT_PURPOSE):
+ *  the screen asking, whose own hold isn't in its way and which holds the slot found, so no other
+ *  screen shows it meanwhile (K e0ecf6ec holdFreshRegularIndex). A slot another screen took while
+ *  the on-chain check was out is passed over (K: "the probe awaited"). */
+async function verifiedFreshRegularSlot(owner = engine.address, { purpose = null } = {}) {
   if (!activeAccountMnemonic()) return { index: null, message: null };
-  const taken = [...kusdtListedSpendingIndices(), ...reservedReceiveIndexSet(owner)];
-  const found = await firstVerifiedFreshIndex({
-    start: freshRegularIndex(getSpendingState(owner).maxIndex, taken),
-    next: (index) => freshRegularIndex(index, taken),
-    usedState: async (index) => {
-      const address = deriveSpendingAddressAt(index);
-      return address ? spendingAddressUsedState(address, owner) : undefined;
-    },
-  });
-  if (found.index != null) return { index: found.index, message: null };
-  const message = found.reason === "unchecked" ? FRESH_SLOT_UNCHECKED_MESSAGE : found.reason === "allUsed" ? FRESH_SLOT_ALL_USED_MESSAGE : null;
-  return { index: null, message };
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const taken = [...kusdtListedSpendingIndices(), ...reservedReceiveIndexSet(owner, { except: purpose })];
+    const found = await firstVerifiedFreshIndex({
+      start: freshRegularIndex(getSpendingState(owner).maxIndex, taken),
+      next: (index) => freshRegularIndex(index, taken),
+      usedState: async (index) => {
+        const address = deriveSpendingAddressAt(index);
+        return address ? spendingAddressUsedState(address, owner) : undefined;
+      },
+    });
+    if (found.index == null) {
+      const message = found.reason === "unchecked" ? FRESH_SLOT_UNCHECKED_MESSAGE : found.reason === "allUsed" ? FRESH_SLOT_ALL_USED_MESSAGE : null;
+      return { index: null, message };
+    }
+    // handed out or revealed elsewhere while the check was out: look again past it
+    if (found.index <= getSpendingState(owner).maxIndex || reservedReceiveIndexSet(owner, { except: purpose }).has(found.index)) continue;
+    if (purpose) freshSlotHolds().hold(owner, purpose, found.index);
+    return { index: found.index, message: null };
+  }
+  return { index: null, message: FRESH_SLOT_UNCHECKED_MESSAGE };
 }
+/** Whether `address` is this account's where the pick says it is (K e0ecf6ec isOwnRegularAddress):
+ *  the Chatting Address (`spendingIndex` null) or the regular address derived at `spendingIndex`. */
+function isOwnRegularAddress(address, spendingIndex, owner = engine.address) {
+  const wanted = String(address || "").trim().toLowerCase();
+  if (!owner || !wanted || owner !== engine.address) return false;
+  if (spendingIndex === null || spendingIndex === undefined) return owner.toLowerCase() === wanted;
+  if (!Number.isInteger(spendingIndex) || spendingIndex < 0 || isQuantumIndex(spendingIndex)) return false;
+  return String(deriveSpendingAddressAt(spendingIndex) || "").toLowerCase() === wanted;
+}
+const CARD_BUY_NOT_OWN_MESSAGE = "This address isn't one of this account's addresses, so K won't buy to it. Pick another address.";
+/** A swap whose payout isn't the address it previewed (K e0ecf6ec SwapService.executeSwap). */
+const SWAP_PAYOUT_UNSET_MESSAGE = "K couldn't set up the address your Kaspa lands on. Nothing was sent. Try again.";
 
 async function openDebitCardBuy({ toChatting = false } = {}) {
   if (!engine.address) return;
   const owner = engine.address;
-  let freshIndex = activeAccountMnemonic() ? freshRegularIndex(getSpendingState(owner).maxIndex, [...kusdtListedSpendingIndices(), ...reservedReceiveIndexSet(owner)]) : null;
+  const purpose = FRESH_SLOT_PURPOSE.cardBuy;
+  let freshIndex = activeAccountMnemonic() ? freshRegularIndex(getSpendingState(owner).maxIndex, [...kusdtListedSpendingIndices(), ...reservedReceiveIndexSet(owner, { except: purpose })]) : null;
   let freshAddress = freshIndex != null ? deriveSpendingAddressAt(freshIndex) : null;
-  // checked on chain while the sheet is up, and drawn again with the checked one before Continue,
-  // so the address shown is the one copied (audit 2026-11-29 wallet 5); after a restore one used
-  // before is skipped (audit 2026-11-27)
-  const verifyFresh = async () => {
-    const slot = await verifiedFreshRegularSlot(owner);
-    if (engine.address !== owner) return null;
-    const address = slot.index != null ? deriveSpendingAddressAt(slot.index) : null;
-    return address ? { index: slot.index, address, title: spendingIndexTitle(slot.index) } : { address: null, message: slot.message };
-  };
-  // Fresh Address or Choose an Address, any regular one, the Chatting Address too (K 09c9e601); a
-  // chat's funding card starts on Choose an Address with the Chatting Address picked
-  const picked = await chooseCardBuyAddress({
-    freshAddress,
-    freshTitle: freshIndex != null ? spendingIndexTitle(freshIndex) : "Fresh Address",
-    freshIndex,
-    verifyFresh,
-    toChatting,
-    message: "Trestly's buy page opens in a new tab. Its card payment buys USDC into your own Ethereum wallet, which signs once, and Trestly's bridge sends it to this address as kUSDT. The address is copied for you to paste there.",
-  });
-  if (!picked || engine.address !== owner) return;
-  const choice = picked.kind === "fresh" ? "fresh" : "picked";
-  if (choice === "fresh" && picked.address) {
-    // the one the sheet showed, checked on chain before Continue
-    freshIndex = Number.isInteger(picked.index) ? picked.index : freshIndex;
-    freshAddress = picked.address;
+  // held while the sheet shows it, so Receive, kUSDT's Receive or a swap's payout can't hand out
+  // the same address meanwhile (K e0ecf6ec holdFreshRegularIndex(.cardBuy)); let go when it closes
+  if (freshIndex != null) freshSlotHolds().hold(owner, purpose, freshIndex);
+  try {
+    // checked on chain while the sheet is up, and drawn again with the checked one before Continue,
+    // so the address shown is the one copied (audit 2026-11-29 wallet 5); after a restore one used
+    // before is skipped (audit 2026-11-27)
+    const verifyFresh = async () => {
+      const slot = await verifiedFreshRegularSlot(owner, { purpose });
+      if (engine.address !== owner) return null;
+      const address = slot.index != null ? deriveSpendingAddressAt(slot.index) : null;
+      return address ? { index: slot.index, address, title: spendingIndexTitle(slot.index) } : { address: null, message: slot.message };
+    };
+    // Fresh Address or Choose an Address, any regular one, the Chatting Address too (K 09c9e601); a
+    // chat's funding card starts on Choose an Address with the Chatting Address picked
+    const picked = await chooseCardBuyAddress({
+      freshAddress,
+      freshTitle: freshIndex != null ? spendingIndexTitle(freshIndex) : "Fresh Address",
+      freshIndex,
+      verifyFresh,
+      toChatting,
+      message: "Trestly's buy page opens in a new tab. Its card payment buys USDC into your own Ethereum wallet, which signs once, and Trestly's bridge sends it to this address as kUSDT. The address is copied for you to paste there.",
+    });
+    if (!picked || engine.address !== owner) return;
+    const choice = picked.kind === "fresh" ? "fresh" : "picked";
+    if (choice === "fresh" && picked.address) {
+      // the one the sheet showed, checked on chain before Continue
+      freshIndex = Number.isInteger(picked.index) ? picked.index : freshIndex;
+      freshAddress = picked.address;
+    }
+    const address = choice === "fresh" ? freshAddress : picked.address;
+    if (!address) return;
+    // only an address of this account (K e0ecf6ec): the kUSDT lands where this says, so a pick
+    // carried over from another account, or a stale one, is refused
+    const pickedIndex = choice === "fresh" ? freshIndex : picked.kind === "chatting" ? null : picked.index;
+    if (!isOwnRegularAddress(address, pickedIndex, owner)) {
+      showCopyToast(CARD_BUY_NOT_OWN_MESSAGE, { style: "error" });
+      return;
+    }
+    try { await copyTextToClipboard(address); } catch { /* shown below to copy by hand */ }
+    const site = String(kusdtDeployment(NETWORK_ID)?.siteUrl || "https://trestly.io").replace(/\/+$/, "");
+    window.open(`${site}/buy`, "_blank", "noopener,noreferrer");
+    // the fresh address is revealed (watched, and in kUSDT's lookups) now that it's handed out, but
+    // stays off Manage Addresses until it's paid (K 09c9e601 revealFreshReceiveAddress)
+    if (choice === "fresh") kusdtRevealSpendingSlot(freshIndex, owner, { waiting: true });
+    showCopyToast(`${addressCopiedToastText(address)}. Paste it into Trestly's Kaspa address field.`);
+  } finally {
+    // revealed (and so waiting, or past the chain's end) or not taken: either way no longer held
+    freshSlotHolds().release(owner, purpose);
   }
-  const address = choice === "fresh" ? freshAddress : picked.address;
-  if (!address) return;
-  try { await copyTextToClipboard(address); } catch { /* shown below to copy by hand */ }
-  const site = String(kusdtDeployment(NETWORK_ID)?.siteUrl || "https://trestly.io").replace(/\/+$/, "");
-  window.open(`${site}/buy`, "_blank", "noopener,noreferrer");
-  // the fresh address is revealed (watched, and in kUSDT's lookups) now that it's handed out, but
-  // stays off Manage Addresses until it's paid (K 09c9e601 revealFreshReceiveAddress)
-  if (choice === "fresh") kusdtRevealSpendingSlot(freshIndex, owner, { waiting: true });
-  showCopyToast(`${addressCopiedToastText(address)}. Paste it into Trestly's Kaspa address field.`);
 }
 document.querySelector("[data-wallet-refresh]")?.addEventListener("click", async (event) => {
   const button = event.currentTarget;
@@ -12187,7 +12256,10 @@ const spendingUsageCache = new Map();
 async function spendingUsageFor(address) {
   if (spendingUsageCache.has(address)) return spendingUsageCache.get(address);
   let kas = 0;
-  try { kas = Number((await engine.balanceForAddress(address)).totalKas) || 0; } catch { /* unknown, treat as 0 */ }
+  // unknown reads as 0 here, but that 0 is never kept: the next ask reads it again (K e0ecf6ec "an
+  // unknown 0 is never saved")
+  let balanceRead = true;
+  try { kas = Number((await engine.balanceForAddress(address)).totalKas) || 0; } catch { balanceRead = false; }
   // "Used" is monotonic (a used address can never become unused), so a persisted used=true
   // from the Manage-list cache answers without the history round-trip — only never-used
   // addresses still need the live probe (they can become used at any moment). Balances above
@@ -12197,7 +12269,7 @@ async function spendingUsageFor(address) {
   const used = kas > 0 || cachedUsed ? true : await spendingAddressHasHistory(address);
   if (used && !cachedUsed) saveSpendingBalCacheEntries({ [address]: { ...cachedEntry, used: true } });
   const result = { kas, used };
-  spendingUsageCache.set(address, result);
+  if (balanceRead) spendingUsageCache.set(address, result);
   return result;
 }
 
@@ -12631,7 +12703,10 @@ function kusdtRevealSpendingSlot(index, owner = engine.address, { waiting = fals
   if (waiting) {
     const newly = index > getSpendingState(owner).maxIndex;
     const holdsKusdt = owner === engine.address && kusdtListedSpendingIndices().has(index);
-    if (newly && !holdsKusdt) revealWaitingReceiveAddress(index, owner);
+    // a fresh slot another reveal passed over while it was held (kept hidden there) waits too, so
+    // it's never handed out again (K e0ecf6ec extendRegularChain)
+    const passedOver = !newly && getSpendingState(owner).hidden.map(Number).includes(index);
+    if ((newly || passedOver) && !holdsKusdt) revealWaitingReceiveAddress(index, owner);
     else if (newly) saveSpendingState(revealReceivePatch(getSpendingState(owner), index, { shown: true }).patch, owner);
     if (owner === engine.address) { try { if (spendingManageScreen && !spendingManageScreen.hidden) renderSpendingList(); } catch { /* repaints on the next open */ } }
     return;
@@ -12790,7 +12865,11 @@ function initKusdt() {
     // Straight to Trestly, past the relay wrapper (engine/endpoints.js): never through /nc-proxy.
     fetchImpl: (url, init) => (window.__kasiaNativeFetch || window.fetch.bind(window))(url, init),
     maxSpendingIndex: () => (activeAccountMnemonic() ? getSpendingState().maxIndex : -1),
-    reservedSpendingIndices: () => [...reservedReceiveIndexSet()],
+    // Receive kUSDT holds the fresh slot it shows (K e0ecf6ec holdFreshRegularIndex(.kusdtReceive))
+    reservedSpendingIndices: ({ exceptReceiveHold = false } = {}) => [...reservedReceiveIndexSet(engine.address, { except: exceptReceiveHold ? FRESH_SLOT_PURPOSE.kusdtReceive : null })],
+    heldFreshReceiveIndex: () => freshSlotHolds().held(engine.address, FRESH_SLOT_PURPOSE.kusdtReceive),
+    holdFreshReceiveIndex: (index) => freshSlotHolds().hold(engine.address, FRESH_SLOT_PURPOSE.kusdtReceive, index),
+    releaseFreshReceiveIndex: () => freshSlotHolds().release(engine.address, FRESH_SLOT_PURPOSE.kusdtReceive),
     spendingAddressAt: kusdtRegularAddressAt,
     spendingAddressesInRange: kusdtRegularAddressesInRange,
     revealSpendingSlot: kusdtRevealSpendingSlot,
@@ -12819,6 +12898,8 @@ function initKusdt() {
   initKusdtScreens({
     wallet: kusdtWallet, engine, network: NETWORK_ID, kasUnit: KAS_UNIT,
     account: () => engine.address,
+    // Receive kUSDT's hold of the account it was open for, let go on a switch (K e0ecf6ec)
+    releaseFreshReceiveFor: (owner) => freshSlotHolds().release(owner, FRESH_SLOT_PURPOSE.kusdtReceive),
     showToast: showCopyToast, copyText: copyTextToClipboard, addressCopiedToastText,
     explorerTxUrl, explorerAddressUrl,
     addressCardHtml: (address, opts) => addressResolutionCardHtml(address, opts),
@@ -13207,6 +13288,7 @@ async function revealNextSpendingAddress({ toast = true, quantum = true } = {}) 
         if (kas > 0) continue;
       }
       if ((await spendingAddressHasHistory(address)) !== false) continue; // used, or unknown: not recyclable
+      if (reservedReceiveIndexSet(owner).has(i)) continue; // handed out while the probe was out (K e0ecf6ec)
       pick = i;
       break;
     }
@@ -14027,11 +14109,13 @@ async function lowestUnusedRegularIndex() {
     if (balances) {
       for (const [i, address] of candidates) {
         if (Number(balances.get(address) || 0) > 0) continue;
-        if ((await spendingAddressHasHistory(address)) === false) return i;
+        // the probe awaited: another screen may have handed it out meanwhile (K e0ecf6ec)
+        if ((await spendingAddressHasHistory(address)) === false && !reservedReceiveIndexSet().has(i)) return i;
       }
     }
   }
-  return freshRegularIndex(state.maxIndex, [...reserved]);
+  // read again: the awaits above can be long, and holds and waiting slots change meanwhile
+  return freshRegularIndex(getSpendingState().maxIndex, [...reservedReceiveIndexSet()]);
 }
 
 // Profile decides the Receive address on its way in (iOS warmReceiveAddress /
@@ -14436,7 +14520,7 @@ document.querySelector("[data-help-kusdt]")?.addEventListener("click", () => { o
 // --- Settings > About: Version (iOS d1844582 AccountAboutPage).
 const APP_VERSION = "5.4";
 // Bumped by one on every push, so About says exactly which build is running.
-const APP_BUILD = 379;
+const APP_BUILD = 380;
 // "5.2.2 (194)", as iOS AppVersion.display writes it.
 const APP_VERSION_LABEL = `${APP_VERSION} (${APP_BUILD})`;
 // Stay on the newest build without a manual reload (ui/app-update.js): never while a message of
@@ -33237,19 +33321,37 @@ queueMicrotask(async () => {
       // generateNextSpendingAddress), never a quantum one: one past the legacy chain.
       // The preview starts on the slot revealNextSwapAddress starts from (past kUSDT and reserved
       // ones), then shows the one checked on chain (audit 2026-11-29 #4).
-      nextFreshSpendingIndex: () => (activeAccountMnemonic() ? freshRegularIndex(getSpendingState().maxIndex, [...kusdtListedSpendingIndices(), ...reservedReceiveIndexSet(engine.address)]) : null),
-      checkedFreshSpendingIndex: async () => (await verifiedFreshRegularSlot(engine.address)).index,
+      // The checked one is held for the swap (K e0ecf6ec holdFreshRegularIndex(.swapPayout)), so the
+      // card buy, Receive or kUSDT's Receive can't hand it out while the swap shows it.
+      nextFreshSpendingIndex: () => (activeAccountMnemonic() ? freshRegularIndex(getSpendingState().maxIndex, [...kusdtListedSpendingIndices(), ...reservedReceiveIndexSet(engine.address, { except: FRESH_SLOT_PURPOSE.swapPayout })]) : null),
+      checkedFreshSpendingIndex: async () => (await verifiedFreshRegularSlot(engine.address, { purpose: FRESH_SLOT_PURPOSE.swapPayout })).index,
       spendingAddressAt: (index) => deriveSpendingAddressAt(index),
-      revealNextSwapAddress: async () => {
+      // `expectedAddress`: the payout previewed (K e0ecf6ec: the swap pays exactly the address it
+      // showed): the slot checked now must derive it, or nothing is revealed and the swap refuses.
+      // Without it (the address picker's Generate) the next fresh slot past the swap's hold.
+      revealNextSwapAddress: async ({ expectedAddress = null } = {}) => {
         if (!activeAccountMnemonic()) { showCopyToast("This account has no 12 or 24 words."); return null; }
         const owner = engine.address;
+        const purpose = expectedAddress ? FRESH_SLOT_PURPOSE.swapPayout : null;
         // never used, checked on chain, and not holding kUSDT (audit 2026-11-27); none that could be
         // checked: refused, with why (audit 2026-11-29 #4)
-        const slot = await verifiedFreshRegularSlot(owner);
+        const slot = await verifiedFreshRegularSlot(owner, { purpose });
         if (engine.address !== owner) return null;
         if (slot.index == null) throw new Error(slot.message || "K couldn't find a fresh address. Try again.");
         const next = slot.index;
-        if (getSpendingState(owner).maxIndex < next) saveSpendingState({ maxIndex: next }, owner);
+        if (expectedAddress && String(deriveSpendingAddressAt(next) || "").toLowerCase() !== String(expectedAddress).trim().toLowerCase()) {
+          throw new Error(SWAP_PAYOUT_UNSET_MESSAGE);
+        }
+        const current = getSpendingState(owner);
+        if (current.maxIndex < next) {
+          // slots passed over that are handed out elsewhere (Receive's pointer, another screen's
+          // hold) are revealed hidden, never listed empty (K e0ecf6ec extendRegularChain)
+          const reserved = reservedReceiveIndexSet(owner, { except: purpose });
+          const hidden = new Set(current.hidden.map(Number));
+          for (let n = current.maxIndex + 1; n < next; n += 1) if (reserved.has(n)) hidden.add(n);
+          saveSpendingState({ maxIndex: next, hidden: [...hidden] }, owner);
+        }
+        if (purpose) freshSlotHolds().release(owner, purpose); // revealed: past the chain's end no more
         try { renderSpendingList(); } catch { /* the address screens are not up */ }
         return next;
       },
@@ -34073,7 +34175,8 @@ function appendGroupMessage(groupId, message) {
       return false;
     }
     const failedRow = undeliveredRowFor(list, message, { idOf: (m) => m.txId, mine });
-    if (failedRow?.status === MESSAGE_STATUSES.FAILED) {
+    // ...and so did one left "Not confirmed" by an ended run (K e0ecf6ec G4: settleLeftoverGroupRows)
+    if (failedRow?.status === MESSAGE_STATUSES.FAILED || failedRow?.status === MESSAGE_STATUS_UNCONFIRMED) {
       list.splice(list.indexOf(failedRow), 1);
       message.id = failedRow.id;
     }
@@ -36618,7 +36721,8 @@ async function syncGroupsNow({ catchUp = false } = {}) {
 }
 
 /// Once per account per run, after its first catch-up has brought in any copy that did get delivered:
-/// that copy replaces a send left by an ended run, and anything else is marked failed (iOS fdb32549).
+/// that copy replaces a send left by an ended run, and anything else is marked Not confirmed, not
+/// Failed: it may have gone out, and Retry could send it twice (iOS fdb32549, K e0ecf6ec G4).
 const leftoverGroupSendsSettled = new Set();
 function settleLeftoverGroupSends() {
   const wallet = engine.address || "";
@@ -37300,7 +37404,8 @@ document.querySelector(".group-chat-header")?.addEventListener("click", (event) 
   if (event.target.closest("button") || !activeGroupId || !groupMessageArea) return;
   // The whole history first, then the very top (iOS jumpToGroupStart).
   if (Number(groupMessageArea.dataset.hiddenCount || 0) > 0) {
-    messageWindowByThread.set(`g:${activeGroupId}`, Number.MAX_SAFE_INTEGER);
+    // at most 20,000 rows or about 48 MB; older ones still page in as you scroll up (K e0ecf6ec R3)
+    messageWindowByThread.set(`g:${activeGroupId}`, fullHistoryWindow(groupMessages(activeGroupId)));
     renderGroupMessages();
   }
   groupMessageArea.scrollTo({ top: 0, behavior: "smooth" });

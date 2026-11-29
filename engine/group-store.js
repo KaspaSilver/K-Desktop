@@ -709,41 +709,53 @@ export class GroupManager {
   async _publishGroupAnswers() {
     if (this._publishingAnswers) return;
     this._publishingAnswers = true;
+    // Every answer here is this account's (its invites, its keys): after a switch mid-run the next
+    // one would be sealed and paid for as the new account, and written into its answers (K e0ecf6ec
+    // G2). Checked before each send and again before each write.
+    const owner = this.walletAddress;
+    const stillOwner = () => Boolean(owner) && this.walletAddress === owner;
     try {
       for (const key of this._inviteAnswers().accepted) {
+        if (!stillOwner()) return;
         if (this._inviteAnswers().published.includes(key)) continue;
         const [groupId, admin] = key.split(":");
         if (!admin) continue;
         try {
           const payload = G.buildSignedInviteAcceptPayload({ groupId: G.hexToBytes(groupId), adminSigningPub: G.hexToBytes(admin), signingPub: this.selfPubHex(), privateKey: this.engine.privateKeyHex });
           const encryptedHex = await this.engine.encryptGroupControl(this.walletAddress, JSON.stringify(payload));
-          await this.engine.sendGroupPayload(G.buildControlPayload({ recipientXOnlyPubKey: this.selfPubHex(), encryptedHex }));
+          if (!stillOwner()) return;
+          await this.engine.sendGroupPayload(G.buildControlPayload({ recipientXOnlyPubKey: this.selfPubHex(), encryptedHex }), { ownerAddress: owner });
+          if (!stillOwner()) return;
           const answers = this._inviteAnswers();
           if (!answers.published.includes(key)) answers.published.push(key);
           this._saveInviteAnswers(answers);
         } catch (error) { this.engine.log?.(`Group invite answer failed: ${error?.message || error}`); }
       }
       for (const groupId of this._inviteAnswers().statusOutbox) {
+        if (!stillOwner()) return;
         try {
           if (this.getGroup(groupId)) {
             const { record, counter } = await this._withGroupLock(() => this._reserveCounter(groupId));
             await this._sendMemberStatus(G.MEMBER_STATUS.JOINED, {
               groupId, rootHex: record.groupRootEpochHex, blindingHex: record.blindingKeyHex, epoch: record.currentEpoch,
-              deviceId: G.hexToBytes(record.deviceIdHex), counter,
+              deviceId: G.hexToBytes(record.deviceIdHex), counter, owner,
             });
           }
+          if (!stillOwner()) return;
           const answers = this._inviteAnswers();
           answers.statusOutbox = answers.statusOutbox.filter((id) => id !== groupId);
           this._saveInviteAnswers(answers);
         } catch (error) { this.engine.log?.(`Group invite answer failed: ${error?.message || error}`); }
       }
       for (const invite of this._loadInvites().filter((entry) => entry.rejected === true)) {
+        if (!stillOwner()) return;
         try {
           const root = invite.roots[invite.roots.length - 1];
           await this._sendMemberStatus(G.MEMBER_STATUS.DECLINED, {
             groupId: invite.groupId, rootHex: root.group_root_epoch, blindingHex: root.blinding_key, epoch: root.epoch,
-            deviceId: G.generateDeviceId(), counter: 1,
+            deviceId: G.generateDeviceId(), counter: 1, owner,
           });
+          if (!stillOwner()) return;
           const key = inviteKeyOf(invite);
           this._saveInvites(this._loadInvites().filter((entry) => inviteKeyOf(entry) !== key));
         } catch (error) { this.engine.log?.(`Group invite answer failed: ${error?.message || error}`); }
@@ -751,7 +763,9 @@ export class GroupManager {
     } finally { this._publishingAnswers = false; }
   }
 
-  async _sendMemberStatus(status, { groupId, rootHex, blindingHex, epoch, deviceId, counter }) {
+  async _sendMemberStatus(status, { groupId, rootHex, blindingHex, epoch, deviceId, counter, owner = null }) {
+    // Only as the account the answer belongs to (K e0ecf6ec G2).
+    if (owner != null && this.walletAddress !== owner) throw new Error(SEND_ACCOUNT_CHANGED);
     const payload = G.sealGroupMessage({
       plaintext: G.encodeMemberStatus(status),
       groupId: G.hexToBytes(groupId),
@@ -764,7 +778,7 @@ export class GroupManager {
       deviceId,
       counter,
     });
-    await this.engine.sendGroupPayload(payload);
+    await this.engine.sendGroupPayload(payload, owner != null ? { ownerAddress: owner } : {});
   }
 
   // --- where members stand on their invite ---

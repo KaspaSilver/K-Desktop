@@ -1573,6 +1573,9 @@ function scheduleUndoable(key, action, undo = null, label = null) {
     // come back. The action re-renders at best one surface, and only after its network round
     // trip, which left a dead capsule on the cell.
     renderAll();
+    // Posts switched off during the countdown: nothing of it goes on chain (K e0ecf6ec;
+    // kaPostsFeatureChanged cancels every countdown, this is the backstop)
+    if (!postsFeatureOn()) return;
     ownedAction();
   }, UNDO_DELAY_MS);
   pendingActions.set(key, { deadline: Date.now() + UNDO_DELAY_MS, timer, undo, label });
@@ -1659,7 +1662,8 @@ function renderAll() {
 function renderStatus() {
   if (!statusEl) return;
   // The indexer is what lists posts: while it's away the feed says why it isn't complete.
-  const down = !kapostsUnavailableHere() && kaPostIndexerIsDown();
+  // Posts switched off: nothing reads the feed, so no outage line and no recovery probe (K e0ecf6ec)
+  const down = postsFeatureOn() && !kapostsUnavailableHere() && kaPostIndexerIsDown();
   statusEl.hidden = !down;
   statusEl.textContent = down ? "Posts' server isn't answering. Showing saved posts and new ones from the network." : "";
 }
@@ -6529,7 +6533,14 @@ async function scheduleForLater(text, notBefore) {
   const owner = accountGuard(() => deps?.engine?.address);
   let built;
   try {
-    built = await buildScheduledPost({ engine: deps.engine, text, mentionedPubkeys: await mentionedPubkeysFor(text), reservedOutpoints });
+    const mentionedPubkeys = await mentionedPubkeysFor(text);
+    // The mention lookup waits on the network: an account switched meanwhile must not sign it
+    // (K e0ecf6ec buildScheduledPost expectedOwner).
+    if (!owner.still()) {
+      deps.appendEngineLog?.("KaPost schedule dropped: the account changed during the mention lookup");
+      return;
+    }
+    built = await buildScheduledPost({ engine: deps.engine, text, mentionedPubkeys, reservedOutpoints });
   } catch (error) {
     if (!owner.still()) return; // the composer it would reopen in belongs to someone else now
     deps.appendEngineLog?.(`KaPost schedule build failed: ${error.message}`);
@@ -6580,15 +6591,15 @@ function sendDueScheduled() {
 }
 // Cancels the indexer missed (KaPost 369794e), per account: told to it before the next pass.
 const KAPOSTS_PENDING_CANCELS_KEY = "kachat-kaposts-pending-cancels-v1";
-function pendingScheduledCancels() {
+function pendingScheduledCancels(address = undefined) {
   try {
-    const list = JSON.parse(localStorage.getItem(deps.accountScopedKey(KAPOSTS_PENDING_CANCELS_KEY)) || "[]");
+    const list = JSON.parse(localStorage.getItem(deps.accountScopedKey(KAPOSTS_PENDING_CANCELS_KEY, address)) || "[]");
     return Array.isArray(list) ? list.map(String) : [];
   } catch { return []; }
 }
-function savePendingScheduledCancels(ids) {
+function savePendingScheduledCancels(ids, address = undefined) {
   try {
-    const key = deps.accountScopedKey(KAPOSTS_PENDING_CANCELS_KEY);
+    const key = deps.accountScopedKey(KAPOSTS_PENDING_CANCELS_KEY, address);
     if (ids.length) localStorage.setItem(key, JSON.stringify([...new Set(ids)]));
     else localStorage.removeItem(key);
   } catch { /* kept for the next try */ }
@@ -6632,17 +6643,41 @@ async function refreshScheduledFromServer() {
 // cancel the indexer did not hear stays scheduled and says so: the indexer will still send it, and
 // its coins are not free (iOS ee5ec98).
 async function cancelScheduledPost(id) {
+  // The account the post belongs to, captured before the indexer call: a switch during it loads
+  // another account's list, and removing from that left the post scheduled on its own account,
+  // where one kept only here still went out (K e0ecf6ec KaPostsScheduledStore.removeEntry).
+  const owner = deps?.engine?.address || "";
+  const generation = scheduledGeneration;
   const problem = await cancelScheduledEntry({
     id,
     readEntries: () => scheduledPosts,
     inFlight: scheduledInFlight,
     cancelOnServer: (entry) => cancelScheduledOnServer({ engine: deps.engine, txId: entry.id }),
-    remove: (entry) => { scheduledPosts = scheduledPosts.filter((e) => e.id !== entry.id); saveScheduled(); },
-    rememberCancel: (txId) => savePendingScheduledCancels([...pendingScheduledCancels(), txId]),
+    remove: (entry) => removeScheduledEntry(entry.id, { owner, generation }),
+    // owed to the indexer by the account that cancelled it
+    rememberCancel: (txId) => savePendingScheduledCancels([...pendingScheduledCancels(owner || undefined), txId], owner || undefined),
     log: (line) => deps.appendEngineLog?.(line),
   });
   if (problem) deps.alertDialog?.({ title: "Posts", message: problem, confirmLabel: "OK" });
   renderAll();
+}
+
+/** Drops one scheduled post from its own account's list: the loaded one, or the stored copy when
+ *  another account has loaded since (K e0ecf6ec removeEntry). */
+function removeScheduledEntry(id, { owner, generation }) {
+  if (generation === scheduledGeneration || owner === (deps?.engine?.address || "")) {
+    scheduledPosts = scheduledPosts.filter((e) => e.id !== id);
+    saveScheduled();
+    return;
+  }
+  if (!owner) return;
+  try {
+    const key = deps.accountScopedKey(SCHEDULED_KEY, owner);
+    const stored = JSON.parse(localStorage.getItem(key) || "[]");
+    if (!Array.isArray(stored)) return;
+    const kept = stored.filter((e) => e?.id !== id);
+    if (kept.length !== stored.length) localStorage.setItem(key, JSON.stringify(kept));
+  } catch { /* kept as it was */ }
 }
 
 /** What the Scheduled screen does on appear and on pull-to-refresh (iOS scheduledSheet):

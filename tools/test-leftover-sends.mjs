@@ -36,7 +36,7 @@ const rows = [
 ];
 assert.equal(settleLeftoverGroupRows(rows, { mine, runStartedAt: RUN }), 2);
 assert.deepEqual(rows.map((m) => m.id), ["kept-as-failed", "copy", "this-run", "theirs"]);
-assert.equal(rows[0].status, "failed");
+assert.equal(rows[0].status, "unconfirmed", "Not confirmed, not Failed: it may have gone out (K e0ecf6ec G4)");
 assert.equal(rows[2].status, "pending", "still being sent");
 assert.equal(settleLeftoverGroupRows(rows, { mine, runStartedAt: RUN }), 0, "once is enough");
 

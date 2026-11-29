@@ -61,23 +61,24 @@ test("1: the waiting addresses and Receive's pointer are reserved", () => {
   assert.deepEqual([...reservedReceiveIndices(new Set([4, 7]), 9)].sort((a, b) => a - b), [4, 7, 9]);
   assert.deepEqual([...reservedReceiveIndices([], null)], []);
   assert.deepEqual([...reservedReceiveIndices([3, "x", -1], "5")], [3, 5], "junk dropped, a stored text pointer read");
-  assert.match(fnOf(app, "reservedReceiveIndexSet"), /reservedReceiveIndices\(waitingReceiveIndices\(owner\), receiveIndexOf\(owner\)\)/);
+  // and every receive address handed out, and the slots other screens hold (K e0ecf6ec)
+  assert.match(fnOf(app, "reservedReceiveIndexSet"), /reservedReceiveIndices\(waitingReceiveIndices\(owner\), receiveIndexOf\(owner\), \[\.\.\.handedOutReceiveIndices\(owner\), \.\.\.freshSlotHolds\(\)\.indices\(owner, \{ except \}\)\]\)/);
 });
 
 test("1: every place that picks a fresh regular slot skips them", () => {
   const lowest = fnOf(app, "lowestUnusedRegularIndex");
   assert.match(lowest, /const reserved = reservedReceiveIndexSet\(\);/);
   assert.match(lowest, /\|\| reserved\.has\(i\)\) continue;/);
-  assert.match(lowest, /return freshRegularIndex\(state\.maxIndex, \[\.\.\.reserved\]\);/);
+  assert.match(lowest, /return freshRegularIndex\(getSpendingState\(\)\.maxIndex, \[\.\.\.reservedReceiveIndexSet\(\)\]\);/, "read again after the probes (K e0ecf6ec)");
   const generate = fnOf(app, "revealNextSpendingAddress");
   assert.match(generate, /const reserved = reservedReceiveIndexSet\(owner\);/);
   assert.match(generate, /if \(reserved\.has\(i\)\) continue;/);
   assert.match(generate, /readyIndex = freshRegularIndex\(current\.maxIndex, \[\.\.\.skip\]\);/, "past an unrevealed pointer");
   assert.match(generate, /for \(let n = current\.maxIndex \+ 1; n < readyIndex; n \+= 1\) fresh\.add\(n\);/, "the slot skipped stays hidden");
-  assert.match(fnOf(app, "verifiedFreshRegularSlot"), /const taken = \[\.\.\.kusdtListedSpendingIndices\(\), \.\.\.reservedReceiveIndexSet\(owner\)\];/);
-  assert.match(fnOf(app, "openDebitCardBuy"), /\[\.\.\.kusdtListedSpendingIndices\(\), \.\.\.reservedReceiveIndexSet\(owner\)\]/);
-  assert.match(app, /reservedSpendingIndices: \(\) => \[\.\.\.reservedReceiveIndexSet\(\)\],/);
-  assert.match(kusdt, /\.\.\.\(deps\.reservedSpendingIndices\?\.\(\) \|\| \[\]\)\];\n\s+const index = freshRegularIndex\(/, "Receive kUSDT's fresh one");
+  assert.match(fnOf(app, "verifiedFreshRegularSlot"), /const taken = \[\.\.\.kusdtListedSpendingIndices\(\), \.\.\.reservedReceiveIndexSet\(owner, \{ except: purpose \}\)\];/);
+  assert.match(fnOf(app, "openDebitCardBuy"), /\[\.\.\.kusdtListedSpendingIndices\(\), \.\.\.reservedReceiveIndexSet\(owner, \{ except: purpose \}\)\]/);
+  assert.match(app, /reservedSpendingIndices: \(\{ exceptReceiveHold = false \} = \{\}\) => \[\.\.\.reservedReceiveIndexSet\(engine\.address, \{ except: exceptReceiveHold \? FRESH_SLOT_PURPOSE\.kusdtReceive : null \}\)\],/);
+  assert.match(kusdt, /\.\.\.\(deps\.reservedSpendingIndices\?\.\(\{ exceptReceiveHold: hold \}\) \|\| \[\]\)\];/, "Receive kUSDT's fresh one");
 });
 
 // MARK: 2
@@ -255,7 +256,8 @@ test("8: row ids are UUIDs and escaped", () => {
 // MARK: 9
 
 test("9: zero-decimal currencies, and no minus sign on nothing", () => {
-  for (const code of ["jpy", "krw", "idr", "vnd", "clp"]) assert.ok(ZERO_DECIMAL_CURRENCIES.has(code), code);
+  // K e0ecf6ec CurrencyFormat: the yen, won and rupiah (the zero-decimal ones the app offers)
+  assert.deepEqual([...ZERO_DECIMAL_CURRENCIES].sort(), ["idr", "jpy", "krw"]);
   assert.equal(fiatDecimalsFor("JPY"), 0);
   assert.equal(fiatDecimalsFor("usd"), 2);
   assert.equal(fiatFixedText(1234.56, "¥", { locale: "en-US", currency: "jpy" }), "¥1,235");

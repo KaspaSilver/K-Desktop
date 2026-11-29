@@ -30,7 +30,7 @@ test("export: header ends with Portfolio, every row carries the name (quotes dou
     transactions: [tx("2", ts("2026-02-01 00:00:00"), { type: "sell", notes: 'a "b"' }), tx("1", ts("2026-01-01 10:20:30"))],
   }));
   const records = parsePortfolioCsvRecords(text);
-  assert.deepEqual(records[0], HEADER.split(","));
+  assert.deepEqual(records[0], [...HEADER.split(","), "Currency"], "and each row's currency last (K e0ecf6ec)");
   assert.equal(records.length, 3);
   assert.equal(records[1][0], "2026-01-01 10:20:30"); // oldest first
   assert.equal(records[1][9], 'Long "Term"');
@@ -197,7 +197,8 @@ test("re-importing an export is a no-op: milliseconds and same-second rows match
   const state = { activeId: "A", portfolios: [p("A", "Main", { updatedAt: 1, transactions: rows.map((r) => ({ ...r })) })] };
   const result = importPortfolioCsv(state, portfolioCsvText(state.portfolios[0]), opts());
   assert.equal(result.count, 3);
-  assert.deepEqual(state.portfolios[0].transactions, rows); // same ids, same milliseconds, no copies
+  // same ids, same milliseconds, no copies; each stamped with the currency the file is in (K e0ecf6ec)
+  assert.deepEqual(state.portfolios[0].transactions, rows.map((r) => ({ ...r, fiatCurrency: "usd" })));
   // One old row in that second, two in the file: the first replaces it, the second is added.
   const one = { activeId: "A", portfolios: [p("A", "Main", { updatedAt: 1, transactions: [tx("b", ts("2026-04-04 04:05:00"))] })] };
   importPortfolioCsv(one, csv(HEADER,

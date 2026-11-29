@@ -16,7 +16,7 @@
 //   node tools/test-audit-2026-11-29-push.mjs
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { createPushPollGate, PUSH_FORCE_WINDOW_MS, PUSH_SAFETY_NET_MS, GROUP_PASS_PUSH_MS, PUSH_OBSERVE_MAX_AGE_MS } from "../ui/push-poll-gate.js";
+import { createPushPollGate, PUSH_FORCE_WINDOW_MS, PUSH_SAFETY_NET_MS, GROUP_PASS_PUSH_MS, PUSH_OBSERVE_MAX_AGE_MS, roomPushWindowMs } from "../ui/push-poll-gate.js";
 import { registeredPushRooms, buildRegistrationFields, PUSH_ROOM_LIMIT, PUSH_LIMITS } from "../ui/web-push-core.js";
 
 const read = (rel) => readFileSync(new URL(`../${rel}`, import.meta.url), "utf8");
@@ -107,7 +107,7 @@ await test("#2 a push the page heard counts (a group push in front skips the led
   assert.ok(PUSH_OBSERVE_MAX_AGE_MS > PUSH_SAFETY_NET_MS);
 });
 
-await test("#3 a room push reads that room on every sweep for 20 s, not the inbox or the groups", async () => {
+await test("#3 a room push reads that room on every sweep for about 30 s (K e0ecf6ec), not the inbox or the groups", async () => {
   const h = gateWith();
   for (const kind of ["chat", "group", "room"]) await h.prove(kind);
   h.gate.takeInboxTurn();
@@ -120,6 +120,8 @@ await test("#3 a room push reads that room on every sweep for 20 s, not the inbo
   assert.equal(h.gate.takeInboxTurn(), false);
   assert.equal(h.gate.takeGroupTurn(), false);
   h.advance(PUSH_FORCE_WINDOW_MS);
+  assert.equal(h.gate.roomForced("kaspa"), true, "a room's window outlasts the 20 s of the other kinds (K e0ecf6ec)");
+  h.advance(roomPushWindowMs(30_000) - PUSH_FORCE_WINDOW_MS - 5_000);
   assert.equal(h.gate.roomForced("kaspa"), false, "the window closed");
   h.gate.pushed("broadcast");
   assert.equal(h.gate.roomForced(""), false, "a push without its room forces none");

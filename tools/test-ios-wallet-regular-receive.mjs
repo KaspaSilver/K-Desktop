@@ -18,7 +18,8 @@ test("Receive: regular slots, recycled hidden unused ones first, else past the r
   const fn = app.slice(app.indexOf("async function lowestUnusedRegularIndex()"), app.indexOf("/// The lowest hidden quantum-safe slot"));
   // never a waiting address or Receive's pointer (audit 2026-11-29 wallet 1)
   assert.match(fn, /if \(isQuantumIndex\(i\) \|\| !hidden\.has\(i\) \|\| i === state\.activeIndex \|\| reserved\.has\(i\)\) continue;/);
-  assert.match(fn, /return freshRegularIndex\(state\.maxIndex, \[\.\.\.reserved\]\);/);
+  // read again after the probes: holds and waiting slots change meanwhile (K e0ecf6ec)
+  assert.match(fn, /return freshRegularIndex\(getSpendingState\(\)\.maxIndex, \[\.\.\.reservedReceiveIndexSet\(\)\]\);/);
 });
 test("Address Actions: a Generate row for each kind, iOS's words", () => {
   // the floating + asks which (K 824a30bb), with the kUSDT warning on the quantum one
