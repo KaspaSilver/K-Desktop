@@ -19,13 +19,16 @@ test("Buy: Crypto or Debit Card on mainnet, straight to crypto on testnet; the f
   const buy = fn("openBuyKaspa");
   // straight to crypto on testnet unless the sheet has more to offer (K 09c9e601: the fund button's Receive Kaspa)
   assert.match(buy, /if \(IS_TESTNET && !offersReceive[^)]*\) \{ openBuySell\("buy", \{ toChatting \}\); return "crypto"; \}/);
-  assert.match(buy, /IS_TESTNET \? null : \{ id: "card", title: "Buy Kaspa with Debit Card"/);
+  // mainnet only (K DebitCardBuy.isOffered), one condition for every card entry (K 7dcef32f)
+  assert.match(buy, /debitCardBuyOffered\(\) \? \{ id: "card", title: "Buy Kaspa with Debit Card"[^\n]*\} : null,/);
+  assert.match(app, /function debitCardBuyOffered\(\) \{\n\s+return !IS_TESTNET;\n\}/);
   assert.match(buy, /title: "Buy Kaspa with Crypto"/);
   assert.match(buy, /title: "Buy Kaspa with Debit Card"/);
   // the Wallet tab's Buy also offers Buy kUSDT, on every network (K 09c9e601)
   assert.match(app, /\[data-wallet-buy\]"\)\?\.addEventListener\("click", \(\) => openBuyKaspa\(\{ offersKusdt: true \}\)\);/);
-  assert.match(buy, /offersKusdt \? \{ id: "kusdt", title: "Buy kUSDT", subtitle: "Pay with Kaspa from one of your addresses\. The kUSDT lands on that address\." \} : null,/);
-  assert.match(buy, /if \(choice === "kusdt"\) openBuySell\("buyKusdt"\);/);
+  // its subtitle names the card where it's offered (K 7dcef32f, tools/test-ios-7dcef32f.mjs)
+  assert.match(buy, /offersKusdt \? \{ id: "kusdt", title: "Buy kUSDT", subtitle: buyKusdtRowSubtitle\(debitCardBuyOffered\(\)\) \} : null,/);
+  assert.match(buy, /if \(choice === "kusdt"\) openBuySell\("buyKusdtHow"\);/);
   assert.match(app, /openBuyKaspa\(\{ toChatting: true \}\);/);
 });
 

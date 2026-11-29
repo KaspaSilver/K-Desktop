@@ -436,7 +436,8 @@ await check("the wiring: the deposit's send, the account switch, the Buy sheet, 
   assert.match(src, /const keep = kusdtBalances\.key === key \? kusdtBalances : \{ kasSompi: null, units: null \};/, "L2: another address never shows the last one's KAS");
   const app = read("ui", "app.js");
   assert.match(app, /openBuyKaspa\(\{ offersKusdt: true \}\)/);
-  assert.match(app, /if \(choice === "kusdt"\) openBuySell\("buyKusdt"\);/);
+  // Kaspa or a debit card first where the card is offered, else the address step (K 7dcef32f)
+  assert.match(app, /if \(choice === "kusdt"\) openBuySell\("buyKusdtHow"\);/);
   assert.match(app, /\.\.\.\(locked \? \{ spendingIndex: source\.spendingIndex, lockSource: true, sourceAddress: source\.address \} : \{\}\),/);
   assert.match(app, /refreshKusdt: \(\) => kusdtWallet\?\.refreshIfStale\(\),/, "M6: never every revealed address");
   const quote = read("ui", "swap-quote.js");

@@ -122,6 +122,7 @@ import { updateCycleButton, restartFade } from "./cycle-button.js";
 import { initNextcloud, noteContactActivity, resetNextcloudForAccount, uploadNextcloudMedia, isNextcloudConnected, openNextcloudMediaPicker, nextcloudDirectOnly, storedNextcloudLoginsFor, revokeNextcloudLogins } from "./nextcloud.js";
 // Swap (K 5.4 SwapView): ChangeNOW for other coins and kUSDT through Trestly's pool; the Wallet's Swap button and the dock.
 import { initSwaps, refreshSwaps, resetSwapsForAccount, selectSwapCoin, openSwapFlow, chooseCardBuyAddress } from "./swaps.js";
+import { buyKusdtRowSubtitle } from "./swap-sell-from.js";
 import { kusdtWalletCore } from "../engine/kusdt-wallet-core.js";
 import { kusdtDeployment } from "../engine/kusdt.js";
 import { sealBackupEnvelope, openBackupEnvelope, openEncryptedArchive } from "./backup-crypto.js";
@@ -11463,6 +11464,11 @@ document.addEventListener("click", (event) => {
   openBuyKaspa({ toChatting: true });
 });
 
+/** The debit card buy is offered (K DebitCardBuy.isOffered): mainnet only, Trestly sells by card
+ *  there alone. Buy Kaspa with Debit Card and Buy kUSDT's Pay with Debit Card both follow it. */
+function debitCardBuyOffered() {
+  return !IS_TESTNET;
+}
 // The Wallet's Buy (K 824a30bb BuyKaspaSheet): Buy Kaspa with Crypto or with Debit Card, on mainnet;
 // elsewhere Buy goes straight to crypto (Trestly sells by card on mainnet only).
 // `offersReceive` (the top bar's fund button, K 09c9e601 buyKaspaFlow(offersReceive:)): the sheet
@@ -11474,13 +11480,14 @@ async function openBuyKaspa({ toChatting = false, offersReceive = false, offersK
     title: "Buy Kaspa",
     options: [
       { id: "crypto", title: "Buy Kaspa with Crypto", subtitle: "Pay with another coin, like kUSDT or Bitcoin." },
-      IS_TESTNET ? null : { id: "card", title: "Buy Kaspa with Debit Card", subtitle: "Pay by card on Trestly's site. It lands as kUSDT, then you buy Kaspa with it." },
+      debitCardBuyOffered() ? { id: "card", title: "Buy Kaspa with Debit Card", subtitle: "Pay by card on Trestly's site. It lands as kUSDT, then you buy Kaspa with it." } : null,
       offersReceive ? FUND_RECEIVE_OPTION : null,
-      // Buy kUSDT (K 09c9e601 SwapView(start: .buyKusdt)): the same flow as Sell then kUSDT
-      offersKusdt ? { id: "kusdt", title: "Buy kUSDT", subtitle: "Pay with Kaspa from one of your addresses. The kUSDT lands on that address." } : null,
+      // Buy kUSDT (K 09c9e601 SwapView(start: .buyKusdt)): where the card is offered it asks first,
+      // Kaspa or a debit card (K 7dcef32f); else the same flow as Sell then kUSDT
+      offersKusdt ? { id: "kusdt", title: "Buy kUSDT", subtitle: buyKusdtRowSubtitle(debitCardBuyOffered()) } : null,
     ],
   });
-  if (choice === "kusdt") openBuySell("buyKusdt");
+  if (choice === "kusdt") openBuySell("buyKusdtHow");
   else if (choice === "crypto") openBuySell("buy", { toChatting });
   else if (choice === "card") openDebitCardBuy({ toChatting });
   else if (choice === "receive") openChattingAddressScreen();
@@ -11568,7 +11575,9 @@ const CARD_BUY_NOT_OWN_MESSAGE = "This address isn't one of this account's addre
 /** A swap whose payout isn't the address it previewed (K e0ecf6ec SwapService.executeSwap). */
 const SWAP_PAYOUT_UNSET_MESSAGE = "K couldn't set up the address your Kaspa lands on. Nothing was sent. Try again.";
 
-async function openDebitCardBuy({ toChatting = false } = {}) {
+// `kusdtOnly` (K 7dcef32f, Buy kUSDT > Pay with Debit Card): only kUSDT is bought, so its step is
+// titled Buy kUSDT; nothing after it offers Kaspa.
+async function openDebitCardBuy({ toChatting = false, kusdtOnly = false } = {}) {
   if (!engine.address) return;
   const owner = engine.address;
   const purpose = FRESH_SLOT_PURPOSE.cardBuy;
@@ -11595,6 +11604,7 @@ async function openDebitCardBuy({ toChatting = false } = {}) {
       freshIndex,
       verifyFresh,
       toChatting,
+      kusdtOnly,
       message: "Trestly's buy page opens in a new tab. Its card payment buys USDC into your own Ethereum wallet, which signs once, and Trestly's bridge sends it to this address as kUSDT. The address is copied for you to paste there.",
     });
     if (!picked || engine.address !== owner) return;
@@ -14510,7 +14520,7 @@ document.querySelector("[data-help-kusdt]")?.addEventListener("click", () => { o
 // --- Settings > About: Version (iOS d1844582 AccountAboutPage).
 const APP_VERSION = "5.4";
 // Bumped by one on every push, so About says exactly which build is running.
-const APP_BUILD = 382;
+const APP_BUILD = 383;
 // "5.2.2 (194)", as iOS AppVersion.display writes it.
 const APP_VERSION_LABEL = `${APP_VERSION} (${APP_BUILD})`;
 // Stay on the newest build without a manual reload (ui/app-update.js): never while a message of
@@ -33258,6 +33268,10 @@ queueMicrotask(async () => {
       leaveSwap: () => setActiveAppTab("wallet"),
       // Buy/Sell off in Kaspa Hub: its screen is only its flows from Wallet, so Back leaves (openBuySell)
       sectionSwitchedOff: () => hubSectionSwitchedOff("swaps"),
+      // Buy kUSDT's Pay with Debit Card (K 7dcef32f): where Buy Kaspa with Debit Card is offered,
+      // the card purchase in its kUSDT-only mode
+      cardBuyOffered: () => debitCardBuyOffered(),
+      openKusdtCardBuy: () => { openDebitCardBuy({ kusdtOnly: true }); },
       // the deposit screen's Send KAS from K: Send Kaspa filled in with the deposit (K SwapDepositScreen)
       // `source`: a sale's address, picked on Sell's first step, the send locked to it (K 09c9e601
       // sellSourceBySwapId); `sourceAddress` makes the send refuse if that index isn't it (L7).

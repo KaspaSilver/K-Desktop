@@ -126,7 +126,8 @@ test("Buy kUSDT: KAS to kUSDT prepared, its address step, Back to what to pay wi
   assert.match(fn, /preparePair\(KUSDT_COIN, true\);/);
   assert.match(fn, /kusdtFromPickedByPerson = false;/);
   assert.match(fn, /flowStart = "buy";/);
-  assert.match(fn, /flowPath = \[\{ kind: "buyKusdt" \}\];/);
+  // "How do you want to pay for kUSDT?" first where the card is offered (K 7dcef32f)
+  assert.match(fn, /flowPath = \[\{ kind: buyKusdtFirstStep\(cardBuyOffered\(\)\) \}\];/);
   assert.match(swaps, /case "buy": return renderCoinChoice\("What do you want to pay with\?"\);/);
   assert.match(swaps, /case "buyKusdt": return renderSellFrom\(false\);/);
   assert.match(swaps, /\[data-swap-buy-kusdt-first\]"\)\) \{\n\s+if \(currentStep\(\)\.kind === "form" && lacksKusdtNow\(\)\) buyKusdtInstead\(\);/);

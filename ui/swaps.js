@@ -70,6 +70,7 @@ import {
   SELL_FROM_TEXT, sellFromChoices, hasValidSellPick, defaultSellPick, sellOffersKusdt,
   saleRefundAddress, sellShortfallText, sellSendSource, needsMoreToBuyText,
   NO_KUSDT_TEXT, lacksKusdtToPay, noKusdtNoteText, kusdtHoldingPick,
+  BUY_KUSDT_HOW_TEXT, buyKusdtFirstStep, cardBuyTitle,
 } from "./swap-sell-from.js";
 import { ownAddressQuantumTagHtml, blockedAddressNoteHtml } from "./send-kaspa-components.js";
 
@@ -180,8 +181,10 @@ let agreementChecked = false;      // the open agreement's checkbox
 let coinBeforeTrestly = null;      // the ChangeNOW coin to go back to when Trestly's agreement is put off
 // Where the screen is (K SwapView Start + its path): the root page, then the steps after it.
 // Roots: "home" (the dock item's: Buy Kaspa, Sell Kaspa, Buy/Sell History), "buy", "sell" (its
-// address first, K 09c9e601), "buyKusdt" (the Buy sheet's Buy kUSDT), "history".
-// Steps: { kind: "sellCoin" | "destination" | "form" | "deposit" | "complete" | "kusdtDone", id?, message? }.
+// address first, K 09c9e601), "buyKusdt" (Buy kUSDT's address step, paying with Kaspa),
+// "buyKusdtHow" (the Buy sheet's Buy kUSDT where the card buy is offered: Kaspa or a debit card,
+// K 7dcef32f), "history".
+// Steps: { kind: "buyKusdtHow" | "buyKusdt" | "sellCoin" | "destination" | "form" | "deposit" | "complete" | "kusdtDone", id?, message? }.
 let flowStart = "home";
 let flowPath = [];
 let toChattingStart = false;       // opened to fund the chatting address: bought Kaspa lands there
@@ -453,6 +456,7 @@ function stepTitle(step) {
     case "buy": case "destination": return "Buy Kaspa";
     case "sell": case "sellCoin": return SELL_FROM_TEXT.sellTitle;
     case "buyKusdt": return SELL_FROM_TEXT.buyKusdtTitle;
+    case "buyKusdtHow": return BUY_KUSDT_HOW_TEXT.title;
     case "history": return "Buy/Sell History";
     case "form": return kasIsSendSide ? `Sell Kaspa for ${otherCoin.displayName}` : `Buy Kaspa with ${otherCoin.displayName}`;
     case "deposit": return "Send Payment";
@@ -521,6 +525,7 @@ function renderStep(step) {
     case "sell": return renderSellFrom(true);
     case "sellCoin": return renderCoinChoice(SELL_FROM_TEXT.sellCoinQuestion, sellCoinFootnote());
     case "buyKusdt": return renderSellFrom(false);
+    case "buyKusdtHow": return renderBuyKusdtHow();
     case "history": return renderHistory();
     case "destination": return renderDestination();
     case "form": return renderSwapPage();
@@ -542,6 +547,27 @@ function renderHome() {
     ${row('data-swap-start="buy"', "Buy Kaspa", "Pay with another coin, like kUSDT or Bitcoin.", svg('<path d="M12 5v14M5 12h14"/>'))}
     ${row('data-swap-start="sell"', "Sell Kaspa", "Get another coin for your Kaspa.", svg('<path d="M5 12h14"/>'))}
     ${row('data-swap-start="history"', "Buy/Sell History", "Your orders and where each one is.", svg('<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>'))}
+  </div>`;
+}
+
+/** The debit card buy is offered here (mainnet, K DebitCardBuy.isOffered): the Wallet's Buy Kaspa
+ *  with Debit Card shows on the same condition. */
+function cardBuyOffered() {
+  try { return Boolean(deps?.cardBuyOffered?.()); } catch { return false; }
+}
+/** Buy kUSDT's first question (K 7dcef32f buyKusdtHowScreen): Pay with Kaspa goes to the address
+ *  step, then the order; Pay with Debit Card opens the card purchase, kUSDT only. */
+function renderBuyKusdtHow() {
+  const row = (attr, title, subtitle, icon) => `<button type="button" class="profile-card swap-choice-row" ${attr}>
+      ${icon}
+      <span class="swap-choice-copy"><strong>${esc(title)}</strong><small>${esc(subtitle)}</small></span>
+      ${ICONS.chevronRight}
+    </button>`;
+  const card = svg('<rect x="3" y="5.5" width="18" height="13" rx="2.5"/><path d="M3 10h18M7 15h4"/>');
+  return `<div class="swap-choice swap-kusdt-how">
+    <h2 class="swap-step-question">${esc(BUY_KUSDT_HOW_TEXT.question)}</h2>
+    ${row('data-swap-kusdt-pay="kaspa"', BUY_KUSDT_HOW_TEXT.kaspaTitle, BUY_KUSDT_HOW_TEXT.kaspaSubtitle, `<img class="swap-coin-icon" src="${kaspaLogoUrl}" alt="" />`)}
+    ${cardBuyOffered() ? row('data-swap-kusdt-pay="card"', BUY_KUSDT_HOW_TEXT.cardTitle, BUY_KUSDT_HOW_TEXT.cardSubtitle, `<span class="swap-home-icon" aria-hidden="true">${card}</span>`) : ""}
   </div>`;
 }
 
@@ -1711,14 +1737,15 @@ function renderCoinPicker({ keepSearchFocus = false } = {}) {
 //  { index, address, title }, or { address: null, message } when none could be; until it does the
 //  card says Checking and Continue waits, so the address shown is the one copied. Without one the
 //  Fresh Address goes, with why. The fresh answer carries { address, index }.
-export function chooseCardBuyAddress({ freshAddress = null, freshTitle = "Fresh Address", freshIndex = null, verifyFresh = null, toChatting = false, message = "" } = {}) {
+//  `kusdtOnly` (K 7dcef32f, Buy kUSDT > Pay with Debit Card): titled Buy kUSDT, not Buy Kaspa.
+export function chooseCardBuyAddress({ freshAddress = null, freshTitle = "Fresh Address", freshIndex = null, verifyFresh = null, toChatting = false, message = "", kusdtOnly = false } = {}) {
   if (!started) return Promise.resolve(null);
   closeSheet("card-buy");
   return new Promise((resolve) => {
     const chatting = account();
     const useFresh = Boolean(freshAddress) && !toChatting;
     const st = {
-      resolve, freshAddress, freshTitle, freshIndex, message, useFresh,
+      resolve, freshAddress, freshTitle, freshIndex, message, useFresh, title: cardBuyTitle(kusdtOnly),
       freshChecking: Boolean(freshAddress) && typeof verifyFresh === "function",
       picked: !useFresh && chatting ? { kind: "chatting", address: chatting } : null,
     };
@@ -1754,7 +1781,7 @@ function renderCardBuyAddress() {
     ? `<div class="profile-card swap-dest-fresh"><strong>${esc(st.freshChecking ? "Fresh Address" : st.freshTitle)}</strong>${st.freshChecking ? `<code class="swap-dest-checking"><span class="kaposts-spinner small" aria-hidden="true"></span> Checking</code>` : `<code>${esc(shortMiddle(st.freshAddress))}</code>`}
         <p>A new address that has never been used, so this purchase stays apart from your username and chats.</p></div>`
     : "";
-  const el = openSheet("card-buy", `${sheetHeader("Buy Kaspa")}
+  const el = openSheet("card-buy", `${sheetHeader(st.title || cardBuyTitle(false))}
     <div class="swap-dest swap-card-buy">
       <h2 class="swap-step-question">Where should your kUSDT land?</h2>
       <div class="swap-dest-pills">
@@ -1998,14 +2025,15 @@ function swapKusdtInstead() {
   choosePair(KUSDT_COIN, false);
 }
 /** Buying Kaspa with kUSDT and none is held (K 4ada9c85 buyKusdtInstead): Buy kUSDT in place of
- *  this purchase, on its address step ("Which address pays for the kUSDT?"); Back returns to what
- *  to pay with. The address step picks its own default (K pickedByPerson reset on appear). */
+ *  this purchase: "How do you want to pay for kUSDT?" where the card is offered (K 7dcef32f), else
+ *  its address step ("Which address pays for the kUSDT?"); Back returns to what to pay with. The
+ *  address step picks its own default (K pickedByPerson reset on appear). */
 function buyKusdtInstead() {
   preparePair(KUSDT_COIN, true);
   kusdtFromPickedByPerson = false;
   kusdtQuote = null;
   flowStart = "buy";
-  flowPath = [{ kind: "buyKusdt" }];
+  flowPath = [{ kind: buyKusdtFirstStep(cardBuyOffered()) }];
   render();
 }
 
@@ -2066,12 +2094,15 @@ export function resetSwapsForAccount() {
   render();
 }
 
-/** Opens the flow where the Wallet asked (K SwapView Start): "buy", "sell", "buyKusdt" (the Buy
- *  sheet's Buy kUSDT, the same as Sell then kUSDT, K 09c9e601), "history" or "home".
+/** Opens the flow where the Wallet asked (K SwapView Start): "buy", "sell", "buyKusdt" (Buy
+ *  kUSDT's address step, the same as Sell then kUSDT, K 09c9e601), "buyKusdtHow" (the Buy sheet's
+ *  Buy kUSDT: Kaspa or a debit card, K 7dcef32f; the address step where the card isn't offered),
+ *  "history" or "home".
  *  `toChatting`: opened to fund the chatting address, so bought Kaspa is set to land there. */
 export function openSwapFlow(start = "home", { toChatting = false } = {}) {
   if (!started) return;
-  flowStart = ["buy", "sell", "buyKusdt", "history"].includes(start) ? start : "home";
+  flowStart = ["buy", "sell", "buyKusdt", "buyKusdtHow", "history"].includes(start) ? start : "home";
+  if (flowStart === "buyKusdtHow") flowStart = buyKusdtFirstStep(cardBuyOffered());
   flowPath = [];
   toChattingStart = Boolean(toChatting);
   coinListState = { query: "", expanded: new Set() };
@@ -2203,6 +2234,20 @@ export function initSwaps(dependencies) {
       setKusdtFrom(c.target);
       kusdtFromPickedByPerson = true; // the only place a pick is the person's (audit 2026-11-29 #1)
       render();
+      return;
+    }
+    const kusdtPay = event.target.closest("[data-swap-kusdt-pay]");
+    if (kusdtPay) {
+      if (currentStep().kind !== "buyKusdtHow") return;
+      if (kusdtPay.dataset.swapKusdtPay === "kaspa") {
+        // the address step, then the order (K buyKusdtWithKaspaStep: the pair set up on appear)
+        if (!kasIsSendSide || !isKusdt()) preparePair(KUSDT_COIN, true);
+        flowPath.push({ kind: "buyKusdt" });
+        render();
+      } else if (kusdtPay.dataset.swapKusdtPay === "card" && cardBuyOffered()) {
+        // the card purchase, kUSDT only (K openKusdtCardBuy); this choice stays under it
+        try { deps.openKusdtCardBuy?.(); } catch { /* not opened */ }
+      }
       return;
     }
     if (event.target.closest("[data-swap-buy-kusdt-first]")) {

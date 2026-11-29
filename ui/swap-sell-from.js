@@ -185,3 +185,34 @@ export function kusdtHoldingPick({ choices = [], pickedAddress = null, pickedByP
   if (!best) return null;
   return { pick: best.spendingIndex == null ? null : best };
 }
+
+/** Buy kUSDT's first question (K 7dcef32f buyKusdtHowScreen, owner 2026-11-29): with Kaspa, or
+ *  with a debit card where the card buy is offered (mainnet, K DebitCardBuy.isOffered). */
+export const BUY_KUSDT_HOW_TEXT = Object.freeze({
+  title: "Buy kUSDT",
+  question: "How do you want to pay for kUSDT?",
+  kaspaTitle: "Pay with Kaspa",
+  kaspaSubtitle: "From one of your addresses. The kUSDT lands on that same address.",
+  cardTitle: "Pay with Debit Card",
+  cardSubtitle: "Pay by card. The kUSDT lands on one of your addresses.",
+  // the Buy sheet's Buy kUSDT row where the card is offered
+  sheetSubtitleWithCard: "Pay with Kaspa or a debit card. The kUSDT lands on one of your addresses.",
+  // the kUSDT-only card purchase (K BuyKaspaView(kusdtOnly:))
+  cardBuyTitle: "Buy kUSDT",
+});
+
+/** Buy kUSDT's first step: the choice where the card is offered, else the Kaspa address step. */
+export function buyKusdtFirstStep(cardOffered = false) {
+  return cardOffered ? "buyKusdtHow" : "buyKusdt";
+}
+
+/** The Buy sheet's Buy kUSDT row subtitle (K BuyKaspaSheet). */
+export function buyKusdtRowSubtitle(cardOffered = false) {
+  return cardOffered ? BUY_KUSDT_HOW_TEXT.sheetSubtitleWithCard : SELL_FROM_TEXT.buyKusdtRowSubtitle;
+}
+
+/** The card purchase's title: Buy kUSDT when only kUSDT is bought, else Buy Kaspa. */
+export function cardBuyTitle(kusdtOnly = false) {
+  return kusdtOnly ? BUY_KUSDT_HOW_TEXT.cardBuyTitle : "Buy Kaspa";
+}
+
