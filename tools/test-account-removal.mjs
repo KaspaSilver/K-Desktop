@@ -147,6 +147,9 @@ function removalHarness(storage) {
     persistAccountShellPreferences: () => {},
     accountScopedKey: scopedKey,
     SPENDING_BAL_CACHE_KEY, UTXO_LABELS_KEY,
+    // the last-known balances are read through memory since K 09c9e601 (M11); the stand-in reads storage
+    loadSpendingBalCache: (owner) => JSON.parse(storage.getItem(scopedKey(SPENDING_BAL_CACHE_KEY, owner)) || "{}"),
+    spendingBalMemory: { forget: () => {} },
     ACCOUNT_DATA_PREFIX: PREFIX,
     storedNextcloudLoginsFor: (address) => (address === ME ? [{ server: "https://cloud.example.test", username: "me", appPassword: "pw" }] : []),
     loadSavedAccounts: () => storage.accounts || [],

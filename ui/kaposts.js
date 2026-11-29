@@ -4257,7 +4257,8 @@ export function setKaPostsRootMode(mode) {
 /** Everything unseen behind Profile's bell: KaPost activity and the wallet's (KaChat iOS 148a5331
  *  AllNotificationsBadge). */
 function allNotificationsUnseen() {
-  return loadUnseenKaPostsCount() + (Number(deps?.walletNotificationsUnseen?.()) || 0);
+  // Posts switched off: its activity doesn't count (K 09c9e601 audit L13)
+  return (postsFeatureOn() ? loadUnseenKaPostsCount() : 0) + (Number(deps?.walletNotificationsUnseen?.()) || 0);
 }
 
 let rootBellEl = null;
@@ -4309,7 +4310,8 @@ function syncRootCompose() {
     });
     host.appendChild(rootComposeEl);
   }
-  rootComposeEl.hidden = !isRootProfilePanel(activePanel);
+  // Posts switched off: Profile keeps only who you are, no compose (K 09c9e601)
+  rootComposeEl.hidden = !isRootProfilePanel(activePanel) || !postsFeatureOn();
 }
 
 function syncRailActive() {
@@ -4502,6 +4504,9 @@ function renderPanel() {
       ? `<img class="kaposts-profile-banner-img" alt="" decoding="async" referrerpolicy="no-referrer" data-banner-fit data-kaposts-kachat-img="banner" src="${deps.escapeHtml(profile.bannerUrl)}" />`
       : "";
     const isMine = sameAddress(address, deps.engine.address);
+    // Posts switched off (K 09c9e601): Profile keeps only who you are - no follow counts, See All
+    // Posts, Posts / Replies or their rows.
+    const bare = isRootProfilePanel(panel) && !postsFeatureOn();
     const isFollowing = prefs.following.includes(address);
     // Your own profile merges session posts the indexer has not stamped yet (still pending, or
     // too fresh), newest first - a post you just made belongs on your own Posts tab.
@@ -4525,10 +4530,10 @@ function renderPanel() {
             <strong>${deps.escapeHtml(posterName(address))}</strong>
             ${/* The counts are numbers again here, whatever the indexer sent (audit 2026-11-25
                  #7): profileCountText never lets text from its JSON into the page. */ ""}
-            <span class="kaposts-profile-counts">
+            ${bare ? "" : `<span class="kaposts-profile-counts">
               <button type="button" class="kaposts-count-link" data-kaposts-follow-list="following"${panel.pubkey ? "" : " disabled"}><b>${profileCountText(isMine ? prefs.following.filter((a) => a !== address).length : panel.details?.followingCount)}</b> Following</button>&nbsp;&nbsp;
               <button type="button" class="kaposts-count-link" data-kaposts-follow-list="followers"${panel.pubkey ? "" : " disabled"}><b>${profileCountText(panel.details?.followersCount)}</b> Followers</button>
-            </span>
+            </span>`}
             ${!isMine ? `<span class="kaposts-profile-actions kaposts-under-counts">
               <button class="kaposts-follow${isFollowing ? " following" : ""}" type="button" data-kaposts-profile-follow>${isFollowing ? "Following" : "Follow"}</button>
               <button class="kaposts-profile-chat" type="button" data-kaposts-profile-chat title="Open a chat with ${deps.escapeHtml(posterName(address))}">
@@ -4541,12 +4546,12 @@ function renderPanel() {
             ${isMine && !isRootProfilePanel(panel) ? `<span class="kaposts-profile-buttons"><button class="kaposts-edit-kns" type="button" data-kaposts-edit-profile><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${PANEL_ICONS.idCard}"/></svg>Edit KaChat Profile</button>${/* Beside it, Wallet (iOS 865c9ab): the chatting address's balance, history and coins -
                  Desktop's Manage Address screen. */ ""}${deps.openChattingWallet && deps.engine.address ? `<button class="kaposts-edit-kns kaposts-wallet-button" type="button" data-kaposts-wallet>${WALLET_SVG}Wallet</button>` : ""}${/* And Request (KaPost 9653c04): a payment request link to copy or share. */ ""}${deps.openRequestPayment && deps.engine.address ? `<button class="kaposts-edit-kns kaposts-wallet-button" type="button" data-kaposts-request aria-label="Request Payment">${REQUEST_SVG}Request</button>` : ""}</span>` : ""}
           </div>
-          ${isRootProfilePanel(panel) ? `<span class="kaposts-profile-actions">
+          ${isRootProfilePanel(panel) && !bare ? `<span class="kaposts-profile-actions">
             <button class="kaposts-edit-kns kaposts-see-all" type="button" data-kaposts-see-all title="Opens Posts, where everyone's posts are.">${NEWSPAPER_SVG}See All Posts</button>
           </span>` : ""}
         </div>
       </div>`;
-    const pageHtml = `
+    const pageHtml = bare ? "" : `
       <div class="cycle-bar kaposts-profile-cycle">${cycleButtonHtml({ name: "kaposts-profile", options: PROFILE_PAGES, value: panel.tab === "replies" ? "replies" : "posts", attrs: "data-kaposts-profile-cycle" })}</div>
       <div class="kaposts-panel-list" data-kaposts-panel-list>
         ${panel.loading && feedItems.length === 0
@@ -4592,7 +4597,7 @@ function renderPanel() {
     // One list, newest first: KaPost activity and the wallet's (Kaspa and kUSDT received, news about
     // your .kachat names), KaChat iOS 148a5331 KaPostsNotificationsView(allInOne: true).
     const walletRows = (deps.walletNotifications?.() || []).map((row) => ({ ...row, wallet: true }));
-    const items = [...(panel.items || []), ...walletRows]
+    const items = [...(postsFeatureOn() ? panel.items || [] : []), ...walletRows]
       .sort((a, b) => (Number(b.timestamp) || 0) - (Number(a.timestamp) || 0));
     panelBodyEl.innerHTML = `<div class="kaposts-panel-list" data-kaposts-panel-list>${
       panel.loading && items.length === 0
@@ -5086,7 +5091,7 @@ export async function kaPostsFollowCounts(address) {
 /** See All Posts in User Info: their KaPost profile, posts and replies, on Posts; yours is the
  *  Profile tab (K 2251f15c). */
 export function openKaPostsProfileFor(address) {
-  if (!deps || !address) return;
+  if (!deps || !address || !postsFeatureOn()) return;
   if (deps.engine?.address && sameAddress(address, deps.engine.address)) { deps.openProfileTab?.(); return; }
   deps.openKaPostsTab?.();
   openPosterProfile(address, null);
@@ -5095,7 +5100,7 @@ export function openKaPostsProfileFor(address) {
 /** Following / Followers tapped in User Info: the list, on Posts over their profile (on the Profile
  *  tab over yours), with Back to that profile. */
 export function openKaPostsFollowList(address, pubkey, mode) {
-  if (!deps || !address) return;
+  if (!deps || !address || !postsFeatureOn()) return;
   const which = mode === "followers" ? "followers" : "following";
   if (deps.engine?.address && sameAddress(address, deps.engine.address)) deps.openProfileTab?.();
   else deps.openKaPostsTab?.();
@@ -5123,6 +5128,14 @@ async function openPosterProfile(address, passedPubkey) {
   const panel = activePanel;
   renderPanel();
   syncRailActive();
+  // Posts switched off: your profile is only who you are, nothing of Posts to load (K 09c9e601)
+  if (isRootProfilePanel(panel) && !postsFeatureOn()) {
+    panel.loading = false;
+    panel.pagers.posts.hasMore = false;
+    panel.pagers.replies.hasMore = false;
+    renderPanel();
+    return;
+  }
   // No pubkey handed over: the address gives the x-only key, but a K key starts with 02 or 03 -
   // try both and keep the one the indexer has data for (iOS XP-034). The panel's pubkey is what
   // Follow and the counts use, so it is never a guess: null when neither has any.
@@ -5397,7 +5410,37 @@ function markAllKaPostsNotificationsSeen() {
   syncRailBadge();
 }
 export function kaPostsUnseenCount() {
-  return deps ? loadUnseenKaPostsCount() : 0;
+  return deps && postsFeatureOn() ? loadUnseenKaPostsCount() : 0;
+}
+/** Posts as a feature (K 09c9e601 KaPostsFeature): switched off in Settings > Customization >
+ *  Kaspa Hub, nothing of it runs or counts - no poll, no bell rows or counts, nothing opens it -
+ *  and Profile keeps only who you are. */
+function postsFeatureOn() {
+  try { return deps?.postsEnabled ? deps.postsEnabled() !== false : true; } catch { return true; }
+}
+/** Posts switched on or off (K KaPostsFeature.didChange): off, the polls stop and whatever waited
+ *  to open or was kept goes (audit 2026-11-28 M1/M2); either way Profile is drawn afresh by the
+ *  next setKaPostsRootMode("myProfile"). */
+export function kaPostsFeatureChanged() {
+  if (!deps) return;
+  if (!postsFeatureOn()) {
+    stopKaPostsPolling();
+    pendingComposeText = null;
+    // asks first only when something is written in it, as its own X does
+    if (composerEl && !composerEl.hidden) closeComposer().catch(() => {});
+  }
+  keptProfilePanel = null;
+  keptNotificationsPanel = null;
+  threadStack = [];
+  threadGeneration += 1;
+  panelOverThread = false;
+  activePanel = null;
+  panelGeneration += 1;
+  clearPanelPagerSentinels();
+  renderPanel();
+  renderThread();
+  syncRailBadge();
+  if (postsFeatureOn()) pollKaPostNotificationsSoon();
 }
 function syncRailBadge() {
   if (!deps) return;
@@ -5620,7 +5663,7 @@ export async function resolveKaPostLinkPreview(txId) {
 }
 
 export function openKaPostFromNotification(txId) {
-  if (!deps) return;
+  if (!deps || !postsFeatureOn()) return;
   if (txId) resolveAndOpenPost(txId);
   else openNotificationsPanel();
 }
@@ -5630,6 +5673,8 @@ function kaPostsPushBringsActivity() {
   try { return Boolean(deps?.kaPostsPushRegistered?.()); } catch { return false; }
 }
 function runKaPostNotificationPoll() {
+  // Posts switched off: no poll (K 09c9e601 KaPostsFeature)
+  if (!postsFeatureOn()) return Promise.resolve();
   kaPostsNotifLastPollAt = Date.now();
   return pollKaPostNotificationsForPings();
 }
@@ -5730,6 +5775,8 @@ async function openNotificationsPanel() {
  *  Whether it loaded, for this panel still on screen (iOS 33095ac load() -> Bool). */
 async function loadNotificationsFirstPage(panel) {
   if (panel?.type !== "notifications") return false;
+  // Posts switched off: the bell lists the wallet's rows and mentions only (K 09c9e601)
+  if (!postsFeatureOn()) { panel.items = []; panel.loading = false; if (panel.pager) panel.pager.hasMore = false; renderPanel(); return false; }
   const generation = panelGeneration;
   // A fresh pager: a load-more still in flight on the old one sees it was replaced and drops out.
   const pager = makePager({ pageSize: PAGER_THREAD_PAGE_SIZE });
@@ -5769,7 +5816,7 @@ async function loadNotificationsFirstPage(panel) {
 /** Sentinel hit at the bottom of the notifications panel. */
 function loadMoreNotifications() {
   const panel = activePanel;
-  if (panel?.type !== "notifications" || !panel.pager) return;
+  if (panel?.type !== "notifications" || !panel.pager || !postsFeatureOn()) return;
   const generation = panelGeneration;
   const pager = panel.pager;
   return runPager(pager, {
@@ -5843,11 +5890,17 @@ function ensureNotificationsClearAllButton() {
 function clearAllBellNotifications() {
   const panel = activePanel;
   if (panel?.type !== "notifications") return;
+  // Only rows loaded set the cut-off: none loaded (still loading, the indexer down) hides nothing
+  // unseen for good (K 09c9e601, audit 2026-11-28 M9; clearAllThroughTime is then 0).
   const through = clearAllThroughTime((panel.items || []).map((item) => item.timestamp));
   clearKaPostNotificationsThrough(localStorage, (base) => deps.accountScopedKey(base), through);
   deps.clearWalletNotifications?.();
   panel.items = [];
-  if (panel.pager) panel.pager.hasMore = false;
+  // A fresh pager: a page still loading sees it was replaced and drops out, so it can't put
+  // cleared rows back (K page.reset()).
+  panel.pager = makePager({ pageSize: PAGER_THREAD_PAGE_SIZE });
+  panel.pager.hasMore = false;
+  panel.loading = false;
   renderPanel();
 }
 
@@ -6675,6 +6728,33 @@ function detectConfidenceFloor(text) {
   if (!dominantScriptIsLatin(text)) return 0;
   return detectableLetterCount(text) >= KAPOSTS_LATIN_LONG_LETTERS ? KAPOSTS_MIN_DETECT_CONFIDENCE : KAPOSTS_SHORT_LATIN_CONFIDENCE;
 }
+// K 09c9e601 (audit 2026-11-28 L10): two or three letters of non-Latin text need a fairly sure
+// answer, its language's variants counted together ("大家好" is zh-Hant 0.46 + zh-Hans 0.45).
+const KAPOSTS_SHORT_NONLATIN_CONFIDENCE = 0.5;
+/// The detector's answer for this text, or "" - the floor above, plus L10's short non-Latin one.
+export function pickDetectedLanguage(text, results) {
+  const rows = (Array.isArray(results) ? results : []).filter((row) => row?.detectedLanguage && row.detectedLanguage !== "und");
+  const best = rows[0];
+  if (!best || !(Number(best.confidence) >= detectConfidenceFloor(text))) return "";
+  const base = (code) => String(code).split("-")[0].toLowerCase();
+  const code = base(best.detectedLanguage);
+  if (!dominantScriptIsLatin(text) && detectableLetterCount(text) < KAPOSTS_MIN_DETECT_LETTERS) {
+    const total = rows.filter((row) => base(row.detectedLanguage) === code).reduce((sum, row) => sum + (Number(row.confidence) || 0), 0);
+    if (total < KAPOSTS_SHORT_NONLATIN_CONFIDENCE) return "";
+  }
+  return code;
+}
+/// Hangul letters on their own ("ㅋㅋ", "ㅠㅠ") are laughter and crying, not Korean to translate (L10).
+export function isHangulJamoOnly(text) {
+  const letters = String(text || "").match(/\p{L}/gu) || [];
+  return letters.length > 0 && letters.every((ch) => /[ᄀ-ᇿ㄰-㆏]/u.test(ch));
+}
+/// Under four letters, every one a Han character (no kana): a few Kanji read as Chinese, but a
+/// Japanese reader reads them as they are (L10).
+export function isShortHanOnly(text) {
+  const letters = strippedForDetection(text).match(/\p{L}/gu) || [];
+  return letters.length > 0 && letters.length < KAPOSTS_MIN_DETECT_LETTERS && letters.every((ch) => /\p{Script=Han}/u.test(ch));
+}
 const KAPOSTS_DETECT_CACHE_LIMIT = 400;     // iOS detectionCache.countLimit
 /// stripped text -> language code, or "" for "could not tell". Keyed by content, like iOS.
 const kapostDetected = new Map();
@@ -6764,9 +6844,10 @@ function scheduleDetectionRepaint() {
 function detectLanguageSoon(post) {
   const stripped = strippedForDetection(post?.text);
   if (kapostDetected.has(stripped) || kapostDetecting.has(stripped)) return;
-  if (!hasEnoughTextToDetect(stripped)) {
+  // Too little text, or Hangul jamo alone (L10): "could not tell", which offers nothing - so no
+  // repaint either (M10).
+  if (!hasEnoughTextToDetect(stripped) || isHangulJamoOnly(stripped)) {
     kapostDetected.set(stripped, "");
-    scheduleDetectionRepaint();
     return;
   }
   kapostDetecting.add(stripped);
@@ -6777,12 +6858,7 @@ function detectLanguageSoon(post) {
     if (!detector) code = guessLanguage(stripped, readerLanguage());
     if (detector) {
       try {
-        const results = await detector.detect(stripped);
-        const best = (Array.isArray(results) ? results : [])
-          .find((row) => row?.detectedLanguage && row.detectedLanguage !== "und");
-        if (best && Number(best.confidence) >= detectConfidenceFloor(stripped)) {
-          code = String(best.detectedLanguage).split("-")[0].toLowerCase();
-        }
+        code = pickDetectedLanguage(stripped, await detector.detect(stripped));
       } catch { code = ""; }
     }
     // Oldest out, not everything: clearing the whole cache made the next render re-detect every
@@ -6791,7 +6867,9 @@ function detectLanguageSoon(post) {
     while (kapostDetected.size >= KAPOSTS_DETECT_CACHE_LIMIT * 4) kapostDetected.delete(kapostDetected.keys().next().value);
     kapostDetected.set(stripped, code);
     kapostDetecting.delete(stripped);
-    scheduleDetectionRepaint();
+    // Only a text that now offers Translate repaints (K 09c9e601, audit M10: every detection
+    // redrew the feed and the open room, though a text with no offer looks the same either way).
+    if (detectionOffers(stripped, code)) scheduleDetectionRepaint();
   }).catch(() => {
     kapostDetecting.delete(stripped);
   });
@@ -6873,6 +6951,13 @@ function canOfferTranslation(post) {
     detectLanguageSoon(post);
     return false;
   }
+  return detectionOffers(text, detected);
+}
+
+/// detectedLanguageIsOfferable, less a few Kanji for a Japanese reader (L10): they read as
+/// Chinese, but a Japanese reader reads them as they are.
+function detectionOffers(text, detected) {
+  if (detected === "zh" && readerLanguage() === "ja" && isShortHanOnly(text)) return false;
   return detectedLanguageIsOfferable(detected);
 }
 
@@ -6974,7 +7059,7 @@ export function canOfferTextTranslation(key, text) {
   if (state?.status === "unavailable") return false;
   const detected = kapostDetected.get(strippedForDetection(clean));
   if (detected === undefined) { detectLanguageSoon({ text: clean }); return false; }
-  return detectedLanguageIsOfferable(detected);
+  return detectionOffers(clean, detected);
 }
 export function textTranslationState(key) {
   const state = kapostTranslations.get(key) || null;

@@ -5,7 +5,9 @@
 //   or the address catch-up can't bring one back);
 // - KaPost rows, which the indexer serves again on every load, by id and by a "cleared through"
 //   time: Clear All saves the newest time it cleared, rows at or before it stay out, and the list
-//   stops paging older once it reaches that time.
+//   stops paging older once it reaches that time;
+// - mentions also by Clear All's newest mention (K 09c9e601 L8), so a room's backfill of older
+//   mentions doesn't refill a cleared bell.
 // Account-scoped like the rest of the bell (accountScopedKey), so Delete Account's prefix sweep
 // drops these keys with the others. Pure apart from the storage passed in, so
 // tools/test-ios-a0271930-bell-clear.mjs runs it without the app.
@@ -66,14 +68,40 @@ export function reachedClearedThrough(oldestMs, clearedThrough) {
   return through > 0 && oldest > 0 && oldest <= through;
 }
 
-/** Clear All's time: the newest row it cleared, or now when none was loaded (K clearAll()). */
-export function clearAllThroughTime(timestamps, now = Date.now()) {
+/** Clear All's time: the newest row it cleared, or 0 - no cut-off at all - when none was loaded
+ *  (K 09c9e601, audit 2026-11-28 M9: "now" hid every Posts notification still loading, or served
+ *  late by the indexer, for good). */
+export function clearAllThroughTime(timestamps) {
   let newest = 0;
   for (const value of timestamps || []) {
     const at = timeMs(value);
     if (at > newest) newest = at;
   }
-  return newest || now;
+  return newest;
+}
+
+/** The newest mention Clear All took away, ms (K globalNotifCenter.mentionsCleared.<wallet>,
+ *  audit 2026-11-28 L8): older mentions - a room's backfill - don't refill a cleared bell. Mentions
+ *  only: a receive found late by the catch-up is still news. */
+export const NOTIF_CENTER_MENTIONS_CLEARED_KEY = "kachat-notif-center-mentions-cleared-v1";
+
+/** The newest mention's time among `rows` (ms), never below `current`. */
+export function mentionsClearedThroughAfterClear(rows, current = 0) {
+  let newest = Math.max(0, Number(current) || 0);
+  for (const row of rows || []) {
+    if (row?.source !== "mention") continue;
+    const at = timeMs(row.timestamp);
+    if (at > newest) newest = at;
+  }
+  return newest;
+}
+
+/** Whether a row being recorded is a mention from before the last Clear All (K record's guard). */
+export function isMentionBeforeClear(item, mentionsClearedThrough) {
+  const through = Number(mentionsClearedThrough) || 0;
+  if (item?.source !== "mention" || through <= 0) return false;
+  const at = timeMs(item.timestamp);
+  return at > 0 && at <= through;
 }
 
 function read(storage, key) {
@@ -91,6 +119,17 @@ export function loadRemovedWalletIds(storage, scopedKey) {
 export function saveRemovedWalletIds(storage, scopedKey, list, ids) {
   const next = rememberRemovedIds(list, ids);
   write(storage, scopedKey(NOTIF_CENTER_REMOVED_KEY), JSON.stringify(next));
+  return next;
+}
+
+/** The account's mention cut-off (ms; 0 when never cleared). */
+export function loadMentionsClearedThrough(storage, scopedKey) {
+  return Math.max(0, Number(read(storage, scopedKey(NOTIF_CENTER_MENTIONS_CLEARED_KEY))) || 0);
+}
+/** Saves the cut-off Clear All of `rows` leaves (moves only forward); the value saved. */
+export function saveMentionsClearedThrough(storage, scopedKey, rows, current = 0) {
+  const next = mentionsClearedThroughAfterClear(rows, current);
+  if (next > (Number(current) || 0)) write(storage, scopedKey(NOTIF_CENTER_MENTIONS_CLEARED_KEY), String(next));
   return next;
 }
 

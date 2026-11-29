@@ -310,10 +310,15 @@ export function createChangeNowClient({ fetchImpl, urlFor = (url) => url, timeou
     },
     /** Opens an exchange; its payinAddress is where the "from" coin has to arrive. `extraId` is the
      *  payout's tag (XRP's destination tag, ChangeNOW v2's `extraId`), left out of the body when
-     *  there is none (K audit 2026-11-24 #1). */
-    create: (from, to, fromAmount, address, extraId = null) => request("/v2/exchange", {
+     *  there is none (K audit 2026-11-24 #1). `refundAddress`: where ChangeNOW refunds a failed
+     *  Kaspa sale, one of the account's regular addresses (K 09c9e601, audit 2026-11-28 L6), left
+     *  out when there is none. */
+    create: (from, to, fromAmount, address, extraId = null, refundAddress = null) => request("/v2/exchange", {
       method: "POST",
-      body: { ...pair(from, to), fromAmount, address, ...(extraId ? { extraId: String(extraId) } : {}), flow: "standard" },
+      body: {
+        ...pair(from, to), fromAmount, address, ...(extraId ? { extraId: String(extraId) } : {}),
+        ...(refundAddress ? { refundAddress: String(refundAddress) } : {}), flow: "standard",
+      },
     }),
     /** Status of an exchange created earlier. */
     status: (id) => request("/v2/exchange/by-id", { query: { id } }),

@@ -25,7 +25,8 @@ test("M1: the deposit is sent from K once, and the send is recorded on the swap"
   assert.match(swaps, /if \(status !== "new" && status !== "waiting"\) return "";/);
   assert.match(swaps, /now\.kasSendTxId = txid \|\| "sent";/);
   assert.match(app, /onClosed\(\{ sent: sendKaspaSentThisOpen, txid: sendKaspaSentTxIdThisOpen \}\)/);
-  assert.match(app, /openSendKaspaModal\(\{ paymentRequest: makePaymentRequest\(\{ address, amountSompi \}\), onClosed \}\);/);
+  // from the address the sale was picked on (K 09c9e601 sellSourceBySwapId)
+  assert.match(app, /openSendKaspaModal\(\{\n\s+paymentRequest: makePaymentRequest\(\{ address, amountSompi \}\), onClosed,/);
 });
 test("L18: polling stops at any end, and saves only a change", () => {
   assert.match(swaps, /const SWAP_END_STATES = new Set\(\["finished", "failed", "refunded", "expired"\]\);/);

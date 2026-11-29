@@ -100,6 +100,9 @@ function openSandbox({ dock = ["chats", "kaposts", "chess", "address-book"], hub
     calls,
     hubCardForSlug,
     dockPrefs: { dock, hub },
+    // Settings > Customization > Kaspa Hub (K 09c9e601): nothing switched off here
+    hubSectionSwitchedOff: () => false,
+    showHubSectionOffToast: (tab) => calls.push(`off:${tab}`),
     showCopyToast: (text) => calls.push(`toast:${text}`),
     closeOpenSheets: () => calls.push("closeOpenSheets"),
     setActiveAppTab: (tab) => calls.push(`setActiveAppTab:${tab}`),

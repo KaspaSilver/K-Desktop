@@ -12637,6 +12637,9 @@ button.kl-tile:focus-visible, .kl-tile-open:focus-visible { outline: 2px solid v
 .app-dialog-message .field-hint + .field-hint { margin-top: 8px; }
 .app-dialog > * { flex-shrink: 0; }
 .app-dialog > .app-dialog-message, .app-dialog > .app-dialog-sheet-body { flex: 1 1 auto; flex-shrink: 1; min-height: 0; }
+/* A sheet of rows (chooseDialog) never cuts off its last row (K 09c9e601, audit 2026-11-28 M7):
+   more rows than the window holds scroll inside the sheet, which hides its overflow. */
+.app-dialog > .cold-action-rows, .app-dialog > .action-tiles { flex-shrink: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
 /* The saved accounts screen says which KaChat this is, under its buttons. */
 .logged-out-content { grid-template-rows: minmax(20px,1fr) auto auto minmax(40px,1fr) auto auto auto; }
 .logged-out-version { grid-row: 7; margin: 18px 0 0; text-align: center; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
@@ -13221,25 +13224,30 @@ body.settings-tab [data-account-overlay] .settings-done-button { visibility: hid
 .wallet-screen { gap: 20px; }
 .wallet-screen > * { flex-shrink: 0; }
 .wallet-refresh { margin-left: auto; }
-/* Radius 22, the accent gradient and its tinted outline. */
-.wallet-balance-card {
-  display: flex; flex-direction: column; gap: 14px; padding: 18px; border-radius: 22px;
-  background: linear-gradient(to bottom right, color-mix(in srgb, var(--kaspa) 32%, transparent), color-mix(in srgb, var(--kaspa) 8%, transparent));
-  border: .8px solid color-mix(in srgb, var(--kaspa) 35%, transparent);
+/* The balance list (K 09c9e601 WalletView.balanceList / WalletBalanceRow): one card, radius 18, the
+   app's glass as the cards under it; a row per asset, a 36px logo, its name, the total over its
+   worth on the right, a chevron; a hairline between rows from past the logo (66px). */
+.wallet-balance-list {
+  display: flex; flex-direction: column; overflow: hidden; border-radius: 18px;
+  border: .8px solid var(--glass-stroke); background: var(--glass-fill); box-shadow: var(--glass-shadow);
 }
-.wallet-balance-head { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; min-width: 0; }
-.wallet-balance-label { font-size: 15px; color: var(--muted); }
-.wallet-total {
-  max-width: 100%; padding: 0; border: 0; background: transparent; color: var(--text); font: inherit; cursor: pointer; text-align: left;
-  font-size: clamp(24px, 8vw, 34px); font-weight: 700; line-height: 1.2; font-variant-numeric: tabular-nums;
+.wallet-balance-row {
+  position: relative; display: flex; align-items: center; gap: 14px; width: 100%; min-width: 0; margin: 0; padding: 14px 16px;
+  border: 0; background: transparent; color: var(--text); font: inherit; text-align: left; cursor: pointer;
+}
+.wallet-balance-row + .wallet-balance-row::before { content: ""; position: absolute; top: 0; left: 66px; right: 0; height: .8px; background: var(--line); }
+.wallet-balance-row:hover { background: color-mix(in srgb, var(--text) 4%, transparent); }
+.wallet-balance-row:focus-visible { outline: 2px solid var(--kaspa-ink); outline-offset: -2px; }
+.wallet-balance-row-icon { display: inline-flex; flex: 0 0 36px; width: 36px; height: 36px; }
+.wallet-balance-row-name { flex: 0 0 auto; font-size: 17px; font-weight: 600; }
+.wallet-balance-row-figures { flex: 1 1 auto; min-width: 0; margin-left: 8px; display: flex; flex-direction: column; align-items: flex-end; gap: 2px; }
+.wallet-balance-row-amount {
+  max-width: 100%; font-size: 17px; font-weight: 600; font-variant-numeric: tabular-nums;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
-.wallet-fiat { font-size: 15px; color: var(--muted); }
-.wallet-balance-divider { height: 1px; background: var(--line); }
-.wallet-balance-parts { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
-.wallet-balance-part { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.wallet-balance-part span { font-size: 12px; color: var(--muted); }
-.wallet-balance-part strong { font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wallet-balance-row-worth { font-size: 15px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.wallet-balance-row-worth[hidden] { display: none; }
+.wallet-balance-row-chevron { flex: 0 0 auto; width: 8px; height: 13px; fill: none; stroke: var(--muted); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 /* Three 60pt accent circles with black icons. */
 .wallet-actions { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; } /* Send, Receive, Buy, Sell (K 824a30bb) */
 .wallet-action { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 0; border: 0; background: transparent; color: var(--text); font: inherit; font-size: 15px; cursor: pointer; }
@@ -13503,35 +13511,7 @@ textarea.composer-input { overflow-y: hidden; }
 .message-link-card-brand svg { width: 56px; height: 56px; }
 
 /* ==== kUSDT (KaPay iOS 3d126db Views/Tokens; ui/kusdt-screens.js) ==== */
-/* The Wallet's balance cards side by side, one showing (iOS SlidingCardPager), and the pills that
-   choose (iOS BalancePagePills: the card showing filled). */
-.wallet-card-pager { overflow: hidden; border-radius: 22px; touch-action: pan-y; }
-.wallet-card-track { display: flex; align-items: stretch; transition: transform .38s cubic-bezier(.2,.9,.25,1); }
-.wallet-card-track.no-anim { transition: none; }
-.wallet-card-track > .wallet-balance-card { flex: 0 0 100%; min-width: 0; box-sizing: border-box; }
-@media (prefers-reduced-motion: reduce) { .wallet-card-track { transition-duration: .01s; } }
-.wallet-kaspa-card { cursor: pointer; }
-.wallet-kaspa-card:focus-visible, .kusdt-balance-card:focus-visible { outline: 2px solid var(--kaspa-ink); outline-offset: -2px; }
-.wallet-balance-top { display: flex; align-items: center; gap: 8px; width: 100%; min-width: 0; }
-.wallet-tap-manage { margin-left: auto; display: inline-flex; align-items: center; gap: 3px; flex: 0 0 auto; font-size: 12px; font-weight: 600; color: var(--kaspa-ink); white-space: nowrap; }
-.wallet-tap-manage svg { width: 11px; height: 11px; fill: none; stroke: currentColor; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
-/* USDT green, 32 % to 8 %, with its tinted outline (iOS TokenBalanceCard). */
-.kusdt-balance-card {
-  width: 100%; margin: 0; font: inherit; color: var(--text); text-align: left; cursor: pointer;
-  background: linear-gradient(to bottom right, rgba(38,161,123,.32), rgba(38,161,123,.08));
-  border: .8px solid rgba(38,161,123,.35);
-}
-.kusdt-balance-card .wallet-balance-divider { display: block; }
-.kusdt-balance-card .wallet-total { cursor: pointer; }
-.kusdt-card-icon { display: inline-flex; flex: 0 0 auto; }
-.wallet-card-pills { display: flex; justify-content: center; gap: 8px; margin-top: -8px; }
-.wallet-card-pill {
-  padding: 6px 12px; border-radius: 999px; font: inherit; font-size: 12px; font-weight: 600; cursor: pointer;
-  border: 1px solid color-mix(in srgb, var(--kaspa) 30%, transparent); background: var(--material, var(--surface-1)); color: var(--muted);
-  transition: background-color .2s ease, color .2s ease;
-}
-.wallet-card-pill.selected { background: var(--kaspa); border-color: transparent; color: #000; }
-.wallet-card-pill:focus-visible { outline: 2px solid var(--kaspa-ink); outline-offset: 2px; }
+/* The Wallet's balance cards swiped between (SlidingCardPager) became the balance list (K 09c9e601). */
 /* Swap Stablecoins, a card row under the squares (iOS BuyStablecoinsSheet's entry). */
 
 /* The coin (iOS TokenIcon): the USDT mark, the Kaspa logo at its corner. */
@@ -14025,3 +14005,30 @@ button.kusdt-activity-row:hover { background: var(--surface-1, rgba(255,255,255,
 .other-tab-card { width: min(380px, 100%); box-sizing: border-box; padding: 24px 22px; border-radius: 22px; background: var(--sheet-bg, #1c1c1e); color: var(--text); text-align: center; display: flex; flex-direction: column; gap: 10px; box-shadow: 0 18px 50px rgba(0,0,0,.45); }
 .other-tab-card strong { font-size: 19px; }
 .other-tab-card p { margin: 0 0 6px; color: var(--muted); font-size: 14px; line-height: 1.45; }
+
+/* ==== K 09c9e601 (ui/receive-waiting.js) ==== */
+/* Manage Addresses' Total Balance: Chatting / Spending under a divider (KaspaAddressBalanceCard parts). */
+.spending-total-parts { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 8px; padding-top: 8px; border-top: .8px solid var(--line); }
+.spending-total-part { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.spending-total .spending-total-part span { font-size: 12px; color: var(--muted); }
+.spending-total .spending-total-part strong { font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* The top bar's Tap To Fund Your Chatting Address (FundChattingAddressButton): a tinted capsule in
+   the accent, the whole of it a button, 40px tall. */
+.toolbar-balance.toolbar-fund {
+  min-height: 40px; box-sizing: border-box; padding: 0 16px; border-radius: 999px;
+  background: color-mix(in srgb, var(--kaspa) 16%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--kaspa) 45%, transparent);
+}
+.toolbar-balance.toolbar-fund [data-toolbar-balance-value] { color: var(--kaspa-ink); font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.toolbar-balance.toolbar-fund:focus-visible { outline: 2px solid var(--kaspa-ink); outline-offset: 2px; }
+
+/* Settings > Customization > Kaspa Hub (K 09c9e601 KaspaHubSettingsView): a row per section - the
+   drag handle, the section's dock glyph and name, its switch. The row being dragged lifts. */
+.hub-settings-head { margin-bottom: 4px; }
+.hub-settings-row { gap: 12px; padding-left: 6px; position: relative; touch-action: pan-y; }
+.hub-settings-row.dragging { z-index: 2; background-color: var(--row-pressed); box-shadow: 0 6px 18px rgba(0,0,0,.22); }
+.hub-settings-handle { flex: 0 0 auto; width: 36px; height: 36px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 10px; background: transparent; color: var(--label-tertiary, var(--muted)); cursor: grab; touch-action: none; }
+.hub-settings-row.dragging .hub-settings-handle { cursor: grabbing; }
+.hub-settings-handle:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.hub-settings-handle svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+.hub-settings-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hub-settings-icon svg.tab-glyph-controller { fill: currentColor; stroke: none; }

@@ -99,7 +99,7 @@ await test("each payment is read once, two at a time, and the answer kept on the
 
 await test("the chat: Sent tip / Received tip, the post on click, one notice, the tip sent marked", () => {
   assert.match(app, /return message\?\.tipPostId \? \(outgoing \? "Sent tip" : "Received tip"\) : \(outgoing \? "Sent" : "Received"\);/);
-  assert.match(app, /if \(tipPostId\) \{ setActiveAppTab\("kaposts"\); try \{ openKaPostFromNotification\(tipPostId\); \}/);
+  assert.match(app, /if \(tipPostId && postsFeatureOn\(\)\) \{ setActiveAppTab\("kaposts"\); try \{ openKaPostFromNotification\(tipPostId\); \}/);
   assert.match(app, /body: tipPostId \? tipNotificationBody\(message\) : body,/);
   assert.match(app, /return amount \? `Received a tip: \$\{amount\} \$\{KAS_UNIT\}` : "Received a tip";/);
   assert.match(app, /tip\.tip && !tip\.fundingAddress && \/\^\[0-9a-f\]\{64\}\$\/i\.test\(String\(tip\.tip\.postId\)\) \? \{ tipPostId:/);

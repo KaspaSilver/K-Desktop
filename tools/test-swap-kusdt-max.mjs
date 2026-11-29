@@ -19,7 +19,7 @@ function test(name, fn) {
 function pure() {
   if (swaps?.kusdtMaxSend) return swaps;
   const pick = (start, end) => src.slice(src.indexOf(start), src.indexOf(end, src.indexOf(start)));
-  const body = pick("export const KUSDT_BUY_FEE_KEEP_SOMPI", "/** Reads the Swap From address's balances");
+  const body = pick("export const KUSDT_BUY_FEE_KEEP_SOMPI", "/** Reads the picked address's balances");
   const kasTextFromSompi = (s) => {
     const v = BigInt(s); const whole = v / 100_000_000n; const frac = (v % 100_000_000n).toString().padStart(8, "0").replace(/0+$/, "");
     return frac ? `${whole}.${frac}` : String(whole);
@@ -61,7 +61,8 @@ test("the note says what stays behind and why", () => {
 
 test("the form shows Available and Max only on kUSDT swaps, the note only on a buy", () => {
   assert.match(src, /if \(kusdt\) \{\n\s*refreshKusdtBalances\(\);/);
-  assert.match(src, /\$\{kusdt && kasIsSendSide \? `<p class="swap-max-note">/);
+  // the note, unless the address can't cover the buy: then the red note instead (K 09c9e601)
+  assert.match(src, /\$\{shortfall \? `<p class="swap-max-note swap-shortfall">\$\{esc\(shortfall\)\}<\/p>` : kusdt && kasIsSendSide \? `<p class="swap-max-note">/);
   assert.match(src, /<span class="swap-available">Available: /);
   assert.match(src, /data-swap-max>Max<\/button>/);
   // read again after each of the trade's follow-up lookups (K 961fc05a), once with no txid
@@ -70,7 +71,7 @@ test("the form shows Available and Max only on kUSDT swaps, the note only on a b
 });
 
 test("the address's KAS leaves out coins a trade can't spend; kUSDT is that address's own", () => {
-  assert.match(app, /balancesOf: async \(address\) => \{/);
+  assert.match(app, /balancesOf: async \(address, \{ kasOnly = false \} = \{\}\) => \{/);
   assert.match(app, /totalUtxoSompi\(excludeReservedUtxos\(excludeJustSpentUtxos\(excludeCovenantUtxos\(entries\)\)\)\)/);
   assert.match(app, /held\.filter\(\(h\) => h\.address === address\)/);
   assert.match(app, /if \(engine\.address !== owner\) return null;/);

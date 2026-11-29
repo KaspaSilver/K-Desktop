@@ -16,7 +16,7 @@
        fetched again once and the page reloads; see public/asset-repair.js. -->
   <script src="/asset-repair.js"></script>
   <title>K</title>
-  <link rel="stylesheet" href="./ui/styles.css?v=465" />
+  <link rel="stylesheet" href="./ui/styles.css?v=466" />
   <meta name="theme-color" content="#000000" />
   <link rel="manifest" href="manifest.json" />
   <!-- The app icon (K's globe, dark only since K b0f0a4e6) is the tab icon too. -->
@@ -857,42 +857,29 @@
           <!-- On Wallet with Your Usernames since the old Profile screen went (KaChat iOS 148a5331). One of your .kachat names expired and is in its grace period: renew it in time (iOS 6ac48a7). -->
           <div class="kachat-expired-banner" data-kachat-expired-banner hidden></div>
 
-          <!-- The balance cards side by side, one showing, the pills under them choosing (KaPay 3d126db
-               SlidingCardPager / BalancePagePills): Kaspa, then kUSDT. Each card opens its Manage
-               screen (Tap to Manage); a finger can drag between them, a mouse uses the pills. -->
-          <div class="wallet-card-pager" data-wallet-card-pager>
-            <div class="wallet-card-track" data-wallet-card-track>
-              <div class="wallet-balance-card wallet-kaspa-card" data-wallet-card-page="0" data-wallet-kaspa-card role="button" tabindex="0" aria-label="Kaspa balance, open Manage Addresses">
-                <div class="wallet-balance-head">
-                  <span class="wallet-balance-top"><span class="wallet-balance-label">Total Balance</span><span class="wallet-tap-manage" aria-hidden="true">Tap to Manage<svg viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg></span></span>
-                  <button class="wallet-total" type="button" data-wallet-total>--</button>
-                  <span class="wallet-fiat" data-wallet-fiat hidden></span>
-                </div>
-                <div class="wallet-balance-divider"></div>
-                <div class="wallet-balance-parts">
-                  <div class="wallet-balance-part"><span>Chatting</span><strong data-wallet-chatting>--</strong></div>
-                  <div class="wallet-balance-part"><span>Spending</span><strong data-wallet-spending>--</strong></div>
-                </div>
-              </div>
-              <!-- kUSDT (KaPay 3d126db TokenBalanceCard): USDT green, where it's held and the KAS held
-                   with it; opens Manage kUSDT. -->
-              <button class="wallet-balance-card kusdt-balance-card" type="button" data-wallet-card-page="1" data-kusdt-card aria-label="kUSDT balance, open Manage kUSDT">
-                <span class="wallet-balance-head">
-                  <span class="wallet-balance-top"><span class="kusdt-card-icon" data-kusdt-card-icon></span><span class="wallet-balance-label">kUSDT Balance</span><span class="wallet-tap-manage" aria-hidden="true">Tap to Manage<svg viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg></span></span>
-                  <span class="wallet-total" data-kusdt-card-amount>--</span>
-                  <span class="wallet-fiat" data-kusdt-card-dollars hidden></span>
-                </span>
-                <span class="wallet-balance-divider"></span>
-                <span class="wallet-balance-parts">
-                  <span class="wallet-balance-part"><span>Held On</span><strong data-kusdt-card-held-on>--</strong></span>
-                  <span class="wallet-balance-part"><span>KAS Held With It</span><strong data-kusdt-card-kas-held>--</strong></span>
-                </span>
-              </button>
-            </div>
-          </div>
-          <div class="wallet-card-pills" role="tablist" aria-label="Balance cards">
-            <button type="button" class="wallet-card-pill selected" role="tab" aria-selected="true" data-wallet-card-pill="0">Kaspa</button>
-            <button type="button" class="wallet-card-pill" role="tab" aria-selected="false" data-wallet-card-pill="1">kUSDT</button>
+          <!-- The balance list (K 09c9e601 WalletView.balanceList / WalletBalanceRow, owner 2026-11-28):
+               a row per asset with its logo, total and worth, in place of the cards swiped between.
+               Kaspa (chatting and spending together) opens Manage Addresses, whose Total Balance card
+               has the Chatting / Spending breakdown; kUSDT opens Manage kUSDT. -->
+          <div class="wallet-balance-list" data-wallet-balance-list>
+            <button class="wallet-balance-row" type="button" data-wallet-kaspa-card aria-label="Kaspa balance, open Manage Addresses">
+              <span class="wallet-balance-row-icon" data-wallet-kaspa-icon aria-hidden="true"></span>
+              <span class="wallet-balance-row-name">Kaspa</span>
+              <span class="wallet-balance-row-figures">
+                <span class="wallet-balance-row-amount" data-wallet-total>--</span>
+                <span class="wallet-balance-row-worth" data-wallet-fiat hidden></span>
+              </span>
+              <svg class="wallet-balance-row-chevron" viewBox="0 0 8 13" aria-hidden="true"><path d="M1.5 1.5l5 5-5 5"/></svg>
+            </button>
+            <button class="wallet-balance-row" type="button" data-kusdt-card aria-label="kUSDT balance, open Manage kUSDT">
+              <span class="wallet-balance-row-icon" data-kusdt-card-icon aria-hidden="true"></span>
+              <span class="wallet-balance-row-name">kUSDT</span>
+              <span class="wallet-balance-row-figures">
+                <span class="wallet-balance-row-amount" data-kusdt-card-amount>--</span>
+                <span class="wallet-balance-row-worth" data-kusdt-card-dollars hidden></span>
+              </span>
+              <svg class="wallet-balance-row-chevron" viewBox="0 0 8 13" aria-hidden="true"><path d="M1.5 1.5l5 5-5 5"/></svg>
+            </button>
           </div>
           <!-- KaChat iOS 5b7c772c / KaPay 3d126db: Refresh also sweeps every address for balances. -->
           <p class="field-hint wallet-scan-note" data-wallet-scan-note hidden><span class="sk-spinner" aria-hidden="true"></span>Scanning your addresses for balances…</p>
@@ -937,15 +924,9 @@
             <svg class="testnet-faucet-open" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg>
           </button>
 
-          <!-- Chatting Address and Your Domains: rows alike, an icon, the name and a chevron (KaChat iOS
-               WalletView chattingAddressSection / YourDomainsCard). Swap Stablecoins went in K 5.4: Swap
-               is a button beside Send / Receive / Request. No Manage Addresses tile: the Kaspa balance
-               card's Tap to Manage opens it. -->
-          <button class="profile-card profile-recovery-row" type="button" data-open-chatting-address>
-            <svg class="qr-glyph" viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" d="M3 3h7.5v7.5H3zm2 2v3.5h3.5V5zM13.5 3H21v7.5h-7.5zm2 2v3.5H19V5zM3 13.5h7.5V21H3zm2 2V19h3.5v-3.5z"/><path d="M13.5 13.5h2.5V16h-2.5zM18.5 13.5H21V16h-2.5zM16 16h2.5v2.5H16zM13.5 18.5h2.5V21h-2.5zM18.5 18.5H21V21h-2.5z"/></svg>
-            <span>Chatting Address</span>
-            <span class="profile-row-trailing"><svg viewBox="0 0 8 13" aria-hidden="true"><path d="M1.5 1.5l5 5-5 5"/></svg></span>
-          </button>
+          <!-- Request Payment and Your Usernames: rows alike, an icon, the name and a chevron (KaChat iOS
+               YourDomainsCard). The Chatting Address row is gone (K 09c9e601, owner 2026-11-28): Receive
+               offers it. No Manage Addresses tile: the balance list's Kaspa row opens it. -->
           <!-- Request moved off the button row into the list (K 824a30bb). -->
           <button class="profile-card profile-recovery-row" type="button" data-wallet-request>
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 3h7.8L18.5 7.2V20a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1Z"/><path d="M14 3v4.5h4.5M8.5 12h7M8.5 16h7"/></svg>
@@ -953,7 +934,7 @@
             <span class="profile-row-trailing"><svg viewBox="0 0 8 13" aria-hidden="true"><path d="M1.5 1.5l5 5-5 5"/></svg></span>
           </button>
 
-          <!-- Wallet's cards are Chatting Address and Your Usernames (K 518fdc8c; Swap Stablecoins went:
+          <!-- Wallet's cards are Request Payment and Your Usernames (K 518fdc8c, 09c9e601; Swap Stablecoins went:
                Swap is a button beside Send / Receive / Request). Your Usernames: the account's .kachat
                names, the only name service since 2026-11-23 (audit 2026-11-24 #36). Shown for every
                account, since the list has an empty state. -->
@@ -1162,7 +1143,16 @@
                    (default on). No Show Setup Guides switch: the guides are always shown. -->
               <div class="settings-toggle-row" data-fee-estimate-row><span><strong>Show Fee Estimate</strong></span><label class="switch-control"><input type="checkbox" data-pref-estimate-fees checked><span></span></label></div>
               <!-- No Show .kachat Endings switch: a name is always shown bare (K 522fd9f4, owner 2026-11-26). -->
+              <!-- K 09c9e601 AppTabBadge.profileBadgeShown: off, the Profile dock item shows no
+                   badge; the bell inside Profile still counts. For the whole app, as K keeps it. -->
+              <div class="settings-toggle-row"><span><strong>Show Profile Badge</strong></span><label class="switch-control"><input type="checkbox" data-pref-profile-badge checked aria-label="Show Profile Badge"><span></span></label></div>
             </div>
+            <!-- K 09c9e601 KaspaHubSettingsView: which Hub sections show (More on a phone or narrow
+                 window, the left dock on a computer) and More's order. For the whole app. -->
+            <div class="settings-list-card">
+              <button class="settings-list-row" type="button" data-settings-open-subscreen="kaspa-hub"><span class="settings-row-icon settings-row-icon-accent" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="7" height="7" rx="1.8"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.8"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.8"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.8"/></svg></span><span class="settings-row-copy"><strong>Kaspa Hub</strong></span><svg class="settings-dropdown-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
+            </div>
+            <p class="settings-group-footer field-hint">Choose what Kaspa Hub shows.</p>
             <!-- K 518fdc8c: what Tip sends, on a post and in a 1:1 chat's + (moved here from
                  Settings > KaPost, which keeps the cool down). Per account: not on App Settings. -->
             <div data-settings-tipping-card>
@@ -1214,6 +1204,18 @@
                 <svg class="settings-dropdown-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
               </button>
             </div>
+          </section>
+
+          <!-- Settings > Customization > Kaspa Hub (K 09c9e601 KaspaHubSettingsView, ui/hub-settings.js):
+               a switch per section, dragged by its handle to reorder; nothing changes until Save,
+               which applies everything and goes back. -->
+          <section class="settings-group" data-settings-subscreen="kaspa-hub" data-settings-title="Kaspa Hub">
+            <div class="connection-settings-head hub-settings-head">
+              <button class="linklike-button connection-save-button" type="button" data-hub-settings-save>Save</button>
+            </div>
+            <p class="settings-group-label">Drag to reorder.</p>
+            <div class="settings-list-card hub-settings-list" role="list" aria-label="Kaspa Hub sections" data-hub-settings-list></div>
+            <p class="settings-group-footer field-hint">A section switched off leaves More and the dock. With one section on, More opens it straight away; with none, More leaves the bar. Turning Posts off turns the whole feature off: it leaves Profile, and its notifications stop.</p>
           </section>
 
           <!-- Connection sub-screens. -->
@@ -2501,6 +2503,12 @@
       <div class="spending-total" data-spending-total-block>
         <span>Total Balance</span>
         <strong data-spending-total-balance>-- KAS</strong>
+        <!-- What makes it up, under a divider (K 09c9e601 KaspaAddressBalanceCard parts, owner
+             2026-11-28): moved here from the Wallet tab's old balance card. -->
+        <span class="spending-total-parts">
+          <span class="spending-total-part"><span>Chatting</span><strong data-spending-total-chatting>--</strong></span>
+          <span class="spending-total-part"><span>Spending</span><strong data-spending-total-spending>--</strong></span>
+        </span>
       </div>
       <!-- The spending addresses' own receive switch, per wallet (iOS ba352a2); Settings > Address
            Activity stays the master. Under the total, above the chatting address (iOS order). -->

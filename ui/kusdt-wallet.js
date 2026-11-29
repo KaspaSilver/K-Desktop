@@ -667,6 +667,14 @@ export function createKusdtWallet(deps) {
     writeList(keys(owner).shown, next.shown);
     emit();
   }
+  /** Manage Addresses' Hide All (owner 2026-11-28, K 09c9e601 setShownEmptyIndices([])): every
+   *  empty address comes off Manage kUSDT's list, so only those holding kUSDT stay listed. */
+  function clearShownEmpty() {
+    const owner = current();
+    if (!owner || !shownIndices(owner).length) return;
+    writeList(keys(owner).shown, []);
+    emit();
+  }
   function hiddenCount() {
     return (heldHoldings() || []).filter((h) => !isListed(h)).length;
   }
@@ -833,7 +841,7 @@ export function createKusdtWallet(deps) {
   return {
     subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); },
     refresh, refreshIfStale, discover, discoverIfStale, submit, startPolling, stopPolling, forgetAccount, followTrade,
-    heldHoldings, balance, listed, listedSpendingIndices, isListed, toggleListed, hideAll, hiddenCount,
+    heldHoldings, balance, listed, listedSpendingIndices, isListed, toggleListed, hideAll, clearShownEmpty, hiddenCount,
     holdingById, coinsOf, activity, usesTokens, freshReceive, generateFresh, ownTokenAddress, addShown,
     labelOf, heldOnText: () => heldOnText(heldHoldings(), labelOf), kasHeld: () => kasHeldSompi(heldHoldings() || []),
     storeFor, canHold: (address) => canHoldKusdt(address, deps.network),

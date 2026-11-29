@@ -34,3 +34,111 @@ export function dockLayoutFor(wide) {
   if (wide) return { dock: [...RAIL_ORDER], hub: [] };
   return { dock: [...PHONE_BAR], hub: RAIL_ORDER.filter((tab) => !PHONE_BAR.includes(tab) && !WIDE_ONLY_TABS.includes(tab)) };
 }
+
+// --- Settings > Customization > Kaspa Hub (K 09c9e601, owner 2026-11-28) --------------------------
+// Each Hub section (what a phone keeps under More) can be switched off and the sections reordered,
+// saved with the screen's Save. Kept for the whole app, not per account, as K keeps them
+// (UserDefaults.standard). Desktop's call (lead, 2026-11-28): a section switched off is hidden
+// everywhere, under More and in a computer's left dock; the order is More's, and on a computer the
+// Hub sections take the dock's Hub slots in that order while Chats, Wallet, Profile, Settings and
+// Public Chats stay where they are.
+export const HUB_HIDDEN_KEY = "kachat_hub_hidden_sections";
+export const HUB_ORDER_KEY = "kachat_hub_order_v1";
+/** Every Hub section, in the left dock's order: the screens a phone keeps under More. */
+export const HUB_SECTIONS = Object.freeze(RAIL_ORDER.filter((tab) => !PHONE_BAR.includes(tab) && !WIDE_ONLY_TABS.includes(tab)));
+
+function knownSections(list) {
+  const out = [];
+  for (const raw of Array.isArray(list) ? list : []) {
+    const tab = currentTabId(String(raw || "").trim());
+    if (HUB_SECTIONS.includes(tab) && !out.includes(tab)) out.push(tab);
+  }
+  return out;
+}
+function parseList(raw) {
+  if (Array.isArray(raw)) return raw;
+  const text = String(raw ?? "").trim();
+  if (!text) return [];
+  try { const value = JSON.parse(text); if (Array.isArray(value)) return value; } catch { /* K's comma form */ }
+  return text.split(",");
+}
+/** The sections switched off, from what was saved: a JSON array (or K's comma-separated form);
+ *  anything not a Hub section is dropped. */
+export function parseHubHidden(raw) {
+  return knownSections(parseList(raw)).sort();
+}
+/** The saved order, or null when the person never reordered (alphabetical then). */
+export function parseHubOrder(raw) {
+  if (raw == null || String(raw).trim() === "") return null;
+  const order = knownSections(parseList(raw));
+  return order.length ? order : null;
+}
+/** What Save writes: the hidden list, sorted (so the same switches save the same text). */
+export function serializeHubHidden(hidden) {
+  return JSON.stringify(knownSections(hidden).sort());
+}
+export function serializeHubOrder(order) {
+  return JSON.stringify(knownSections(order));
+}
+/** Every section in the order set (any not in it after, alphabetically), or alphabetical by the
+ *  name shown when none was set (K DockLayout.ordered). */
+export function orderedHubSections(order = null, nameOf = (tab) => tab) {
+  const alphabetical = [...HUB_SECTIONS].sort((a, b) => String(nameOf(a)).localeCompare(String(nameOf(b)), undefined, { numeric: true, sensitivity: "base" }));
+  const saved = order ? knownSections(order) : [];
+  return [...saved, ...alphabetical.filter((tab) => !saved.includes(tab))];
+}
+/** The sections switched on, in order (K DockLayout.visibleHub). */
+export function visibleHubSections({ hidden = [], order = null, nameOf } = {}) {
+  const off = new Set(knownSections(hidden));
+  return orderedHubSections(order, nameOf).filter((tab) => !off.has(tab));
+}
+/** Whether a screen is a Hub section switched off. */
+export function hubSectionHidden(tab, hidden = []) {
+  return knownSections(hidden).includes(currentTabId(tab));
+}
+/** What More does when tapped (K hubTapped): "none" (no More at all), "open" (one section on:
+ *  it opens, no menu) or "menu". */
+export function hubTapAction(visible) {
+  const count = Array.isArray(visible) ? visible.length : 0;
+  return count === 0 ? "none" : count === 1 ? "open" : "menu";
+}
+
+/** The dock for the window's width with Settings > Customization > Kaspa Hub applied: `{dock, hub}`.
+ *  Wide: RAIL_ORDER without the sections switched off; once reordered, the Hub sections fill the Hub
+ *  slots in that order (the other items keep their places). Narrow: the bar, with More only while a
+ *  section is on, and More's sections in order. */
+export function hubAwareDockLayout(wide, { hidden = [], order = null, nameOf } = {}) {
+  const visible = visibleHubSections({ hidden, order, nameOf });
+  if (wide) {
+    const savedOrder = order ? knownSections(order) : null;
+    if (!savedOrder) return { dock: RAIL_ORDER.filter((tab) => !HUB_SECTIONS.includes(tab) || visible.includes(tab)), hub: [] };
+    const queue = [...visible];
+    const dock = [];
+    for (const tab of RAIL_ORDER) {
+      if (!HUB_SECTIONS.includes(tab)) { dock.push(tab); continue; }
+      if (queue.length) dock.push(queue.shift());
+    }
+    return { dock, hub: [] };
+  }
+  return { dock: PHONE_BAR.filter((tab) => tab !== "hub" || visible.length > 0), hub: visible };
+}
+/** `order` with `tab` moved `delta` places (clamped): the keyboard's Arrow Up / Arrow Down on a
+ *  row's handle in Settings > Customization > Kaspa Hub. */
+export function moveHubSection(order, tab, delta) {
+  const list = [...order];
+  const from = list.indexOf(tab);
+  if (from < 0) return list;
+  const to = Math.max(0, Math.min(list.length - 1, from + Math.trunc(Number(delta) || 0)));
+  if (to === from) return list;
+  list.splice(from, 1);
+  list.splice(to, 0, tab);
+  return list;
+}
+/** What Save writes for the order (K DockLayout.setHubOrder): the new order only when it differs
+ *  from the one shown before, else what was saved (null: never reordered, still alphabetical). */
+export function hubOrderToSave(draftOrder, savedOrder, nameOf) {
+  const shown = orderedHubSections(savedOrder, nameOf);
+  const next = Array.isArray(draftOrder) ? knownSections(draftOrder) : null;
+  if (!next || next.length !== shown.length || next.every((tab, i) => tab === shown[i])) return savedOrder ? knownSections(savedOrder) : null;
+  return next;
+}

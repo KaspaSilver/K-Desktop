@@ -67,10 +67,10 @@ assert.equal(B.reachedClearedThrough(T + 1, T), false);
 assert.equal(B.reachedClearedThrough(T, 0), false, "never cleared: page on");
 assert.equal(B.reachedClearedThrough(0, T), false, "an empty page decides nothing");
 
-// Clear All's time: the newest row it cleared, else now.
-assert.equal(B.clearAllThroughTime([T + 1000, T + 5000, T + 3000], T + 9999), T + 5000);
-assert.equal(B.clearAllThroughTime([], T + 9999), T + 9999);
-assert.equal(B.clearAllThroughTime([undefined, 0], 42), 42);
+// Clear All's time: the newest row it cleared; none loaded, no cut-off at all (K 09c9e601 M9).
+assert.equal(B.clearAllThroughTime([T + 1000, T + 5000, T + 3000]), T + 5000);
+assert.equal(B.clearAllThroughTime([]), 0);
+assert.equal(B.clearAllThroughTime([undefined, 0]), 0);
 
 // --- storage, per account -----------------------------------------------------------------------
 {
@@ -105,7 +105,7 @@ assert.match(app, /const prefix = `\$\{ACCOUNT_DATA_PREFIX\}:\$\{encoded\}:`;[\s
   "Delete Account drops every key under the account's prefix (the bell's new keys included)");
 
 // --- ui/app.js: the wallet's rows -----------------------------------------------------------------
-assert.match(app, /import \{ loadRemovedWalletIds, saveRemovedWalletIds \} from "\.\/bell-removed\.js";/);
+assert.match(app, /import \{ loadRemovedWalletIds, saveRemovedWalletIds[^}]*\} from "\.\/bell-removed\.js";/);
 {
   const record = app.slice(app.indexOf("function recordGlobalNotification(item)"), app.indexOf("globalNotifications.unshift({", app.indexOf("function recordGlobalNotification(item)")));
   assert.match(record, /if \(notifCenterRemovedIds\.has\(id\)\) return;/, "record refuses a removed id");
@@ -113,7 +113,7 @@ assert.match(app, /import \{ loadRemovedWalletIds, saveRemovedWalletIds \} from 
 assert.match(app, /function loadNotifCenter\(\)[\s\S]{0,700}notifCenterRemovedList = engine\.address \? loadRemovedWalletIds\(localStorage, \(base\) => accountScopedKey\(base\)\) : \[\];/,
   "the removed ids load with the account's bell");
 assert.match(app, /function removeWalletNotification\(id\) \{[\s\S]{0,300}rememberRemovedNotifications\(\[clean\]\);[\s\S]{0,200}persistNotifCenter\(\);\s*updateNotifBadge\(\);/);
-assert.match(app, /function clearWalletNotifications\(\) \{[\s\S]{0,200}rememberRemovedNotifications\(globalNotifications\.map\(\(n\) => n\.id\)\);\s*globalNotifications = \[\];\s*persistNotifCenter\(\);\s*updateNotifBadge\(\);/);
+assert.match(app, /function clearWalletNotifications\(\) \{[\s\S]{0,400}rememberRemovedNotifications\(globalNotifications\.map\(\(n\) => n\.id\)\);\s*globalNotifications = \[\];\s*persistNotifCenter\(\);\s*updateNotifBadge\(\);/);
 assert.match(app, /removeWalletNotification: \(id\) => removeWalletNotification\(id\),\s*clearWalletNotifications: \(\) => clearWalletNotifications\(\),/);
 // Unread counts read only what is still in the list.
 assert.match(app, /function unreadNotifCount\(\) \{\s*return globalNotifications\.filter\(notifIsUnread\)\.length;/);

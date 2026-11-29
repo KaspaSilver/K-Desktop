@@ -273,6 +273,11 @@ function cappedUnique(values, limit, normalize = (v) => String(v || "").trim()) 
   return out;
 }
 
+/** `kaposts` for a registration while Posts is switched off (Settings > Customization > Kaspa Hub,
+ *  K 09c9e601 audit M3): no KaPost key AND every kind false, so a service that reads a missing key
+ *  as "unchanged" still stops the KaPost pushes. No watched authors or blocked keys either. */
+export const KAPOSTS_REGISTRATION_OFF = Object.freeze({ pubkey: "", likes: false, dislikes: false, comments: false, reposts: false, follows: false, mentions: false });
+
 /**
  * The fields a Web Push registration sends, iOS PushRegistrationRequest's set plus `web_push`
  * (docs/WEB_PUSH_SERVER.md §3). `input.watchedAddresses` should come most-recent first: over the

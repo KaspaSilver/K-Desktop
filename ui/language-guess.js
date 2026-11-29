@@ -39,6 +39,8 @@ function scriptGuess(text) {
   const count = (re) => letters.filter((ch) => re.test(ch)).length;
   const half = letters.length / 2;
   if (count(/\p{Script=Latin}/u) >= half) return "";
+  // Hangul jamo alone ("ㅋㅋ", "ㅠㅠ") is laughter and crying, not Korean (K 09c9e601, L10).
+  if (count(/[ᄀ-ᇿ㄰-㆏]/u) === letters.length) return "";
   const kana = count(/[\p{Script=Hiragana}\p{Script=Katakana}]/u);
   if (kana) return "ja";
   if (count(/\p{Script=Hangul}/u) >= half) return "ko";

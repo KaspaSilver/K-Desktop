@@ -191,6 +191,14 @@ const deps = {
   currencySymbol: () => "$",
   copyTextToClipboard: async () => {},
   account: () => account,
+  // Sell's and Buy kUSDT's address step (K 09c9e601): the Chatting Address and one funded address
+  addressChoices: (() => {
+    const list = () => ({
+      chatting: { address: account, balanceSompi: 0n },
+      spending: [{ index: 0, address: addressesOf[account]?.[0], label: "Address #1", balanceSompi: 500_000_000n, hidden: false }],
+    });
+    return { saved: list, live: async () => list(), kusdtUnitsOf: () => 0n, quantumSpent: () => false };
+  })(),
 };
 const HISTORY = (who) => `kachat-account-data-v1:${who}:kachat-swap-history-v1`;
 const AGREED = (who, kind = "changenow") => `kachat-account-data-v1:${who}:kachat-swap-agreement-${kind}-v1`;
@@ -245,8 +253,12 @@ await check("XRP -> KAS: the deposit tag shows as required, with Copy, and is ke
 });
 
 await check("KAS -> XRP: a payout tag field; a bad tag is refused before ChangeNOW; a good one goes as extraId", async () => {
-  // Sell Kaspa, then XRP: the order (K 824a30bb, no flip)
+  // Sell Kaspa: where from first (K 09c9e601, the Chatting Address picked), then XRP: the order
+  // (K 824a30bb, no flip)
   swaps.openSwapFlow("sell");
+  assert.match(root.innerHTML, /Where are you selling from\?/);
+  await click("data-swap-sell-continue");
+  assert.match(root.innerHTML, /What do you want for your Kaspa\?/);
   handlers.click({ target: el({ "data-swap-choice": { dataset: { swapChoice: "xrp:xrp" } } }) });
   await settle();
   assert.doesNotMatch(root.innerHTML, /rChangeNowShared/, "a new order never shows the old deposit");
@@ -314,7 +326,12 @@ await check("history and agreements are per account; another account starts clea
 });
 
 await check("each agreement is asked before its own kind: Trestly's for kUSDT, linking to /terms", async () => {
+  // Buy kUSDT: which address pays first (K 09c9e601), the first one that can buy picked; the
+  // agreement on the order
   swaps.selectSwapCoin("kusdt");
+  assert.match(root.innerHTML, /Which address pays for the kUSDT\?/);
+  assert.doesNotMatch(root.innerHTML, /data-swap-agreement=/, "nothing asked before the order");
+  await click("data-swap-sell-continue");
   assert.match(root.innerHTML, /data-swap-agreement="trestly"/);
   assert.match(root.innerHTML, /href="https:\/\/trestly\.io\/terms"/);
   assert.match(root.innerHTML.replaceAll("&#39;", "'"), /I understand Trestly is a third party, not K, and I agree to Trestly's Terms of Service\./);
@@ -601,8 +618,9 @@ await check("the Wallet: Send, Receive, Buy, Sell (K 824a30bb); Request Payment 
   assert.match(html, /data-wallet-request>[\s\S]*?<span>Request Payment<\/span>/);
   assert.match(html, /data-wallet-swap-history>[\s\S]*?<span>Buy\/Sell History<\/span>/);
   assert.doesNotMatch(app, /walletSwapAction\.hidden|tabAllowed/);
-  // Buy first asks Crypto or Debit Card on mainnet (tools/test-debit-card-buy.mjs)
-  assert.match(app, /\[data-wallet-buy\]"\)\?\.addEventListener\("click", \(\) => openBuyKaspa\(\)\);/);
+  // Buy first asks Crypto or Debit Card on mainnet (tools/test-debit-card-buy.mjs), and on the
+  // Wallet tab Buy kUSDT on every network (K 09c9e601)
+  assert.match(app, /\[data-wallet-buy\]"\)\?\.addEventListener\("click", \(\) => openBuyKaspa\(\{ offersKusdt: true \}\)\);/);
   assert.match(app, /\[data-wallet-sell\]"\)\?\.addEventListener\("click", \(\) => openBuySell\("sell"\)\);/);
   assert.equal(AM.sanitizeAmountInput("1,5"), "1.5");
 });

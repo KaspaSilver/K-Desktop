@@ -1,5 +1,5 @@
 // The kUSDT screens (KaPay iOS 3d126db Views/Tokens/*.swift, the Wallet card and Help's guide):
-// the Wallet card's kUSDT page and its pills, Wallet Send's asset chooser, Send
+// the Wallet balance list's kUSDT row, Wallet Send's asset chooser, Send
 // kUSDT (To / From / How much / Review), Fund This Address, Combine Coins, Manage kUSDT with its row
 // menu, kUSDT Actions and Address Visibility, an address's page and history, About kUSDT, Receive
 // kUSDT and the kUSDT Guide.
@@ -193,30 +193,9 @@ function openChoiceSheet({ title, question = "", rows = [], footer = "", extraHt
   return new Promise((resolve) => { sheetSettle = resolve; });
 }
 
-// MARK: - §1 The Wallet card pager
+// MARK: - §1 The Wallet's balance list
 
-let walletPage = 0;
-function setWalletPage(page, { animate = true } = {}) {
-  const track = document.querySelector("[data-wallet-card-track]");
-  walletPage = Math.max(0, Math.min(1, Number(page) || 0));
-  if (track) {
-    track.classList.toggle("no-anim", !animate);
-    track.style.transform = `translateX(${-walletPage * 100}%)`;
-  }
-  document.querySelectorAll("[data-wallet-card-pill]").forEach((pill) => {
-    const on = Number(pill.dataset.walletCardPill) === walletPage;
-    pill.classList.toggle("selected", on);
-    pill.setAttribute("aria-selected", on ? "true" : "false");
-  });
-  document.querySelectorAll("[data-wallet-card-page]").forEach((card) => {
-    const on = Number(card.dataset.walletCardPage) === walletPage;
-    card.setAttribute("aria-hidden", on ? "false" : "true");
-    card.inert = !on;
-  });
-  if (walletPage === 1) wallet?.refreshIfStale().catch(() => {});
-}
-
-/** The kUSDT page's figures (iOS TokenBalanceCard). */
+/** The kUSDT row's figures (K 09c9e601 WalletTokenRows): its total and what it's worth. */
 export function renderKusdtWalletCard() {
   const card = document.querySelector("[data-kusdt-card]");
   if (!card || !wallet) return;
@@ -225,43 +204,18 @@ export function renderKusdtWalletCard() {
   const dollars = card.querySelector("[data-kusdt-card-dollars]");
   dollars.textContent = units == null ? "" : kusdtDollars(units);
   dollars.hidden = units == null;
-  card.querySelector("[data-kusdt-card-held-on]").textContent = wallet.heldOnText();
-  card.querySelector("[data-kusdt-card-kas-held]").textContent = units == null ? "--" : kas(wallet.kasHeld());
 }
 
+// A row per asset (K 09c9e601 WalletView.balanceList, owner 2026-11-28), replacing the cards swiped
+// between: Kaspa opens Manage Addresses, kUSDT Manage kUSDT.
 function initWalletCards() {
+  const kaspaIcon = document.querySelector("[data-wallet-kaspa-icon]");
+  if (kaspaIcon) kaspaIcon.innerHTML = kaspaCoinIconHtml(36);
   const icon = document.querySelector("[data-kusdt-card-icon]");
-  if (icon) icon.innerHTML = kusdtCoinIconHtml(22);
-  document.querySelectorAll("[data-wallet-card-pill]").forEach((pill) => {
-    pill.addEventListener("click", () => setWalletPage(Number(pill.dataset.walletCardPill)));
-  });
+  if (icon) icon.innerHTML = kusdtCoinIconHtml(36);
   document.querySelector("[data-kusdt-card]")?.addEventListener("click", () => openManageKusdt());
-  // The Kaspa page opens Manage Addresses; its total keeps its own click (copies the balance).
-  document.querySelector("[data-wallet-kaspa-card]")?.addEventListener("click", (event) => {
-    if (event.target.closest("[data-wallet-total]")) return;
-    deps.openManageAddresses?.();
-  });
-  document.querySelector("[data-wallet-kaspa-card]")?.addEventListener("keydown", (event) => {
-    if ((event.key === "Enter" || event.key === " ") && event.target === event.currentTarget) { event.preventDefault(); deps.openManageAddresses?.(); }
-  });
-  // A finger drags the cards (iOS SlidingCardPager); a mouse uses the pills.
-  const pager = document.querySelector("[data-wallet-card-pager]");
-  let start = null;
-  pager?.addEventListener("pointerdown", (event) => {
-    if (event.pointerType === "mouse") return;
-    start = { x: event.clientX, y: event.clientY };
-  });
-  pager?.addEventListener("pointerup", (event) => {
-    if (!start) return;
-    const dx = event.clientX - start.x;
-    const dy = event.clientY - start.y;
-    start = null;
-    if (Math.abs(dx) < 40 || Math.abs(dx) < Math.abs(dy)) return;
-    setWalletPage(walletPage + (dx < 0 ? 1 : -1));
-  });
-  pager?.addEventListener("pointercancel", () => { start = null; });
-  setWalletPage(0, { animate: false });
-  renderKusdtWalletCard();
+  document.querySelector("[data-wallet-kaspa-card]")?.addEventListener("click", () => deps.openManageAddresses?.());
+  renderKusdtWalletCard(); // its total is looked up as the Wallet tab shows (app.js setActiveAppTab)
 }
 
 // MARK: - §2 Swap (K 5.4: the Wallet's Swap button, ui/swaps.js; Swap Stablecoins went)
@@ -1457,9 +1411,10 @@ function mountReceive() {
       await deps.copyText(R.address);
       deps.showToast?.(deps.addressCopiedToastText?.(R.address) || "Address copied");
     } catch { return; }
-    // a fresh address handed out goes on the list from now on (iOS revealIfFresh)
+    // a fresh address handed out is revealed from now on (iOS revealIfFresh), but stays off Manage
+    // Addresses until it's paid (K 09c9e601 revealFreshReceiveAddress)
     if (!R.fixed && R.useFresh && R.fresh && deps.account() === R.owner) {
-      try { await deps.revealSpendingSlot?.(R.fresh.index, R.owner); } catch { /* shown on the next Discover */ }
+      try { await deps.revealSpendingSlot?.(R.fresh.index, R.owner, { waiting: true }); } catch { /* shown on the next Discover */ }
     }
   });
   return receiveEl;
@@ -1536,7 +1491,7 @@ export function openKusdtGuide() {
  *  addressBookName(address), makeRecipientController(els, hooks), pickFromAddressBook(),
  *  drawQr(canvas, address), secretKeyFor(holding), makeFundingRequest({ address, amountSompi, memo }),
  *  openSendKaspa({ paymentRequest, onClosed }), openManageAddresses(), openSwap(coinKey), kaspaTotalSompi(),
- *  spendingAddressesInRange(start, end), revealSpendingSlot(index, owner), customLabel(index),
+ *  spendingAddressesInRange(start, end), revealSpendingSlot(index, owner, { waiting }), customLabel(index),
  *  renameSpending(index, label), usedSpendingIndices(), modalAnchor(), log(line). */
 export function initKusdtScreens(dependencies) {
   deps = dependencies;

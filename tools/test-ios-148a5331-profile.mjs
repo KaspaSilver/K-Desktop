@@ -41,7 +41,7 @@ test("Edit Profile, Log Out and See All Posts; Share Profile in the header, top 
 });
 
 test("one bell: KaPost's rows and the wallet's, newest first; both marked seen on open", () => {
-  assert.match(kaposts, /const items = \[\.\.\.\(panel\.items \|\| \[\]\), \.\.\.walletRows\]\n      \.sort\(\(a, b\) => \(Number\(b\.timestamp\) \|\| 0\) - \(Number\(a\.timestamp\) \|\| 0\)\);/);
+  assert.match(kaposts, /const items = \[\.\.\.\(postsFeatureOn\(\) \? panel\.items \|\| \[\] : \[\]\), \.\.\.walletRows\]\n      \.sort\(\(a, b\) => \(Number\(b\.timestamp\) \|\| 0\) - \(Number\(a\.timestamp\) \|\| 0\)\);/);
   assert.match(kaposts, /deps\.markWalletNotificationsSeen\?\.\(\);\n  markAllKaPostsNotificationsSeen\(\);/);
   assert.match(app, /if \(tab === "profile"\) return unreadNotifCount\(\) \+ \(Number\(kaPostsUnseenCount\(\)\) \|\| 0\);/);
 });

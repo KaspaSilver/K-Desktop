@@ -454,14 +454,15 @@ await check("app.js hooks: Delete Account, Address Activity, Manage Addresses §
   assert.match(app, /if \(isQuantumIndex\(holding\.spendingIndex\)\) return null;/);
 });
 
-await check("index.html: the pager and its pills, Swap, the Help row, the Trestly field, the CSS version", () => {
-  for (const marker of ["data-wallet-card-pager", "data-wallet-card-pill=\"1\">kUSDT", "data-kusdt-card", "kUSDT Balance", "Held On", "KAS Held With It",
-    "Tap to Manage", "data-wallet-buy", "data-help-kusdt", "kUSDT Guide",
+await check("index.html: the balance list's kUSDT row, Swap, the Help row, the Trestly field, the CSS version", () => {
+  // K 09c9e601: the pager and its pills became the balance list (tools/test-ios-09c9e601-wallet.mjs)
+  for (const marker of ["data-wallet-balance-list", "data-kusdt-card", "data-kusdt-card-amount", "data-kusdt-card-dollars",
+    "data-wallet-buy", "data-help-kusdt", "kUSDT Guide",
     "What kUSDT is, where it lives, and how sending and swapping work.", "data-endpoint=\"trestlyApi\"", "Trestly API URL",
     "data-chatting-address-notes", "data-spending-qr-notes"]) assert.ok(html.includes(marker), marker);
   // 417 came with kUSDT; later builds only move it up.
   assert.ok(Number(html.match(/\.\/ui\/styles\.css\?v=(\d+)"/)[1]) >= 417);
-  assert.ok(css.includes(".kusdt-balance-card") && css.includes("rgba(38,161,123,.32)"), "the green card");
+  assert.ok(css.includes(".wallet-balance-row {"), "the balance list's rows");
   const helpKns = html.indexOf("data-help-kns");
   assert.ok(helpKns > 0 && html.indexOf("data-help-kusdt") > helpKns, "after the .kachat Names Guide");
 });

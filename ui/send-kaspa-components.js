@@ -59,6 +59,8 @@ export const SEND_ICONS = {
   // person.text.rectangle(.fill), KaChat's contact card (KaPay 8118f09; was book.closed).
   book: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="4.5" width="19" height="15" rx="2.5"/><circle cx="8.5" cy="9.9" r="2.2"/><path d="M5.1 16.4c.5-1.9 1.8-2.9 3.4-2.9s2.9 1 3.4 2.9"/><path d="M14.5 10h4M14.5 14h4"/></svg>',
   bookFill: '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" style="fill:currentColor;stroke:none" d="M4.5 4h15A2.5 2.5 0 0 1 22 6.5v11a2.5 2.5 0 0 1-2.5 2.5h-15A2.5 2.5 0 0 1 2 17.5v-11A2.5 2.5 0 0 1 4.5 4ZM10.8 9.9a2.3 2.3 0 1 0-4.6 0a2.3 2.3 0 1 0 4.6 0ZM4.9 16.6h7.2c-.5-2.1-1.9-3.3-3.6-3.3s-3.1 1.2-3.6 3.3ZM14.4 9.1h4.2a.9.9 0 0 1 0 1.8h-4.2a.9.9 0 0 1 0-1.8ZM14.4 13.1h4.2a.9.9 0 0 1 0 1.8h-4.2a.9.9 0 0 1 0-1.8Z"/></svg>',
+  // lock.fill, on a chooser row that can't be picked (K 09c9e601)
+  lock: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10.5" width="14" height="10" rx="2"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/></svg>',
 };
 
 // Contacts on every recipient card (iOS 00767a4 SendRecipientCard): a button beside Scan QR that
@@ -512,6 +514,54 @@ export function ownAddressSpendingOrder(entries) {
   });
 }
 
+/** A send locked to one address but acted on by its index (audit 2026-11-28 L7): refused when that
+ *  index's address isn't the one shown (an account switched under it). */
+export const LOCKED_SOURCE_NOT_IN_ACCOUNT = "This address isn't part of the account you're signed in to.";
+/** True when the send must refuse: an expected address was given and the index's derived address
+ *  (null when it can't be derived) isn't it. Pure. */
+export function lockedSourceMismatch({ expectedAddress = null, derivedAddress = null } = {}) {
+  if (!expectedAddress) return false;
+  return String(derivedAddress || "").toLowerCase() !== String(expectedAddress).toLowerCase();
+}
+
+/** Why an address in a chooser can't be picked (K 09c9e601 BlockedAddressNote): full strength,
+ *  with a warning sign, under the dimmed address. */
+export function blockedAddressNoteHtml(text) {
+  return `<span class="sk-blocked-note" role="note"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5 2.5 20h19Z"/><path d="M12 10v4.5M12 17.2v.1"/></svg><span>${esc(text)}</span></span>`;
+}
+/** Where quantum ones can't be used, one holding Kaspa is still listed with this (K 09c9e601). */
+export const QUANTUM_NOT_USABLE_HERE = "A quantum-protected address can't be used here.";
+
+/**
+ * Choose an Address' rows from `loaded` ({ chatting: { address, balanceSompi }, spending: [{ index,
+ * address, label, balanceSompi, hidden }] }): the chatting address, then every spending address not
+ * hidden and every hidden one holding Kaspa, regular ones by number, then the quantum ones. With
+ * `excludeQuantum` a quantum one is listed only while it holds Kaspa, and then `blocked` (K 09c9e601
+ * OwnAddressList: every address with a balance shows, owner 2026-11-28). Pure.
+ */
+export function ownAddressListRows(loaded, { excludeQuantum = false, quantumSpent = null } = {}) {
+  const funded = (e) => { try { return BigInt(e?.balanceSompi || 0) > 0n; } catch { return false; } };
+  const chatting = loaded?.chatting?.address ? [{
+    key: "chatting", title: "Chatting Address", address: loaded.chatting.address,
+    balanceSompi: loaded.chatting.balanceSompi || 0, source: { kind: "chatting", address: loaded.chatting.address }, blocked: false,
+  }] : [];
+  const spendingShown = (loaded?.spending || [])
+    .filter((e) => !e.hidden || funded(e))
+    .filter((e) => !excludeQuantum || !isQuantumIndex(e.index) || funded(e));
+  const spending = ownAddressSpendingOrder(spendingShown).map((e) => {
+    const quantum = isQuantumIndex(e.index);
+    let spent = false;
+    if (quantum) { try { spent = Boolean(quantumSpent?.(e.address)); } catch { spent = false; } }
+    return {
+      key: `spending-${e.index}`, title: e.label || spendingIndexTitle(e.index), address: e.address,
+      balanceSompi: e.balanceSompi || 0, source: { kind: "spending", index: e.index, address: e.address, label: e.label || spendingIndexTitle(e.index) },
+      quantumTag: ownAddressQuantumTagHtml({ quantum, spent, funded: funded(e) }),
+      blocked: excludeQuantum && quantum,
+    };
+  });
+  return { chatting, spending };
+}
+
 /**
  * The address list itself (iOS OwnAddressList), in `list`: on a screen (a send's "Where are you
  * sending from?", Request Payment's "Where do you want to be paid?"). Your addresses: the chatting
@@ -521,14 +571,16 @@ export function ownAddressSpendingOrder(entries) {
  * history lookup, eight at a time).
  *
  * `loadEntries()` resolves to { chatting: { address, balanceSompi }, spending: [{ index, address,
- * label, balanceSompi, hidden }] }. A row's click calls `onPick({ kind: "chatting", address })` or
- * `onPick({ kind: "spending", index, address, label })`. `excludeQuantum`: leave the quantum-safe
- * (KIP-22) addresses out - the .kachat market signs its funding inputs as plain P2PK, which a
- * quantum-safe address can't be (iOS bba1b1e OwnAddressPicker). `quantumSpent(address)`: whether a
- * quantum address's key is on chain (its tag). Returns { setSelected(address) } to move the check
- * without loading again.
+ * label, balanceSompi, hidden }] }. `savedEntries()`, the same at once from the balances saved last
+ * time (K 09c9e601: every address with a balance is listed from the moment it opens; the node's
+ * answer replaces it). A row's click calls `onPick({ kind: "chatting", address })` or
+ * `onPick({ kind: "spending", index, address, label })`. `excludeQuantum`: the quantum-safe
+ * (KIP-22) addresses can't be picked - the .kachat market signs its funding inputs as plain P2PK,
+ * which a quantum-safe address can't be (iOS bba1b1e OwnAddressPicker); one holding Kaspa still
+ * shows, dimmed, with why. `quantumSpent(address)`: whether a quantum address's key is on chain
+ * (its tag). Returns { setSelected(address) } to move the check without loading again.
  */
-export function mountOwnAddressList(list, { selectedAddress = null, loadEntries, cachedUsed, probeUsed, kasUnit = "KAS", onPick, excludeQuantum = false, quantumSpent = null } = {}) {
+export function mountOwnAddressList(list, { selectedAddress = null, loadEntries, savedEntries = null, cachedUsed, probeUsed, kasUnit = "KAS", onPick, excludeQuantum = false, quantumSpent = null } = {}) {
   if (!list) return { setSelected() {} };
   let rows = [];
   let selected = selectedAddress;
@@ -548,63 +600,56 @@ export function mountOwnAddressList(list, { selectedAddress = null, loadEntries,
   }
   list.skPick = (key) => {
     const picked = rows.find((r) => r.key === key);
-    if (picked) onPick?.(picked.source);
+    if (picked && !picked.blocked) onPick?.(picked.source);
   };
 
   const rowHtml = (r) => {
     const funded = BigInt(r.balanceSompi || 0) > 0n;
-    const current = selected != null && r.address === selected;
+    const current = !r.blocked && selected != null && r.address === selected;
     return `
-      <button type="button" class="sk-source-row${current ? " current" : ""}" role="option" aria-selected="${current ? "true" : "false"}" data-sk-source-key="${esc(r.key)}" data-sk-source-address="${esc(r.address)}">
+      <button type="button" class="sk-source-row${current ? " current" : ""}${r.blocked ? " blocked" : ""}" role="option" aria-selected="${current ? "true" : "false"}"${r.blocked ? ' aria-disabled="true"' : ""} data-sk-source-key="${esc(r.key)}" data-sk-source-address="${esc(r.address)}">
         <span class="sk-source-copy">
           <span class="sk-source-name">${esc(r.title)}<span data-sk-used="${esc(r.key)}">${usedTagHtml(used.get(r.address))}</span></span>
           ${r.quantumTag || ""}
           <code class="sk-source-address">${esc(shortSendAddress(r.address))}</code>
         </span>
         <span class="sk-source-balance${funded ? "" : " empty"}">${esc(formatSompiPlain(r.balanceSompi || 0))} ${esc(kasUnit)}</span>
-        <span class="sk-source-check" aria-hidden="true">${current ? SEND_ICONS.check : ""}</span>
+        <span class="sk-source-check${r.blocked ? " locked" : ""}" aria-hidden="true">${current ? SEND_ICONS.check : (r.blocked ? SEND_ICONS.lock : "")}</span>
+        ${r.blocked ? blockedAddressNoteHtml(QUANTUM_NOT_USABLE_HERE) : ""}
       </button>`;
   };
   const paintUsed = (r) => {
     const slot = list.querySelector(`[data-sk-used="${CSS.escape(r.key)}"]`);
     if (slot) slot.innerHTML = usedTagHtml(used.get(r.address));
   };
+  const paint = (loaded) => {
+    const { chatting, spending } = ownAddressListRows(loaded, { excludeQuantum, quantumSpent });
+    rows = [...chatting, ...spending];
+    // Used: a balance means used, else the cached answer; the rest are looked up once the live
+    // list is in.
+    for (const r of rows) {
+      if (BigInt(r.balanceSompi || 0) > 0n) { used.set(r.address, true); continue; }
+      if (used.has(r.address)) continue;
+      const cached = cachedUsed?.(r.address);
+      if (cached === true || cached === false) used.set(r.address, cached);
+    }
+    list.innerHTML = `
+      ${chatting.length ? `<p class="sk-source-section">Chatting Address</p>${chatting.map(rowHtml).join("")}` : ""}
+      <p class="sk-source-section">Spending Addresses</p>
+      ${spending.length ? spending.map(rowHtml).join("") : '<p class="sk-source-empty">No spending addresses yet.</p>'}`;
+  };
+
+  // the saved list at once (K 09c9e601), when there is one
+  let saved = null;
+  try { saved = savedEntries?.() || null; } catch { saved = null; }
+  if (saved?.chatting?.address || saved?.spending?.length) paint(saved);
 
   Promise.resolve()
     .then(() => loadEntries?.())
     .then(async (loaded) => {
       if (!alive()) return;
-      const chatting = loaded?.chatting?.address ? [{
-        key: "chatting", title: "Chatting Address", address: loaded.chatting.address,
-        balanceSompi: loaded.chatting.balanceSompi || 0, source: { kind: "chatting", address: loaded.chatting.address },
-      }] : [];
-      const spendingShown = (loaded?.spending || [])
-        .filter((e) => !e.hidden || BigInt(e.balanceSompi || 0) > 0n)
-        .filter((e) => !excludeQuantum || !isQuantumIndex(e.index));
-      const spending = ownAddressSpendingOrder(spendingShown)
-        .map((e) => {
-          const quantum = isQuantumIndex(e.index);
-          let spent = false;
-          if (quantum) { try { spent = Boolean(quantumSpent?.(e.address)); } catch { spent = false; } }
-          return {
-            key: `spending-${e.index}`, title: e.label || spendingIndexTitle(e.index), address: e.address,
-            balanceSompi: e.balanceSompi || 0, source: { kind: "spending", index: e.index, address: e.address, label: e.label || spendingIndexTitle(e.index) },
-            quantumTag: ownAddressQuantumTagHtml({ quantum, spent, funded: BigInt(e.balanceSompi || 0) > 0n }),
-          };
-        });
-      rows = [...chatting, ...spending];
-      // Used: a balance means used, else the cached answer; the rest are looked up below.
-      const toProbe = [];
-      for (const r of rows) {
-        if (BigInt(r.balanceSompi || 0) > 0n) { used.set(r.address, true); continue; }
-        const cached = cachedUsed?.(r.address);
-        if (cached === true || cached === false) used.set(r.address, cached);
-        else toProbe.push(r);
-      }
-      list.innerHTML = `
-        ${chatting.length ? `<p class="sk-source-section">Chatting Address</p>${chatting.map(rowHtml).join("")}` : ""}
-        <p class="sk-source-section">Spending Addresses</p>
-        ${spending.length ? spending.map(rowHtml).join("") : '<p class="sk-source-empty">No spending addresses yet.</p>'}`;
+      paint(loaded);
+      const toProbe = rows.filter((r) => !used.has(r.address));
       // A few at a time, like Manage Addresses (a burst gets rate-limited).
       let next = 0;
       const worker = async () => {
@@ -620,17 +665,20 @@ export function mountOwnAddressList(list, { selectedAddress = null, loadEntries,
     })
     .catch((error) => {
       if (!alive()) return;
+      // the saved list stays when the node couldn't be asked
+      if (rows.length) return;
       list.innerHTML = `<p class="sk-source-empty bad">${esc(error?.message || "Couldn't load your addresses.")}</p>`;
     });
   return {
     setSelected(address) {
       selected = address ?? null;
       list.querySelectorAll("[data-sk-source-key]").forEach((row) => {
-        const on = selected != null && row.getAttribute("data-sk-source-address") === selected;
+        const blocked = row.classList.contains("blocked");
+        const on = !blocked && selected != null && row.getAttribute("data-sk-source-address") === selected;
         row.classList.toggle("current", on);
         row.setAttribute("aria-selected", on ? "true" : "false");
         const check = row.querySelector(".sk-source-check");
-        if (check) check.innerHTML = on ? SEND_ICONS.check : "";
+        if (check) check.innerHTML = on ? SEND_ICONS.check : (blocked ? SEND_ICONS.lock : "");
       });
     },
   };

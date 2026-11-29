@@ -16,7 +16,10 @@ let passed = 0;
 function test(name, fn) { fn(); passed += 1; console.log(`ok - ${name}`); }
 
 test("More's menu lists its sections alphabetically by the name shown", () => {
-  assert.match(app, /function hubMenuTabs\(\) \{\n\s+return hubVisibleTabs\(\)\.slice\(\)\.sort\(\(a, b\) => tabFullName\(a\)\.localeCompare\(tabFullName\(b\)/);
+  // until reordered in Settings > Customization > Kaspa Hub (K 09c9e601): the dock layout puts the
+  // sections in that order, alphabetical by tabFullName by default (ui/dock-arrangement.js)
+  assert.match(app, /function hubMenuTabs\(\) \{\n\s+return hubVisibleTabs\(\);\n\}/);
+  assert.match(app, /return hubAwareDockLayout\(WIDE_DOCK_QUERY\.matches, \{ \.\.\.hubSettings\(\), nameOf: tabFullName \}\);/);
   assert.match(app, /querySelector\("\[data-hub-menu\]"\)\.innerHTML = hubMenuTabs\(\)\.map/);
 });
 test("a section left over a minute ago is forgotten", () => {

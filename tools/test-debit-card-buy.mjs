@@ -17,19 +17,31 @@ const test = (name, f) => { try { f(); passed += 1; console.log(`ok - ${name}`);
 
 test("Buy: Crypto or Debit Card on mainnet, straight to crypto on testnet; the funding cards too", () => {
   const buy = fn("openBuyKaspa");
-  assert.match(buy, /if \(IS_TESTNET\) \{ openBuySell\("buy", \{ toChatting \}\); return; \}/);
+  // straight to crypto on testnet unless the sheet has more to offer (K 09c9e601: the fund button's Receive Kaspa)
+  assert.match(buy, /if \(IS_TESTNET && !offersReceive[^)]*\) \{ openBuySell\("buy", \{ toChatting \}\); return "crypto"; \}/);
+  assert.match(buy, /IS_TESTNET \? null : \{ id: "card", title: "Buy Kaspa with Debit Card"/);
   assert.match(buy, /title: "Buy Kaspa with Crypto"/);
   assert.match(buy, /title: "Buy Kaspa with Debit Card"/);
-  assert.match(app, /\[data-wallet-buy\]"\)\?\.addEventListener\("click", \(\) => openBuyKaspa\(\)\);/);
+  // the Wallet tab's Buy also offers Buy kUSDT, on every network (K 09c9e601)
+  assert.match(app, /\[data-wallet-buy\]"\)\?\.addEventListener\("click", \(\) => openBuyKaspa\(\{ offersKusdt: true \}\)\);/);
+  assert.match(buy, /offersKusdt \? \{ id: "kusdt", title: "Buy kUSDT", subtitle: "Pay with Kaspa from one of your addresses\. The kUSDT lands on that address\." \} : null,/);
+  assert.match(buy, /if \(choice === "kusdt"\) openBuySell\("buyKusdt"\);/);
   assert.match(app, /openBuyKaspa\(\{ toChatting: true \}\);/);
 });
 
 test("Debit Card: where the kUSDT lands, copied, then Trestly's /buy in a new tab", () => {
   const card = fn("openDebitCardBuy");
-  assert.match(card, /title: "Where should your kUSDT land\?"/);
-  assert.match(card, /id: "fresh", title: "Fresh Address"/);
-  assert.match(card, /id: "chatting", title: "Chatting Address"/);
-  assert.match(card, /if \(toChatting\) options\.reverse\(\);/, "the funding card puts the Chatting Address first");
+  // Fresh Address or Choose an Address, any regular one, the Chatting Address too (K 09c9e601):
+  // ui/swaps.js chooseCardBuyAddress, the funding card starting on the Chatting Address
+  assert.match(card, /const picked = await chooseCardBuyAddress\(\{\n\s+freshAddress,/);
+  assert.match(card, /\n\s+toChatting,\n/);
+  assert.match(card, /const address = choice === "fresh" \? freshAddress : picked\.address;/);
+  const swaps = readFileSync(new URL("../ui/swaps.js", import.meta.url), "utf8");
+  assert.match(swaps, /<h2 class="swap-step-question">Where should your kUSDT land\?<\/h2>/);
+  assert.match(swaps, /data-swap-card-fresh>Fresh Address<\/button>/);
+  assert.match(swaps, /data-swap-card-choose>Choose an Address<\/button>/);
+  assert.match(swaps, /picked: !useFresh && chatting \? \{ kind: "chatting", address: chatting \} : null,/, "the funding card picks the Chatting Address");
+  assert.match(swaps, /excludeQuantum: true,\n\s+onPick:/, "regular addresses only");
   assert.match(card, /freshRegularIndex\(getSpendingState\(owner\)\.maxIndex, \[\.\.\.kusdtListedSpendingIndices\(\)\]\)/, "a regular address, never a quantum one, past the kUSDT ones");
   // checked on chain once chosen (audit 2026-11-27): after a restore one used before is skipped
   assert.match(card, /if \(choice === "fresh"\) \{\n\s+[^\n]*\n\s+const verified = await verifiedFreshRegularIndex\(owner\);/);
@@ -37,7 +49,7 @@ test("Debit Card: where the kUSDT lands, copied, then Trestly's /buy in a new ta
   const copy = card.indexOf("copyTextToClipboard(address)");
   const open = card.indexOf('window.open(`${site}/buy`, "_blank", "noopener,noreferrer")');
   assert.ok(copy > 0 && open > copy, "copied before the tab opens");
-  assert.match(card, /if \(!choice \|\| engine\.address !== owner\) return;/, "an account switch meanwhile does nothing");
+  assert.match(card, /if \(!picked \|\| engine\.address !== owner\) return;/, "an account switch meanwhile does nothing");
   assert.match(headers, /frame-src 'none'/, "still no embedded sites");
 });
 

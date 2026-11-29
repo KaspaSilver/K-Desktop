@@ -64,9 +64,10 @@ test("User Info's header: banner or gradient, avatar with See All Posts, name, c
 });
 
 test("See All Posts and the counts open Posts (yours: the Profile tab); a bot has none of them", () => {
-  assert.match(app, /if \(seePosts\) seePosts\.hidden = isBot;/);
+  // nor anyone while Posts is switched off (K 09c9e601 audit M2)
+  assert.match(app, /const noPosts = isBot \|\| !postsFeatureOn\(\);\n\s*if \(seePosts\) seePosts\.hidden = noPosts;/);
   assert.match(app, /if \(headerActions\) headerActions\.hidden = isBot;/);
-  assert.match(app, /if \(followCounts\) followCounts\.hidden = isBot;/);
+  assert.match(app, /if \(followCounts\) followCounts\.hidden = noPosts;/);
   assert.match(app, /openKaPostsProfileFor\(address\);/);
   assert.match(app, /openKaPostsFollowList\(address, pubkey, button\.dataset\.chatInfoFollowList\);/);
   const load = fnSource(app, "loadChatInfoFollowCounts");

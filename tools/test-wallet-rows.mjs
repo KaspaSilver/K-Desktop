@@ -23,23 +23,23 @@ const wallet = html.slice(walletStart, html.indexOf("</section>", walletStart));
 test("the rows alike, in K's order, after the actions (K 824a30bb: Request Payment and Buy/Sell History are rows)", () => {
   const rows = [...wallet.matchAll(/<button class="profile-card profile-recovery-row" type="button" (data-[a-z-]+)>[\s\S]*?<span>([^<]+)<\/span>/g)]
     .map((m) => [m[1], m[2]]);
+  // the Chatting Address row is gone (K 09c9e601, owner 2026-11-28): Receive offers it
   assert.deepEqual(rows, [
-    ["data-open-chatting-address", "Chatting Address"],
     ["data-wallet-request", "Request Payment"],
     ["data-open-domains-screen", "Your Usernames"],
     ["data-wallet-swap-history", "Buy/Sell History"],
   ]);
-  assert.ok(wallet.indexOf("data-wallet-sell") < wallet.indexOf("data-open-chatting-address"), "Buy and Sell are actions above them");
-  assert.doesNotMatch(wallet, /data-wallet-swap>|Swap Stablecoins<\/span>|data-wallet-swap-action/);
-  assert.equal((wallet.match(/class="profile-row-trailing"/g) || []).length, 4, "each with its chevron");
+  assert.ok(wallet.indexOf("data-wallet-sell") < wallet.indexOf("data-wallet-request"), "Buy and Sell are actions above them");
+  assert.doesNotMatch(wallet, /data-wallet-swap>|Swap Stablecoins<\/span>|data-wallet-swap-action|data-open-chatting-address/);
+  assert.equal((wallet.match(/class="profile-row-trailing"/g) || []).length, 3, "each with its chevron");
   assert.match(css, /\.wallet-screen \.profile-recovery-row > svg\.qr-glyph \{ fill: currentColor; stroke: none; \}/);
 });
 
-test("no Manage Addresses tile; Tap to Manage on the Kaspa card opens it", () => {
+test("no Manage Addresses tile; the balance list's Kaspa row opens it", () => {
   assert.doesNotMatch(wallet, /data-open-spending-manage|wallet-square/);
   assert.doesNotMatch(app, /\[data-open-spending-manage\]/);
   assert.doesNotMatch(css, /\.wallet-square|\.wallet-swap-card|\.wallet-swap-icon/);
-  assert.match(wallet, /data-wallet-kaspa-card role="button"[^>]*aria-label="Kaspa balance, open Manage Addresses"/);
+  assert.match(wallet, /<button class="wallet-balance-row" type="button" data-wallet-kaspa-card aria-label="Kaspa balance, open Manage Addresses">/);
   assert.match(read("ui", "kusdt-screens.js"), /\[data-wallet-kaspa-card\]"\)\?\.addEventListener\("click"/);
 });
 
