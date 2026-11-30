@@ -115,7 +115,7 @@ await test("bracket games decided by the clock show their winner", () => {
 });
 await test("Delete Account clears the profile caches; Send to Chatting Address on each address", () => {
   assert.match(app, /forgetAccountSecrets\(address\);\n[^\n]*\n[^\n]*\n\s+try \{ kachatClearProfileCache\(\)\.catch/);
-  assert.match(app, /\{ id: "send-chatting", title: "Send to Chatting Address", subtitle: "Moves Kaspa from this address to your Chatting Address\.", disabled: /);
+  assert.match(app, /\{ id: "send-chatting", title: "Send to Chatting Address", subtitle: "Moves Kaspa from this address to your Chatting Address\.", leadingHtml: manageAddressSheetIcon\("sendCircle"\), disabled: /);
   assert.match(app, /openSendKaspaModal\(\{ spendingIndex: index, lockSource: true, prefillAddress: engine\.address \}\)/);
   assert.match(read("ui/dialogs.js"), /data-app-dialog-choice="\$\{escape\(option\.id\)\}"\$\{option\.disabled \? " disabled" : ""\}>\n\s+<span class="cold-action-copy">/);
 });

@@ -16,7 +16,7 @@
        fetched again once and the page reloads; see public/asset-repair.js. -->
   <script src="/asset-repair.js"></script>
   <title>K</title>
-  <link rel="stylesheet" href="./ui/styles.css?v=467" />
+  <link rel="stylesheet" href="./ui/styles.css?v=468" />
   <meta name="theme-color" content="#000000" />
   <link rel="manifest" href="manifest.json" />
   <!-- The app icon (K's globe, dark only since K b0f0a4e6) is the tab icon too. -->
@@ -1150,9 +1150,9 @@
             <!-- K 09c9e601 KaspaHubSettingsView: which Hub sections show (More on a phone or narrow
                  window, the left dock on a computer) and More's order. For the whole app. -->
             <div class="settings-list-card">
-              <button class="settings-list-row" type="button" data-settings-open-subscreen="kaspa-hub"><span class="settings-row-icon settings-row-icon-accent" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="7" height="7" rx="1.8"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.8"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.8"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.8"/></svg></span><span class="settings-row-copy"><strong>Kaspa Hub</strong></span><svg class="settings-dropdown-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
+              <button class="settings-list-row" type="button" data-settings-open-subscreen="kaspa-hub"><span class="settings-row-icon settings-row-icon-kaspa" aria-hidden="true"><img src="./ui/assets/kaspa-logo.png" alt="" width="22" height="22" /></span><span class="settings-row-copy"><strong data-dock-settings-name>Kaspa Hub</strong></span><svg class="settings-dropdown-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
             </div>
-            <p class="settings-group-footer field-hint">Choose what Kaspa Hub shows.</p>
+            <p class="settings-group-footer field-hint" data-dock-settings-row-footer>Choose what Kaspa Hub shows.</p>
             <!-- K 518fdc8c: what Tip sends, on a post and in a 1:1 chat's + (moved here from
                  Settings > KaPost, which keeps the cool down). Per account: not on App Settings. -->
             <div data-settings-tipping-card>
@@ -1215,7 +1215,7 @@
             </div>
             <p class="settings-group-label">Drag to reorder.</p>
             <div class="settings-list-card hub-settings-list" role="list" aria-label="Kaspa Hub sections" data-hub-settings-list></div>
-            <p class="settings-group-footer field-hint">A section switched off leaves More and the dock. With one section on, More opens it straight away; with none, More leaves the bar. Turning Posts off turns the whole feature off: it leaves Profile, and its notifications stop.</p>
+            <p class="settings-group-footer field-hint" data-dock-settings-footer>A section switched off leaves More and the dock. With one section on, More opens it straight away; with none, More leaves the bar. Turning Posts off turns the whole feature off: it leaves Profile, and its notifications stop.</p>
           </section>
 
           <!-- Connection sub-screens. -->
@@ -1399,6 +1399,9 @@
             <div class="settings-list-card">
               <div class="settings-page-form">
                   <div class="settings-toggle-row"><span><strong>Address Activity</strong></span><label class="switch-control"><input type="checkbox" data-pref-address-activity checked><span></span></label></div>
+                  <!-- This account's own switch for its spending addresses' receives (K WalletNotificationSettingsView,
+                       moved here from Manage Addresses, owner 2026-11-20); off while Address Activity is. -->
+                  <div class="settings-toggle-row"><span><strong>Notify on receive</strong><small>When a spending address receives Kaspa from someone else.</small></span><label class="switch-control"><input type="checkbox" data-pref-spending-receive checked><span></span></label></div>
               </div>
             </div>
           </section>
@@ -2499,21 +2502,27 @@
           </button>
         </div>
       </header>
-      <!-- Total (iOS accountSummary); its actions are the floating button below (iOS d1844582). -->
-      <div class="spending-total" data-spending-total-block>
-        <span>Total Balance</span>
-        <strong data-spending-total-balance>-- KAS</strong>
-        <!-- What makes it up, under a divider (K 09c9e601 KaspaAddressBalanceCard parts, owner
-             2026-11-28): moved here from the Wallet tab's old balance card. -->
-        <span class="spending-total-parts">
-          <span class="spending-total-part"><span>Chatting</span><strong data-spending-total-chatting>--</strong></span>
-          <span class="spending-total-part"><span>Spending</span><strong data-spending-total-spending>--</strong></span>
-        </span>
-      </div>
-      <!-- The spending addresses' own receive switch, per wallet (iOS ba352a2); Settings > Address
-           Activity stays the master. Under the total, above the chatting address (iOS order). -->
-      <div class="settings-toggle-row manage-address-notify"><span><strong>Notify on receive</strong><small>When a spending address receives Kaspa from someone else.</small></span><label class="switch-control"><input type="checkbox" data-pref-spending-receive checked><span></span></label></div>
       <div class="manage-address-body">
+        <!-- Total (K accountSummary): the Total Balance card (KaspaAddressBalanceCard) as the list's
+             first row, so it scrolls with the cards as K's does: its worth in your currency, then
+             what makes it up under a divider (K 09c9e601 parts, owner 2026-11-28). While the total
+             isn't known it's "-- KAS" alone (K AddressBalanceCard, no parts). Notify on receive is in
+             Settings > Notifications > Wallet, as on K. -->
+        <div class="spending-total" data-spending-total-block>
+          <span class="spending-total-label">Total Balance</span>
+          <strong class="spending-total-amount" data-spending-total-balance>-- KAS</strong>
+          <span class="spending-total-worth" data-spending-total-worth hidden></span>
+          <span class="spending-total-parts" data-spending-total-parts hidden>
+            <span class="spending-total-part"><span>Chatting</span><strong data-spending-total-chatting>--</strong></span>
+            <span class="spending-total-part"><span>Spending</span><strong data-spending-total-spending>--</strong></span>
+          </span>
+        </div>
+        <!-- While Discover runs: how far it is, under the Total Balance (K discoveryStatus). -->
+        <div class="spending-discover-status" data-spending-discover-status hidden>
+          <span class="sk-spinner" aria-hidden="true"></span>
+          <strong data-spending-discover-checking>Checking address #0</strong>
+          <span data-spending-discover-found>No addresses with a balance or username yet</span>
+        </div>
         <div class="manage-address-list spending-address-list" data-spending-address-list></div>
       </div>
       <div class="spending-actions-menu" data-spending-actions-menu role="menu" hidden aria-hidden="true">

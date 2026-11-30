@@ -160,7 +160,7 @@ import { accountChipLabel, switcherAccounts, hasKeysOnThisDevice, runAccountSwit
 import { getEndpoint, getEndpoints, getEndpointOverride, setEndpoint, ENDPOINT_DEFAULTS, DEFAULT_TRUSTED_NODE, DEFAULT_MAINNET_INDEXER, setVerboseApiLogging, isProxyAvailable, proxiedUrl } from "../engine/endpoints.js";
 import { isBip39Word, bip39Matches } from "./bip39-english.js";
 import { createAccountBackupStatus, nextDefaultAccountName, accountHasFunds } from "./account-backup-status.js";
-import { walletTotalSompi, spendingTotalAfterRead, sumBalancesSompi, walletAmountText, fiatFixedText, fiatDecimalsFor, addressCardKasText, addressListTotals } from "./wallet-balance.js";
+import { walletTotalSompi, spendingTotalAfterRead, sumBalancesSompi, walletAmountText, fiatFixedText, fiatDecimalsFor, addressCardKasText, addressListTotals, totalCardKasText, totalPartKasText, kasFromCardText } from "./wallet-balance.js";
 import { RECEIVE_WAITING_KEY, RECEIVE_HANDED_OUT_KEY, FRESH_SLOT_PURPOSE, createFreshSlotHolds, readWaitingSet, writeWaitingSet, reservedReceiveIndices, revealReceivePatch, releaseFundedWaiting, showsFundButton, RECEIVE_CHOICE, receiveChoiceOptions, FUND_RECEIVE_OPTION, FUND_BUTTON_TEXT } from "./receive-waiting.js";
 import { createCoalescedJsonCache, createRecentList } from "./coalesced-json-cache.js";
 import { configureAccountBackup, openAccountBackup, openBackupHygiene, closeAccountBackup } from "./account-backup.js";
@@ -11831,8 +11831,8 @@ function quantumTagHtml(index, spent, funded) {
 function addressCardWorthHtml(kasText) {
   // testnet coins aren't worth anything (audit 2026-11-29 wallet 11)
   if (IS_TESTNET) return "";
-  const kas = Number(String(kasText || "").replace(/[^0-9.]/g, ""));
-  if (!Number.isFinite(kas) || String(kasText || "").startsWith("--") || kasText === "…") return "";
+  const kas = kasFromCardText(kasText); // grouped the browser's way ("1,234.5", "1 234,5")
+  if (!Number.isFinite(kas)) return "";
   const fiat = kasFiatTextNow(kas, repaintSpendingCardsWorth, { decimals: 2 });
   return fiat ? `<span class="address-card-worth">${escapeHtml(fiat.replace(/^≈\s*/, ""))}</span>` : "";
 }
@@ -11867,9 +11867,9 @@ function addressCardUsageHtml(used) {
 /** Whether a receive here rings (K b2d6775c ReceiveNotifyTag): a bell beside Used / Unused,
  *  slashed when it doesn't (the card's ⋮ switch, Notify on receive, or Address Activity off). */
 function receiveNotifyTagHtml(on) {
-  const icon = on
-    ? '<path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 2h-15z"/><path d="M10 20.5a2 2 0 0 0 4 0"/>'
-    : '<path d="M8.2 5.9A6 6 0 0 1 18 11v4.2M18 18.5H4.5l1.5-2V11c0-.9.2-1.8.6-2.6"/><path d="M10 20.5a2 2 0 0 0 4 0"/><path d="m3.5 3.5 17 17"/>';
+  // filled, as K's bell.fill / bell.slash.fill
+  const bell = '<path d="M12 2.5a6 6 0 0 0-6 6v5.2l-1.8 2.9a.8.8 0 0 0 .7 1.2h14.2a.8.8 0 0 0 .7-1.2L18 13.7V8.5a6 6 0 0 0-6-6z"/><path d="M9.5 19.3a2.5 2.5 0 0 0 5 0z"/>';
+  const icon = on ? bell : `${bell}<path class="receive-notify-slash" d="m3.5 3.5 17 17"/>`;
   return `<span class="receive-notify-tag ${on ? "on" : "off"}" role="img" aria-label="${on ? "Receive notifications on" : "Receive notifications off"}"><svg viewBox="0 0 24 24" aria-hidden="true">${icon}</svg>${on ? "Notifies" : "Silent"}</span>`;
 }
 function spendingRowHtml(index, address, state, balanceText, used, hasDomain = false, { funded = false } = {}) {
@@ -11910,6 +11910,9 @@ function spendingRowHtml(index, address, state, balanceText, used, hasDomain = f
     </div>`;
 }
 
+// Beside the Chatting Address's name, in the accent (K chattingAddressRow's nameAccessory:
+// bubble.left.and.bubble.right.fill).
+const CHATTING_CARD_BUBBLES_SVG = '<svg class="address-card-name-accessory" viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 3h-10A2.5 2.5 0 0 0 2 5.5v5.5A2.5 2.5 0 0 0 4.5 13.5H5v3l3.4-3H8V9.8A3.3 3.3 0 0 1 11.3 6.5H17v-1A2.5 2.5 0 0 0 14.5 3z"/><path d="M11.3 8h8.2A2.5 2.5 0 0 1 22 10.5v5a2.5 2.5 0 0 1-2.5 2.5H19v3l-3.4-3h-4.3a2.5 2.5 0 0 1-2.5-2.5v-5A2.5 2.5 0 0 1 11.3 8z"/></svg>';
 // The chatting address, first in the list (iOS 6333dd3 chattingAddressRow), on the same card: Copy,
 // Send and Receive (it keeps its name), and its history opens its own screen. Its ⋮ has only its
 // Received switch (K b2d6775c).
@@ -11920,7 +11923,7 @@ function chattingAddressRowHtml(hasDomain = false) {
   return `
     <div class="spending-address-row address-card chatting-address-row">
       <div class="address-card-body" data-spending-open-chatting role="button" tabindex="0" aria-label="Open Chatting Address">
-        <span class="address-card-head"><strong class="address-card-name">Chatting Address</strong><span class="quantum-tag plain">Not Quantum Protected</span>
+        <span class="address-card-head"><strong class="address-card-name">Chatting Address</strong>${CHATTING_CARD_BUBBLES_SVG}<span class="quantum-tag plain">Not Quantum Protected</span>
           <span class="spending-address-row-menu-wrap">
             <button type="button" class="spending-row-menu-btn" data-chatting-menu-toggle aria-label="More for Chatting Address">
               <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="5" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="12" cy="19" r="1.8"/></svg>
@@ -11971,14 +11974,33 @@ function updateSpendingTotalBalance(entries) {
     entries.map((e) => (e.kas == null || e.kas === "" ? null : kasToSompi(typeof e.kas === "number" ? e.kas : String(e.kas)))),
   );
   // Chatting / Spending under the total (K 09c9e601): the chatting balance, and every spending
-  // address together, hidden ones too; "--" while unknown
+  // address together, hidden ones too, trailing zeros dropped and grouped (K groupedAmount)
   const chattingPart = document.querySelector("[data-spending-total-chatting]");
-  if (chattingPart) chattingPart.textContent = walletAmountLabel(totals.chatting);
+  if (chattingPart) chattingPart.textContent = totalPartKasText(totals.chatting, KAS_UNIT);
   const spendingPart = document.querySelector("[data-spending-total-spending]");
-  if (spendingPart) spendingPart.textContent = walletAmountLabel(totals.spending);
+  if (spendingPart) spendingPart.textContent = totalPartKasText(totals.spending, KAS_UNIT);
   // Not a total while either part is unknown: the known addresses alone would read as the whole
-  // wallet (iOS 83806b3d).
-  totalEl.textContent = totals.total == null ? `-- ${KAS_UNIT}` : `${kasExact8Text(kasTextFromSompi(totals.total))} ${KAS_UNIT}`;
+  // wallet (iOS 83806b3d). Unknown, the card is "-- KAS" alone, with no worth and no parts (K
+  // accountSummary's AddressBalanceCard); known, all eight decimals, grouped (K groupedExact).
+  totalEl.textContent = totalCardKasText(totals.total, KAS_UNIT);
+  const partsEl = document.querySelector("[data-spending-total-parts]");
+  if (partsEl) partsEl.hidden = totals.total == null;
+  renderSpendingTotalWorth.sompi = totals.total; // a function property: hoisted, no TDZ at boot
+  renderSpendingTotalWorth();
+}
+// The Total Balance card's worth in your currency (K KaspaAddressBalanceCard detail): mainnet only,
+// once the price is known; drawn again when a price lands.
+function renderSpendingTotalWorth() {
+  const worthEl = document.querySelector("[data-spending-total-worth]");
+  if (!worthEl) return;
+  let text = "";
+  const sompi = renderSpendingTotalWorth.sompi;
+  if (!IS_TESTNET && sompi != null) {
+    const fiat = kasFiatTextNow(Number(sompi) / 1e8, renderSpendingTotalWorth, { decimals: 2 });
+    text = fiat ? fiat.replace(/^≈\s*/, "") : "";
+  }
+  worthEl.textContent = text;
+  worthEl.hidden = !text;
 }
 
 async function renderSpendingList() {
@@ -12004,14 +12026,21 @@ async function renderSpendingList() {
     if (address) all.push({ index: i, address, hidden: hiddenSet.has(i) });
   }
   const items = all.filter((it) => !it.hidden);
-  const emptyHtml = '<div class="no-results-card"><strong>No Spending Addresses</strong><span>Generate one below to start sending payments from a separate address than the one you chat from.</span></div>';
+  // K emptyState: a card icon, the headline, the line under it
+  const emptyHtml = '<div class="no-results-card spending-address-empty-state"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="5" width="19" height="14" rx="2.5"/><path d="M2.5 9.5h19M6 15h4"/></svg><strong>No Spending Addresses</strong><span>Generate one below to start sending payments from a separate address than the one you chat from.</span></div>';
   // Provisional render with LAST-KNOWN balances/used-state (number order) so the list appears
   // instantly with real numbers instead of a wall of "…" — the live refresh replaces it below.
   const balCache = loadSpendingBalCache();
-  spendingListEl.innerHTML = chattingRow + (items.length
+  // Nothing known about any of them yet (a first open): a spinner under the Chatting Address until
+  // the live read paints them (K isLoading && entries.isEmpty), not a wall of "…".
+  const nothingCached = items.length && items.every((it) => balCache[it.address]?.kas == null);
+  spendingListEl.innerHTML = chattingRow + (nothingCached
+    ? '<div class="spending-address-loading"><span class="sk-spinner" aria-hidden="true"></span></div>'
+    : items.length
     ? items.map((it) => spendingRowHtml(it.index, it.address, state, balCache[it.address]?.kas != null ? addressCardKasText(balCache[it.address].kas, KAS_UNIT) : "…", balCache[it.address]?.used ?? null, false, { funded: Number(balCache[it.address]?.kas) > 0 })).join("")
     : emptyHtml);
   spendingRowSwipes?.refresh();
+  fitAddressCardTags(spendingListEl);
   updateSpendingTotalBalance(all.map((it) => ({ kas: balCache[it.address]?.kas != null ? Number(balCache[it.address].kas) : null })));
   if (!all.length) return;
   // Enrich with live balance + used-state. Balances arrive in ONE batched node call (hidden
@@ -12080,6 +12109,7 @@ async function renderSpendingList() {
     ? enriched.map((e) => spendingRowHtml(e.index, e.address, shownState, e.totalKas != null ? addressCardKasText(e.totalKas, KAS_UNIT) : `-- ${KAS_UNIT}`, e.used, domainOwning.has(e.address), { funded: e.kas > 0 })).join("")
     : emptyHtml);
   spendingRowSwipes?.refresh();
+  fitAddressCardTags(spendingListEl);
   // Quantum shields: the local spend marks are in already; the chain's word per row follows, for
   // spends made on another device or before a restore (a spent mark is permanent - a revealed key
   // cannot be unrevealed). One row at a time, as iOS does.
@@ -12094,9 +12124,6 @@ async function renderSpendingList() {
 
 function openSpendingManageScreen() {
   if (!spendingManageScreen) return;
-  // This wallet's own Notify on receive (iOS reloadSpendingSwitchForCurrentWallet).
-  const notifyToggle = spendingManageScreen.querySelector("[data-pref-spending-receive]");
-  if (notifyToggle) notifyToggle.checked = spendingReceiveNotifyEnabled();
   updateSpendingActionsPill();
   spendingManageScreen.hidden = false;
   showKusdtListedSpendingAddresses();
@@ -12511,7 +12538,22 @@ function receiveSwitchOption(address, { isChatting = false } = {}) {
         ? "Stops the notification when Kaspa is sent to this address outside a chat. It's still listed in Notifications."
         : "Stops the notification when Kaspa arrives on this address. It's still listed in Notifications.")
       : "Notifies you when Kaspa arrives on this address.";
-  return { id: "receive-switch", title: on ? "Turn Off Notifications" : "Turn On Notifications", subtitle };
+  return { id: "receive-switch", title: on ? "Turn Off Notifications" : "Turn On Notifications", subtitle, leadingHtml: manageAddressSheetIcon(on ? "bellSlash" : "bell") };
+}
+/** The icon at the start of a Manage Addresses half-sheet row (K ActionSheetRow systemImage). */
+const MANAGE_ADDRESS_SHEET_ICONS = {
+  // arrow.up.circle
+  sendCircle: '<circle cx="12" cy="12" r="9"/><path d="M12 16.5v-9M8 11l4-4 4 4"/>',
+  bell: '<path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 2h-15z"/><path d="M10 20.5a2 2 0 0 0 4 0"/>',
+  bellSlash: '<path d="M8.2 5.9A6 6 0 0 1 18 11v4.2M18 18.5H4.5l1.5-2V11c0-.9.2-1.8.6-2.6"/><path d="M10 20.5a2 2 0 0 0 4 0"/><path d="m3.5 3.5 17 17"/>',
+  eyeSlash: '<path d="M3 12s3.2-6.5 9-6.5c1.6 0 3 .5 4.2 1.2M21 12s-1.2 2.4-3.6 4.3A8.7 8.7 0 0 1 12 18.5c-5.8 0-9-6.5-9-6.5"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/><path d="M4 4l16 16"/>',
+  // plus.circle
+  plusCircle: '<circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/>',
+  // shield
+  shield: '<path d="M12 3 4.5 6v5.5c0 4.6 3.2 8.2 7.5 9.5 4.3-1.3 7.5-4.9 7.5-9.5V6z"/>',
+};
+function manageAddressSheetIcon(name) {
+  return `<span class="cold-action-icon" aria-hidden="true"><svg viewBox="0 0 24 24">${MANAGE_ADDRESS_SHEET_ICONS[name] || ""}</svg></span>`;
 }
 function flipAddressReceiveSwitch(address) {
   if (!address) return;
@@ -12596,15 +12638,15 @@ spendingListEl?.addEventListener("click", async (event) => {
     // are the card's buttons.
     const options = [
       // KaChat iOS 5b7c772c / KaPay 17bda71: this address's Kaspa to the chatting address.
-      { id: "send-chatting", title: "Send to Chatting Address", subtitle: "Moves Kaspa from this address to your Chatting Address.", disabled: !menuToggle.closest("[data-spending-row]")?.hasAttribute("data-spending-funded") },
+      { id: "send-chatting", title: "Send to Chatting Address", subtitle: "Moves Kaspa from this address to your Chatting Address.", leadingHtml: manageAddressSheetIcon("sendCircle"), disabled: !menuToggle.closest("[data-spending-row]")?.hasAttribute("data-spending-funded") },
       // its Received switch (K b2d6775c)
       ...(address ? [receiveSwitchOption(address, { isChatting: false })] : []),
-      { id: "hide", title: "Hide Address", subtitle: "Removes it from this list. Re-enable it in Address Visibility." },
+      // tinted orange (K tint: .orange): it takes the address off the list, undone in Address Visibility
+      { id: "hide", title: "Hide Address", subtitle: "Removes it from this list. Re-enable it in Address Visibility.", leadingHtml: manageAddressSheetIcon("eyeSlash"), className: "cold-action-row-warn manage-address-hide-row" },
     ];
-    // Its own label, else "Address N" (iOS addressRowActionsSheet), over the short address.
-    const label = spendingCustomLabel(state, index);
-    // By the number on its row (iOS d1844582 addressNumber).
-    const choice = await chooseDialog({ title: label || `Address ${addressNumber(index)}`, message: address ? spendingShortAddress(address) : "", options });
+    // The card's own name (K entry.displayLabel: its label, else "Address #N"), over the short
+    // address in monospace (K addressRowActionsSheet).
+    const choice = await chooseDialog({ title: spendingLabelFor(state, index), messageHtml: address ? `<span class="manage-address-sheet-address">${escapeHtml(spendingShortAddress(address))}</span>` : "", options });
     if (choice === "send-chatting") {
       if (engine.address) openSendKaspaModal({ spendingIndex: index, lockSource: true, prefillAddress: engine.address });
       return;
@@ -13144,49 +13186,46 @@ function updateSpendingActionsPill() {
   const busy = Boolean(spendingGenerateBusy || spendingDiscovering);
   spendingActionsToggle.disabled = busy;
   spendingActionsToggle.setAttribute("aria-busy", String(busy));
-  spendingActionsToggle.innerHTML = busy ? '<span class="sk-spinner" aria-hidden="true"></span>' : spendingActionsIcon;
+  // K newAddressButton: the spinner only while Generate runs; half-faded while Discover does
+  spendingActionsToggle.innerHTML = spendingGenerateBusy ? '<span class="sk-spinner" aria-hidden="true"></span>' : spendingActionsIcon;
+  spendingActionsToggle.classList.toggle("discovering", Boolean(spendingDiscovering));
+  renderSpendingDiscoverStatus();
+}
+/** Under the Total Balance while Discover runs (K discoveryStatus): a spinner, "Checking address
+ *  #N", and how many it found so far. The Discover button spins and is off meanwhile (K's pull). */
+function renderSpendingDiscoverStatus() {
+  const status = document.querySelector("[data-spending-discover-status]");
+  const progress = spendingDiscovering ? spendingDiscoveryProgress : null;
+  if (status) {
+    status.hidden = !progress;
+    if (progress) {
+      const checking = status.querySelector("[data-spending-discover-checking]");
+      if (checking) checking.textContent = `Checking address #${progress.checkingIndex}`;
+      const found = status.querySelector("[data-spending-discover-found]");
+      if (found) found.textContent = spendingDiscoveryFoundText(progress.foundCount);
+    }
+  }
+  const button = document.querySelector("[data-spending-discover]");
+  if (button) {
+    button.disabled = Boolean(spendingDiscovering);
+    button.classList.toggle("spinning", Boolean(spendingDiscovering));
+  }
 }
 
-// The Address Actions sheet (iOS addressActionsSheet). While Discover runs it shows where the scan
-// is, counting up, with "Close and Keep Scanning"; closing it does not stop the scan, which then
-// reports in a toast. Left open, it turns back into the actions with the summary under them.
-let spendingActionsSheet = null; // { token, mode: "menu" | "progress" } while it is up
-let spendingActionsSheetToken = 0;
-async function openSpendingActionsSheet(summary = "") {
-  const token = ++spendingActionsSheetToken;
-  if (spendingDiscovering) {
-    spendingActionsSheet = { token, mode: "progress" };
-    const progress = spendingDiscoveryProgress || { checkingIndex: 0, foundCount: 0 };
-    await infoSheet({
-      title: "Address Actions",
-      html: `<div class="spending-discover-progress">
-          <span class="sk-spinner" aria-hidden="true"></span>
-          <strong data-spending-discover-checking>Checking address #${progress.checkingIndex}</strong>
-          <span data-spending-discover-found>${escapeHtml(spendingDiscoveryFoundText(progress.foundCount))}</span>
-          <small>Checks the first thousand addresses whatever the gaps, then keeps going while it keeps finding.</small>
-        </div>`,
-      confirmLabel: "Close and Keep Scanning",
-    });
-  } else {
-    // The floating + asks Regular Address or Quantum-Protected Address (K 824a30bb, owner
-    // 2026-11-26: the Address Actions sheet is gone; Address Visibility and Discover Addresses are
-    // the buttons at the top right).
-    spendingActionsSheet = { token, mode: "menu" };
-    const choice = await chooseDialog({
-      title: "New Address",
-      options: [
-        { id: "generate-regular", title: "Regular Address", subtitle: "Like Receive gives you. Works with everything, kUSDT included." },
-        { id: "generate", title: "Quantum-Protected Address", subtitle: "Keeps its key hidden until it spends. kUSDT can't be sent to or received on it." },
-      ],
-      footer: summary,
-    });
-    if (spendingActionsSheet?.token === token) spendingActionsSheet = null;
-    if (choice === "generate") spendingGenerateBtn?.click();
-    else if (choice === "generate-regular") revealNextSpendingAddress({ quantum: false });
-    return;
-  }
-  // Closed by hand (a sheet replaced by the next one never resolves).
-  if (spendingActionsSheet?.token === token) spendingActionsSheet = null;
+// The floating +'s half sheet (K newAddressSheet, owner 2026-11-26): a Regular or a
+// Quantum-Protected address, each saying what it's for, and the warning that kUSDT can't go to or
+// from a quantum-protected one. Discover's progress is under the Total Balance, not in a sheet.
+async function openSpendingActionsSheet() {
+  const choice = await chooseDialog({
+    title: "New Address",
+    options: [
+      { id: "generate-regular", title: "Regular Address", subtitle: "Works with everything: Kaspa and kUSDT.", leadingHtml: manageAddressSheetIcon("plusCircle") },
+      { id: "generate", title: "Quantum-Protected Address", subtitle: "Keeps its key hidden until it spends. Kaspa only.", leadingHtml: manageAddressSheetIcon("shield") },
+    ],
+    footerHtml: '<p class="new-address-warning"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10.3 3.9a2 2 0 0 1 3.4 0l8 13.6a2 2 0 0 1-1.7 3H4a2 2 0 0 1-1.7-3z"/><path class="new-address-warning-mark" d="M12 9v4.5M12 17h.01"/></svg><span>kUSDT can\'t be sent to or received on a quantum-protected address.</span></p>',
+  });
+  if (choice === "generate") spendingGenerateBtn?.click();
+  else if (choice === "generate-regular") revealNextSpendingAddress({ quantum: false });
 }
 function spendingDiscoveryFoundText(foundCount) {
   return foundCount === 0 ? "No addresses with a balance or username yet" : `${foundCount} found so far`;
@@ -13197,11 +13236,10 @@ spendingActionsToggle?.addEventListener("click", (event) => {
   openSpendingActionsSheet();
 });
 // Discover Addresses at the top right (K 824a30bb: a pull on the list there; Desktop has no pull):
-// the scan, with its progress in the sheet it always had.
+// the scan, its progress under the Total Balance and its summary in a toast, as K's pull.
 document.querySelector("[data-spending-discover]")?.addEventListener("click", (event) => {
   event.stopPropagation();
   if (!spendingDiscovering) spendingScanBtn?.click();
-  if (spendingDiscovering) openSpendingActionsSheet();
 });
 document.addEventListener("click", (event) => {
   if (!event.target.closest(".spending-actions-wrap")) closeSpendingActionsMenu();
@@ -13404,11 +13442,7 @@ spendingScanBtn?.addEventListener("click", async () => {
     const matchCount = await discoverSpendingAddressesFor(wallet, {
       onProgress: (progress) => {
         spendingDiscoveryProgress = progress;
-        if (spendingActionsSheet?.mode !== "progress") return;
-        const checking = document.querySelector("[data-spending-discover-checking]");
-        if (checking) checking.textContent = `Checking address #${progress.checkingIndex}`;
-        const found = document.querySelector("[data-spending-discover-found]");
-        if (found) found.textContent = spendingDiscoveryFoundText(progress.foundCount);
+        renderSpendingDiscoverStatus();
       },
     });
     summary = matchCount === 0
@@ -13422,11 +13456,8 @@ spendingScanBtn?.addEventListener("click", async () => {
     spendingDiscoveryProgress = null;
     updateSpendingActionsPill();
   }
-  // Still watching? The sheet goes back to the actions with the summary under them; closed and
-  // carried on, the summary has nowhere to render, so it is a toast.
-  const sheetUp = spendingActionsSheet?.mode === "progress" && document.querySelector("[data-spending-discover-checking]")?.closest(".app-dialog-backdrop:not([hidden])");
-  if (sheetUp) openSpendingActionsSheet(summary);
-  else { spendingActionsSheet = null; showCopyToast(summary); }
+  // what it found, in a toast (K discoverAddresses)
+  showCopyToast(summary);
 });
 
 // Wallet's Manage Addresses square (iOS bfe9f022).
@@ -13482,8 +13513,39 @@ let hubLeftAt = null;
 let entryPointScreen = null;
 /** The screen on show is a switched-off section its own entry point opened (see entryPointScreen). */
 function onEntryPointScreen() {
-  return Boolean(entryPointScreen) && currentAppTab === entryPointScreen && hubSectionSwitchedOff(entryPointScreen);
+  return Boolean(entryPointScreen) && currentAppTab === entryPointScreen && (isWalletOwnedScreen(entryPointScreen) || hubSectionSwitchedOff(entryPointScreen));
 }
+/** Screens that belong to Wallet and have no dock item of their own (owner, 2026-11-30: "buy and
+ *  sell should not be its own icon, this activity is in wallet alone"; K has no Buy/Sell section):
+ *  Buy/Sell opens from Wallet's Buy, Sell and Buy/Sell History, with Wallet lit in the dock. */
+function isWalletOwnedScreen(tab) { return tab === "swaps"; }
+/** An address card's quantum tag beside a long name ("Chatting Address") steps its text down to
+ *  fit, as iPhone's minimumScaleFactor does, rather than being cut to "Not Quantum Protec…"
+ *  (owner, 2026-11-30: Manage Addresses as iPhone). 12px down to 10px; past that it goes under the name. */
+function fitAddressCardTags(root) {
+  if (!root) return;
+  window.requestAnimationFrame(() => {
+    for (const tag of root.querySelectorAll(".address-card-head .quantum-tag")) {
+      const head = tag.closest(".address-card-head");
+      head?.classList.remove("tag-wraps");
+      tag.style.fontSize = "";
+      let size = parseFloat(getComputedStyle(tag).fontSize) || 12;
+      while (tag.scrollWidth > tag.clientWidth + 0.5 && size > 10) {
+        size -= 0.5;
+        tag.style.fontSize = `${size}px`;
+      }
+      // a phone-narrow card where even that won't fit: the tag goes under the name, whole
+      if (tag.scrollWidth > tag.clientWidth + 0.5) { tag.style.fontSize = ""; head?.classList.add("tag-wraps"); }
+    }
+  });
+}
+let addressTagFitTimer = 0;
+window.addEventListener("resize", () => {
+  window.clearTimeout(addressTagFitTimer);
+  addressTagFitTimer = window.setTimeout(() => {
+    try { if (spendingManageScreen && !spendingManageScreen.hidden) fitAddressCardTags(spendingListEl); } catch { /* not drawn */ }
+  }, 150);
+});
 
 /** Shows `tab`. False when it was refused (a Kaspa Hub section switched off), true once shown:
  *  callers stop on false, so nothing works behind a screen that never came up. `fromEntryPoint`:
@@ -13501,7 +13563,7 @@ function setActiveAppTab(tab, { fromEntryPoint = false } = {}) {
   // A Hub section switched off in Settings > Customization > Kaspa Hub (K 09c9e601 audit M2):
   // nothing opens it - a link, a notification, the restored spot - and you stay where you are.
   // (Posts' own openers refuse too, so nothing is left waiting to open: kaposts.js postsFeatureOn.)
-  const viaEntryPoint = fromEntryPoint && tab !== "kaposts" && hubSectionSwitchedOff(tab);
+  const viaEntryPoint = isWalletOwnedScreen(tab) || (fromEntryPoint && tab !== "kaposts" && hubSectionSwitchedOff(tab));
   if (hubSectionSwitchedOff(tab) && !viaEntryPoint) { showHubSectionOffToast(tab); return false; }
   entryPointScreen = viaEntryPoint ? tab : null;
   // A tab that lives in the Hub is REACHED through the Hub, so asking for it directly - a deep
@@ -13516,8 +13578,10 @@ function setActiveAppTab(tab, { fromEntryPoint = false } = {}) {
   // Opening a tab clears its count, so the badges are worth re-reading on every switch.
   window.setTimeout(() => { try { refreshTabBadges(); } catch {} }, 0);
   try { localStorage.setItem(UI_SPOT_TAB_KEY, screenTab); } catch { /* best-effort */ }
+  // a Wallet screen (Buy/Sell) lights Wallet
+  const litTab = isWalletOwnedScreen(tab) ? "wallet" : tab;
   sidebarTabButtons.forEach((button) => {
-    const active = button.dataset.appTab === tab;
+    const active = button.dataset.appTab === litTab;
     button.classList.toggle("active", active);
     if (active) button.setAttribute("aria-current", "page");
     else button.removeAttribute("aria-current");
@@ -13732,14 +13796,36 @@ function postsFeatureOn() {
 }
 /** A link to a section switched off says why nothing opened. */
 function showHubSectionOffToast(tab) {
-  try { showCopyToast(`${tabFullName(tab)} is switched off in Settings > Customization > Kaspa Hub.`); } catch { /* not started */ }
+  try { showCopyToast(`${tabFullName(tab)} is switched off in Settings > Customization > ${dockSettingsName()}.`); } catch { /* not started */ }
+}
+/** What Settings calls the section switches: on a computer they choose what the left dock shows,
+ *  so it's "Dock" there; on a phone or narrow window they choose Kaspa Hub's (More's) sections, as
+ *  K says (owner, 2026-11-30). The row wears the Kaspa logo either way, as K's does. */
+function dockSettingsName() { return WIDE_DOCK_QUERY.matches ? "Dock" : "Kaspa Hub"; }
+function applyDockSettingsName() {
+  const wide = WIDE_DOCK_QUERY.matches;
+  const name = dockSettingsName();
+  document.querySelectorAll("[data-dock-settings-name]").forEach((el) => { el.textContent = name; });
+  const rowFooter = document.querySelector("[data-dock-settings-row-footer]");
+  if (rowFooter) rowFooter.textContent = wide ? "Choose what the dock shows." : "Choose what Kaspa Hub shows.";
+  const screen = document.querySelector('[data-settings-subscreen="kaspa-hub"]');
+  if (screen) {
+    screen.dataset.settingsTitle = name;
+    screen.querySelector("[data-hub-settings-list]")?.setAttribute("aria-label", wide ? "Dock sections" : "Kaspa Hub sections");
+    const footer = screen.querySelector("[data-dock-settings-footer]");
+    if (footer) footer.textContent = wide
+      ? "A section switched off leaves the dock. Turning Posts off turns the whole feature off: it leaves Profile, and its notifications stop."
+      : "A section switched off leaves More and the dock. With one section on, More opens it straight away; with none, More leaves the bar. Turning Posts off turns the whole feature off: it leaves Profile, and its notifications stop.";
+  }
 }
 /** The dock for this window with the Hub settings applied (ui/dock-arrangement.js). */
 function currentDockLayout() {
   return hubAwareDockLayout(WIDE_DOCK_QUERY.matches, { ...hubSettings(), nameOf: tabFullName });
 }
 let dockPrefs = currentDockLayout();
+applyDockSettingsName();
 WIDE_DOCK_QUERY.addEventListener?.("change", () => {
+  applyDockSettingsName();
   // The screen on show stays on show: a More section on a phone is its own dock item on a computer,
   // and a computer's screen that a phone keeps under More opens there.
   const screen = currentAppTab === "hub" ? hubSection : currentAppTab;
@@ -14520,7 +14606,7 @@ document.querySelector("[data-help-kusdt]")?.addEventListener("click", () => { o
 // --- Settings > About: Version (iOS d1844582 AccountAboutPage).
 const APP_VERSION = "5.4";
 // Bumped by one on every push, so About says exactly which build is running.
-const APP_BUILD = 384;
+const APP_BUILD = 385;
 // "5.2.2 (194)", as iOS AppVersion.display writes it.
 const APP_VERSION_LABEL = `${APP_VERSION} (${APP_BUILD})`;
 // Stay on the newest build without a manual reload (ui/app-update.js): never while a message of
@@ -22622,6 +22708,7 @@ function showSettingsSubscreen(name, parentIndex) {
   if (name === "retention") refreshRetentionSelectionUi();
   if (name === "cache") renderCachePage();
   if (name === "kaspa-hub") openHubSettings(); // what is saved now (K 09c9e601)
+  if (name === "notifications-wallet") syncSpendingReceiveToggle(); // this account's Notify on receive
   // Unsaved edits are dropped on the way back in (iOS loadCurrentSettings onAppear).
   if (name === "connection-settings") {
     loadEndpointInputs();
@@ -31039,12 +31126,21 @@ function resetImportSeedGrid() {
   importActiveSlot = 0;
   renderImportSeedGrid();
 }
-// Manage Addresses > "Notify on receive": the spending addresses' own switch, per wallet (iOS
-// ba352a2); openSpendingManageScreen re-reads it for the account on screen.
+// Settings > Notifications > Wallet > "Notify on receive": the spending addresses' own switch, per
+// wallet (iOS ba352a2; K WalletNotificationSettingsView, moved there from Manage Addresses). Read
+// again for the account on screen whenever that page opens (K reloadSpendingSwitchForCurrentWallet),
+// and off while Address Activity is.
+function syncSpendingReceiveToggle() {
+  const toggle = document.querySelector("[data-pref-spending-receive]");
+  if (!toggle) return;
+  toggle.checked = spendingReceiveNotifyEnabled();
+  toggle.disabled = (accountShellPrefs.addressActivityNotifications ?? true) === false;
+  toggle.closest(".settings-toggle-row")?.classList.toggle("is-disabled", toggle.disabled);
+}
 {
   const toggle = document.querySelector("[data-pref-spending-receive]");
   if (toggle) {
-    toggle.checked = spendingReceiveNotifyEnabled();
+    syncSpendingReceiveToggle();
     toggle.addEventListener("change", () => {
       setSpendingReceiveNotifyEnabled(toggle.checked);
       // the cards' Notifies / Silent tags and the push registration follow it (K b2d6775c)
@@ -32300,6 +32396,7 @@ prefBindings.forEach(([selector, key, fallback]) => {
     accountShellPrefs[key] = input.checked;
     persistAccountShellPreferences();
     if (key === "estimateFees") scheduleFeeEstimate();
+    if (key === "addressActivityNotifications") syncSpendingReceiveToggle();
     if (key === "chatNotifications") renderWebPushStatus();
     // What the push service sends this browser follows these (registration lists, KaPosts kinds,
     // Address Activity, the sound the worker plays).
@@ -33266,8 +33363,9 @@ queueMicrotask(async () => {
       account: () => engine.address,
       // Not Now on an agreement, or Done: back to the Wallet.
       leaveSwap: () => setActiveAppTab("wallet"),
-      // Buy/Sell off in Kaspa Hub: its screen is only its flows from Wallet, so Back leaves (openBuySell)
-      sectionSwitchedOff: () => hubSectionSwitchedOff("swaps"),
+      // Buy/Sell is Wallet's (no dock item, owner 2026-11-30): its screen is only its flows from
+      // Wallet, so Back from a flow's first step returns to Wallet (openBuySell)
+      sectionSwitchedOff: () => true,
       // Buy kUSDT's Pay with Debit Card (K 7dcef32f): where Buy Kaspa with Debit Card is offered,
       // the card purchase in its kUSDT-only mode
       cardBuyOffered: () => debitCardBuyOffered(),

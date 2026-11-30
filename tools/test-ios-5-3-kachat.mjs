@@ -120,7 +120,9 @@ await test("group control pushes are silent", () => {
 
 await test("no Total Balance while the chatting balance is unknown", () => {
   // either part unknown, no Total (audit 2026-11-29 wallet 2: ui/wallet-balance.js addressListTotals)
-  assert.match(app, /totalEl\.textContent = totals\.total == null \? `-- \$\{KAS_UNIT\}` :/);
+  // (the "--" lives in ui/wallet-balance.js totalCardKasText since Manage Addresses matched K, 2026-11-30)
+  assert.match(app, /totalEl\.textContent = totalCardKasText\(totals\.total, KAS_UNIT\);/);
+  assert.match(read("ui/wallet-balance.js"), /export function totalCardKasText\(sompi, unit = "KAS", style = CARD_STYLE\) \{\n  if \(sompi == null\) return `-- \$\{unit\}`;/);
 });
 
 await test("a push sign-out runs before the next register, and one during a register undoes it", () => {

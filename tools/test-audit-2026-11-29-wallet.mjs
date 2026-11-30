@@ -16,7 +16,7 @@ import { readFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { reservedReceiveIndices, receiveChoiceOptions, RECEIVE_CHOICE } from "../ui/receive-waiting.js";
-import { addressListTotals, fiatFixedText, fiatDecimalsFor, ZERO_DECIMAL_CURRENCIES } from "../ui/wallet-balance.js";
+import { addressListTotals, fiatFixedText, fiatDecimalsFor, ZERO_DECIMAL_CURRENCIES, totalCardKasText } from "../ui/wallet-balance.js";
 import { coldTotalSompi } from "../ui/cold-cards.js";
 import { createCoalescedJsonCache } from "../ui/coalesced-json-cache.js";
 import {
@@ -93,7 +93,9 @@ test("2: Manage Addresses' totals: unknown is never 0, summed in sompi", () => {
   assert.equal(addressListTotals(10_000_000n, [20_000_000n]).total, 30_000_000n);
   const update = fnOf(app, "updateSpendingTotalBalance");
   assert.match(update, /addressListTotals\(/);
-  assert.match(update, /totals\.total == null \? `-- \$\{KAS_UNIT\}`/);
+  // the Total's text is "-- KAS" while unknown (ui/wallet-balance.js totalCardKasText)
+  assert.match(update, /totalEl\.textContent = totalCardKasText\(totals\.total, KAS_UNIT\);/);
+  assert.equal(totalCardKasText(null), "-- KAS");
   assert.doesNotMatch(update, /Number\(e\.kas\) \|\| 0/);
   const list = fnOf(app, "renderSpendingList");
   assert.match(list, /let kas = null, totalKas = null;/, "a failed read is unknown");

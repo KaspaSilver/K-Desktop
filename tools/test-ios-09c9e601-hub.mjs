@@ -28,7 +28,8 @@ const NAMES = {
   swaps: "Buy/Sell", chess: "Arcade", explorer: "Explorer", apps: "Kaspa Websites", kasshi: "Kasshi",
 };
 const nameOf = (tab) => NAMES[tab] || tab;
-const ALPHA = ["chess", "swaps", "cold-storage", "address-book", "explorer", "apps", "kasshi", "portfolio", "kaposts", "kachat-names"];
+// No Buy/Sell (owner, 2026-11-30: it is Wallet's, with no dock item or Hub section)
+const ALPHA = ["chess", "cold-storage", "address-book", "explorer", "apps", "kasshi", "portfolio", "kaposts", "kachat-names"];
 
 test("the Hub sections are what a phone keeps under More; kept for the whole app as K keys them", () => {
   assert.deepEqual([...HUB_SECTIONS], dockLayoutFor(false).hub);
@@ -214,7 +215,7 @@ test("reorder: drag by the handle, or Arrow Up / Arrow Down on it; saved only wh
 test("the screens: Settings > Customization > Kaspa Hub and Show Profile Badge", () => {
   const custom = html.slice(html.indexOf('<p class="settings-group-label">Customization</p>'), html.indexOf('<p class="settings-group-label">Security</p>'));
   assert.match(custom, /data-pref-profile-badge checked/);
-  assert.match(custom, /data-settings-open-subscreen="kaspa-hub"[\s\S]*<strong>Kaspa Hub<\/strong>/);
+  assert.match(custom, /data-settings-open-subscreen="kaspa-hub"><span class="settings-row-icon settings-row-icon-kaspa" aria-hidden="true"><img src="\.\/ui\/assets\/kaspa-logo\.png"[^>]*\/><\/span><span class="settings-row-copy"><strong data-dock-settings-name>Kaspa Hub<\/strong>/);
   assert.match(custom, /Choose what Kaspa Hub shows\./);
   assert.match(html, /<section class="settings-group" data-settings-subscreen="kaspa-hub" data-settings-title="Kaspa Hub">/);
   assert.match(html, /data-hub-settings-save>Save<\/button>/);
@@ -230,3 +231,10 @@ test("Show Profile Badge: off, the Profile dock item has no badge; the bell stil
 });
 
 console.log(`ios 09c9e601 hub: ${passed} passed`);
+
+test("on a computer the screen is called Dock; on a narrow window Kaspa Hub (owner, 2026-11-30)", () => {
+  const app = read("ui/app.js");
+  assert.match(app, /function dockSettingsName\(\) \{ return WIDE_DOCK_QUERY\.matches \? "Dock" : "Kaspa Hub"; \}/);
+  assert.match(app, /applyDockSettingsName\(\);\nWIDE_DOCK_QUERY\.addEventListener\?\.\("change", \(\) => \{\n  applyDockSettingsName\(\);/);
+  assert.match(app, /is switched off in Settings > Customization > \$\{dockSettingsName\(\)\}\./);
+});

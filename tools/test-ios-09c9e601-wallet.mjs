@@ -203,7 +203,8 @@ test("kusdt-screens.js: the rows open Manage Addresses / Manage kUSDT; no pager 
 });
 
 test("Manage Addresses' Total Balance has the Chatting / Spending breakdown", () => {
-  assert.match(html, /<strong data-spending-total-balance>-- KAS<\/strong>[\s\S]{0,400}<span>Chatting<\/span><strong data-spending-total-chatting>--<\/strong>[\s\S]{0,200}<span>Spending<\/span><strong data-spending-total-spending>--<\/strong>/);
+  // (its worth line between them since 2026-11-30, K KaspaAddressBalanceCard)
+  assert.match(html, /<strong class="spending-total-amount" data-spending-total-balance>-- KAS<\/strong>[\s\S]{0,400}<span>Chatting<\/span><strong data-spending-total-chatting>--<\/strong>[\s\S]{0,200}<span>Spending<\/span><strong data-spending-total-spending>--<\/strong>/);
   const body = app.slice(app.indexOf("function updateSpendingTotalBalance("), app.indexOf("async function renderSpendingList("));
   assert.match(body, /\[data-spending-total-chatting\]/);
   assert.match(body, /\[data-spending-total-spending\]/);

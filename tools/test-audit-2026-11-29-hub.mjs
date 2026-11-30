@@ -92,7 +92,7 @@ test("#1 KaPlay links, KaPost notifications and .kachat rows stop on a refusal",
 
 test("#2 a switched-off section opens from its own entry point, never from outside, never Posts", () => {
   const active = fnSource("setActiveAppTab");
-  assert.match(active, /const viaEntryPoint = fromEntryPoint && tab !== "kaposts" && hubSectionSwitchedOff\(tab\);/);
+  assert.match(active, /const viaEntryPoint = isWalletOwnedScreen\(tab\) \|\| \(fromEntryPoint && tab !== "kaposts" && hubSectionSwitchedOff\(tab\)\);/);
   assert.match(active, /entryPointScreen = viaEntryPoint \? tab : null;/);
   assert.ok(active.indexOf("entryPointScreen = ") < active.indexOf("hubSection = tab;"));
   // Buy/Sell: Wallet's Buy, Sell, History; the fund button and a chat's funding card go through openBuyKaspa
@@ -107,7 +107,7 @@ test("#2 a switched-off section opens from its own entry point, never from outsi
   assert.match(app, /openSwap: \(coinKey\) => \{ try \{ selectSwapCoin\(coinKey\); \} catch \{ \/\* not started \*\/ \} setActiveAppTab\("swaps", \{ fromEntryPoint: true \}\); \},/);
   // Back from the flow's first step leaves for Wallet: Buy/Sell's own home is the switched-off part
   assert.match(read("ui/swaps.js"), /flowStart = "home";\n[\s\S]{0,300}if \(deps\.sectionSwitchedOff\?\.\(\)\) deps\.leaveSwap\?\.\(\);/);
-  assert.match(app, /sectionSwitchedOff: \(\) => hubSectionSwitchedOff\("swaps"\),/);
+  assert.match(app, /sectionSwitchedOff: \(\) => true,/);
   assert.match(app, /openKachatNames: \(\) => setActiveAppTab\("kachat-names", \{ fromEntryPoint: true \}\),/);
   assert.match(fnSource("openOwnAddressHistory"), /if \(!setActiveAppTab\("cold-storage", \{ fromEntryPoint: true \}\)\) return true;\n\s*openColdAddressHistory\(address\)/);
   // outside ways in stay refused: Hub cards, deep links, the restored spot
@@ -117,15 +117,18 @@ test("#2 a switched-off section opens from its own entry point, never from outsi
 });
 
 test("#2 the entry point's screen isn't bounced by the dock, a resize or a Save", () => {
-  const ctx = { entryPointScreen: "swaps", currentAppTab: "swaps", off: new Set(["swaps"]) };
+  const ctx = { entryPointScreen: "cold-storage", currentAppTab: "cold-storage", off: new Set(["cold-storage"]) };
   vm.createContext(ctx);
-  vm.runInContext(`function hubSectionSwitchedOff(tab) { return off.has(tab); } ${fnSource("onEntryPointScreen")}; this.on = onEntryPointScreen;`, ctx);
+  vm.runInContext(`function hubSectionSwitchedOff(tab) { return off.has(tab); } ${fnSource("isWalletOwnedScreen")} ${fnSource("onEntryPointScreen")}; this.on = onEntryPointScreen;`, ctx);
   assert.equal(ctx.on(), true);
-  ctx.off.delete("swaps");
+  ctx.off.delete("cold-storage");
   assert.equal(ctx.on(), false, "switched back on: it's an ordinary section again");
-  ctx.off.add("swaps");
+  ctx.off.add("cold-storage");
   ctx.currentAppTab = "wallet";
   assert.equal(ctx.on(), false);
+  // Buy/Sell is Wallet's (owner, 2026-11-30): always shown without a dock item of its own
+  ctx.entryPointScreen = "swaps"; ctx.currentAppTab = "swaps"; ctx.off.clear();
+  assert.equal(ctx.on(), true);
   assert.match(fnSource("applyDockLayout"), /if \(!visible\.includes\(currentAppTab\) && !onEntryPointScreen\(\)\) \{/);
   assert.match(app, /setActiveAppTab\(screen \|\| "chats", \{ fromEntryPoint: Boolean\(screen\) && screen === entryPointScreen \}\);/);
   assert.match(fnSource("hubSettingsChanged"), /\(nowHidden\.includes\(screen\) \|\| !onEntryPointScreen\(\)\)/);
@@ -160,19 +163,19 @@ test("#3 Save goes through setSettingItem; unstored, it holds for the session an
   assert.match(apply, /setSettingItem\(HUB_HIDDEN_KEY, hiddenText\)/);
   assert.match(app, /^import \{ setSettingItem \} from "\.\/settings-storage\.js";$/m);
   const ok = saveHarness({ storageWorks: true });
-  ok.ctx.apply({ hidden: ["swaps"], order: ["kasshi", "chess"] });
-  assert.equal(ok.store.get(HUB_HIDDEN_KEY), '["swaps"]');
+  ok.ctx.apply({ hidden: ["portfolio"], order: ["kasshi", "chess"] });
+  assert.equal(ok.store.get(HUB_HIDDEN_KEY), '["portfolio"]');
   assert.equal(ok.store.get(HUB_ORDER_KEY), '["kasshi","chess"]');
   assert.deepEqual(ok.calls.toasts, []);
-  assert.deepEqual([...ok.ctx.hubSettings().hidden], ["swaps"], "read back from storage");
+  assert.deepEqual([...ok.ctx.hubSettings().hidden], ["portfolio"], "read back from storage");
   assert.equal(ok.calls.changed.length, 1);
   assert.equal(ok.calls.changed[0].wasHidden.size, 0, "compared with what was on before");
   ok.ctx.apply({ hidden: [], order: null });
   assert.equal(ok.store.has(HUB_ORDER_KEY), false, "never reordered again: the order is removed");
   const full = saveHarness({ storageWorks: false });
-  full.ctx.apply({ hidden: ["swaps", "chess"], order: ["kasshi"] });
+  full.ctx.apply({ hidden: ["portfolio", "chess"], order: ["kasshi"] });
   assert.equal(full.store.size, 0);
-  assert.deepEqual([...full.ctx.hubSettings().hidden], ["chess", "swaps"], "kept in memory");
+  assert.deepEqual([...full.ctx.hubSettings().hidden], ["chess", "portfolio"], "kept in memory");
   assert.deepEqual([...full.ctx.hubSettings().order], ["kasshi"]);
   assert.equal(full.calls.toasts.length, 1);
   assert.match(full.calls.toasts[0], /couldn't be saved/);

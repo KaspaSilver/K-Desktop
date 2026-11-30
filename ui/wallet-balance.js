@@ -1,3 +1,5 @@
+import { kasExact8Text, kasTextFromSompi, groupedAmountText, usesCommaDecimal } from "../engine/amounts.js";
+
 // The Wallet tab's numbers (iOS bfe9f022 WalletView), without a DOM, for
 // tools/test-wallet-balance.mjs. Amounts are BigInt sompi, null while unknown. Unknown is never 0:
 // a read that failed shows as a dash, not as an empty wallet.
@@ -65,12 +67,39 @@ export function fiatFixedText(value, symbol, { decimals = 2, locale = undefined,
   return `${v < 0 && text.replace(/[^1-9]/g, "") ? "-" : ""}${symbol}${text}`;
 }
 
-/** An address card's balance (K 01f71184 ManagedAddressCardAmount): all eight decimals, but an
- *  empty address reads "0 KAS", not "0.00000000 KAS"; "-- KAS" while it isn't known. `kas` is a
- *  KAS number or text. */
-export function addressCardKasText(kas, unit = "KAS") {
+/** How this browser writes numbers, read once (as ui/grouped-amount.js does): "1,234.5", or
+ *  "1 234,5" where "," is the decimal point (K KaspaAmountEntry.grouped). */
+const CARD_STYLE = { commaDecimal: usesCommaDecimal(typeof navigator !== "undefined" ? navigator.language : undefined) };
+
+/** An address card's balance (K 01f71184 ManagedAddressCardAmount): all eight decimals, grouped the
+ *  way this browser writes numbers ("1,234.50000000 KAS", K KaspaUnit.groupedExact), exact (BigInt,
+ *  never a Double's %.8f), but an empty address reads "0 KAS", not "0.00000000 KAS"; "-- KAS" while
+ *  it isn't known. `kas` is a KAS number or text. */
+export function addressCardKasText(kas, unit = "KAS", style = CARD_STYLE) {
   if (kas === null || kas === undefined || kas === "") return `-- ${unit}`;
-  const n = Number(kas);
-  if (!Number.isFinite(n)) return `-- ${unit}`;
-  return `${n === 0 ? "0" : n.toFixed(8)} ${unit}`;
+  const exact = kasExact8Text(kas);
+  if (exact === "--") return `-- ${unit}`;
+  return `${/^0\.0+$/.test(exact) ? "0" : groupedAmountText(exact, style)} ${unit}`;
+}
+
+/** Manage Addresses' Total Balance (K KaspaAddressBalanceCard): all eight decimals, grouped, zero
+ *  too ("0.00000000 KAS", K KaspaUnit.groupedExact); "-- KAS" while unknown. BigInt sompi. */
+export function totalCardKasText(sompi, unit = "KAS", style = CARD_STYLE) {
+  if (sompi == null) return `-- ${unit}`;
+  return `${groupedAmountText(kasExact8Text(kasTextFromSompi(sompi)), style)} ${unit}`;
+}
+
+/** The Total Balance card's Chatting / Spending parts (K KaspaUnit.groupedAmount): trailing zeros
+ *  dropped, grouped ("1,234.5 KAS", "0 KAS"); "--" while unknown. BigInt sompi. */
+export function totalPartKasText(sompi, unit = "KAS", style = CARD_STYLE) {
+  if (sompi == null) return "--";
+  return `${groupedAmountText(kasTextFromSompi(sompi), style)} ${unit}`;
+}
+
+/** A card's balance text back to KAS (its worth line is drawn from it): NaN when it isn't one. */
+export function kasFromCardText(text, style = CARD_STYLE) {
+  const value = String(text ?? "");
+  if (!/[0-9]/.test(value) || value.trim().startsWith("--")) return NaN;
+  const digits = value.replace(/[^0-9.,]/g, "");
+  return Number(style.commaDecimal ? digits.replace(/\./g, "").replace(",", ".") : digits.replace(/,/g, ""));
 }

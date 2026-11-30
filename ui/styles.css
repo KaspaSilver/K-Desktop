@@ -14064,3 +14064,80 @@ button.kusdt-activity-row:hover { background: var(--surface-1, rgba(255,255,255,
     position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap;
   }
 }
+
+/* Settings > Customization's Dock / Kaspa Hub row wears the Kaspa logo, as K's does. */
+.settings-row-icon-kaspa img { display: block; width: 22px; height: 22px; border-radius: 50%; }
+
+/* ==== Manage Addresses as K (owner 2026-11-30: "matches iPhone exactly"; K ManageAddressesView,
+   AddressBalanceCard, ManagedAddressCard, ReceiveNotifyTag, QuantumProtectionTag, ContainsDomainTag) ==== */
+/* Rows inset 16 at the sides, the last one scrolled out from under the floating + (72). */
+.spending-manage-screen .manage-address-body { padding: 0 16px 72px; }
+/* The Total Balance card, the list's first row: K's balance card gradient, 12 above, 8 under. */
+.spending-manage-screen .spending-total {
+  display: flex; flex-direction: column; align-items: stretch; gap: 4px;
+  margin: 12px 0 8px; padding: 18px; border-radius: 22px;
+  background: linear-gradient(to bottom right, color-mix(in srgb, var(--kaspa) 32%, transparent), color-mix(in srgb, var(--kaspa) 8%, transparent));
+  border: .8px solid color-mix(in srgb, var(--kaspa) 35%, transparent);
+}
+.spending-manage-screen .spending-total .spending-total-label { font-size: 15px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.spending-manage-screen .spending-total .spending-total-amount { font-size: 34px; font-weight: 700; line-height: 1.2; font-variant-numeric: tabular-nums; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.spending-manage-screen .spending-total .spending-total-worth { font-size: 15px; color: var(--muted); }
+.spending-manage-screen .spending-total-worth[hidden], .spending-manage-screen .spending-total-parts[hidden] { display: none; }
+/* Divider().padding(.vertical, 8) in the card's 4pt stack */
+.spending-manage-screen .spending-total-parts { margin-top: 8px; padding-top: 12px; gap: 16px; border-top: .5px solid var(--line); }
+/* While Discover runs (K discoveryStatus): spinner, "Checking address #N", what it found at the right. */
+.spending-discover-status { display: flex; align-items: center; gap: 8px; padding: 6px 4px; min-width: 0; }
+.spending-discover-status[hidden] { display: none; }
+.spending-discover-status .sk-spinner { flex: 0 0 auto; margin: 0; }
+.spending-discover-status strong { flex: 0 0 auto; font-size: 15px; font-weight: 600; white-space: nowrap; }
+.spending-discover-status span:last-child { margin-left: auto; min-width: 0; font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.manage-address-icon-button.spinning svg { animation: addr-domains-spin .9s linear infinite; }
+.manage-address-icon-button:disabled { cursor: default; }
+/* The cards 12 apart (6 above and under each). */
+.spending-manage-screen .spending-address-list { gap: 12px; padding: 6px 0; }
+.spending-manage-screen .spending-address-list .address-card + .address-card { margin-top: 0; }
+.spending-manage-screen .address-card-amount { font-size: 28px; }
+/* The Chatting Address's accent bubbles beside its name (K nameAccessory). */
+.address-card-name-accessory { flex: 0 0 auto; width: 13px; height: 13px; fill: var(--kaspa); stroke: none; }
+/* The ⋮: 30 square, the dots upright, secondary (K ellipsis rotated 90°). */
+.address-card-head .spending-row-menu-btn { width: 30px; height: 30px; padding: 0; display: grid; place-items: center; border-radius: 8px; color: var(--muted); }
+.address-card-head .spending-row-menu-btn svg { width: 20px; height: 20px; }
+/* Used / Unused in K's orange and green. */
+.address-card-usage.used { color: var(--ios-orange); }
+.address-card-usage.unused { color: var(--ios-green, #34c759); }
+/* The tags: each tone over the same tone at 15% (K color.opacity(0.15)). */
+.address-card .quantum-tag.safe { color: var(--ios-green, #34c759); background: color-mix(in srgb, var(--ios-green, #34c759) 15%, transparent); }
+.address-card .quantum-tag.warn { color: var(--ios-orange); background: color-mix(in srgb, var(--ios-orange) 15%, transparent); }
+.address-card .quantum-tag.plain { color: var(--muted); background: color-mix(in srgb, var(--muted) 15%, transparent); }
+.receive-notify-tag.on { color: var(--kaspa); background: color-mix(in srgb, var(--kaspa) 15%, transparent); }
+.receive-notify-tag.off { color: var(--muted); background: color-mix(in srgb, var(--muted) 15%, transparent); }
+.receive-notify-tag svg { fill: currentColor; stroke: none; }
+.receive-notify-tag svg .receive-notify-slash { fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; }
+/* Contains username: accent words on an accent-tinted capsule, on its own line (K ContainsDomainTag). */
+.address-card .spending-address-domain-tag { margin-top: 2px; padding: 3px 8px; font-size: 11px; font-weight: 600; color: var(--kaspa); background: color-mix(in srgb, var(--kaspa) 15%, transparent); }
+/* The floating + half-faded while Discover runs (K .opacity(isDiscovering ? 0.5 : 1)). */
+.spending-actions-fab.discovering { opacity: .5; }
+/* No Spending Addresses (K emptyState) and the first load's spinner (K isLoading). */
+.spending-address-empty-state { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 40px 16px; text-align: center; }
+.spending-address-empty-state svg { width: 44px; height: 44px; fill: none; stroke: var(--muted); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.spending-address-empty-state strong { font-size: 17px; font-weight: 600; }
+.spending-address-empty-state span { font-size: 15px; color: var(--muted); line-height: 1.35; }
+.spending-address-loading { display: flex; justify-content: center; padding-top: 20px; }
+.spending-address-loading .sk-spinner { margin: 0; }
+/* A card's ⋮ sheet: the short address under the name, in monospace (K addressRowActionsSheet). */
+.manage-address-sheet-address { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 12px; color: var(--muted); }
+/* New Address's warning under the rows (K newAddressSheet): orange, semibold, with its triangle. */
+.new-address-warning { display: flex; align-items: flex-start; gap: 6px; margin: 12px 0 0; font-size: 13px; font-weight: 600; line-height: 1.35; color: var(--ios-orange); text-align: left; }
+.new-address-warning svg { flex: 0 0 auto; width: 15px; height: 15px; margin-top: 1px; fill: currentColor; stroke: none; }
+.new-address-warning svg .new-address-warning-mark { fill: none; stroke: var(--sheet-bg, #1c1c1e); stroke-width: 2.2; stroke-linecap: round; }
+/* Settings > Notifications > Wallet's Notify on receive, off while Address Activity is (K .disabled). */
+.settings-toggle-row.is-disabled { opacity: .5; }
+/* The name first (K .layoutPriority(1)): the quantum tag beside it gives way before the name does. */
+.address-card-head .address-card-name { flex: 0 0 auto; max-width: calc(100% - 36px); }
+.address-card-head .quantum-tag { flex: 0 100 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* A card's ⋮ > Hide Address: the icon and title orange, the line under it secondary (K tint: .orange). */
+.cold-action-row-warn.manage-address-hide-row .cold-action-copy small { color: var(--muted); font-weight: 400; }
+/* A quantum tag that can't fit beside the card's name even at its smallest goes under it, whole
+   (fitAddressCardTags). */
+.address-card-head.tag-wraps { flex-wrap: wrap; row-gap: 4px; }
+.address-card-head.tag-wraps .quantum-tag { order: 3; max-width: 100%; }

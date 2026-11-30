@@ -7300,6 +7300,7 @@ function wireLiveFeedGates() {
 /// Stops the new-posts check when the tab is left, mirroring how iOS tears its check down with the
 /// view. Exported so the tab switch can call it the way it already calls stopBroadcastPolling.
 export function stopKaPostsPolling() {
+  feedRefreshWanted = false;
   stopNewPostsCheck();
   setPostsTabOnScreen(false);
   // Leaving KaPosts (a notification tap, a link, another tab) takes the drawer with it, so it
@@ -7323,8 +7324,44 @@ function renderKaPostsUnavailable() {
     </div>`;
 }
 
+// Posts asked for before it can load (owner, 2026-11-30: opening the app straight onto Posts
+// showed "No posts yet" until refreshed a few times): before initKaPosts has run (startup awaits
+// storage and the engine first), or before the account's key is unlocked (the feed is read as
+// this account, and failed with "Generate or import a private key first."). The feed shows its
+// loading state meanwhile and loads the moment it can, unless the tab was left first.
+let feedRefreshWanted = false;
+let feedKeyWaitTimer = 0;
+const FEED_KEY_WAIT_MS = 400;
+const FEED_KEY_WAIT_LIMIT_MS = 120_000;
+function accountKeyReady() {
+  return Boolean(deps?.engine?.address && deps.engine.privateKeyHex);
+}
+function waitForAccountKeyThenLoad() {
+  if (feedKeyWaitTimer) return;
+  const startedAt = Date.now();
+  feedLoading = true;
+  if (feedPager) feedPager.loading = true;
+  try { renderStatus(); renderFeed(); } catch { /* not drawn yet */ }
+  feedKeyWaitTimer = window.setInterval(() => {
+    const ready = accountKeyReady();
+    if (feedRefreshWanted && !ready && Date.now() - startedAt < FEED_KEY_WAIT_LIMIT_MS) return;
+    window.clearInterval(feedKeyWaitTimer);
+    feedKeyWaitTimer = 0;
+    feedLoading = false;
+    if (!feedRefreshWanted) return; // the tab was left meanwhile
+    feedRefreshWanted = false;
+    // the key came: open the tab as usual; two minutes and still none: load, to show the error
+    if (ready) refreshKaPostsFeed(); else loadFeed();
+  }, FEED_KEY_WAIT_MS);
+}
 export function refreshKaPostsFeed() {
-  if (!deps) return;
+  if (!deps) { feedRefreshWanted = true; return; }
+  if (!kapostsUnavailableHere() && !accountKeyReady()) {
+    feedRefreshWanted = true;
+    waitForAccountKeyThenLoad();
+    return;
+  }
+  feedRefreshWanted = false;
   if (kapostsUnavailableHere()) { stopNewPostsCheck(); renderKaPostsUnavailable(); return; }
   // Opening the tab is what arms the check, and it only runs while the tab is the one on screen -
   // nothing polls a feed nobody is looking at.
@@ -8591,4 +8628,6 @@ export function initKaPosts(dependencies) {
       return;
     }
   });
+  // Posts was opened before this ran: load it now.
+  if (feedRefreshWanted) refreshKaPostsFeed();
 }

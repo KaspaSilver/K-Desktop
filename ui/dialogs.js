@@ -251,7 +251,7 @@ export const ACTION_TILE_ICONS = {
 /// the leading piece is drawn first by CSS (`.cold-action-leading { order: -1 }`).
 // `messageHtml` (instead of `message`) is markup the caller wrote itself, for a link in the text;
 // never pass it anything from a message, a name or a server.
-export function chooseDialog({ title, message = "", messageHtml = "", kicker = null, options = [], layout = "rows", footer = "" } = {}) {
+export function chooseDialog({ title, message = "", messageHtml = "", kicker = null, options = [], layout = "rows", footer = "", footerHtml = "" } = {}) {
   const tiles = layout === "tiles";
   return new Promise((resolve) => {
     takeOver(resolve);
@@ -278,7 +278,8 @@ export function chooseDialog({ title, message = "", messageHtml = "", kicker = n
             ${option.trailingHtml || ""}
           </button>`).join("")}
       </div>`}
-      ${footer ? `<p class="field-hint app-dialog-footer">${escape(footer)}</p>` : ""}`, null, tiles ? "app-dialog-tiles" : "");
+      ${footer ? `<p class="field-hint app-dialog-footer">${escape(footer)}</p>` : ""}
+      ${footerHtml /* trusted markup under the rows (Manage Addresses' New Address warning, K 824a30bb) */ || ""}`, null, tiles ? "app-dialog-tiles" : "");
   });
 }
 

@@ -128,7 +128,9 @@ test("the ⋮ has K's Turn Off / On Notifications with K's wording", () => {
 });
 
 test("Notify on receive redraws the tags and updates the push registration", () => {
-  const toggle = between('const toggle = document.querySelector("[data-pref-spending-receive]");', "\n}\n");
+  // (the switch is in Settings > Notifications > Wallet since 2026-11-30, as on K; its listener
+  // follows the sync that reads it for the account on screen)
+  const toggle = between("    syncSpendingReceiveToggle();\n    toggle.addEventListener(", "\n}\n");
   assert.match(toggle, /setSpendingReceiveNotifyEnabled\(toggle\.checked\);\n\s*\/\/[^\n]*\n\s*renderSpendingList\(\);\n\s*try \{ scheduleWebPushSync\(\); \}/);
 });
 

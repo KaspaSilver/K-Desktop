@@ -22,9 +22,11 @@ test("Receive: regular slots, recycled hidden unused ones first, else past the r
   assert.match(fn, /return freshRegularIndex\(getSpendingState\(\)\.maxIndex, \[\.\.\.reservedReceiveIndexSet\(\)\]\);/);
 });
 test("Address Actions: a Generate row for each kind, iOS's words", () => {
-  // the floating + asks which (K 824a30bb), with the kUSDT warning on the quantum one
-  assert.match(app, /\{ id: "generate-regular", title: "Regular Address", subtitle: "Like Receive gives you\. Works with everything, kUSDT included\." \}/);
-  assert.match(app, /\{ id: "generate", title: "Quantum-Protected Address", subtitle: "Keeps its key hidden until it spends\. kUSDT can't be sent to or received on it\." \}/);
+  // the floating + asks which (K 824a30bb newAddressSheet, word for word since 2026-11-30), with
+  // the kUSDT warning under both
+  assert.match(app, /\{ id: "generate-regular", title: "Regular Address", subtitle: "Works with everything: Kaspa and kUSDT\.", leadingHtml: manageAddressSheetIcon\("plusCircle"\) \}/);
+  assert.match(app, /\{ id: "generate", title: "Quantum-Protected Address", subtitle: "Keeps its key hidden until it spends\. Kaspa only\.", leadingHtml: manageAddressSheetIcon\("shield"\) \}/);
+  assert.match(app, /<span>kUSDT can\\'t be sent to or received on a quantum-protected address\.<\/span>/);
   assert.match(app, /if \(isQuantumIndex\(i\) !== quantum\) continue;/);
 });
 test("Wallet's sweep shows only new addresses; one you hid stays hidden", () => {

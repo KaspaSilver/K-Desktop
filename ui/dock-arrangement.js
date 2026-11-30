@@ -9,7 +9,8 @@ export const RAIL_ORDER = [
   // Chats on that page; a phone or narrow window keeps the pill and has no such item (WIDE_ONLY).
   "chats", "public-chats", "address-book",
   "kaposts",
-  "wallet", "portfolio", "cold-storage", "kachat-names", "swaps",
+  // No Buy/Sell item (owner, 2026-11-30): it's Wallet's, opened from Wallet's Buy and Sell (as K).
+  "wallet", "portfolio", "cold-storage", "kachat-names",
   // No Leaderboard item (K 428a797b): it's a card inside KaPlay > Chess again.
   "chess",
   // No KaChat Bots item (owner, 2026-11-12): the bots live in Chats, as circles above the list.

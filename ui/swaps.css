@@ -377,6 +377,10 @@
 .swap-sell-from-short { color: var(--ios-red); font-weight: 600; line-height: 1.4; }
 .swap-sell-from-short { font-size: 12.5px; }
 .swap-choice-footnote { margin: -2px 0 4px; }
+/* The coin list's rows with the same 10px between them as every other swap step's rows (owner,
+   2026-11-30: they sat edge to edge); a network row under its coin stays a little closer. */
+.swap-choice-list { display: flex; flex-direction: column; gap: 10px; }
+.swap-choice-list > .swap-choice-row.indented { margin-top: -4px; }
 /* the order's red note: the picked address can't cover it (audit 2026-11-28 L5) */
 .swap-max-note.swap-shortfall { color: var(--ios-red); font-size: 13px; font-weight: 600; }
 /* Buying Kaspa with kUSDT and none is held (K 4ada9c85): why Buy Kaspa is off, and Buy kUSDT */
