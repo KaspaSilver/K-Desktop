@@ -1367,12 +1367,43 @@ function openInternalExplorerUrl(url) {
   const route = internalExplorerRoute(url);
   if (!route) return false;
   try { closeOpenSheets(); } catch { /* none open */ }
+  // no account open: the Explorer on its own (openGuestExplorer)
+  if (guestExplorerOn) { try { openExplorerRoute(route); } catch { /* not started */ } return true; }
   // "View in Explorer" opens K Explorer even with its Kaspa Hub section switched off, as K's
   // sectionWithoutHub does (owner, 2026-11-29): the section is only off in the dock and More
   if (!setActiveAppTab("explorer", { fromEntryPoint: true })) return true;
   try { openExplorerRoute(route); } catch { /* not started */ }
   return true;
 }
+// --- K Explorer for anyone (K Extension, owner 2026-11-30) --------------------------------------
+// A K Explorer link (#explorer/tx/<id>, #explorer/address/<address>) opened with no account open -
+// none on this browser, or a saved one still locked - shows that transaction or address on the
+// Explorer by itself: read-only, nothing from a wallet, no dock and no toolbar, with Open K at the
+// top to go on to the sign-in screen. The K Extension's "View in Explorer" links land here.
+let guestExplorerOn = false;
+/** The route the page was opened with, while it is still the screen showing. */
+let startupExplorerRoute = null;
+const guestExplorerBar = document.querySelector("[data-guest-explorer-bar]");
+function openGuestExplorer(route) {
+  guestExplorerOn = true;
+  document.body.classList.add("guest-explorer");
+  if (guestExplorerBar) guestExplorerBar.hidden = false;
+  if (loggedOutScreen) loggedOutScreen.hidden = true;
+  if (mainAppShell) mainAppShell.hidden = false;
+  appTabScreens.forEach((screen) => { screen.hidden = screen.dataset.appTabScreen !== "explorer"; });
+  document.body.dataset.appTab = "explorer";
+  try { openExplorerRoute(route); } catch { /* not started */ }
+}
+function closeGuestExplorer() {
+  guestExplorerOn = false;
+  startupExplorerRoute = null;
+  try { hideExplorer(); } catch { /* not started */ }
+  document.body.classList.remove("guest-explorer");
+  if (guestExplorerBar) guestExplorerBar.hidden = true;
+  showLoggedOutScreen();
+}
+document.querySelector("[data-guest-explorer-open]")?.addEventListener("click", () => closeGuestExplorer());
+
 // Every "View in Explorer" goes through explorerTxUrl / explorerAddressUrl, as a link (target
 // _blank) or window.open. K Explorer's are this page's own address: caught here and opened in the
 // app, never in a new tab.
@@ -14606,7 +14637,7 @@ document.querySelector("[data-help-kusdt]")?.addEventListener("click", () => { o
 // --- Settings > About: Version (iOS d1844582 AccountAboutPage).
 const APP_VERSION = "5.4";
 // Bumped by one on every push, so About says exactly which build is running.
-const APP_BUILD = 385;
+const APP_BUILD = 386;
 // "5.2.2 (194)", as iOS AppVersion.display writes it.
 const APP_VERSION_LABEL = `${APP_VERSION} (${APP_BUILD})`;
 // Stay on the newest build without a manual reload (ui/app-update.js): never while a message of
@@ -33675,10 +33706,17 @@ queueMicrotask(async () => {
     });
     // A K Explorer link opened on its own (a new tab, a pasted link): the Explorer on that page,
     // and the fragment off the address bar.
-    if (internalExplorerRoute(window.location.href)) {
+    // With no account open (none here, or a saved one locked) it shows on its own, read-only
+    // (openGuestExplorer: K Extension, owner 2026-11-30).
+    const startupRoute = internalExplorerRoute(window.location.href);
+    if (startupRoute) {
       const link = window.location.href;
+      startupExplorerRoute = startupRoute;
       try { history.replaceState(history.state, "", window.location.pathname + window.location.search); } catch { /* kept */ }
-      window.setTimeout(() => openInternalExplorerUrl(link), 0);
+      window.setTimeout(() => {
+        if (loggedOutScreen && !loggedOutScreen.hidden) openGuestExplorer(startupRoute);
+        else openInternalExplorerUrl(link);
+      }, 0);
     }
   } catch (error) { appendEngineLog(`Explorer did not start: ${error?.message || error}`); }
   try {
@@ -33810,10 +33848,12 @@ queueMicrotask(async () => {
     if (restored) { try { resetSwapsForAccount(); } catch { /* not started */ } }
     updateWalletUi();
     updateServiceSummary();
-    if (!restored && !engine.address && loggedOutScreen && loggedOutScreen.hidden) {
+    if (!restored && !engine.address && loggedOutScreen && loggedOutScreen.hidden && !guestExplorerOn) {
       // Wallet wasn't restored (e.g. "Keep me signed in" is off) — fall back to
-      // the sign-in screen instead of an empty main app.
-      showLoggedOutScreen();
+      // the sign-in screen instead of an empty main app. Opened from a K Explorer link and
+      // still on it: the Explorer stays, on its own (openGuestExplorer).
+      if (startupExplorerRoute && currentAppTab === "explorer") openGuestExplorer(startupExplorerRoute);
+      else showLoggedOutScreen();
     }
     // A sign-in from the sign-in screen that didn't land on its account says why there (iOS
     // d23e6f7a "Sign In Failed" from signInFailureMessage).

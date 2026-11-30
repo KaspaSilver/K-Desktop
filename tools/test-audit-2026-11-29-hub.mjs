@@ -62,6 +62,7 @@ test("#1 the Explorer off: View in Explorer still opens K Explorer, as its own e
       closeOpenSheets: () => calls.push("close"),
       setActiveAppTab: (tab, opts) => { calls.push(`tab:${tab}:${Boolean(opts?.fromEntryPoint)}`); return shown; },
       openExplorerRoute: () => calls.push("route"),
+      guestExplorerOn: false,
     };
     vm.createContext(ctx);
     vm.runInContext(`${fnSource("openInternalExplorerUrl")}; this.open = openInternalExplorerUrl;`, ctx);

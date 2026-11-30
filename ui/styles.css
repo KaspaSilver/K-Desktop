@@ -14141,3 +14141,17 @@ button.kusdt-activity-row:hover { background: var(--surface-1, rgba(255,255,255,
    (fitAddressCardTags). */
 .address-card-head.tag-wraps { flex-wrap: wrap; row-gap: 4px; }
 .address-card-head.tag-wraps .quantum-tag { order: 3; max-width: 100%; }
+
+/* K Explorer opened from a link with no account open (K Extension, owner 2026-11-30): the Explorer
+   by itself, with no dock, toolbar or backup banner, and a bar on top to go on to K. */
+.guest-explorer-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; position: fixed; top: 0; left: 0; right: 0; z-index: 30; height: 56px; padding: 0 max(16px, env(safe-area-inset-right)) 0 max(16px, env(safe-area-inset-left)); background: var(--bg, #06110f); border-bottom: 1px solid var(--line, rgba(255,255,255,.08)); }
+.guest-explorer-bar[hidden] { display: none; }
+.guest-explorer-title { display: inline-flex; align-items: center; gap: 10px; font-size: 17px; font-weight: 700; }
+.guest-explorer-title img { width: 28px; height: 28px; border-radius: 8px; }
+.guest-explorer-open { padding: 8px 16px; border: 0; border-radius: 999px; background: var(--accent); color: #04130f; font-weight: 700; font-size: 14px; cursor: pointer; }
+body.guest-explorer .app-topbar,
+body.guest-explorer .sidebar-tabbar,
+body.guest-explorer .account-backup-banner,
+body.guest-explorer .app-sidebar { display: none !important; }
+body.guest-explorer .app-body { padding: 56px 0 0 !important; margin: 0 !important; }
+body.guest-explorer .app-detail > :not([data-app-tab-screen="explorer"]) { display: none !important; }

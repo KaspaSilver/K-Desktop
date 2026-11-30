@@ -16,7 +16,7 @@
        fetched again once and the page reloads; see public/asset-repair.js. -->
   <script src="/asset-repair.js"></script>
   <title>K</title>
-  <link rel="stylesheet" href="./ui/styles.css?v=468" />
+  <link rel="stylesheet" href="./ui/styles.css?v=470" />
   <meta name="theme-color" content="#000000" />
   <link rel="manifest" href="manifest.json" />
   <!-- The app icon (K's globe, dark only since K b0f0a4e6) is the tab icon too. -->
@@ -77,6 +77,11 @@
   </section>
 
   <main id="app" class="kachat-shell" aria-label="K web shell">
+    <!-- K Explorer opened from a link with no account open (ui/app.js openGuestExplorer). -->
+    <div class="guest-explorer-bar" data-guest-explorer-bar hidden>
+      <span class="guest-explorer-title"><img src="./ui/assets/k-logo.png" alt="" width="28" height="28" />K Explorer</span>
+      <button class="guest-explorer-open" type="button" data-guest-explorer-open>Open K</button>
+    </div>
     <header class="app-topbar">
       <!-- No connection dot here (K 518fdc8c): it is only at the top of Settings and on the dock's
            Settings icon. The cluster stays as the bar's leading spacer. -->
