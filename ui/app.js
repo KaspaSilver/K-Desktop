@@ -14622,7 +14622,7 @@ document.querySelector("[data-help-kusdt]")?.addEventListener("click", () => { o
 // 5.5 with K d4edbbc6 (K 5.4 is on the App Store).
 const APP_VERSION = "5.5";
 // Bumped by one on every push, so About says exactly which build is running.
-const APP_BUILD = 387;
+const APP_BUILD = 388;
 // "5.2.2 (194)", as iOS AppVersion.display writes it.
 const APP_VERSION_LABEL = `${APP_VERSION} (${APP_BUILD})`;
 // Stay on the newest build without a manual reload (ui/app-update.js): never while a message of

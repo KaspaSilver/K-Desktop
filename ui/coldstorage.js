@@ -356,10 +356,19 @@ function markQuantumAddress(kind, address) {
 /// means no spend in its whole history; null when the history can't be read right now - never "not
 /// spent" then. Asked afresh each time, as K does (K ad71d70b: checked on every reload): a "not
 /// spent" kept for a minute held the tag on an address that had just sent from another wallet.
+/** When each quantum address last read as not spent, this page load (K ad477625
+ *  quantumNotSpentCheckedAt): reused for 10 minutes. */
+const quantumNotSpentCheckedAt = new Map();
+export const QUANTUM_NOT_SPENT_REUSE_MS = 10 * 60_000;
 async function coldQuantumSpentState(address) {
   const lowered = String(address || "").toLowerCase();
   if (!lowered) return null;
   if (loadQuantumMarks().spent.has(lowered)) return true;
+  // A "not spent" answer is reused for 10 minutes: every reload asks, the one after each coin
+  // movement too. K's own spends are marked at broadcast and checked above, so only a spend made
+  // from another wallet waits (K ad477625).
+  const checked = quantumNotSpentCheckedAt.get(lowered);
+  if (checked != null && Date.now() - checked < QUANTUM_NOT_SPENT_REUSE_MS) return false;
   const base = String(getEndpoint("kaspaApi") || "https://api.kaspa.org").replace(/\/+$/, "");
   const spent = await quantumSpentFromHistory(lowered, async (offset, limit) => {
     const url = `${base}/addresses/${encodeURIComponent(lowered)}/full-transactions?limit=${limit}&offset=${offset}&resolve_previous_outpoints=light`;
@@ -368,6 +377,7 @@ async function coldQuantumSpentState(address) {
     return response.json();
   });
   if (spent === true) markQuantumAddress("spent", lowered);
+  if (spent === false) quantumNotSpentCheckedAt.set(lowered, Date.now());
   return spent;
 }
 

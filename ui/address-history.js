@@ -96,6 +96,9 @@ export async function loadAddressHistory({ shown = [], firstPage = false, read, 
   if (firstPage && !current.length) {
     const first = await read(HISTORY_FIRST_SHOWN, HISTORY_FIRST_SHOWN);
     if (!isCurrent()) return null;
+    // It failed with nothing: say so now, not after the long read's own retries too (K ad477625).
+    // Try Again reads again.
+    if (!first.complete && !first.transactions.length) return { transactions: current, complete: false, remember: false };
     if (!current.length && first.transactions.length) {
       current = first.transactions.filter(belongs);
       if (current.length) show(current);

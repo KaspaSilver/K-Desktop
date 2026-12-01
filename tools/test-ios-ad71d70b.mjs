@@ -220,11 +220,12 @@ await test("cold: every reload checks again, the one after coins move too; a mar
   assert.match(load, /const spent = await coldQuantumSpentState\(address\);\n\s+if \(detailToken !== token\) return;\n\s+if \(spent === true\) \{ detailQuantumSpent\.add\(address\); render\(\); \}/);
   // the reload after activity is loadDetail, so it checks too (K: the balances-only one as well)
   assert.match(cold, /const coldReloadAfterActivity = coldActivityReloader\(async \(\) => \{\n\s+if \(!deps \|\| !activeAccountId \|\| showingVisibility \|\| detailBusy\) return;\n\s+await loadDetail\(\);/);
-  // asked afresh each time, as K's quantumAddressSpentState: no "not spent" kept for a minute
+  // asked on every reload, as K's quantumAddressSpentState (a "not spent" is reused for 10 minutes
+  // since K ad477625: tools/test-ios-ad477625.mjs)
   const state = fnOf(cold, "coldQuantumSpentState");
   assert.doesNotMatch(cold, /coldQuantumUnspentSeenAt/);
   assert.match(state, /if \(loadQuantumMarks\(\)\.spent\.has\(lowered\)\) return true;/);
-  assert.match(state, /if \(spent === true\) markQuantumAddress\("spent", lowered\);\n\s+return spent;/);
+  assert.match(state, /if \(spent === true\) markQuantumAddress\("spent", lowered\);/);
   // another account starts from its own marks
   assert.match(fnOf(cold, "resetColdStorageForAccount"), /detailQuantumSpent = new Set\(\);/);
 });
