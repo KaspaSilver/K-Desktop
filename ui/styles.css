@@ -12572,6 +12572,17 @@ button.kl-tile:focus-visible, .kl-tile-open:focus-visible { outline: 2px solid v
   .kmkt-header [data-kmkt-header-actions] .kaposts-icon-button svg { width: 24px; height: 24px; }
 }
 @media (max-width: 859px) {
+  /* K 30eefd5b: the stats button is the toolbar's leading item, a glass circle top left mirroring
+     the trailing capsule. */
+  .kmkt-header .kmkt-stats-slot:not(:empty) {
+    position: fixed; z-index: 301; top: calc(10px + var(--safe-top, 0px)); left: calc(20px + var(--safe-left, 0px));
+    width: 40px; height: 40px; align-items: center; justify-content: center; border-radius: 999px;
+    border: 1px solid var(--bar-separator, var(--line)); background: var(--fill-tertiary, rgba(255,255,255,.06));
+  }
+  .kmkt-header .kmkt-stats-slot .kaposts-icon-button { width: 36px; height: 36px; padding: 0; color: var(--kaspa-ink); background: none; border: 0; }
+  .kmkt-header .kmkt-stats-slot .kaposts-icon-button svg { width: 24px; height: 24px; }
+}
+@media (max-width: 859px) {
   /* The chatting balance (iOS 6e938ff: no Buy From pill) keeps clear of the trailing capsule. */
   body:has([data-app-tab-screen="kachat-names"]:not([hidden]) [data-kmkt-header-actions]) [data-toolbar-balance] { padding-right: 80px; }
 }

@@ -320,3 +320,23 @@ button.kmkt-row:active { background-color: var(--row-pressed); }
 .kmkt-cover-bar .kmkt-cover-balance { position: static; transform: none; max-width: 100%; cursor: pointer; }
 .kmkt-cover-slot { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
 .kmkt-cover-slot > .profile-screen { max-width: none; padding-bottom: 24px; }
+
+/* Username Fees (K 30eefd5b KachatFeeStatsView): the stats button top left of Usernames, and its
+   screen - All Time on a big card, the last 7 and 30 days side by side, the footnote under them. */
+.kmkt-stats-slot:empty { display: none; }
+.kmkt-stats-slot { display: flex; flex: none; }
+.kmkt-stats-button { color: var(--accent, var(--kaspa-ink)); }
+.kmkt-fees { display: flex; flex-direction: column; gap: 16px; padding: 4px 0 20px; }
+.kmkt-fees-all { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 24px 16px; border-radius: 22px; text-align: center; }
+.kmkt-fees-icon { color: var(--accent); display: flex; }
+.kmkt-fees-icon svg { width: 28px; height: 28px; }
+.kmkt-fees-label { font-size: 15px; font-weight: 600; color: var(--muted); }
+.kmkt-fees-kas { font-size: 34px; font-weight: 700; line-height: 1.15; font-family: ui-rounded, -apple-system, system-ui, sans-serif; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.kmkt-fees-fiat { font-size: 15px; color: var(--muted); }
+.kmkt-fees-periods { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.kmkt-fees-period { display: flex; flex-direction: column; gap: 6px; padding: 16px; border-radius: 18px; min-width: 0; }
+.kmkt-fees-period .kmkt-fees-kas { font-size: 22px; }
+.kmkt-fees-period .kmkt-fees-fiat { font-size: 13px; }
+.kmkt-fees-note { margin: 4px 12px 0; font-size: 13px; color: var(--muted); text-align: center; }
+.kmkt-fees-failed, .kmkt-fees-loading { display: flex; flex-direction: column; align-items: center; gap: 12px; padding-top: 80px; color: var(--muted); }
+.kmkt-fees-failed p { margin: 0; }

@@ -29,7 +29,7 @@
 
 import "./kachat-market.css";
 import { KAS_UNIT, IS_TESTNET } from "../engine/network.js";
-import { kachatNamesLaunched, kachatNamesUiEnabled } from "./kachat-names-runtime.js";
+import { kachatNames, kachatNamesLaunched, kachatNamesUiEnabled } from "./kachat-names-runtime.js";
 import {
   initKachatLive, liveEnabled, liveHubIsLive, liveHubShow, liveHubHide, liveHubRefresh, liveHubClick,
   liveHeroStatusHtml, liveRefreshButtonHtml, liveSearchInput, liveSearchResultHtml,
@@ -45,7 +45,8 @@ let marketEl = null;
 
 // Market navigation (KaPay 5848fb0: the logo, the name search, then claims in progress, your names
 // and a short row of each page with See All; See All opens its page).
-// view: "home" | "page" (a card's page) | "listing" | "name" (a live name, testnet). page: "market"
+// view: "home" | "page" (a card's page) | "listing" | "name" (a live name, testnet) | "fees"
+// (Username Fees, K 30eefd5b). page: "market"
 // | "available" | "expired" | "activity", the page open or last opened. backTo: where a listing or
 // a name goes back to. detail: the live name detail while view is "name".
 const state = { view: "home", page: "market", backTo: "home", search: "", homeScroll: 0, pageScroll: 0, detail: null };
@@ -102,6 +103,9 @@ const ICON = {
   hourglass: svg(`<path d="M6.5 3h11M6.5 21h11"/><path d="M8 3v3.6c0 1.6.9 2.9 2.2 3.8L12 12l-1.8 1.6C8.9 14.5 8 15.8 8 17.4V21M16 3v3.6c0 1.6-.9 2.9-2.2 3.8L12 12l1.8 1.6c1.3.9 2.2 2.2 2.2 3.8V21"/>`),
   history: svg(`<path d="M4.6 12a7.5 7.5 0 1 0 2.2-5.3L4.5 9"/><path d="M4.5 4.8V9h4.2"/><path d="M12 8v4.3l2.8 1.7"/>`),
   back: svg(`<path d="M10.5 19.5 3 12m0 0 7.5-7.5M3 12h18"/>`),
+  refresh: svg(`<path d="M19.4 12.6A7.5 7.5 0 1 1 17 6.6"/><path d="M19.6 3.8v4.6H15"/>`),
+  // SF Symbols chart.bar.xaxis: the Usernames stats button (K 30eefd5b)
+  stats: svg(`<path d="M3.5 20.5h17"/><path d="M6.5 17V12.5M11.5 17V6.5M16.5 17V9.5" stroke-width="2.6"/>`),
   personCircle: svg(`<circle cx="12" cy="12" r="9.4"/><circle cx="12" cy="10" r="3.2"/><path d="M5.9 18.5a7.3 7.3 0 0 1 12.2 0"/>`),
   personFill: svg(`<circle cx="12" cy="7.8" r="4.3"/><path d="M3.6 21c.5-4.6 4-7.3 8.4-7.3s7.9 2.7 8.4 7.3Z"/>`, "kmkt-ico kmkt-ico-fill"),
   photo: svg(`<rect x="3" y="4.5" width="18" height="15" rx="2.6"/><circle cx="8.6" cy="9.5" r="1.6"/><path d="m3.5 17.4 5-5 4 4 3-3 5 5"/>`),
@@ -355,11 +359,18 @@ function pageHeaderActionsHtml() {
   return `${liveRefreshButtonHtml()}${liveClaimsButtonHtml()}`;
 }
 
+/** The stats button, top left while the registry is live (K 30eefd5b): Username Fees. */
+function statsButtonHtml() {
+  if (!liveHubIsLive()) return "";
+  return `<button class="kaposts-icon-button kmkt-stats-button" type="button" data-kmkt-fees aria-label="Username Fees" title="Username Fees">${ICON.stats}</button>`;
+}
+
 function homeHtml() {
   // mainnet's opening countdown is gone: the cards on every network (iOS 48d194d)
   return `
     <div class="kmkt-root">
-      <div class="kaposts-header kmkt-header">
+      <div class="kaposts-header kmkt-header" data-kmkt-home-header>
+        <span class="kmkt-stats-slot" data-kmkt-stats-slot>${statsButtonHtml()}</span>
         <h1 class="kaposts-title">Usernames</h1>
         <div class="kaposts-header-actions" data-kmkt-header-actions>${headerActionsHtml()}</div>
       </div>
@@ -382,6 +393,105 @@ function pageScreenHtml() {
       </div>
       <div data-kmkt-page-body>${pageHtml()}</div>
     </div>`;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Username Fees (K 30eefd5b KachatFeeStatsView): what usernames have paid the network over the
+// last 7 days, the last 30 days and all time (KachatNamesRegistry.feeStats), in KAS and the app's
+// currency. A name's price goes to Kaspa miners as the transaction fee; K takes nothing.
+// ---------------------------------------------------------------------------------------------
+
+const fees = { stats: null, failed: false, loading: false };
+
+/** Whole KAS, grouped ("37,222 KAS"); under 100 KAS, two decimals. */
+export function feeKasText(sompi, unit = KAS_UNIT) {
+  const kas = Number(sompi) / 100_000_000;
+  const number = kas.toLocaleString(undefined, { useGrouping: true, maximumFractionDigits: kas < 100 ? 2 : 0 });
+  return `${number} ${unit}`;
+}
+
+function feeFiatText(sompi) {
+  const text = deps?.kasFiatText?.(Number(sompi) / 100_000_000, () => { if (state.view === "fees") renderFeesBody(); });
+  return text || "";
+}
+
+function feesBodyHtml() {
+  const s = fees.stats;
+  if (s) {
+    const period = (title, sompi) => `
+      <div class="kmkt-card kmkt-fees-period">
+        <span class="kmkt-fees-label">${esc(title)}</span>
+        <strong class="kmkt-fees-kas">${esc(feeKasText(sompi))}</strong>
+        <span class="kmkt-fees-fiat">${esc(feeFiatText(sompi)) || "&nbsp;"}</span>
+      </div>`;
+    const allFiat = feeFiatText(s.total);
+    return `
+      <div class="kmkt-card kmkt-fees-all">
+        <span class="kmkt-fees-icon" aria-hidden="true">${ICON.stats}</span>
+        <span class="kmkt-fees-label">All Time</span>
+        <strong class="kmkt-fees-kas">${esc(feeKasText(s.total))}</strong>
+        ${allFiat ? `<span class="kmkt-fees-fiat">${esc(allFiat)}</span>` : ""}
+      </div>
+      <div class="kmkt-fees-periods">${period("Last 7 Days", s.last7d)}${period("Last 30 Days", s.last30d)}</div>
+      <p class="kmkt-fees-note">A username's price is paid to Kaspa miners as the network fee. K takes nothing.</p>`;
+  }
+  if (fees.failed) {
+    return `
+      <div class="kmkt-fees-failed">
+        <p>Couldn't load username fees.</p>
+        <button class="primary-button" type="button" data-kmkt-fees-retry>Try Again</button>
+      </div>`;
+  }
+  return `<div class="kmkt-fees-loading"><span class="kl-spinner" role="status" aria-label="Loading"></span></div>`;
+}
+
+function feesScreenHtml() {
+  return `
+    <div class="kmkt-root">
+      <div class="kaposts-header kmkt-header kmkt-page-header with-back">
+        <button class="kaposts-icon-button" type="button" data-kmkt-back aria-label="Back">${ICON.back}</button>
+        <h1 class="kaposts-title">Username Fees</h1>
+        <div class="kaposts-header-actions" data-kmkt-header-actions><button class="kaposts-icon-button kl-refresh ${fees.loading ? "spinning" : ""}" type="button" data-kmkt-fees-refresh aria-label="Refresh" title="Refresh" ${fees.loading ? "disabled" : ""}>${ICON.refresh}</button></div>
+      </div>
+      <div class="kmkt-fees" data-kmkt-fees-body>${feesBodyHtml()}</div>
+    </div>`;
+}
+
+function renderFeesBody() {
+  const el = screen();
+  if (!el || state.view !== "fees") return;
+  const body = el.querySelector("[data-kmkt-fees-body]");
+  if (body) body.innerHTML = feesBodyHtml();
+  const refresh = el.querySelector("[data-kmkt-fees-refresh]");
+  if (refresh) { refresh.disabled = fees.loading; refresh.classList.toggle("spinning", fees.loading); }
+}
+
+async function loadFeeStats() {
+  const rt = kachatNames();
+  if (fees.loading || !rt) return;
+  fees.loading = true;
+  renderFeesBody();
+  try {
+    fees.stats = await rt.registry.feeStats();
+    fees.failed = false;
+  } catch (error) {
+    deps?.appendEngineLog?.(`Username fees didn't load: ${error?.message || error}`);
+    if (!fees.stats) fees.failed = true;
+  } finally {
+    fees.loading = false;
+    renderFeesBody();
+  }
+}
+
+/** The stats button: Username Fees over the cards; Back returns to them. */
+function openFeeStats() {
+  const el = screen();
+  if (!el) return;
+  rememberPlace(el);
+  state.view = "fees";
+  render();
+  el.scrollTop = 0;
+  if (!fees.stats) loadFeeStats();
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -629,6 +739,7 @@ function render() {
   if (!el) return;
   if (state.view === "name" && state.detail) el.innerHTML = state.detail.html();
   else if (state.view === "listing") el.innerHTML = listingHtml();
+  else if (state.view === "fees") el.innerHTML = feesScreenHtml();
   else el.innerHTML = state.view === "page" ? pageScreenHtml() : homeHtml();
 }
 
@@ -652,6 +763,7 @@ function onLiveChanged(kind) {
     return;
   }
   set("[data-kmkt-header-actions]", actions);
+  set("[data-kmkt-stats-slot]", statsButtonHtml());
   set("[data-kmkt-hero-status]", liveHeroStatusHtml(comingSoonPill()));
   if (kind !== "refresh") {
     set("[data-kmkt-search-result]", searchResultHtml());
@@ -714,6 +826,8 @@ function onMarketClick(event) {
   if (target.closest("[data-kmkt-back]")) { goBack(); return; }
   if (state.view === "name") { state.detail?.onClick(event); return; }
   if (target.closest("[data-kmkt-how]")) { openHowItWorksSheet(); return; }
+  if (target.closest("[data-kmkt-fees]")) { openFeeStats(); return; }
+  if (target.closest("[data-kmkt-fees-refresh], [data-kmkt-fees-retry]")) { loadFeeStats(); return; }
   if (target.closest("[data-kmkt-refresh]")) { liveHubRefresh(); return; }
   if (target.closest("[data-kl-claims]")) { openClaimsList("market"); return; }
   if (target.closest("[data-kmkt-search-clear]")) {

@@ -877,6 +877,76 @@ export class KachatNamesRegistry {
     return KachatNamesRegistry.totals(this.chainState?.events ?? [], m.params, this._nowMs());
   }
 
+  /** What usernames have paid the network over the last 7 and 30 days and all time, sompi BigInt
+   *  (the Usernames screen's stats button, K 30eefd5b `feeStats`). A name's price is paid to
+   *  miners as fee. An indexer's `/names/activity/stats` fees (every .kachat transaction's inputs
+   *  minus outputs, once each) give 7 days and all time; 30 days is its `last30d` once served,
+   *  until then the registry prices of the last 30 days' activity, which leave out only the network
+   *  fee. Without an indexer, all three from the walked events' prices.
+   *  -> `{ last7d, last30d, total }`. */
+  async feeStats() {
+    const m = await this.prepare();
+    const params = m.params;
+    const now = this._nowMs();
+    const day = 86_400_000n;
+    if (this.source.kind === "indexer") {
+      const base = this.source.base;
+      const j = await this._get(base, "/names/activity/stats");
+      const fees = j && typeof j === "object" && j.fees && typeof j.fees === "object" ? j.fees : null;
+      const read = (v) => (typeof v === "string" && /^[0-9]+$/.test(v) ? parseU64(v) : null);
+      const total = read(fees?.total);
+      const week = read(fees?.last7d);
+      if (total == null || week == null) throw new Error("the names indexer has no fee totals");
+      const month = read(fees?.last30d);
+      if (month != null) return { last7d: week, last30d: month, total };
+      // Page the activity back past 30 days (200 events a page).
+      const events = [];
+      let cursor = null;
+      for (let i = 0; i < 25; i++) {
+        let path = "/names/activity?length=200";
+        if (cursor) path += `&cursor=${encodeURIComponent(cursor)}`;
+        const page = IndexerAPI.events(await this._get(base, path));
+        events.push(...page.events);
+        cursor = page.next;
+        const oldest = events.length ? events[events.length - 1].at : null;
+        if (!cursor || oldest == null || !(oldest > now - 30n * day)) break;
+      }
+      const paid = KachatNamesRegistry.pricesPaid(events, now - 30n * day, params);
+      // never below the week's own total, which includes network fees
+      return { last7d: week, last30d: paid > week ? paid : week, total };
+    }
+    const events = this.chainState?.events ?? [];
+    return {
+      last7d: KachatNamesRegistry.pricesPaid(events, now - 7n * day, params),
+      last30d: KachatNamesRegistry.pricesPaid(events, now - 30n * day, params),
+      total: KachatNamesRegistry.pricesPaid(events, null, params),
+    };
+  }
+
+  /** The registry prices `events` paid after `since` (ms BigInt, null = all time): a registration's
+   *  first period at the register price and the rest at the renewal price; renewals and extensions
+   *  per period. Imports pay nothing here, and the other operations only the network fee.
+   *  Swift `pricesPaid(_:since:params:)` (K 30eefd5b). */
+  static pricesPaid(events, since, params) {
+    let sum = 0n;
+    const seen = new Set();
+    const maxYears = params.maxYears > 1n ? params.maxYears : 1n;
+    for (const e of events ?? []) {
+      if (e?.at == null || e.name == null || (since != null && !(e.at > since))) continue;
+      const id = `${e.txId}:${e.op}:${e.name}`;
+      if (seen.has(id)) continue;
+      seen.add(id);
+      // a server's number: kept to what a name can hold
+      let years = e.years ?? 1n;
+      if (years < 1n) years = 1n;
+      if (years > maxYears) years = maxYears;
+      const length = utf8Length(e.name);
+      if (e.op === "register") sum += paramsRegisterCost(params, length, years);
+      else if (e.op === "renew" || e.op === "extend") sum += paramsRenewPrice(params, length) * years;
+    }
+    return sum;
+  }
+
   /** Every registry event an indexer's `/names/activity` holds, newest first, page by page (at
    *  most 50 pages of 200). iOS 4a0f256 `allIndexerEvents`. */
   async _allIndexerEvents(base) {

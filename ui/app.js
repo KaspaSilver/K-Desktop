@@ -14622,7 +14622,7 @@ document.querySelector("[data-help-kusdt]")?.addEventListener("click", () => { o
 // 5.5 with K d4edbbc6 (K 5.4 is on the App Store).
 const APP_VERSION = "5.5";
 // Bumped by one on every push, so About says exactly which build is running.
-const APP_BUILD = 389;
+const APP_BUILD = 390;
 // "5.2.2 (194)", as iOS AppVersion.display writes it.
 const APP_VERSION_LABEL = `${APP_VERSION} (${APP_BUILD})`;
 // Stay on the newest build without a manual reload (ui/app-update.js): never while a message of
@@ -33665,6 +33665,9 @@ queueMicrotask(async () => {
       addressBalanceSompi: async (address) => BigInt((await engine.balanceForAddress(address))?.totalSompi ?? 0),
       drawQr: (canvas, text) => engine.drawQrFor(canvas, text, { dark: "#06110f", light: "#ffffff" }),
       ownAddressLabel: (address) => ownAddressLabelFor(address),
+      // Username Fees' figures in the app's currency (K 30eefd5b): "≈ $1.23", or null with no price yet
+      kasFiatText: (kas, onPrice) => kasFiatTextNow(kas, onPrice),
+      appendEngineLog,
     });
     // The startup tab restore can show .kachat before the runtime above existed, and that show
     // started nothing (no registry yet): the page sat on "Coming soon" with empty cards until it
