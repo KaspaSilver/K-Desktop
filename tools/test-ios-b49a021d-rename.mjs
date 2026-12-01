@@ -26,7 +26,8 @@ test("the field takes the name's place, saves once as it ends (K d88891ea), Esca
   assert.match(inline, /input\.addEventListener\("blur", session\.finish\);/);
   assert.match(inline, /input\.addEventListener\("click", stop\);/, "typing never opens the history");
   assert.match(inline, /if \(inlineRenameJustEnded\(key\)\) return;/, "the click on Done doesn't start another");
-  assert.match(css, /\.address-card\.renaming \.quantum-tag \{ display: none; \}/);
+  // the quantum tag no longer steps aside: it has its own line under the name (K ad71d70b)
+  assert.doesNotMatch(css, /\.address-card\.renaming \.quantum-tag/);
 });
 test("Manage Addresses: in place, no prompt; an empty name is Address #n again", () => {
   assert.match(app, /data-spending-card-action="rename" data-index="\$\{index\}" data-rename-button/);

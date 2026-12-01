@@ -48,6 +48,7 @@ import {
 import { addressCardKasText } from "./wallet-balance.js";
 import { closeActiveScanner, scanKaspaAddress, scanQrCode } from "./qr-scan.js";
 import { transactionBelongsInHistory } from "../engine/sync.js";
+import { addressHistoryMemory, fetchAddressHistoryResult, loadAddressHistory } from "./address-history.js";
 import {
   recipientCardHtml, recipientStatusHtml, amountEntryHtml, layoutAmountEntry, sanitizeAmountText,
   feeControlsHtml, coinControlSummaryText, refreshRecipientAddressBook, nameNotFoundText,
@@ -352,14 +353,13 @@ function markQuantumAddress(kind, address) {
 
 /// Whether a quantum address has ever SPENT, the one event that puts its key on chain (K
 /// ChatService.quantumAddressSpentState, as the hot wallet's): true is marked here for good; false
-/// means no spend in its whole history (reused for a minute, so a list redraw doesn't ask again);
-/// null when the history can't be read right now - never "not spent" then.
-const coldQuantumUnspentSeenAt = new Map();
+/// means no spend in its whole history; null when the history can't be read right now - never "not
+/// spent" then. Asked afresh each time, as K does (K ad71d70b: checked on every reload): a "not
+/// spent" kept for a minute held the tag on an address that had just sent from another wallet.
 async function coldQuantumSpentState(address) {
   const lowered = String(address || "").toLowerCase();
   if (!lowered) return null;
   if (loadQuantumMarks().spent.has(lowered)) return true;
-  if (Date.now() - (coldQuantumUnspentSeenAt.get(lowered) || 0) < 60_000) return false;
   const base = String(getEndpoint("kaspaApi") || "https://api.kaspa.org").replace(/\/+$/, "");
   const spent = await quantumSpentFromHistory(lowered, async (offset, limit) => {
     const url = `${base}/addresses/${encodeURIComponent(lowered)}/full-transactions?limit=${limit}&offset=${offset}&resolve_previous_outpoints=light`;
@@ -368,7 +368,6 @@ async function coldQuantumSpentState(address) {
     return response.json();
   });
   if (spent === true) markQuantumAddress("spent", lowered);
-  else if (spent === false) coldQuantumUnspentSeenAt.set(lowered, Date.now());
   return spent;
 }
 
@@ -495,8 +494,8 @@ function unhideFundedAddresses(accountId, entries) {
   return true;
 }
 
-// The quantum tag beside a card's name (ui/app.js quantumTagHtml, K QuantumProtectionTag; K b49a021d
-// quantumState(for:)): green "Quantum Protected" while a quantum address's key has never been on
+// The quantum tag on its own line under a card's name, above the balance (K ad71d70b; ui/app.js
+// quantumTagHtml, K QuantumProtectionTag; K b49a021d quantumState(for:)): green "Quantum Protected" while a quantum address's key has never been on
 // chain; orange "Not Quantum Protected" once a spend revealed it and Kaspa sits on it again; gray
 // otherwise, a regular address included. The shield stays in Address Visibility's quantum section.
 const COLD_QUANTUM_SHIELD_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.2 4 5.3v6.2c0 5 3.4 9.3 8 10.5 4.6-1.2 8-5.5 8-10.5V5.3Z"/></svg>';
@@ -813,7 +812,8 @@ function addressCardHtml(account, entry) {
   return `
     <div class="spending-address-row address-card cold-address-card" data-cold-address-row="${i}">
       <div class="address-card-body" data-cold-addr-open="${i}" role="button" tabindex="0" aria-label="Open ${label}">
-        <span class="address-card-head"><strong class="address-card-name">${label}</strong>${coldQuantumTagHtml(entry)}${corner}</span>
+        <span class="address-card-head"><strong class="address-card-name">${label}</strong>${corner}</span>
+        ${coldQuantumTagHtml(entry)}
         <span class="address-card-amount" data-cold-balance-cell="${i}">${deps.escapeHtml(entry.balanceSompi === undefined ? `… ${KAS_UNIT}` : cardAmountText(entry.balanceSompi))}</span>
         ${cardWorthHtml(entry.balanceSompi, "detail")}
         <span class="address-card-usage ${usage}" data-cold-usage-cell="${i}">${usage === "used" ? "Used" : usage === "unused" ? "Unused" : "Checking"}</span>
@@ -1503,7 +1503,12 @@ function addressTxRowsHtml(entry) {
   // This account's addresses, for telling change to its own addresses apart from what was sent
   // (K 961fc05a: a quantum send's change goes to a fresh quantum address of the account).
   const own = new Set(detailEntries.map((e) => String(e.address || "").toLowerCase()));
-  return addrTxs.txs.map((tx) => {
+  // Some pages landed, some did not: said above the rows rather than letting a short list read as
+  // the whole history (K historyIncomplete, 9e6d97bf keeps the last list read on a failed read).
+  const partial = addrTxs.incomplete
+    ? '<div class="manage-address-empty utxo-load-failed manage-address-history-partial"><span>Some transactions could not be loaded.</span><button type="button" class="cold-inline-link" data-cold-txs-retry>Try Again</button></div>'
+    : "";
+  return partial + addrTxs.txs.map((tx) => {
     let info = deps.txDirectionForAddress(tx, entry.address);
     let moved = false;
     if (info?.isOutgoing === true) {
@@ -1630,7 +1635,9 @@ async function openAddressScreen(index) {
   activeAddressIndex = index;
   saveColdSpot({ accountId: activeAccountId, addressIndex: index });
   addressTab = "transactions";
-  addrTxs = { state: "loading", txs: [], error: null };
+  // the last list read for this address, drawn at once while a fresh read runs (K 9e6d97bf)
+  const remembered = addressHistoryMemory.transactions(entry.address, deps.engine?.address);
+  addrTxs = remembered ? { state: "ready", txs: remembered, error: null } : { state: "loading", txs: [], error: null };
   addrUtxos = { state: "loading", entries: [], error: null };
   const token = ++addrToken;
   render();
@@ -1641,21 +1648,26 @@ async function openAddressScreen(index) {
 }
 
 /// The address screen's History (iOS loadTransactions). A refresh keeps the rows on screen while
-/// it asks again.
+/// it asks again. Up to 200, a page retried on a backoff with a timeout; a read that fails with
+/// nothing keeps what's shown (the last list read), saying some could not be loaded; a whole read is
+/// kept as the address's last list (K 9e6d97bf AddressHistoryMemory, ui/address-history.js).
 async function loadAddrTxs(entry, token) {
-  try {
-    const base = String(getEndpoint("kaspaApi") || "https://api.kaspa.org").replace(/\/+$/, "");
-    const url = `${base}/addresses/${encodeURIComponent(entry.address)}/full-transactions?limit=200&offset=0&resolve_previous_outpoints=light`;
-    const response = await fetch(url, { headers: { Accept: "application/json" }, cache: "no-store" });
-    if (!response.ok) throw new Error(`Kaspa API returned ${response.status}`);
-    const txs = await response.json();
-    if (addrToken !== token) return;
+  const owner = deps.engine?.address;
+  const shown = addrTxs.txs || [];
+  const loaded = await loadAddressHistory({
+    shown,
+    read: (pageSize, maxTransactions) => fetchAddressHistoryResult(entry.address, { baseUrl: getEndpoint("kaspaApi"), pageSize, maxTransactions }),
     // block rewards the chain never accepted paid nothing: not history (iOS d194a38)
-    addrTxs = { state: "ready", txs: Array.isArray(txs) ? txs.filter(transactionBelongsInHistory) : [], error: null };
-  } catch (error) {
-    if (addrToken !== token) return;
-    addrTxs = { state: "error", txs: [], error: error.message };
-  }
+    belongs: transactionBelongsInHistory,
+    isCurrent: () => addrToken === token,
+  }).catch(() => null);
+  if (addrToken !== token) return;
+  if (loaded?.remember) addressHistoryMemory.store(loaded.transactions, entry.address, owner);
+  const txs = loaded ? loaded.transactions : shown;
+  const complete = Boolean(loaded?.complete);
+  addrTxs = !complete && !txs.length
+    ? { state: "error", txs: [], error: "Could not load transactions." }
+    : { state: "ready", txs, error: null, incomplete: !complete };
   render();
 }
 
@@ -3656,20 +3668,23 @@ async function loadDetail({ useCache = true } = {}) {
   detailLoading = true;
   render();
 
-  // Which quantum addresses have spent, putting their key on chain (the slashed shield): asked one
-  // at a time behind the list, marked for good once found.
-  if (quantum.length) {
-    detailQuantumSpent = new Set(quantum.filter((a) => loadQuantumMarks().spent.has(a)));
+  // Which quantum addresses have SENT something out, putting their key on chain: they read Not
+  // Quantum Protected (K ad71d70b refreshQuantumSpent, owner 2026-11-30). Receiving, or being Used,
+  // never counts; only an input spending from the address does. Local marks (sends from here, marked
+  // at broadcast) show at once, the chain's history answers for the rest on every reload (the one
+  // after coins move too), asked one at a time behind the list; a mark is never taken back.
+  for (const address of quantum) {
+    if (loadQuantumMarks().spent.has(address)) detailQuantumSpent.add(address);
+  }
+  const toCheck = quantum.filter((address) => !detailQuantumSpent.has(address));
+  if (toCheck.length) {
     (async () => {
-      for (const address of quantum) {
-        if (detailQuantumSpent.has(address)) continue;
+      for (const address of toCheck) {
         const spent = await coldQuantumSpentState(address);
         if (detailToken !== token) return;
         if (spent === true) { detailQuantumSpent.add(address); render(); }
       }
     })();
-  } else {
-    detailQuantumSpent = new Set();
   }
 
   // All balances in one batched gRPC call (the same thing that makes iOS fast). The old
@@ -4397,6 +4412,8 @@ export function resetColdStorageForAccount() {
   activeAddressIndex = null;
   showingVisibility = false;
   detailEntries = [];
+  // the spent marks only grow while an account shows; another account reads its own (K ad71d70b)
+  detailQuantumSpent = new Set();
   detailBusy = null;
   detailDiscoveryProgress = null;
   detailToken += 1;

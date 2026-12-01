@@ -35,7 +35,7 @@ import {
   hashratePoints, pricePoints, priceDays, METRICS, metricPeriods, metricFormat, metricAxisLabel, chartSummary,
   chartChange, nearestPoint, KASPALYTICS_FEES, kaspalyticsPoints, feeSeries, K_ACTIVITY_PERIODS,
   activityFromStats, activityFromRich, RICH_PERIOD_NAMES, K_PERIOD_TEXT, HASHRATE_UNITS, dailyKasEstimate,
-  typedNumber, groupTyped,
+  typedNumber, groupTyped, keyExposure, keyExposureTag,
 } from "../engine/explorer.js";
 
 const API_TIMEOUT_MS = 15_000;
@@ -97,6 +97,11 @@ const ICONS = {
   magnifierBang: svg('<circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5M10.5 7.5v3.6M10.5 13.6h.01"/>'),
   wifiBang: svg('<path d="M2.5 9a14 14 0 0 1 15-2.6M5.5 12.5a9.5 9.5 0 0 1 9-2M8.6 15.8a5 5 0 0 1 4.5-1.2"/><path d="M19.5 10v5M19.5 18.5h.01"/>'),
   back: svg('<path d="m15 5-7 7 7 7"/>'),
+  // the key-exposure tag's (K ad71d70b: lock.open.fill, lock.shield.fill, shield, questionmark.circle)
+  lockOpen: svg('<rect x="5" y="10.5" width="14" height="10" rx="2.2" fill="currentColor" stroke="none"/><path d="M8 10.5V7.5a4 4 0 0 1 7.7-1.6"/>'),
+  lockShield: svg('<path d="M12 2.5 4.5 5.4v6.1c0 4.6 3.2 8.7 7.5 10 4.3-1.3 7.5-5.4 7.5-10V5.4Z" fill="currentColor" stroke="none"/><rect x="9" y="11.2" width="6" height="4.8" rx="1" style="fill:var(--bg,#000);stroke:none"/><path d="M10.3 11.2V10a1.7 1.7 0 0 1 3.4 0v1.2" style="stroke:var(--bg,#000)"/>'),
+  shield: svg('<path d="M12 2.5 4.5 5.4v6.1c0 4.6 3.2 8.7 7.5 10 4.3-1.3 7.5-5.4 7.5-10V5.4Z"/>'),
+  questionCircle: svg('<circle cx="12" cy="12" r="9"/><path d="M9.7 9.6a2.4 2.4 0 0 1 4.6.8c0 1.6-2.3 2.1-2.3 3.6M12 17h.01"/>'),
 };
 const kaspaLogoImg = (size) => `<img class="kx-kaspa-logo" src="${kaspaLogoUrl}" alt="" width="${size}" height="${size}">`;
 
@@ -1005,6 +1010,8 @@ function openRoute(route) {
   if (!route) return;
   if (!routes.length) homeScrollTop = screenEl?.scrollTop || 0;
   else routes[routes.length - 1].scrollTop = screenEl?.scrollTop || 0;
+  // Always a page of its own, loaded for its route: a link opened over another address's page shows
+  // the new address, never the old page's data (K ad71d70b fixed that on iPhone with .id(route)).
   const entry = { ...route, value: null, failure: null, scrollTop: 0 };
   if (route.type === "block") entry.page = "transactions";
   if (route.type === "address") { entry.page = "history"; entry.more = []; entry.nextBefore = undefined; entry.loadingMore = false; }
@@ -1052,7 +1059,10 @@ async function loadRoute(entry) {
   try {
     if (entry.type === "tx") entry.value = await fetchTransaction(entry.id);
     else if (entry.type === "block") entry.value = await fetchBlock(entry.id);
-    else if (entry.type === "address") [entry.value] = await Promise.all([fetchAddress(entry.id), ensureStats()]);
+    else if (entry.type === "address") {
+      [entry.value] = await Promise.all([fetchAddress(entry.id), ensureStats()]);
+      checkKeyExposure(entry);
+    }
     if (entry.type === "tx") ensureStats().then(() => { if (routes.at(-1) === entry) renderPage(); }).catch(() => {});
   } catch (error) {
     entry.failure = error?.message || UNREACHABLE;
@@ -1253,6 +1263,7 @@ function addressPageHtml(entry) {
       ${avatarHtml(info.address, 72)}
       ${info.username ? `<strong class="kx-hero-name">@${esc(info.username)}</strong>` : isYou ? '<strong class="kx-hero-name">Your Chatting Address</strong>' : ""}
       <span class="kx-two-lines kx-mono">${esc(twoLines(info.address))}</span>
+      ${keyExposureHtml(entry)}
       <span class="kx-chips">
         <button type="button" class="kx-chip" data-kx-copy="${esc(info.address)}">${ICONS.copy}Copy</button>
         <button type="button" class="kx-chip" data-kx-qr>${ICONS.qr}QR Code</button>
@@ -1270,6 +1281,37 @@ function addressPageHtml(entry) {
     </div>
     ${cycleBarHtml({ name: "kx-address-page", options: [["history", "History"], ["assets", "Assets"]], value: entry.page })}
     <div class="${cycleChanged("page:kx-address", entry.page) ? "cycle-fade" : ""}">${list}</div>`;
+}
+
+/** The small tag under the address (K ad71d70b ExplorerKeyExposureTag): Public Key Exposed (a
+ *  regular address, or a quantum one that has spent), Quantum Resistant, or Checking… while its
+ *  history is walked for a spend. No explanation (owner: "just something simple"). */
+function keyExposureHtml(entry) {
+  const tag = keyExposureTag(entry.exposure);
+  return `<span class="kx-key-tag kx-key-${tag.tone}" data-kx-key-exposure>${ICONS[tag.icon]}<span>${esc(tag.title)}</span></span>`;
+}
+
+/** Asks once per loaded page whether its address shows its key (engine/explorer.js keyExposure).
+ *  The answer belongs to that page: one opened over it, or the page gone, never gets it. */
+function checkKeyExposure(entry) {
+  const info = entry.value;
+  if (!info || entry.exposureOf === info) return;
+  entry.exposureOf = info;
+  entry.exposure = null;
+  const mine = () => routes.includes(entry) && entry.value === info;
+  keyExposure({
+    address: info.address,
+    loaded: info.transactions,
+    nextPageBefore: info.nextPageBefore,
+    fetchPage: (before) => fetchAddressPage(info.address, before),
+    cancelled: () => !mine(),
+  }).then((exposure) => {
+    if (!mine()) return;
+    entry.exposure = exposure;
+    if (routes.at(-1) !== entry) return;
+    const tagEl = pageEl?.querySelector("[data-kx-key-exposure]");
+    if (tagEl) tagEl.outerHTML = keyExposureHtml(entry);
+  }).catch(() => {});
 }
 
 async function loadMore(entry) {

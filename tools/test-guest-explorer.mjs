@@ -61,4 +61,10 @@ test("the bar, its Open K, and the styles that hide the dock and toolbar", () =>
   assert.match(css, /body\.guest-explorer \.app-detail > :not\(\[data-app-tab-screen="explorer"\]\)/);
 });
 
+test("View in Explorer closes an address's history and Manage Addresses first (they cover every tab)", () => {
+  const close = fnSource("closeOpenSheets");
+  assert.match(close, /if \(manageAddressScreen && !manageAddressScreen\.hidden\) closeManageAddressScreen\(\);/);
+  assert.match(close, /if \(spendingManageScreen && !spendingManageScreen\.hidden\) closeSpendingManageScreen\(\);/);
+});
+
 if (failed) process.exit(1);

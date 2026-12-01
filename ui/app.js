@@ -194,6 +194,7 @@ import { NETWORK_ID } from "../engine/network.js";
 import { forgetAccount as forgetKusdtStorage, activityId as kusdtActivityId } from "../engine/kusdt-store.js";
 import { createKusdtWallet, freshRegularIndex, firstVerifiedFreshIndex, FRESH_SLOT_UNCHECKED_MESSAGE, FRESH_SLOT_ALL_USED_MESSAGE, holdingIdFor as kusdtHoldingIdFor, manageAddressesHideRefusal, reshowListedHidden, hideAllKeepingListed, KUSDT_LISTED_HIDE_MESSAGE, KUSDT_LISTED_ALERT_TITLE, kasAmountText as kusdtKasAmountText } from "./kusdt-wallet.js";
 import { startInlineRename, inlineRenameActive } from "./inline-rename.js";
+import { addressHistoryMemory, fetchAddressHistoryResult, loadAddressHistory } from "./address-history.js";
 import { initKusdtScreens, openManageKusdt, openWalletSend, openKusdtGuide, receiveNotesHtml, closeKusdtForAccountSwitch, openKusdtSend, openTipAssetChooser, kusdtTotalText, kusdtLooking } from "./kusdt-screens.js";
 import { kusdtCoinIconHtml } from "./kusdt-icons.js";
 import { verifiedCoins as verifiedKusdtCoins } from "../engine/kusdt-balances.js";
@@ -4356,14 +4357,16 @@ function personGlyphSvg() {
 /// span, or "" while none is known (the cache fills in the background and the visible screens
 /// repaint on onKachatIdentityChange). A failed load retries once through the relay, then shows
 /// the glyph (handleKachatImageError).
-function kachatAvatarImgHtml(address, attrs = "") {
+/// `lookUpAnyone`: drawn inside Posts, where any author's avatar may be looked up (K d4edbbc6);
+/// elsewhere one the lookup gate refuses shows only an answer already saved.
+function kachatAvatarImgHtml(address, attrs = "", { lookUpAnyone = false } = {}) {
   if (!kachatNamesUiEnabled() || !address) return "";
-  const src = kachatCachedAvatarUrl(address);
+  const src = kachatCachedAvatarUrl(address, { lookUpAnyone });
   if (!src) return "";
   return `<img src="${escapeHtml(src)}" alt="" referrerpolicy="no-referrer" data-kachat-img="inline"${attrs} />`;
 }
-function kachatAvatarSpanHtml(address, className) {
-  const img = kachatAvatarImgHtml(address);
+function kachatAvatarSpanHtml(address, className, options = {}) {
+  const img = kachatAvatarImgHtml(address, "", options);
   return img ? `<span class="${className}">${img}</span>` : `<span class="${className} avatar-fallback">${personGlyphSvg()}</span>`;
 }
 /// A .kachat picture that would not load, even through the relay: an avatar span goes back to the
@@ -9954,9 +9957,17 @@ function revealSpendingChangeAddress(fresh, owner = engine.address) {
 function keepChangeVisibleIfOutcomeUnknown(fresh, owner, note = revealSpendingChangeAddress) {
   return (error) => {
     const partSent = Array.isArray(error?.submittedTxids) && error.submittedTxids.length > 0;
-    if (fresh && (error?.code === SEND_OUTCOME_UNKNOWN || partSent)) runPostSubmitStep("Change-address reveal", () => note(fresh, owner));
+    if (fresh && freshChangeLanded(error) && (error?.code === SEND_OUTCOME_UNKNOWN || partSent)) runPostSubmitStep("Change-address reveal", () => note(fresh, owner));
     throw error;
   };
+}
+/// Whether a spending send's change went to its fresh slot (K 9e6d97bf changeLanded, from the
+/// engine's built transaction; engine/transactions.js transactionsPayAddress): a send with no change
+/// (all of it, a Max) leaves the slot unrevealed and the primary where it is, so no empty quantum
+/// address appears (owner, 2026-11-30). Only a known "no change" holds the reveal back; an answer
+/// that couldn't be read reveals, as before, so change never sits on a slot nobody watches.
+function freshChangeLanded(resultOrError) {
+  return resultOrError?.changeLanded !== false;
 }
 function rotatePrimarySpendingTo(fresh, owner = engine.address) {
   if (!fresh || !Number.isInteger(fresh.index)) return;
@@ -11847,8 +11858,9 @@ async function refreshSpendingSummary() {
 // Each spending row: click the body to open the address's detail (transactions + send/receive);
 // the ⋯ button opens Rename / Copy / Show QR / Hide.
 // Each address is a card like the Total Balance card (K 824a30bb ManagedAddressCard, owner
-// 2026-11-26): its name with the Quantum Protected / Not Quantum Protected tag beside it, the ⋮, the
-// balance large, its worth in your currency, Used / Unused (large), Contains username, then Copy,
+// 2026-11-26): its name and the ⋮, the Quantum Protected / Not Quantum Protected tag on its own line
+// under the name (K ad71d70b, owner 2026-11-30: beside the name it squeezed both), the balance
+// large, its worth in your currency, Used / Unused (large), Contains username, then Copy,
 // Send, Receive and Rename (no Rename on the Chatting Address), and "Tap to View History". The
 // address itself isn't on the card; its history page shows it in full.
 /** The quantum tag (K QuantumProtectionTag): green on a quantum address that never spent; orange on
@@ -11918,7 +11930,7 @@ function spendingRowHtml(index, address, state, balanceText, used, hasDomain = f
   return `
     <div class="spending-address-row address-card" data-spending-row="${index}"${funded ? " data-spending-funded" : ""}>
       <div class="address-card-body" data-spending-open="${index}" role="button" tabindex="0" aria-label="Open ${escapeHtml(label)}">
-        <span class="address-card-head"><strong class="address-card-name">${escapeHtml(label)}</strong>${tag}
+        <span class="address-card-head"><strong class="address-card-name">${escapeHtml(label)}</strong>
           <span class="spending-address-row-menu-wrap">
             <button type="button" class="spending-row-menu-btn" data-spending-menu-toggle="${index}" aria-label="More for ${escapeHtml(label)}">
               <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="5" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="12" cy="19" r="1.8"/></svg>
@@ -11926,6 +11938,7 @@ function spendingRowHtml(index, address, state, balanceText, used, hasDomain = f
             <span class="spending-row-menu" data-spending-menu="${index}" role="menu" hidden>${menuItems}</span>
           </span>
         </span>
+        ${tag}
         <span class="address-card-amount" data-spending-balance-cell="${index}">${escapeHtml(balanceText)}</span>
         ${addressCardWorthHtml(balanceText)}
         <span class="address-card-usage-row">${addressCardUsageHtml(used)}${receiveNotifyTagHtml(addressRingsOnReceive(address))}</span>
@@ -11954,13 +11967,14 @@ function chattingAddressRowHtml(hasDomain = false) {
   return `
     <div class="spending-address-row address-card chatting-address-row">
       <div class="address-card-body" data-spending-open-chatting role="button" tabindex="0" aria-label="Open Chatting Address">
-        <span class="address-card-head"><strong class="address-card-name">Chatting Address</strong>${CHATTING_CARD_BUBBLES_SVG}<span class="quantum-tag plain">Not Quantum Protected</span>
+        <span class="address-card-head"><strong class="address-card-name">Chatting Address</strong>${CHATTING_CARD_BUBBLES_SVG}
           <span class="spending-address-row-menu-wrap">
             <button type="button" class="spending-row-menu-btn" data-chatting-menu-toggle aria-label="More for Chatting Address">
               <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="5" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="12" cy="19" r="1.8"/></svg>
             </button>
           </span>
         </span>
+        <span class="quantum-tag plain">Not Quantum Protected</span>
         <span class="address-card-amount" data-chatting-row-balance>${escapeHtml(balanceText)}</span>
         ${addressCardWorthHtml(balanceText)}
         <span class="address-card-usage-row"><span class="address-card-usage used">Used</span>${receiveNotifyTagHtml(addressRingsOnReceive(engine.address, { isChatting: true }))}</span>
@@ -12071,7 +12085,6 @@ async function renderSpendingList() {
     ? items.map((it) => spendingRowHtml(it.index, it.address, state, balCache[it.address]?.kas != null ? addressCardKasText(balCache[it.address].kas, KAS_UNIT) : "…", balCache[it.address]?.used ?? null, false, { funded: Number(balCache[it.address]?.kas) > 0 })).join("")
     : emptyHtml);
   spendingRowSwipes?.refresh();
-  fitAddressCardTags(spendingListEl);
   updateSpendingTotalBalance(all.map((it) => ({ kas: balCache[it.address]?.kas != null ? Number(balCache[it.address].kas) : null })));
   if (!all.length) return;
   // Enrich with live balance + used-state. Balances arrive in ONE batched node call (hidden
@@ -12140,7 +12153,6 @@ async function renderSpendingList() {
     ? enriched.map((e) => spendingRowHtml(e.index, e.address, shownState, e.totalKas != null ? addressCardKasText(e.totalKas, KAS_UNIT) : `-- ${KAS_UNIT}`, e.used, domainOwning.has(e.address), { funded: e.kas > 0 })).join("")
     : emptyHtml);
   spendingRowSwipes?.refresh();
-  fitAddressCardTags(spendingListEl);
   // Quantum shields: the local spend marks are in already; the chain's word per row follows, for
   // spends made on another device or before a restore (a spent mark is permanent - a revealed key
   // cannot be unrevealed). One row at a time, as iOS does.
@@ -13550,34 +13562,6 @@ function onEntryPointScreen() {
  *  sell should not be its own icon, this activity is in wallet alone"; K has no Buy/Sell section):
  *  Buy/Sell opens from Wallet's Buy, Sell and Buy/Sell History, with Wallet lit in the dock. */
 function isWalletOwnedScreen(tab) { return tab === "swaps"; }
-/** An address card's quantum tag beside a long name ("Chatting Address") steps its text down to
- *  fit, as iPhone's minimumScaleFactor does, rather than being cut to "Not Quantum Protec…"
- *  (owner, 2026-11-30: Manage Addresses as iPhone). 12px down to 10px; past that it goes under the name. */
-function fitAddressCardTags(root) {
-  if (!root) return;
-  window.requestAnimationFrame(() => {
-    for (const tag of root.querySelectorAll(".address-card-head .quantum-tag")) {
-      const head = tag.closest(".address-card-head");
-      head?.classList.remove("tag-wraps");
-      tag.style.fontSize = "";
-      let size = parseFloat(getComputedStyle(tag).fontSize) || 12;
-      while (tag.scrollWidth > tag.clientWidth + 0.5 && size > 10) {
-        size -= 0.5;
-        tag.style.fontSize = `${size}px`;
-      }
-      // a phone-narrow card where even that won't fit: the tag goes under the name, whole
-      if (tag.scrollWidth > tag.clientWidth + 0.5) { tag.style.fontSize = ""; head?.classList.add("tag-wraps"); }
-    }
-  });
-}
-let addressTagFitTimer = 0;
-window.addEventListener("resize", () => {
-  window.clearTimeout(addressTagFitTimer);
-  addressTagFitTimer = window.setTimeout(() => {
-    try { if (spendingManageScreen && !spendingManageScreen.hidden) fitAddressCardTags(spendingListEl); } catch { /* not drawn */ }
-  }, 150);
-});
-
 /** Shows `tab`. False when it was refused (a Kaspa Hub section switched off), true once shown:
  *  callers stop on false, so nothing works behind a screen that never came up. `fromEntryPoint`:
  *  the section's own in-app entry point asks, which still opens it when switched off (never Posts,
@@ -14635,9 +14619,10 @@ document.querySelector("[data-help-kns]")?.addEventListener("click", () => {
 document.querySelector("[data-help-kusdt]")?.addEventListener("click", () => { openKusdtGuide(); });
 
 // --- Settings > About: Version (iOS d1844582 AccountAboutPage).
-const APP_VERSION = "5.4";
+// 5.5 with K d4edbbc6 (K 5.4 is on the App Store).
+const APP_VERSION = "5.5";
 // Bumped by one on every push, so About says exactly which build is running.
-const APP_BUILD = 386;
+const APP_BUILD = 387;
 // "5.2.2 (194)", as iOS AppVersion.display writes it.
 const APP_VERSION_LABEL = `${APP_VERSION} (${APP_BUILD})`;
 // Stay on the newest build without a manual reload (ui/app-update.js): never while a message of
@@ -16208,7 +16193,7 @@ const sendKaspaController = makeSendController({
         changeAddress: fresh?.address || null,
         expectedFeeSompi,
       }).catch(keepChangeVisibleIfOutcomeUnknown(fresh, account.owner, noteFreshChange))
-        .then((result) => { if (fresh) runPostSubmitStep("Change-address rotation", () => noteFreshChange(fresh, account.owner)); return result; }))
+        .then((result) => { if (fresh && freshChangeLanded(result)) runPostSubmitStep("Change-address rotation", () => noteFreshChange(fresh, account.owner)); return result; }))
         .catch(refreshFeeIfChanged);
     }
     return engine.send(destination, amountKas, feeKas, { ...(outpoints ? { selectedOutpoints: outpoints } : {}), expectedFeeSompi })
@@ -16559,7 +16544,13 @@ function outgoingTxBreakdown(tx, address, labelFor = ownAddressLabelFor) {
 // The newest load per list: one list shows every spending address's history in turn, and a slow
 // answer for the address left behind must not land under the one opened since.
 const manageTxLoadTokens = new WeakMap();
-async function loadManageAddressTransactions(address, listEl = manageAddressTransactionsList) {
+// `remember`: a spending address's history (K 9e6d97bf SpendingAddressTransactionHistoryView) opens
+// on the last list read for it while K runs, drawn at once while a fresh read runs, else on the
+// newest 25 first, then up to 200 (owner, 2026-11-30: history took long to show). The Chatting
+// Address's history reads its 200 as before (K ChattingAddressManageView). Either way a page is
+// retried on a backoff with a timeout (ui/address-history.js), and a read that fails with nothing
+// keeps what's shown.
+async function loadManageAddressTransactions(address, listEl = manageAddressTransactionsList, { remember = listEl === spendingDetailTxList } = {}) {
   if (!listEl) return;
   const token = (manageTxLoadTokens.get(listEl) || 0) + 1;
   manageTxLoadTokens.set(listEl, token);
@@ -16568,111 +16559,124 @@ async function loadManageAddressTransactions(address, listEl = manageAddressTran
     listEl.innerHTML = '<div class="manage-address-empty">No transactions yet.</div>';
     return;
   }
-  listEl.innerHTML = '<div class="manage-address-empty">Loading…</div>';
-  try {
-    // The newest 200, as iOS reads every address's history (pageSize 200, maxTransactions 200).
-    const url = `${getEndpoint("kaspaApi")}/addresses/${encodeURIComponent(address)}/full-transactions?limit=200&offset=0&resolve_previous_outpoints=light`;
-    const response = await fetch(url, { headers: { Accept: "application/json" }, cache: "no-store" });
-    if (!current()) return;
-    if (!response.ok) throw new Error(`Kaspa API returned ${response.status}`);
+  const owner = engine.address;
+  const remembered = remember ? addressHistoryMemory.transactions(address, owner) : null;
+  if (remembered) drawManageAddressTxRows(listEl, address, remembered);
+  else listEl.innerHTML = '<div class="manage-address-empty">Loading…</div>';
+  const loaded = await loadAddressHistory({
+    shown: remembered || [],
+    firstPage: remember,
+    read: (pageSize, maxTransactions) => fetchAddressHistoryResult(address, { baseUrl: getEndpoint("kaspaApi"), pageSize, maxTransactions }),
     // block rewards the chain never accepted paid nothing: not history (iOS d194a38)
-    const fetched = await response.json();
-    if (!current()) return;
-    const transactions = Array.isArray(fetched) ? fetched.filter(transactionBelongsInHistory) : fetched;
-    if (!Array.isArray(transactions) || !transactions.length) {
-      listEl.innerHTML = '<div class="manage-address-empty">No transactions yet.</div>';
-      return;
-    }
+    belongs: transactionBelongsInHistory,
+    show: (list) => { if (current()) drawManageAddressTxRows(listEl, address, list); },
+    isCurrent: current,
+  }).catch(() => null);
+  if (!current()) return;
+  if (!loaded) { drawManageAddressTxRows(listEl, address, remembered || [], { incomplete: true }); return; }
+  if (remember && loaded.remember) addressHistoryMemory.store(loaded.transactions, address, owner);
+  drawManageAddressTxRows(listEl, address, loaded.transactions, { incomplete: !loaded.complete });
+}
+
+/// One history list's rows. `incomplete`: the read didn't get everything - with nothing to show that
+/// is "Could not load transactions." with Try Again (a failed fetch is not an empty history, iOS);
+/// with rows, a line above them says some could not be loaded (K historyIncomplete).
+function drawManageAddressTxRows(listEl, address, transactions, { incomplete = false } = {}) {
+  const retryHtml = '<button type="button" class="cold-inline-link" data-manage-tx-retry>Try Again</button>';
+  if (!transactions.length) {
+    listEl.innerHTML = incomplete
+      ? `<div class="manage-address-empty utxo-load-failed"><span>Could not load transactions.</span>${retryHtml}</div>`
+      : '<div class="manage-address-empty">No transactions yet.</div>';
+  } else {
     listEl.replaceChildren();
-    for (const tx of transactions) {
-      let info = manageAddressTxDirection(tx, address);
-      // An outgoing row counts what went to other people as Sent, and each of this wallet's other
-      // addresses that got change on its own line; all of it to your own addresses is Moved.
-      let breakdown = info?.isOutgoing ? outgoingTxBreakdown(tx, address) : null;
-      // A swap also spends the pool's coins: only what left this wallet counts, and a swap that
-      // paid it Kaspa is Received (K 961fc05a ownHistoryAmount; several of its addresses funding
-      // one send each show the whole send).
-      if (breakdown) {
-        const own = ownHistoryAmount(tx, address, {
-          toOthers: breakdown.toOthers, ownChange: breakdown.changeTotal,
-          isOwnAddress: (other) => Boolean(ownAddressLabelFor(other)),
-        });
-        if (own?.isOutgoing) {
-          breakdown.toOthers = own.amountSompi;
-          breakdown.moved = breakdown.toOthers === 0n && breakdown.changeTotal > 0n;
-        } else if (own) {
-          info = { isOutgoing: false, amountSompi: own.amountSompi };
-          breakdown = null;
-        }
-      }
-      if (breakdown) info.amountSompi = breakdown.moved ? breakdown.changeTotal : breakdown.toOthers;
-      const row = document.createElement("button");
-      row.type = "button";
-      row.className = "manage-address-row";
-      const icon = document.createElement("span");
-      icon.className = `manage-address-row-icon ${info?.isOutgoing ? "outgoing" : "incoming"}`;
-      icon.textContent = info?.isOutgoing ? "↑" : "↓";
-      const meta = document.createElement("span");
-      meta.className = "manage-address-row-meta";
-      const label = document.createElement("strong");
-      label.textContent = info == null ? "Transaction" : info.isOutgoing ? (breakdown?.moved ? "Moved" : "Sent") : "Received";
-      meta.append(label);
-      for (const line of breakdown?.change || []) {
-        const changeEl = document.createElement("span");
-        changeEl.className = "manage-address-row-change";
-        changeEl.textContent = breakdown.moved ? `To ${line.label}` : `Change ${spendingKasText(line.sompi)} ${KAS_UNIT} to ${line.label}`;
-        meta.append(changeEl);
-      }
-      const txidEl = document.createElement("span");
-      txidEl.className = "manage-address-row-txid";
-      txidEl.textContent = tx.transaction_id || "";
-      meta.append(txidEl);
-      if (tx.block_time) {
-        const timeEl = document.createElement("span");
-        timeEl.className = "manage-address-row-time";
-        timeEl.textContent = new Date(Number(tx.block_time)).toLocaleString();
-        meta.append(timeEl);
-      }
-      row.append(icon, meta);
-      if (info) {
-        const amountEl = document.createElement("span");
-        amountEl.className = `manage-address-row-amount ${info.isOutgoing ? "outgoing" : "incoming"}`;
-        amountEl.textContent = `${info.isOutgoing ? "-" : "+"}${spendingKasText(info.amountSompi)} ${KAS_UNIT}`;
-        const feeText = transactionFeeText(tx);
-        if (feeText) {
-          const wrap = document.createElement("span");
-          wrap.className = "manage-address-row-amounts";
-          const feeEl = document.createElement("span");
-          feeEl.className = "manage-address-row-fee";
-          feeEl.textContent = feeText;
-          wrap.append(amountEl, feeEl);
-          row.append(wrap);
-        } else row.append(amountEl);
-      }
-      const trailing = document.createElement("span");
-      trailing.className = "manage-address-row-trailing";
-      trailing.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M9 7h8v8"/></svg>';
-      row.append(trailing);
-      // Tapping a transaction asks what to do with it (iOS): Open in Explorer, or Add to
-      // Portfolio when it moved money for this address. Opening the explorer outright left
-      // Add to Portfolio with nowhere to live.
-      row.addEventListener("click", () => {
-        if (!tx.transaction_id) return;
-        openTransactionActionsSheet({
-          txId: tx.transaction_id,
-          outgoing: Boolean(info?.isOutgoing),
-          amountSompi: info ? Number(info.amountSompi) : null,
-          blockTime: tx.block_time ? Number(tx.block_time) : null,
-          sourceAddress: address,
-        });
+    if (incomplete) listEl.insertAdjacentHTML("afterbegin", `<div class="manage-address-empty utxo-load-failed manage-address-history-partial"><span>Some transactions could not be loaded.</span>${retryHtml}</div>`);
+  }
+  listEl.querySelector("[data-manage-tx-retry]")?.addEventListener("click", () => loadManageAddressTransactions(address, listEl));
+  if (!transactions.length) return;
+  for (const tx of transactions) {
+    let info = manageAddressTxDirection(tx, address);
+    // An outgoing row counts what went to other people as Sent, and each of this wallet's other
+    // addresses that got change on its own line; all of it to your own addresses is Moved.
+    let breakdown = info?.isOutgoing ? outgoingTxBreakdown(tx, address) : null;
+    // A swap also spends the pool's coins: only what left this wallet counts, and a swap that
+    // paid it Kaspa is Received (K 961fc05a ownHistoryAmount; several of its addresses funding
+    // one send each show the whole send).
+    if (breakdown) {
+      const own = ownHistoryAmount(tx, address, {
+        toOthers: breakdown.toOthers, ownChange: breakdown.changeTotal,
+        isOwnAddress: (other) => Boolean(ownAddressLabelFor(other)),
       });
-      listEl.appendChild(row);
+      if (own?.isOutgoing) {
+        breakdown.toOthers = own.amountSompi;
+        breakdown.moved = breakdown.toOthers === 0n && breakdown.changeTotal > 0n;
+      } else if (own) {
+        info = { isOutgoing: false, amountSompi: own.amountSompi };
+        breakdown = null;
+      }
     }
-  } catch {
-    if (!current()) return;
-    // A failed fetch is not an empty history (iOS): say so, with a way to ask again.
-    listEl.innerHTML = '<div class="manage-address-empty utxo-load-failed"><span>Could not load transactions.</span><button type="button" class="cold-inline-link" data-manage-tx-retry>Try Again</button></div>';
-    listEl.querySelector("[data-manage-tx-retry]")?.addEventListener("click", () => loadManageAddressTransactions(address, listEl));
+    if (breakdown) info.amountSompi = breakdown.moved ? breakdown.changeTotal : breakdown.toOthers;
+    const row = document.createElement("button");
+    row.type = "button";
+    row.className = "manage-address-row";
+    const icon = document.createElement("span");
+    icon.className = `manage-address-row-icon ${info?.isOutgoing ? "outgoing" : "incoming"}`;
+    icon.textContent = info?.isOutgoing ? "↑" : "↓";
+    const meta = document.createElement("span");
+    meta.className = "manage-address-row-meta";
+    const label = document.createElement("strong");
+    label.textContent = info == null ? "Transaction" : info.isOutgoing ? (breakdown?.moved ? "Moved" : "Sent") : "Received";
+    meta.append(label);
+    for (const line of breakdown?.change || []) {
+      const changeEl = document.createElement("span");
+      changeEl.className = "manage-address-row-change";
+      changeEl.textContent = breakdown.moved ? `To ${line.label}` : `Change ${spendingKasText(line.sompi)} ${KAS_UNIT} to ${line.label}`;
+      meta.append(changeEl);
+    }
+    const txidEl = document.createElement("span");
+    txidEl.className = "manage-address-row-txid";
+    txidEl.textContent = tx.transaction_id || "";
+    meta.append(txidEl);
+    if (tx.block_time) {
+      const timeEl = document.createElement("span");
+      timeEl.className = "manage-address-row-time";
+      timeEl.textContent = new Date(Number(tx.block_time)).toLocaleString();
+      meta.append(timeEl);
+    }
+    row.append(icon, meta);
+    if (info) {
+      const amountEl = document.createElement("span");
+      amountEl.className = `manage-address-row-amount ${info.isOutgoing ? "outgoing" : "incoming"}`;
+      amountEl.textContent = `${info.isOutgoing ? "-" : "+"}${spendingKasText(info.amountSompi)} ${KAS_UNIT}`;
+      const feeText = transactionFeeText(tx);
+      if (feeText) {
+        const wrap = document.createElement("span");
+        wrap.className = "manage-address-row-amounts";
+        const feeEl = document.createElement("span");
+        feeEl.className = "manage-address-row-fee";
+        feeEl.textContent = feeText;
+        wrap.append(amountEl, feeEl);
+        row.append(wrap);
+      } else row.append(amountEl);
+    }
+    const trailing = document.createElement("span");
+    trailing.className = "manage-address-row-trailing";
+    trailing.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M9 7h8v8"/></svg>';
+    row.append(trailing);
+    // Tapping a transaction asks what to do with it (iOS): Open in Explorer, or Add to
+    // Portfolio when it moved money for this address, as Cold Storage's history does (K 9e6d97bf
+    // gave the spending addresses' history this too). Opening the explorer outright left
+    // Add to Portfolio with nowhere to live.
+    row.addEventListener("click", () => {
+      if (!tx.transaction_id) return;
+      openTransactionActionsSheet({
+        txId: tx.transaction_id,
+        outgoing: Boolean(info?.isOutgoing),
+        amountSompi: info ? Number(info.amountSompi) : null,
+        blockTime: tx.block_time ? Number(tx.block_time) : null,
+        sourceAddress: address,
+      });
+    });
+    listEl.appendChild(row);
   }
 }
 
@@ -21316,7 +21320,7 @@ async function sendInstantTip(address, name, amountKasNumber, tip = null, fiatTe
       : payload
         ? await engine.send(destinationAddress, amountKas, "0", { payload, exactAmount: true })
         : await engine.send(destinationAddress, amountKas, "0");
-    if (fresh) runPostSubmitStep("Change-address reveal", () => revealSpendingChangeAddress(fresh, sourceAccount.owner));
+    if (fresh && freshChangeLanded(result)) runPostSubmitStep("Change-address reveal", () => revealSpendingChangeAddress(fresh, sourceAccount.owner));
     const submittedTxids = (result?.txids || []).map((value) => String(value || "").trim()).filter(Boolean);
     const txid = submittedTxids.at(-1) || submittedTxids[0] || null;
     if (!txid) throw new Error("Kaspa node accepted the send request but did not return a transaction ID.");
@@ -21959,7 +21963,7 @@ async function sendTipNow(tipSompi) {
       : await engine.send(destinationAddress, amountKas, "0", payload
         ? { payload, exactAmount: true, extraFeeSompi, manualUtxos: manualKeys, expectedFeeSompi }
         : { extraFeeSompi, manualUtxos: manualKeys, expectedFeeSompi });
-    if (tipFresh) runPostSubmitStep("Change-address reveal", () => revealSpendingChangeAddress(tipFresh, tipAccount.owner));
+    if (tipFresh && freshChangeLanded(result)) runPostSubmitStep("Change-address reveal", () => revealSpendingChangeAddress(tipFresh, tipAccount.owner));
     const submittedTxids = (result?.txids || []).map((value) => String(value || "").trim()).filter(Boolean);
     const txid = submittedTxids.at(-1) || submittedTxids[0] || null;
     if (!txid) throw new Error("Kaspa node accepted the send request but did not return a transaction ID.");
@@ -23368,6 +23372,10 @@ function closeOpenSheets() {
   });
   if (photoPreviewOverlay && !photoPreviewOverlay.hidden) closePhotoPreview();
   if (chattingAddressScreen && !chattingAddressScreen.hidden) closeChattingAddressScreen();
+  // An address's history and Manage Addresses cover every tab: View in Explorer from a history row
+  // opened K Explorer behind them, so nothing seemed to happen (Desktop-only, 2026-11-30).
+  if (manageAddressScreen && !manageAddressScreen.hidden) closeManageAddressScreen();
+  if (spendingManageScreen && !spendingManageScreen.hidden) closeSpendingManageScreen();
   if (accountOverlay && !accountOverlay.hidden) closeAccountOverlay();
 }
 
@@ -26028,8 +26036,9 @@ async function sendKasPayment(conversationId, rawAmount, { note = "", onSubmitte
             expectedFeeSompi,
           }).catch(keepChangeVisibleIfOutcomeUnknown(payFresh, spendingAccount.owner))
         : await engine.send(destinationAddress, amountKas, "0", { payload, exactAmount: true, extraFeeSompi: extraSompi, manualUtxos: manualKeys, expectedFeeSompi, ownerAddress: paymentOwner });
-      if (payFresh) {
+      if (payFresh && freshChangeLanded(result)) {
         // The node has the payment by now: a bookkeeping slip here must not mark it failed.
+        // Only when change landed on the fresh slot (K 9e6d97bf).
         runPostSubmitStep("Change-address reveal", () => revealSpendingChangeAddress(payFresh, spendingAccount.owner));
       }
       submittedTxids = (result?.txids || []).map((value) => String(value || "").trim()).filter(Boolean);
@@ -33195,7 +33204,8 @@ queueMicrotask(async () => {
       // Your contacts, offered by the @ after follows and recent posters (K 157790b0): only those
       // with a username show (ui/username-mentions.js).
       getMentionContactAddresses: () => mentionContactAddresses(),
-      mentionAvatarHtml: (address) => memberAvatarHtml(address, "chat-avatar"),
+      // inside Posts: any author's avatar may be looked up (K d4edbbc6)
+      mentionAvatarHtml: (address) => memberAvatarHtml(address, "chat-avatar", { lookUpAnyone: true }),
     });
   } catch (error) { appendEngineLog(`initKaPosts did not start: ${error?.message || error}`); }
   // The remembered tab came back before KaPost started (restoreLastAppTab, above), so a refresh
@@ -34852,13 +34862,14 @@ function groupSenderLabel(address) {
   if (kachatNamesUiEnabled()) return identityNameForAddress(address);
   return defaultAliasFor(address);
 }
-function memberAvatarHtml(address, className = "chat-avatar") {
+function memberAvatarHtml(address, className = "chat-avatar", options = {}) {
   const contact = (state.contacts || []).find((c) => c.address === address);
   if (contact) return avatarHtmlFor(contact, className);
   if (address === engine.address) return selfAvatarHtml(className);
   const assigned = assignedPhotoSpanHtml(address, className);
   if (assigned) return assigned;
-  if (kachatNamesUiEnabled()) return kachatAvatarSpanHtml(address, className);
+  // `options.lookUpAnyone`: KaPost's @suggestions, inside Posts (K d4edbbc6)
+  if (kachatNamesUiEnabled()) return kachatAvatarSpanHtml(address, className, options);
   return `<span class="${className} avatar-fallback">${personGlyphSvg()}</span>`;
 }
 

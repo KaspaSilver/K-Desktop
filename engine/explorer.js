@@ -10,6 +10,7 @@
 import { KUSDT_DEPLOYMENTS, KUSDT_DECIMALS, formatKusdt } from "./kusdt.js";
 import { ARENA_CHANNEL } from "./chess-tournament.js";
 import { CHESS_BOTS_CHANNEL } from "./chess-bot.js";
+import { isValidKaspaAddress } from "./network.js";
 
 /** K's ArcadeStamp.channel: KaPlay's arcade scores (engine/broadcasts.js SERVICE_BROADCAST_CHANNELS). */
 export const ARCADE_CHANNEL = "kplay-arcade";
@@ -334,6 +335,76 @@ export function nextPageCursor(count, limit, header) {
   if (count < limit) return null;
   const n = Number(header);
   return header != null && header !== "" && Number.isFinite(n) ? n : null;
+}
+
+// MARK: - Key exposure (K ad71d70b ExplorerKeyExposureTag)
+//
+// Whether an address shows its public key or is quantum resistant (owner, 2026-11-30): a small tag
+// under the address on its page, no explanation (owner: "just something simple").
+// - a regular (P2PK) address IS its public key: Public Key Exposed from the start;
+// - a script-hash one (P2SH, e.g. K's KIP-22 quantum addresses) hides its script and key behind a
+//   hash until it SENDS something out: an input spending from it puts them on chain for good.
+//   Receiving, however often, reveals nothing.
+// The P2SH answer walks the history for a spend (25 more pages at most, then "Couldn't Check"
+// rather than a guess). English only, as the rest of the Explorer for now.
+
+/** How many more pages of history the check reads before it gives up (K maxPages). */
+export const KEY_EXPOSURE_MAX_PAGES = 25;
+
+/** "regular" for a public-key address (Schnorr or ECDSA, versions 0 and 1), "scriptHash" for a
+ *  pay-to-script-hash one (version 8), null for anything that isn't a well-formed address. The
+ *  version byte's top five bits are the first character after the prefix: "q" for 0 and 1, "p" for 8. */
+export function addressKeyKind(address) {
+  const lower = String(address || "").trim().toLowerCase();
+  if (!isValidKaspaAddress(lower)) return null;
+  const first = lower.slice(lower.indexOf(":") + 1)[0];
+  if (first === "q") return "regular";
+  if (first === "p") return "scriptHash";
+  return null;
+}
+
+/** Whether any of these transactions spends from `address` (an input of it), accepted or not: a
+ *  transaction in a block shows its scripts either way. */
+export function spendsFrom(transactions, address) {
+  const lowered = String(address || "").toLowerCase();
+  return (transactions || []).some((tx) => (tx?.inputs || []).some((io) => String(io?.address || "").toLowerCase() === lowered));
+}
+
+/**
+ * What an address's page says about its key: "regular" | "hidden" | "exposedBySpend" | "unknown".
+ * `loaded` is the page's first page of history and `nextPageBefore` where the next one starts;
+ * `fetchPage(before)` -> { transactions, next } reads one more (throws when it can't);
+ * `cancelled()` stops the walk (the page went away), answering "unknown".
+ */
+export async function keyExposure({ address, loaded = [], nextPageBefore = null, fetchPage, maxPages = KEY_EXPOSURE_MAX_PAGES, cancelled = () => false }) {
+  const kind = addressKeyKind(address);
+  if (kind === null) return "unknown";
+  if (kind === "regular") return "regular";
+  if (spendsFrom(loaded, address)) return "exposedBySpend";
+  let cursor = nextPageBefore;
+  let pages = 0;
+  while (cursor != null) {
+    if (pages >= maxPages || cancelled()) return "unknown";
+    let page;
+    try { page = await fetchPage(cursor); } catch { return "unknown"; }
+    if (!page || cancelled()) return "unknown";
+    if (spendsFrom(page.transactions, address)) return "exposedBySpend";
+    cursor = page.next ?? null;
+    pages += 1;
+  }
+  return "hidden";
+}
+
+/** The tag's words and tone for an answer (null while it's being checked): red for a regular
+ *  address, orange for a quantum one that has spent, green while it hasn't, gray otherwise. */
+export function keyExposureTag(exposure) {
+  switch (exposure) {
+    case "regular": return { title: "Public Key Exposed", tone: "red", icon: "lockOpen" };
+    case "exposedBySpend": return { title: "Public Key Exposed", tone: "orange", icon: "lockOpen" };
+    case "hidden": return { title: "Quantum Resistant", tone: "green", icon: "lockShield" };
+    case "unknown": return { title: "Couldn't Check", tone: "gray", icon: "questionCircle" };
+    default: return { title: "Checking…", tone: "gray", icon: "shield" };
+  }
 }
 
 // MARK: - Search (K ExplorerView.lookUpTyped / ExplorerAPI.search)

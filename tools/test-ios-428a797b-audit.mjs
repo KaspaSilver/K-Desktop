@@ -94,8 +94,9 @@ await test("translation sends no cookies, cache or referrer (#24)", () => {
 });
 
 await test(".kachat pictures are looked up only for you, your chats, your Address Book and opened profiles (#17)", () => {
-  assert.match(live, /if \(!link \|\| !mayLookUpSocial\(address\)\) return null;/);
-  assert.match(live, /if \(!mayLookUpSocial\(address\)\) return pieces;/);
+  // K d4edbbc6: the gate stops new lookups only (a saved answer shows); Posts looks up anyone
+  assert.match(live, /const lookUp = lookUpAnyone \|\| mayLookUpSocial\(address\);/);
+  assert.match(live, /const lookUp = mayLookUpSocial\(address\);/);
   assert.match(app, /setKachatSocialLookupGate\(\(address\) => \{/);
   assert.match(app, /return Boolean\(addressBookEntry\(address\)\);/);
   assert.match(kaposts, /async function openPosterProfile\(address, passedPubkey\) \{\n\s*\/\/[^\n]*\n\s*try \{ kachatProfileOpened\(address\); \}/);

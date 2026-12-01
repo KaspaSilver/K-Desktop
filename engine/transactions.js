@@ -1102,6 +1102,14 @@ async function sendKaspaNow({ kaspa, rpc, withRpc = null, privateKey, sourceAddr
   // What this build pays (the generator's fees: network fee plus the priority fee, every chained
   // transaction included), against what the Review showed - before anything is signed.
   if (expectedFeeSompi != null) checkFeeAgainstReview(generatorFeesSompi(result), expectedFeeSompi);
+  // Whether the send leaves change on a change address other than the source (K 9e6d97bf
+  // changeLanded, KaspaRpcTransaction.pays(to:)): a send with no change (all of it, a Max) leaves
+  // the fresh slot unrevealed, so no empty quantum address appears (owner, 2026-11-30). Set once the
+  // transaction is built, on the result and on any error from here on; null when it can't be read
+  // (the caller reveals then, as before).
+  const changeLanded = changeTo !== sourceAddress
+    ? transactionsPayAddress(kaspa, result.transactions.map((pending) => pending?.transaction), changeTo)
+    : null;
 
   const txids = [];
   const signer = signingKeyArg(privateKey);
@@ -1113,6 +1121,7 @@ async function sendKaspaNow({ kaspa, rpc, withRpc = null, privateKey, sourceAddr
       log("Signing failed:", describeKey(privateKey), String(error));
       // Earlier transactions of a chain already went out: say so, as a failed submit does (audit 2026-11-25 #1).
       if (txids.length) error.submittedTxids = [...txids];
+      if (error && typeof error === "object" && error.changeLanded === undefined) error.changeLanded = changeLanded;
       throw error;
     }
     // pending.submit() never allows an orphan; the orphan-allowed resubmit sends the same signed
@@ -1129,12 +1138,40 @@ async function sendKaspaNow({ kaspa, rpc, withRpc = null, privateKey, sourceAddr
     } catch (error) {
       // A chained send whose earlier transactions went out: never retried (that would pay again).
       if (txids.length) error.submittedTxids = [...txids];
+      // one whose outcome isn't known may have landed, its change with it (K 9e6d97bf)
+      if (error && typeof error === "object" && error.changeLanded === undefined) error.changeLanded = changeLanded;
       throw error;
     }
     txids.push(txid);
     log("Broadcast txid:", txid);
   }
-  return { result, txids };
+  return { result, txids, changeLanded };
+}
+
+/** Whether any output of these SDK transactions pays `address`, by script (K 9e6d97bf
+ *  KaspaRpcTransaction.pays(to:): e.g. whether a send left change on its change address at all).
+ *  True / false; null when the address or an output can't be read, so a caller never takes an
+ *  unreadable answer for "no change". */
+export function transactionsPayAddress(kaspa, transactions, address) {
+  let target;
+  try {
+    const spk = kaspa.payToAddressScript(String(address || "").trim());
+    target = String(typeof spk === "string" ? spk : spk?.script ?? "").toLowerCase();
+  } catch { return null; }
+  if (!target) return null;
+  try {
+    let read = false;
+    for (const tx of transactions || []) {
+      for (const output of tx?.outputs || []) {
+        const spk = output?.scriptPublicKey;
+        const script = String(typeof spk === "string" ? spk : spk?.script ?? "").toLowerCase();
+        if (!script) return null;
+        read = true;
+        if (script === target) return true;
+      }
+    }
+    return read ? false : null;
+  } catch { return null; }
 }
 
 

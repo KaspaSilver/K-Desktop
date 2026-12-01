@@ -95,7 +95,9 @@ test("3: amounts as K writes them", () => {
 });
 
 test("4: the cards' name accessory, bells and tags", () => {
-  assert.match(fnOf(app, "chattingAddressRowHtml"), /<strong class="address-card-name">Chatting Address<\/strong>\$\{CHATTING_CARD_BUBBLES_SVG\}<span class="quantum-tag plain">Not Quantum Protected<\/span>/);
+  // the quantum tag on its own line under the name, above the balance (K ad71d70b)
+  assert.match(fnOf(app, "chattingAddressRowHtml"), /<strong class="address-card-name">Chatting Address<\/strong>\$\{CHATTING_CARD_BUBBLES_SVG\}\n/);
+  assert.match(fnOf(app, "chattingAddressRowHtml"), /<\/span>\n\s+<span class="quantum-tag plain">Not Quantum Protected<\/span>\n\s+<span class="address-card-amount" data-chatting-row-balance>/);
   const bell = fnOf(app, "receiveNotifyTagHtml");
   assert.match(bell, /const icon = on \? bell : `\$\{bell\}<path class="receive-notify-slash"/);
   assert.match(bell, /\$\{on \? "Notifies" : "Silent"\}/);
@@ -105,8 +107,11 @@ test("4: the cards' name accessory, bells and tags", () => {
   assert.match(css, /\.address-card \.spending-address-domain-tag \{[^}]*color: var\(--kaspa\); background: color-mix\(in srgb, var\(--kaspa\) 15%, transparent\); \}/);
   assert.match(css, /\.address-card-usage\.used \{ color: var\(--ios-orange\); \}/);
   assert.match(css, /\.address-card-usage\.unused \{ color: var\(--ios-green, #34c759\); \}/);
-  // the name first; the tag gives way
-  assert.match(css, /\.address-card-head \.quantum-tag \{ flex: 0 100 auto; min-width: 0;/);
+  // the tag is never beside the name any more, so nothing shrinks or wraps it (K ad71d70b)
+  assert.doesNotMatch(css, /\.address-card-head \.quantum-tag/);
+  assert.doesNotMatch(css, /tag-wraps/);
+  assert.doesNotMatch(app, /fitAddressCardTags/);
+  assert.match(css, /\.address-card-body > \.quantum-tag \{ max-width: 100%;/);
   // Copy, Send, Receive, Rename (no Rename on the Chatting Address); Tap to View History
   const row = fnOf(app, "spendingRowHtml");
   assert.ok(row.indexOf('title: "Copy"') < row.indexOf('title: "Send"') && row.indexOf('title: "Send"') < row.indexOf('title: "Receive"') && row.indexOf('title: "Receive"') < row.indexOf('title: "Rename"'));

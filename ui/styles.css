@@ -13912,7 +13912,7 @@ button.kusdt-activity-row:hover { background: var(--surface-1, rgba(255,255,255,
 .chat-funding-buy { width: 100%; max-width: 320px; height: 44px; border-radius: 999px; font-size: 15px; cursor: pointer; }
 
 /* Manage Addresses' cards (K 824a30bb ManagedAddressCard): drawn like the Total Balance card. The
-   name with its quantum tag and the ⋮, the balance large, its worth, Used / Unused large, then Copy,
+   name and the ⋮, the quantum tag on its own line under the name (K ad71d70b), the balance large, its worth, Used / Unused large, then Copy,
    Send, Receive, Rename, and Tap to View History. */
 .spending-address-row.address-card {
   display: block; padding: 0; border-radius: 22px;
@@ -13923,15 +13923,14 @@ button.kusdt-activity-row:hover { background: var(--surface-1, rgba(255,255,255,
 .address-card-body:focus-visible { box-shadow: inset 0 0 0 2px var(--kaspa); border-radius: 22px; }
 .address-card-head { display: flex; align-items: center; gap: 6px; width: 100%; min-width: 0; }
 .address-card-name { font-size: 17px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
-/* Rename in place (K b49a021d InlineRenameField): the name as a field in its own place and size; the
-   quantum tag steps aside while it's typed. */
+/* Rename in place (K b49a021d InlineRenameField): the name as a field in its own place and size.
+   The quantum tag stays on its own line under it (K ad71d70b). */
 .address-card-rename-input {
   flex: 1 1 auto; min-width: 0; box-sizing: border-box; margin: 0; padding: 4px 8px;
   font: inherit; font-size: 17px; font-weight: 600; color: var(--text);
   background: rgba(127, 127, 127, .14); border: 1px solid rgba(112, 199, 186, .6); border-radius: 8px; outline: none;
 }
 .address-card-rename-input::placeholder { color: var(--muted); font-weight: 500; }
-.address-card.renaming .quantum-tag { display: none; }
 .address-card-head .spending-address-row-menu-wrap { margin-left: auto; position: relative; }
 .address-card-amount { font-size: clamp(24px, 6vw, 30px); font-weight: 700; line-height: 1.2; font-variant-numeric: tabular-nums; color: var(--text); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .address-card-worth { font-size: 15px; color: var(--muted); }
@@ -14132,15 +14131,8 @@ button.kusdt-activity-row:hover { background: var(--surface-1, rgba(255,255,255,
 .new-address-warning svg .new-address-warning-mark { fill: none; stroke: var(--sheet-bg, #1c1c1e); stroke-width: 2.2; stroke-linecap: round; }
 /* Settings > Notifications > Wallet's Notify on receive, off while Address Activity is (K .disabled). */
 .settings-toggle-row.is-disabled { opacity: .5; }
-/* The name first (K .layoutPriority(1)): the quantum tag beside it gives way before the name does. */
-.address-card-head .address-card-name { flex: 0 0 auto; max-width: calc(100% - 36px); }
-.address-card-head .quantum-tag { flex: 0 100 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 /* A card's ⋮ > Hide Address: the icon and title orange, the line under it secondary (K tint: .orange). */
 .cold-action-row-warn.manage-address-hide-row .cold-action-copy small { color: var(--muted); font-weight: 400; }
-/* A quantum tag that can't fit beside the card's name even at its smallest goes under it, whole
-   (fitAddressCardTags). */
-.address-card-head.tag-wraps { flex-wrap: wrap; row-gap: 4px; }
-.address-card-head.tag-wraps .quantum-tag { order: 3; max-width: 100%; }
 
 /* K Explorer opened from a link with no account open (K Extension, owner 2026-11-30): the Explorer
    by itself, with no dock, toolbar or backup banner, and a bar on top to go on to K. */
@@ -14155,3 +14147,12 @@ body.guest-explorer .account-backup-banner,
 body.guest-explorer .app-sidebar { display: none !important; }
 body.guest-explorer .app-body { padding: 56px 0 0 !important; margin: 0 !important; }
 body.guest-explorer .app-detail > :not([data-app-tab-screen="explorer"]) { display: none !important; }
+
+/* K ad71d70b: an address card's quantum tag has its own line under the name, above the balance
+   (owner 2026-11-30: beside the name it squeezed both until neither read well). Whole, never
+   shrunk; cut only on a card narrower than the tag itself. */
+.address-card-body > .quantum-tag { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+
+/* K 9e6d97bf: an address's history that read only part of its list (the last list read, or the
+   newest 25, kept while the rest failed) says so above the rows, in orange (K historyIncomplete). */
+.manage-address-history-partial > span { color: var(--ios-orange, #ff9f0a); font-size: 13px; }

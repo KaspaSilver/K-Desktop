@@ -404,11 +404,14 @@ function posterName(address) {
 
 const POSTER_GLYPH_SVG = '<svg viewBox="0 0 24 24"><path d="M15.75 6a3.75 3.75 0 1 1-7.5 0 3.75 3.75 0 0 1 7.5 0ZM4.5 20.118a7.5 7.5 0 0 1 15 0A17.933 17.933 0 0 1 12 21.75c-2.676 0-5.216-.584-7.5-1.632Z"/></svg>';
 
-function posterAvatarHtml(address) {
+function posterAvatarHtml(address, { lookUpAnyone = true } = {}) {
   // The poster's .kachat avatar (yours on your own posts and profile), every network (iOS 3d6fb7c).
   // A picture that won't load retries once through the relay, then shows the glyph
   // (handlePosterImageError).
-  const avatarUrl = kachatCachedAvatarUrl(address);
+  // Inside Posts any author's avatar may be looked up (K d4edbbc6, owner 2026-11-30, as K Android
+  // build 13): the feed, threads, profiles, search, follow lists and notifications all draw it here.
+  // A KaPost link's card in a chat is outside Posts and passes `lookUpAnyone: false`.
+  const avatarUrl = kachatCachedAvatarUrl(address, { lookUpAnyone });
   if (avatarUrl) {
     return `<span class="kaposts-avatar"><img src="${deps.escapeHtml(avatarUrl)}" alt="" loading="lazy" referrerpolicy="no-referrer" data-kaposts-kachat-img="avatar" /></span>`;
   }
@@ -3577,7 +3580,7 @@ async function submitReply(parent, text) {
     if (composerInput && !composerEl.hidden) {
       composerInput.value = text;
       composerInput.dispatchEvent(new Event("input", { bubbles: true }));
-      composerInput.focus();
+      focusComposerAtEnd();
     }
   });
 }
@@ -3784,7 +3787,7 @@ function restoreComposerDraft(text, { quoted = null, segments = [], pollOptions 
   composerInput.value = value;
   composerInput.dispatchEvent(new Event("input", { bubbles: true }));
   renderComposerThreadUi();
-  composerInput.focus();
+  focusComposerAtEnd();
 }
 
 /// The reply bar grows with what is being typed instead of staying one line tall and scrolling
@@ -3829,7 +3832,21 @@ function openComposer(quoteTarget = null, { replyTarget = null, editTarget = nul
   renderComposerThreadUi();
   composerEl.hidden = false;
   renderComposerHubCard();
+  focusComposerAtEnd();
+}
+
+/// Focuses the composer with the caret at the end of what it holds (K 9e6d97bf): an edit, a
+/// reopened draft or an undone post carries on from where its words stop, not before the first
+/// letter. Set before the focus too, so the @suggestions (which follow the caret) read it there.
+function focusComposerAtEnd() {
+  if (!composerInput) return;
+  const toEnd = () => {
+    const end = composerInput.value.length;
+    try { composerInput.setSelectionRange(end, end); } catch { /* not a text field */ }
+  };
+  toEnd();
   composerInput.focus();
+  toEnd();
 }
 
 /// The post this composer is about, five lines of it, with who wrote it and when (iOS
@@ -5679,9 +5696,10 @@ function kaPostLinkPreviewEntry(post) {
     action: post.parentRemoteId ? "reply" : post.quoted ? "quote" : "post",
   };
 }
-// The name and picture are read at each paint, so one that arrives later shows.
+// The name and picture are read at each paint, so one that arrives later shows. The card shows in
+// chats, outside Posts: its author's avatar is looked up only past the gate (K d4edbbc6).
 function kaPostLinkPreviewShown(entry) {
-  return entry ? { ...entry, authorName: kaPostLinkAuthorName(entry.authorAddress), avatarHtml: posterAvatarHtml(entry.authorAddress) } : null;
+  return entry ? { ...entry, authorName: kaPostLinkAuthorName(entry.authorAddress), avatarHtml: posterAvatarHtml(entry.authorAddress, { lookUpAnyone: false }) } : null;
 }
 /** The post a card names, with no reader key sent: the indexer (iOS KaPostPreviewLoader), then the
  *  chain for one the indexer hasn't got (iOS KaPostChainReader). */
@@ -6481,7 +6499,7 @@ async function openDraft(id) {
   composerInput.dispatchEvent(new Event("input", { bubbles: true }));
   // A reopened draft's composer has no Poll or Schedule (iOS draftComposer passes neither).
   renderComposerExtras();
-  composerInput.focus();
+  focusComposerAtEnd();
   if (!kept) return;
   const source = await indexerPost(sourceId) || await chainPost(sourceId).catch(() => null);
   if (composerKeptSource !== kept) return; // closed, or another draft was opened meanwhile
@@ -7462,10 +7480,13 @@ export function resetKaPostsForAccount() {
 // seen lately, then your contacts - only those with a .kachat username, never you - plus a name
 // looked up as you type (K 157790b0 KaPostMentionSources). The list follows the names registry,
 // so people show as their usernames arrive. Picking one writes "@name.kachat ".
+// The suggestions follow the caret, not the end of the text (K 9e6d97bf, owner 2026-11-30), so
+// editing a post or typing mid-post offers names; a pick replaces the whole token at the caret.
 function attachMentionAutocomplete(textarea) {
   if (!MENTIONS_ENABLED || !textarea) return;
   attachMentionSuggestions(textarea, {
     className: "mention-suggest",
+    followCaret: true,
     source: (query, lookedUp) => kaPostMentionCandidates({
       query,
       me: deps.engine?.address || "",

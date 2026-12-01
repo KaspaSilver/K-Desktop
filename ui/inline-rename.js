@@ -1,6 +1,7 @@
 // Rename in place on an address card (K b49a021d InlineRename / InlineRenameField; owner,
 // 2026-11-27: "no pop-up"). Rename turns the card's name into a text field with the cursor in it,
-// the quantum tag steps aside and the Rename button reads Done. The name is saved once, when Enter,
+// and the Rename button reads Done (the quantum tag, on its own line under the name, stays: K
+// ad71d70b). The name is saved once, when Enter,
 // Done or a click elsewhere ends it (K d88891ea M6/L20: saving each keystroke left a cleared
 // account name as its first letter, and redrew on every key); an empty name goes back to the
 // default; Escape ends it without saving.

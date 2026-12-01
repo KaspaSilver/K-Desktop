@@ -218,7 +218,8 @@ await test("address history: Sent counts other people, change to your own addres
   const moved = box.split({ outputs: [{ script_public_key_address: "kaspa:chat", amount: "7" }, { script_public_key_address: "kaspa:chat", amount: "3" }] }, "kaspa:me", labelFor);
   assert.equal(moved.moved, true);
   assert.equal(moved.changeTotal, 10n);
-  const load = fnSource(app, "loadManageAddressTransactions");
+  // the rows are drawn by drawManageAddressTxRows since K 9e6d97bf (the last list read draws at once)
+  const load = fnSource(app, "drawManageAddressTxRows");
   assert.match(load, /info\.amountSompi = breakdown\.moved \? breakdown\.changeTotal : breakdown\.toOthers;/);
   assert.match(load, /`Change \$\{spendingKasText\(line\.sompi\)\} \$\{KAS_UNIT\} to \$\{line\.label\}`/);
   assert.match(load, /\(breakdown\?\.moved \? "Moved" : "Sent"\)/);

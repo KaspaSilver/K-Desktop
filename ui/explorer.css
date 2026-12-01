@@ -257,3 +257,13 @@
 .kx-mining > p { margin: 0; line-height: 1.4; }
 
 .kx-credit { margin: 4px 0 0; text-align: center; font-size: 12px; color: var(--muted); }
+
+/* K ad71d70b ExplorerKeyExposureTag: a small tag under an address, no explanation. Red for a
+   regular address (its key is the address), orange for a quantum one that has spent, green while
+   it hasn't, gray while checking or when it couldn't be checked; each tone over itself at 15%. */
+.kx-key-tag { display: inline-flex; align-items: center; gap: 5px; padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; line-height: 1.2; color: var(--muted); background: color-mix(in srgb, currentColor 15%, transparent); }
+.kx-key-tag .kx-i { width: 13px; height: 13px; stroke-width: 2.2; }
+.kx-key-red { color: var(--ios-red, #ff453a); }
+.kx-key-orange { color: var(--ios-orange, #ff9f0a); }
+.kx-key-green { color: var(--ios-green, #30d158); }
+.kx-key-gray { color: var(--muted); }

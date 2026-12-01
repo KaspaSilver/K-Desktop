@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { loadAddressHistory, fetchAddressHistoryResult, createAddressHistoryMemory } from "../ui/address-history.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const app = readFileSync(join(here, "..", "ui", "app.js"), "utf8");
@@ -95,18 +96,24 @@ function fakeElement() {
 }
 function historyPage() {
   const answers = new Map();
-  const page = sandbox([extractFunction(app, "loadManageAddressTransactions")], {
+  const fetch = (url) => {
+    const address = decodeURIComponent(/addresses\/([^/]+)\//.exec(url)[1]);
+    const d = deferred();
+    answers.set(address, d);
+    return d.promise;
+  };
+  const page = sandbox([extractFunction(app, "loadManageAddressTransactions"), extractFunction(app, "drawManageAddressTxRows")], {
     manageTxLoadTokens: new WeakMap(),
     manageAddressTransactionsList: null,
+    spendingDetailTxList: null,
+    engine: { address: "kaspa:qowner" },
     getEndpoint: () => "https://api.test",
     transactionBelongsInHistory: () => true,
     document: { createElement: () => fakeElement() },
-    fetch: (url) => {
-      const address = decodeURIComponent(/addresses\/([^/]+)\//.exec(url)[1]);
-      const d = deferred();
-      answers.set(address, d);
-      return d.promise;
-    },
+    // the real reads (K 9e6d97bf ui/address-history.js), one try per page so a test answers each
+    loadAddressHistory,
+    addressHistoryMemory: createAddressHistoryMemory(),
+    fetchAddressHistoryResult: (address, options) => fetchAddressHistoryResult(address, { ...options, fetchImpl: fetch, delaysMs: [0] }),
   });
   return { ...page, answers };
 }

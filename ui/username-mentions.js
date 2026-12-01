@@ -76,6 +76,51 @@ export function replaceTypedMention(before, insert) {
   return at < 0 ? text + insert : text.slice(0, at) + insert;
 }
 
+const TOKEN_CHAR_RE = /[\p{L}\p{N}-]/u;
+
+/**
+ * KaPost's @token at the caret (K 9e6d97bf KaPostsMentionToken.token(in:selection:), owner
+ * 2026-11-30): editing a post puts the caret inside text that's already there, and an @ typed
+ * mid-post must offer names too. `{ start, end, query }`: start is the "@", end is past the rest of
+ * the word after the caret (and a written `.kachat` ending) - what a pick replaces - and query is
+ * what's typed from the "@" up to the caret (typedMentionQuery). Null for a highlighted range, or
+ * a caret that isn't in a token.
+ */
+export function mentionTokenAtCaret(text, selectionStart, selectionEnd = selectionStart) {
+  const value = String(text ?? "");
+  const clamp = (n) => Math.max(0, Math.min(Number.isFinite(n) ? n : value.length, value.length));
+  const caret = clamp(selectionStart);
+  if (clamp(selectionEnd) !== caret) return null;
+  const before = value.slice(0, caret);
+  const query = typedMentionQuery(before);
+  if (query == null) return null;
+  const start = before.lastIndexOf("@");
+  let end = caret;
+  while (end < value.length && TOKEN_CHAR_RE.test(value[end])) end += 1;
+  // A whole mention already written ("@alice.kachat"): its ending goes with the name it replaces.
+  if (value.slice(end, end + 7).toLowerCase() === ".kachat" && !TOKEN_CHAR_RE.test(value[end + 7] ?? "")) end += 7;
+  return { start, end, query };
+}
+
+/**
+ * Writes the picked `name` over the @token at the caret (K 9e6d97bf KaPostsMentionToken.complete):
+ * "@name.kachat ", with no doubled space when whitespace already follows (the caret then goes past
+ * it, as K's does). -> `{ text, caret }`, the caret just after the name, or null when the caret
+ * isn't in a token (the text is left alone).
+ */
+export function completeMentionAtCaret(text, selectionStart, selectionEnd, name) {
+  const token = mentionTokenAtCaret(text, selectionStart, selectionEnd);
+  if (!token) return null;
+  const value = String(text ?? "");
+  // A space follows only at the end of the text; before a space the caret steps over it; before a
+  // line break or punctuation ("@al|,") nothing is added and the caret stays right after the name
+  // (K 61527107: it went past a line break, and wrote "@alice ,").
+  const next = token.end < value.length ? value[token.end] : null;
+  const insert = next == null ? mentionInsertText(name) : mentionInsertText(name).trimEnd();
+  const caret = Math.min(token.start + insert.length + (next === " " ? 1 : 0), value.length - (token.end - token.start) + insert.length);
+  return { text: value.slice(0, token.start) + insert + value.slice(token.end), caret };
+}
+
 const lower = (value) => String(value || "").trim().toLowerCase();
 const matchesQuery = (name, query) => {
   const typed = normalize(query || "");
@@ -218,8 +263,12 @@ const ROW_LIMIT_VISIBLE = 5;
  *
  * `container`: an element to draw in (it is shown and hidden); without one the list floats under
  * the field. Returns { refresh, close }.
+ *
+ * `followCaret` (KaPost, K 9e6d97bf): the list follows the caret wherever it moves (keys and focus
+ * too, not only typing and clicks), a highlighted range offers nothing, and a pick replaces the
+ * whole token at the caret, the rest of its word included (mentionTokenAtCaret).
  */
-export function attachMentionSuggestions(textarea, { source, lookup = null, subscribe = null, avatarHtml = null, displayName = (n) => n, escapeHtml, container = null, className = "mention-suggest" } = {}) {
+export function attachMentionSuggestions(textarea, { source, lookup = null, subscribe = null, avatarHtml = null, displayName = (n) => n, escapeHtml, container = null, className = "mention-suggest", followCaret = false } = {}) {
   if (!textarea || textarea.dataset.mentionSuggestWired) return null;
   textarea.dataset.mentionSuggestWired = "1";
   const esc = escapeHtml || ((v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])));
@@ -290,7 +339,9 @@ export function attachMentionSuggestions(textarea, { source, lookup = null, subs
   }
   function refresh() {
     const caret = textarea.selectionStart ?? textarea.value.length;
-    const q = typedMentionQuery(textarea.value.slice(0, caret));
+    const q = followCaret
+      ? (mentionTokenAtCaret(textarea.value, caret, textarea.selectionEnd ?? caret)?.query ?? null)
+      : typedMentionQuery(textarea.value.slice(0, caret));
     if (q == null) { close(); return; }
     if (q !== query) active = 0;
     query = q;
@@ -301,11 +352,20 @@ export function attachMentionSuggestions(textarea, { source, lookup = null, subs
     const item = items[index];
     if (!item) { close(); return; }
     const caret = textarea.selectionStart ?? textarea.value.length;
-    const before = replaceTypedMention(textarea.value.slice(0, caret), mentionInsertText(item.name));
-    textarea.value = before + textarea.value.slice(caret);
+    let after;
+    if (followCaret) {
+      const done = completeMentionAtCaret(textarea.value, caret, textarea.selectionEnd ?? caret, item.name);
+      if (!done) { close(); return; }
+      textarea.value = done.text;
+      after = done.caret;
+    } else {
+      const before = replaceTypedMention(textarea.value.slice(0, caret), mentionInsertText(item.name));
+      textarea.value = before + textarea.value.slice(caret);
+      after = before.length;
+    }
     close();
     textarea.focus();
-    try { textarea.setSelectionRange(before.length, before.length); } catch { /* not a text field */ }
+    try { textarea.setSelectionRange(after, after); } catch { /* not a text field */ }
     textarea.dispatchEvent(new Event("input", { bubbles: true }));
   }
 
@@ -318,6 +378,16 @@ export function attachMentionSuggestions(textarea, { source, lookup = null, subs
     else if ((event.key === "Enter" && !event.shiftKey) || event.key === "Tab") { event.preventDefault(); event.stopImmediatePropagation(); pick(active); }
     else if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); close(); }
   }, true);
+  if (followCaret) {
+    // The caret moved by a key (or the field focused, an edit opening at its end): the list follows
+    // it. Up and Down move through an open list instead, so they only count when none shows.
+    const CARET_KEYS = new Set(["ArrowLeft", "ArrowRight", "Home", "End", "PageUp", "PageDown"]);
+    textarea.addEventListener("keyup", (event) => {
+      const listShown = Boolean(list && !list.hidden && items.length);
+      if (CARET_KEYS.has(event.key) || ((event.key === "ArrowUp" || event.key === "ArrowDown") && !listShown)) refresh();
+    });
+    textarea.addEventListener("focus", refresh);
+  }
   textarea.addEventListener("blur", () => { window.setTimeout(() => { if (document.activeElement !== textarea) close(); }, 180); });
   // mousedown, so the field keeps the focus (and the caret) through the pick
   const onPress = (event) => {

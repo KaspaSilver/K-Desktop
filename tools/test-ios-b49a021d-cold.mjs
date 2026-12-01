@@ -61,7 +61,8 @@ test("the quantum tag: protected until a spend, orange with Kaspa on it again, a
   assert.equal(coldQuantumTone({ quantum: true, spent: true, funded: false }), "plain");
   assert.equal(coldQuantumTone({ quantum: false, spent: false, funded: true }), "plain");
   assert.match(fn("coldQuantumTagHtml"), /\$\{tone === "safe" \? "Quantum Protected" : "Not Quantum Protected"\}/);
-  assert.match(fn("addressCardHtml"), /<strong class="address-card-name">\$\{label\}<\/strong>\$\{coldQuantumTagHtml\(entry\)\}\$\{corner\}/);
+  // its own line under the name, above the balance (K ad71d70b)
+  assert.match(fn("addressCardHtml"), /<strong class="address-card-name">\$\{label\}<\/strong>\$\{corner\}<\/span>\n\s+\$\{coldQuantumTagHtml\(entry\)\}\n\s+<span class="address-card-amount"/);
 });
 
 test("toasts and the account rename's rule", () => {

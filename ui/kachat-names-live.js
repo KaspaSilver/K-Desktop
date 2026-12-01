@@ -4547,7 +4547,7 @@ export async function kachatRescanProfile(address) {
     let fresh = null;
     try { fresh = (await socialImages().resolve(source.link, { maxAgeMs: 0 }))?.profile ?? null; } catch { fresh = null; }
     if (!fresh) continue;
-    cachedSocial.set(source.link, { profile: fresh, loading: false, at: Date.now() });
+    cachedSocial.set(source.link, { profile: fresh, loading: 0, at: Date.now(), lookedUpAt: Date.now() });
     if (link === profile?.avatar && fresh.avatar) pictures.push(fresh.avatar);
     if (link === profile?.banner && fresh.banner) pictures.push(fresh.banner);
   }
@@ -4696,30 +4696,37 @@ export function kachatCachedDisplayLabel(address) {
 }
 
 /** The social profile a link shows, as far as this device knows it right now (sync); asks the
- *  resolver behind it (cached 5 days there) when there is no answer here or it is old. */
-function cachedSocialProfile(link) {
+ *  resolver behind it (cached 5 days there) when there is no answer here or it is old.
+ *  `lookUp: false` (K d4edbbc6, an address the gate refuses): only the answer this device already
+ *  saved is read (`resolver.cached`), and no lookup starts. A `lookUp: true` read after one of those
+ *  still asks the resolver, which looks the link up when its answer is missing or stale. */
+function cachedSocialProfile(link, { lookUp = true } = {}) {
   if (!link) return null;
   let key = null;
   try { key = SocialSource.fromLink(String(link), SocialKind.avatar)?.link ?? null; } catch { key = null; }
   if (!key) return null;
   let entry = cachedSocial.get(key);
-  if (!entry || (!entry.loading && Date.now() - entry.at > IDENTITY_MAX_AGE_MS)) {
-    if (!entry) {
-      entry = { profile: null, loading: false, at: 0 };
-      cachedSocial.set(key, entry);
-      trimMap(cachedSocial, SOCIAL_CACHE_MAX);
-    }
+  if (!entry) {
+    entry = { profile: null, loading: 0, at: 0, lookedUpAt: 0 };
+    cachedSocial.set(key, entry);
+    trimMap(cachedSocial, SOCIAL_CACHE_MAX);
+  }
+  const now = Date.now();
+  const lookUpDue = lookUp && now - entry.lookedUpAt > IDENTITY_MAX_AGE_MS;
+  if (lookUpDue || (!entry.loading && now - entry.at > IDENTITY_MAX_AGE_MS)) {
     const target = entry;
-    target.loading = true;
-    target.at = Date.now();
-    socialImages().profile(key).then((p) => {
-      target.loading = false;
+    target.loading += 1;
+    target.at = now;
+    if (lookUp) target.lookedUpAt = now;
+    const resolver = socialImages();
+    (lookUp ? resolver.profile(key) : resolver.cached(key)).then((p) => {
+      target.loading = Math.max(0, target.loading - 1);
       target.at = Date.now();
       if (p && socialSig(target.profile) !== socialSig(p)) {
         target.profile = p;
         scheduleIdentityNotify();
       }
-    }, () => { target.loading = false; target.at = Date.now(); });
+    }, () => { target.loading = Math.max(0, target.loading - 1); target.at = Date.now(); });
   }
   return entry.profile;
 }
@@ -4781,8 +4788,13 @@ export async function kachatRetryImage(src) {
 // Who social pictures and bios are looked up for (K 428a797b, audit #17). A lookup tells X,
 // YouTube, GitHub, unavatar and the rest the viewer's IP and whose profile they looked at, so it
 // happens only for your own account, people in your chats or Address Book (the app's gate), and
-// anyone whose profile you opened this session. Anyone else - a KaPost author or a room member
-// scrolled past - shows the glyph and contacts no one.
+// anyone whose profile you opened this session. Anyone else - a room member scrolled past - starts
+// no lookup and contacts no one.
+// K d4edbbc6 (owner, 2026-11-30, as K Android build 13): inside Posts (feed, threads, profiles,
+// search, follow lists, notifications) any author's avatar may be looked up (`lookUpAnyone`, passed
+// by ui/kaposts.js); platforms then see the viewer's IP for each author whose avatar loads, which
+// the owner accepted. Outside Posts the gate only stops NEW lookups: an answer this device already
+// saved still shows (the opened-profile set empties on every restart, so avatars went blank again).
 let socialLookupGate = null;
 const openedProfileAddresses = new Set();
 /** The app's half of the gate: `fn(address)` -> true for you, your chats and your Address Book. */
@@ -4807,11 +4819,13 @@ function mayLookUpSocial(address) {
 
 /** The address's `.kachat` avatar, ready for <img src> (render with referrerpolicy="no-referrer";
  *  on an error, kachatRetryImage). Null until its profile and its picture are resolved - reading it
- *  starts that in the background. */
-export function kachatCachedAvatarUrl(address) {
+ *  starts that in the background. `lookUpAnyone` (inside Posts, K d4edbbc6): looked up whoever it
+ *  is; otherwise an address the gate refuses shows only an answer already saved. */
+export function kachatCachedAvatarUrl(address, { lookUpAnyone = false } = {}) {
   const link = kachatCachedIdentity(address)?.profile?.avatar;
-  if (!link || !mayLookUpSocial(address)) return null;
-  const url = cachedSocialProfile(link)?.piece(SocialKind.avatar) ?? null;
+  if (!link) return null;
+  const lookUp = lookUpAnyone || mayLookUpSocial(address);
+  const url = cachedSocialProfile(link, { lookUp })?.piece(SocialKind.avatar) ?? null;
   return url ? cachedImageSrc(url, link) : null;
 }
 
@@ -4823,18 +4837,19 @@ export function kachatCachedProfilePieces(address) {
   const profile = kachatCachedIdentity(address)?.profile ?? null;
   const pieces = { avatarUrl: null, bannerUrl: null, bio: null, linktreeUrl: null };
   if (!profile) return pieces;
-  // the Linktree link is the profile's own text; the rest is looked up elsewhere, so gated
+  // the Linktree link is the profile's own text; the rest is looked up elsewhere, so gated - an
+  // address the gate refuses shows only answers already saved (K d4edbbc6)
   pieces.linktreeUrl = Profile.linktreeLink(profile.linktree) ?? null;
-  if (!mayLookUpSocial(address)) return pieces;
+  const lookUp = mayLookUpSocial(address);
   if (profile.avatar) {
-    const url = cachedSocialProfile(profile.avatar)?.piece(SocialKind.avatar) ?? null;
+    const url = cachedSocialProfile(profile.avatar, { lookUp })?.piece(SocialKind.avatar) ?? null;
     pieces.avatarUrl = url ? cachedImageSrc(url, profile.avatar) : null;
   }
   if (profile.banner) {
-    const url = cachedSocialProfile(profile.banner)?.piece(SocialKind.banner) ?? null;
+    const url = cachedSocialProfile(profile.banner, { lookUp })?.piece(SocialKind.banner) ?? null;
     pieces.bannerUrl = url ? cachedImageSrc(url, profile.banner) : null;
   }
-  if (profile.bio) pieces.bio = cachedSocialProfile(profile.bio)?.piece(SocialKind.bio) ?? null;
+  if (profile.bio) pieces.bio = cachedSocialProfile(profile.bio, { lookUp })?.piece(SocialKind.bio) ?? null;
   return pieces;
 }
 

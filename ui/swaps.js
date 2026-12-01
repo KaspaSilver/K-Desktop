@@ -72,7 +72,7 @@ import {
   NO_KUSDT_TEXT, lacksKusdtToPay, noKusdtNoteText, kusdtHoldingPick,
   BUY_KUSDT_HOW_TEXT, buyKusdtFirstStep, cardBuyTitle,
 } from "./swap-sell-from.js";
-import { ownAddressQuantumTagHtml, blockedAddressNoteHtml } from "./send-kaspa-components.js";
+import { ownAddressQuantumTagHtml, blockedAddressNoteHtml, blockDagAnimation } from "./send-kaspa-components.js";
 
 // Account-scoped (deps.accountScopedKey): they go with the account.
 const HISTORY_KEY = "kachat-swap-history-v1";
@@ -198,6 +198,17 @@ let kasIsSendSide = false;
 let otherCoin = USDC_POLYGON;
 let amountText = "";               // "You Send"
 let receiveAmountText = "";        // "You Get"
+// An approved kUSDT trade on its way to Trestly's pool (K 9e6d97bf SwapService.kusdtExecuting,
+// owner 2026-11-30: a few seconds of nothing read as a tap that did nothing): "Sending…" covers
+// Swap until the pool answers. Off again while a requote's second approval shows.
+let kusdtExecuting = false;
+/** What that screen says is being traded ("10 kUSDT → 52.3 KAS"), taken at the approval. */
+let kusdtExecutingSummary = "";
+let sendingDag = null;
+export const KUSDT_SENDING_TEXT = Object.freeze({
+  title: "Sending…",
+  detail: "Trestly's pool is taking your trade. Keep K open; this takes a few seconds.",
+});
 let editedSide = "send";           // which card was typed last; the other is the quote's figure
 let payoutAddressText = "";
 let payoutExtraIdText = "";        // the payout's tag, for a coin that takes one (XRP)
@@ -465,6 +476,33 @@ function stepTitle(step) {
     default: return "Buy/Sell";
   }
 }
+/** An approved kUSDT trade on its way (K 9e6d97bf SwapSendingOverlay): the send screen's BlockDAG
+ *  and "Sending…", over whichever step shows, so nothing under it takes a click twice. */
+function sendingOverlayHtml() {
+  return `<div class="swap-sending-overlay" role="alertdialog" aria-modal="true" aria-live="polite" data-swap-sending>
+      <canvas class="swap-sending-dag" data-swap-sending-dag aria-hidden="true"></canvas>
+      <strong class="swap-sending-title">${esc(KUSDT_SENDING_TEXT.title)}</strong>
+      ${kusdtExecutingSummary ? `<span class="swap-sending-summary">${esc(kusdtExecutingSummary)}</span>` : ""}
+      <p class="swap-sending-detail">${esc(KUSDT_SENDING_TEXT.detail)}</p>
+      <span class="swap-sending-spinner" aria-hidden="true"></span>
+    </div>`;
+}
+/** The DAG runs only while the screen shows (60 fps, as K's highlight: true). */
+function mountSendingDag(root) {
+  const canvas = root.querySelector("[data-swap-sending-dag]");
+  if (!canvas) return;
+  try {
+    sendingDag = blockDagAnimation(canvas);
+    sendingDag.setHighlight(true);
+    sendingDag.start();
+  } catch { sendingDag = null; }
+}
+/** The trade's two sides as that screen names them: what's paid, and what comes back when known. */
+export function kusdtSendingSummary({ amountText: paid, receiveText, buying }) {
+  const paying = `${String(paid || "").trim()} ${buying ? "KAS" : "kUSDT"}`;
+  const back = String(receiveText || "").trim();
+  return back ? `${paying} → ${back} ${buying ? "kUSDT" : "KAS"}` : paying;
+}
 /** The step's page: back goes one step up (a deposit, a completion and Order Sent have none: Done). */
 function render() {
   if (!rootEl || !deps) return;
@@ -479,7 +517,10 @@ function render() {
   const kind = currentKind();
   const overlay = step.kind === "form" && !agreements[kind] ? renderAgreement(kind) : "";
   const fade = cycleChanged("page:swap", `${flowStart}:${flowPath.length}:${step.kind}`) ? " cycle-fade" : "";
-  rootEl.innerHTML = `<div class="swap-root">${header}<div class="swap-page${fade}">${renderStep(step)}</div>${overlay}</div>`;
+  try { sendingDag?.stop(); } catch { /* gone */ }
+  sendingDag = null;
+  rootEl.innerHTML = `<div class="swap-root">${header}<div class="swap-page${fade}">${renderStep(step)}</div>${overlay}${kusdtExecuting ? sendingOverlayHtml() : ""}</div>`;
+  mountSendingDag(rootEl);
   paintSwapQrs(rootEl);
   if (step.kind === "destination") mountDestinationList(rootEl);
   syncDepositPolling(step);
@@ -1541,6 +1582,7 @@ async function executeKusdtSwap() {
   if (!trade || amountIn == null || !target || !q || q.amountIn !== amountIn || q.buying !== buying || q.address !== target.address) return;
   const startedOn = account();
   createState = { status: "creating", result: null, errorMessage: null };
+  kusdtExecutingSummary = kusdtSendingSummary({ amountText, receiveText: receiveAmountText, buying });
   render();
   try {
     const done = await trade.run({
@@ -1548,7 +1590,13 @@ async function executeKusdtSwap() {
       params: { side: buying ? "buy" : "sell", amountIn: String(amountIn), minOut: String(minimumOut(q.quote)) },
       target,
       native: true,
-      ask: (request) => askApproval(request),
+      // "Sending…" from Approve until the pool answers; off while an approval (a requote's) shows
+      ask: async (request) => {
+        if (kusdtExecuting) { kusdtExecuting = false; render(); }
+        const approved = await askApproval(request);
+        if (approved && account() === startedOn) { kusdtExecuting = true; render(); }
+        return approved;
+      },
       isClosed: () => !started || account() !== startedOn,
     });
     const record = kusdtSwapRecord(done);
@@ -1580,6 +1628,7 @@ async function executeKusdtSwap() {
       if (account() === startedOn) deps.showToast?.(message);
     }
   }
+  kusdtExecuting = false;
   render();
 }
 
@@ -2068,6 +2117,8 @@ export function resetSwapsForAccount() {
   if (!started) return;
   closeAllSheets();
   answerApproval(false);
+  // another account's trade isn't this one's to cover (K 9e6d97bf)
+  kusdtExecuting = false;
   loadState();
   agreementChecked = false;
   coinBeforeTrestly = null;
