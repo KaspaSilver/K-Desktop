@@ -15,7 +15,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { reservedReceiveIndices, receiveChoiceOptions, RECEIVE_CHOICE } from "../ui/receive-waiting.js";
+import { reservedReceiveIndices, receiveSwitcherPages, RECEIVE_SWITCHER } from "../ui/receive-waiting.js";
 import { addressListTotals, fiatFixedText, fiatDecimalsFor, ZERO_DECIMAL_CURRENCIES, totalCardKasText } from "../ui/wallet-balance.js";
 import { coldTotalSompi } from "../ui/cold-cards.js";
 import { createCoalescedJsonCache } from "../ui/coalesced-json-cache.js";
@@ -121,12 +121,14 @@ test("3: no words, the Kaspa total is the chatting balance; a locked vault stays
   assert.match(summary, /if \(!activeAccountMnemonic\(\)\) \{[\s\S]*?if \(record && !record\.locked && engine\.address\) profileSpendingTotal\.set\(0n, engine\.address\);/);
 });
 
+// K 5d9bb760: Receive's sheet opens on its first page; without words that's the Chatting Address
+// alone, with no buttons to switch.
 test("4: Receive without words goes straight to the Chatting Address", () => {
-  assert.deepEqual(receiveChoiceOptions(true).map((o) => o.id), ["chatting", "fresh"]);
-  assert.deepEqual(receiveChoiceOptions(false).map((o) => o.id), ["chatting"]);
-  assert.equal(receiveChoiceOptions(true), RECEIVE_CHOICE.options);
+  assert.deepEqual(receiveSwitcherPages(true).map((o) => o.id), ["fresh", "chatting"]);
+  assert.deepEqual(receiveSwitcherPages(false).map((o) => o.id), ["chatting"]);
+  assert.equal(receiveSwitcherPages(true), RECEIVE_SWITCHER.pages);
   const receive = fnOf(app, "openWalletReceive");
-  assert.match(receive, /const options = receiveChoiceOptions\(Boolean\(activeAccountMnemonic\(\)\)\);\n\s+if \(options\.length === 1\) \{ openChattingAddressScreen\(\); return; \}/);
+  assert.match(receive, /walletReceivePages = receiveSwitcherPages\(Boolean\(activeAccountMnemonic\(\)\)\);\n\s+showWalletReceivePage\(walletReceivePages\[0\]\.id\);/);
 });
 
 // MARK: 5

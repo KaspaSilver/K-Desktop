@@ -256,11 +256,11 @@ await check("the card is offered where Buy Kaspa with Debit Card is: mainnet", (
   assert.match(buy, /debitCardBuyOffered\(\) \? \{ id: "card", title: "Buy Kaspa with Debit Card"/);
   assert.match(app, /cardBuyOffered: \(\) => debitCardBuyOffered\(\),/);
 });
-await check("the Buy sheet: Buy kUSDT's subtitle, and it opens the choice", () => {
+await check("the Buy sheet: no Buy kUSDT row since K 5d9bb760 (the Wallet's Buy is the card purchases)", () => {
   const buy = fnOf(app, "openBuyKaspa");
-  assert.match(buy, /\{ id: "kusdt", title: "Buy kUSDT", subtitle: buyKusdtRowSubtitle\(debitCardBuyOffered\(\)\) \}/);
-  assert.match(buy, /if \(choice === "kusdt"\) openBuySell\("buyKusdtHow"\);/);
-  assert.match(app, /import \{ buyKusdtRowSubtitle \} from "\.\/swap-sell-from\.js";/);
+  assert.doesNotMatch(buy, /id: "kusdt"|buyKusdtHow/);
+  // the choice is still reached from a Buy Kaspa order with no kUSDT (buyKusdtInstead, below)
+  assert.match(app, /else if \(pick === "kusdtCard"\) openDebitCardBuy\(\{ kusdtOnly: true \}\);/);
 });
 await check("Pay with Debit Card: the card buy in its kUSDT-only mode; the Wallet's own unchanged", () => {
   assert.match(app, /openKusdtCardBuy: \(\) => \{ openDebitCardBuy\(\{ kusdtOnly: true \}\); \},/);

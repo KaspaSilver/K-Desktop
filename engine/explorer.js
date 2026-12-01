@@ -370,17 +370,42 @@ export function spendsFrom(transactions, address) {
   return (transactions || []).some((tx) => (tx?.inputs || []).some((io) => String(io?.address || "").toLowerCase() === lowered));
 }
 
+/** Whether any of these transactions has an input kaspa.stream left unresolved (no address): it
+ *  could be this address's spend, so "never spent" can't be said (K 5d9bb760, audit 2026-12-01 L14). */
+export function hasUnresolvedInput(transactions) {
+  return (transactions || []).some((tx) => (tx?.inputs || []).some((io) => !String(io?.address || "")));
+}
+
+/** What the walk found per address while K runs, so coming back to an address page doesn't walk
+ *  its history again (K 5d9bb760, audit 2026-12-01 L15): `lowered address -> { exposure, at }`. A
+ *  spend is for good; "never spent" is kept 10 minutes (and the newest page is still checked);
+ *  Couldn't Check isn't kept. */
+export const keyExposureMemory = new Map();
+export const KEY_EXPOSURE_HIDDEN_KEPT_MS = 600_000;
+
 /**
  * What an address's page says about its key: "regular" | "hidden" | "exposedBySpend" | "unknown".
  * `loaded` is the page's first page of history and `nextPageBefore` where the next one starts;
  * `fetchPage(before)` -> { transactions, next } reads one more (throws when it can't);
- * `cancelled()` stops the walk (the page went away), answering "unknown".
+ * `cancelled()` stops the walk (the page went away), answering "unknown". An unresolved input
+ * anywhere answers "unknown" rather than "hidden" (K 5d9bb760 L14); answers are remembered per
+ * address in `memory` (K 5d9bb760 L15).
  */
-export async function keyExposure({ address, loaded = [], nextPageBefore = null, fetchPage, maxPages = KEY_EXPOSURE_MAX_PAGES, cancelled = () => false }) {
+export async function keyExposure({
+  address, loaded = [], nextPageBefore = null, fetchPage, maxPages = KEY_EXPOSURE_MAX_PAGES, cancelled = () => false,
+  memory = keyExposureMemory, now = () => Date.now(),
+}) {
   const kind = addressKeyKind(address);
   if (kind === null) return "unknown";
   if (kind === "regular") return "regular";
-  if (spendsFrom(loaded, address)) return "exposedBySpend";
+  const lowered = String(address).trim().toLowerCase();
+  if (spendsFrom(loaded, address)) {
+    memory?.set(lowered, { exposure: "exposedBySpend", at: now() });
+    return "exposedBySpend";
+  }
+  const kept = memory?.get(lowered);
+  if (kept && (kept.exposure === "exposedBySpend" || now() - kept.at < KEY_EXPOSURE_HIDDEN_KEPT_MS)) return kept.exposure;
+  let sawUnresolved = hasUnresolvedInput(loaded);
   let cursor = nextPageBefore;
   let pages = 0;
   while (cursor != null) {
@@ -388,10 +413,16 @@ export async function keyExposure({ address, loaded = [], nextPageBefore = null,
     let page;
     try { page = await fetchPage(cursor); } catch { return "unknown"; }
     if (!page || cancelled()) return "unknown";
-    if (spendsFrom(page.transactions, address)) return "exposedBySpend";
+    if (spendsFrom(page.transactions, address)) {
+      memory?.set(lowered, { exposure: "exposedBySpend", at: now() });
+      return "exposedBySpend";
+    }
+    if (hasUnresolvedInput(page.transactions)) sawUnresolved = true;
     cursor = page.next ?? null;
     pages += 1;
   }
+  if (cancelled() || sawUnresolved) return "unknown";
+  memory?.set(lowered, { exposure: "hidden", at: now() });
   return "hidden";
 }
 

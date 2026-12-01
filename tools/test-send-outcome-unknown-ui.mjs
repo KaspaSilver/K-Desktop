@@ -123,7 +123,7 @@ assert.equal((kaposts.match(/p\.delivery = kapostsFailureDelivery\(error\)/g) ||
 assert.match(kaposts, /post\.delivery === "unconfirmed"[\s\S]{0,200}kaposts-delivery unconfirmed[\s\S]{0,400}Not confirmed/);
 assert.match(kaposts, /It may have gone through\. Check before posting it again\./);
 assert.match(kaposts, /function retryPost\(post\) \{[\s\S]{0,200}if \(post\?\.delivery !== "failed"\) return;/, "no Retry for a post not confirmed");
-assert.match(kaposts, /async function refreshScheduledFromServer\(\) \{[\s\S]{0,200}if \(!scheduledPosts\.some\(\(entry\) => entry\.onServer\)\) return;/);
+assert.match(kaposts, /async function refreshScheduledFromServer\(\) \{[\s\S]{0,300}if \(!scheduledPosts\.some\(\(entry\) => entry\.onServer\)\) return;/);
 assert.match(kaposts, /NOTIFICATIONS_FRESH_MS = 120 \* 1000/);
 assert.match(kaposts, /PROFILE_FRESH_MS = 5 \* 60 \* 1000/);
 

@@ -3,6 +3,7 @@ import { loadKaspaModule } from "./wasm-loader.js";
 import { maxFeerate } from "./kachat-names/codec.js";
 import { borshEndpoint, clearNodeRegistry, connectRpc, createStandbyRpc, disconnectRpc, forgetEndpoint, getNodeRegistrySnapshot, isRpcConnectionError, markBadNode, probeRpc, recordFailover } from "./rpc.js";
 import { keepaliveIntervalMs, keepaliveProbeDue, browserOffline, blockAddedSuspended, BLOCK_ADDED_HIDDEN_GRACE_MS } from "./node-keepalive.js";
+import { QUANTUM_CHANGE_UNAVAILABLE } from "./quantum.js";
 import { generateWallet, generateMnemonicWallet, generateMnemonicPhrase, importMnemonic, importMnemonicWithFamily, deriveIdentityAddressRange, importPrivateKey, deriveSpendingWallet, deriveSpendingAddressRange, spendingDerivationPath, normalizeSourceFamily, sourceFamilyPathDescription, WALLET_SOURCE_FAMILIES } from "./wallet.js";
 import { getBalance, sendKaspa, sendMaxKaspa, estimateMaxSend, sweepAllToSelf, estimateOnchainFee, estimateSendFeeDetail, sendPayloadTransaction , estimateOnchainFeeDetail, submitConfirmingAcceptance, excludeJustSpentUtxos, transactionSpends, SEND_OUTCOME_UNKNOWN } from "./transactions.js";
 import { kasToSompi, checkedUtxoAnswer, clampMessageFeeKas } from "./amounts.js";
@@ -28,6 +29,15 @@ function totalFeeSompiFrom(totalFeeKas) {
   const sompi = kasToSompi(totalFeeKas);
   if (sompi == null) throw new Error("The network fee is not a valid amount.");
   return sompi;
+}
+
+// The address a spending send was shown for must be the one its index derives to now (K 5d9bb760
+// sendFromSpendingAddress(expectedAddress:), audit 2026-12-01 L1): an index acted on after an
+// account change would sign from another address. Null skips the check.
+export const SPENDING_ADDRESS_CHANGED = "This address isn't part of the account you're signed in to.";
+function requireSpendingAddress(spending, expectedAddress) {
+  if (expectedAddress == null) return;
+  if (String(expectedAddress).trim().toLowerCase() !== String(spending?.address || "").toLowerCase()) throw new Error(SPENDING_ADDRESS_CHANGED);
 }
 
 // The optional Max-send settings a caller may pass (see sendMax), and nothing else.
@@ -1462,10 +1472,11 @@ export class KaspaEngine {
   // True "Max" send from a spending address (same exact-fee, single-output build and options).
   // `owner` (here and in sendFromSpending / compoundSpending): the account the send started on,
   // whose quantum spent mark it is (noteSpendingSpent); the active address at the call by default.
-  async sendMaxFromSpending({ mnemonic, index, passphrase = "", passphraseForm = "nfkd", destinationAddress, totalFeeKas = null, selectedOutpoints = null, owner = this.address, ...options }) {
+  async sendMaxFromSpending({ mnemonic, index, passphrase = "", passphraseForm = "nfkd", destinationAddress, totalFeeKas = null, selectedOutpoints = null, owner = this.address, expectedAddress = null, ...options }) {
     this.requireSdk();
     await this.connect();
     const spending = deriveSpendingWallet(this.kaspa, mnemonic, index, passphrase, { passphraseForm });
+    requireSpendingAddress(spending, expectedAddress);
     const result = await sendMaxKaspa({
       kaspa: this.kaspa,
       rpc: this.rpc,
@@ -1567,10 +1578,15 @@ export class KaspaEngine {
 
   // Send from a spending address, signing with its derived key.
   // `manualUtxos` / `extraFeeSompi`: coin control and a priority fee on top, as for send().
-  async sendFromSpending({ mnemonic, index, passphrase = "", passphraseForm = "nfkd", destinationAddress, amountKas, feeKas = "0", selectedOutpoints = null, manualUtxos = null, extraFeeSompi = 0, changeAddress = null, payload = null, exactAmount = false, expectedFeeSompi = null, owner = this.address }) {
+  // `expectedAddress` (here and in sendMaxFromSpending / compoundSpending; K 5d9bb760
+  // sendFromSpendingAddress(expectedAddress:), audit 2026-12-01 L1): the address the screen shows
+  // for `index`. The send is acted on by index, so it refuses when that index is now another
+  // address. Null skips the check.
+  async sendFromSpending({ mnemonic, index, passphrase = "", passphraseForm = "nfkd", destinationAddress, amountKas, feeKas = "0", selectedOutpoints = null, manualUtxos = null, extraFeeSompi = 0, changeAddress = null, payload = null, exactAmount = false, expectedFeeSompi = null, owner = this.address, expectedAddress = null }) {
     this.requireSdk();
     await this.connect();
     const spending = deriveSpendingWallet(this.kaspa, mnemonic, index, passphrase, { passphraseForm });
+    requireSpendingAddress(spending, expectedAddress);
     const result = await sendKaspa({
       kaspa: this.kaspa,
       rpc: this.rpc,
@@ -1616,10 +1632,17 @@ export class KaspaEngine {
   }
 
   // Compound: sweep every UTXO at a spending address into one (self-send, no change).
-  async compoundSpending({ mnemonic, index, passphrase = "", passphraseForm = "nfkd", totalFeeKas = null, feeMultiplier = 1, selectedOutpoints = null, owner = this.address }) {
+  // `destinationAddress`: where the coins go, the address itself by default. A quantum-safe
+  // address's compound puts its key on chain, so the app gives it a fresh quantum-safe slot (K
+  // 5d9bb760, audit 2026-12-01 M2); a compound of one with no destination is refused.
+  async compoundSpending({ mnemonic, index, passphrase = "", passphraseForm = "nfkd", totalFeeKas = null, feeMultiplier = 1, selectedOutpoints = null, owner = this.address, expectedAddress = null, destinationAddress = null }) {
     this.requireSdk();
     await this.connect();
     const spending = deriveSpendingWallet(this.kaspa, mnemonic, index, passphrase, { passphraseForm });
+    requireSpendingAddress(spending, expectedAddress);
+    if (spending.quantum && (!destinationAddress || String(destinationAddress).toLowerCase() === String(spending.address).toLowerCase())) {
+      throw new Error(QUANTUM_CHANGE_UNAVAILABLE);
+    }
     let result;
     try {
       result = await sweepAllToSelf({
@@ -1628,6 +1651,7 @@ export class KaspaEngine {
         withRpc: this.withRpc.bind(this),
         privateKey: spending.privateKey,
         sourceAddress: spending.address,
+        destinationAddress,
         totalFeeSompi: totalFeeSompiFrom(totalFeeKas),
         feeMultiplier,
         selectedOutpoints,

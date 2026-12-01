@@ -149,9 +149,12 @@ await check("2: the payout is the previewed address, checked before anything is 
   // the app's reveal: refused before the chain moves when the slot found isn't the one shown
   const reveal = app.slice(app.indexOf("revealNextSwapAddress: async ({ expectedAddress = null } = {}) => {"));
   const refuse = reveal.indexOf("throw new Error(SWAP_PAYOUT_UNSET_MESSAGE);");
-  const save = reveal.indexOf("saveSpendingState({ maxIndex: next, hidden: [...hidden] }, owner);");
+  const save = reveal.indexOf("saveSpendingState({ maxIndex: top, hidden: [...hidden] }, owner);");
   assert.ok(refuse > 0 && save > refuse, "refused before the slot is revealed");
-  assert.match(reveal, /for \(let n = current\.maxIndex \+ 1; n < next; n \+= 1\) if \(reserved\.has\(n\)\) hidden\.add\(n\);/, "slots passed over that are handed out stay hidden");
+  assert.match(reveal, /for \(let n = current\.maxIndex \+ 1; n <= top; n \+= 1\) if \(n < next && reserved\.has\(n\)\) hidden\.add\(n\);/, "slots passed over that are handed out stay hidden");
+  // K 5d9bb760 L4: the payout itself is handed out, hidden while it waits
+  assert.match(reveal, /const top = purpose \? next - 1 : next;/);
+  assert.match(reveal, /if \(purpose\) revealWaitingReceiveAddress\(next, owner\);/);
   assert.match(reveal, /if \(purpose\) freshSlotHolds\(\)\.release\(owner, purpose\);/);
   assert.match(app, /const SWAP_PAYOUT_UNSET_MESSAGE = "K couldn't set up the address your Kaspa lands on\. Nothing was sent\. Try again\.";/);
 });
@@ -202,17 +205,17 @@ await check("5: a dollar stablecoin's swap is US dollars; another coin's goes in
   const sell = portfolioPrefill({ id: "x3", fromTicker: "kas", toTicker: "eth", fromAmount: "100", toAmount: "0.002", createdAt: 7, provider: "changenow" });
   assert.equal(sell.type, "sell");
   assert.equal(sell.fiatCurrency, null);
-  // added unpriced, with the pending marker the backfill prices by date
-  assert.match(swaps, /addTransactionToPortfolio\(portfolioId, \{ \.\.\.st\.prefill, sourceTxId: st\.sourceTxId, pricePending: st\.prefill\.fiatCurrency === null \}\);/);
+  // K 5d9bb760: Add to Portfolio's details step prices it (a dollar swap's own price in dollars,
+  // else the day's price, ui/swap-portfolio.js); the pending marker stays for other callers
+  assert.match(swaps, /addTransactionToPortfolio\(st\.details\.portfolioId, record\);/);
+  assert.match(swaps, /portfolioModule\.historicalKasPrice\?\.\(details\.timestamp\)/);
   const add = portfolio.slice(portfolio.indexOf("export function addTransactionToPortfolio("), portfolio.indexOf("export function refreshPortfolio("));
   assert.match(add, /fiatValue: pricePending \? 0 : Number\(fiatValue\) \|\| 0,/);
   assert.match(add, /fiatCurrency: \(!pricePending && portfolioFiatCurrency\(fiatCurrency\)\) \|\| currencyCode\(\),/);
   assert.match(add, /notes: pricePending \? PRICE_PENDING_NOTE : notes \|\| null,/);
   assert.match(add, /if \(pricePending\) startPriceBackfillIfNeeded\(\);/);
-  // the prompt: "$" for dollars whatever the app's currency, else the value fills in by itself
-  const prompt = fnOf(swaps, "portfolioPromptText");
-  assert.match(prompt, /Buy \$\{amount\} KAS - choose which portfolio to add it to\. Its value fills in automatically\./);
-  assert.match(prompt, /prefill\.fiatCurrency === "usd" \? "\$" : symbol/);
+  // the one-line prompt gave way to the two steps (K 5d9bb760, tools/test-ios-5d9bb760-swap.mjs)
+  assert.doesNotMatch(swaps, /function portfolioPromptText/);
 });
 
 // MARK: 9 currencies

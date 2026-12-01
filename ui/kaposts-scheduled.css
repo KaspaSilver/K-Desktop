@@ -1,0 +1,26 @@
+/* Scheduled posts can be edited until 2 minutes before they go out (K 5d9bb760): a row that still
+   can be opens on a tap and carries a pencil at the end of its line; one whose edit is being saved
+   shows a small spinner there and can't be tapped, cancelled or removed. */
+.kaposts-scheduled-row button.kaposts-draft-open.editable { cursor: pointer; }
+.kaposts-scheduled-row button.kaposts-draft-open.editable:hover { background: var(--fill-tertiary, rgba(255,255,255,.04)); }
+.kaposts-scheduled-row button.kaposts-draft-open.editable:focus-visible { outline: 2px solid var(--accent, currentColor); outline-offset: -2px; }
+.kaposts-scheduled-line .kaposts-scheduled-pencil { margin-left: 8px; }
+.kaposts-scheduled-saving {
+  display: inline-block; flex-shrink: 0; width: 11px; height: 11px; margin-left: 8px;
+  border: 1.6px solid currentColor; border-right-color: transparent; border-radius: 50%;
+  animation: kaposts-scheduled-spin .8s linear infinite;
+}
+.kaposts-scheduled-row.saving .kaposts-draft-delete { opacity: .35; cursor: default; }
+.kaposts-scheduled-row.saving .kaposts-draft-delete:hover { color: var(--muted); }
+@keyframes kaposts-scheduled-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .kaposts-scheduled-saving { animation-duration: 2.4s; }
+}
+/* Swipe right to edit (K 5d9bb760 swipeActions(edge: .leading)), with the chat rows' machinery
+   (ui/row-swipe.js): a vertical drag is the list's, a sideways one the row's. */
+.kaposts-panel-body:has(> .kaposts-scheduled-row) { position: relative; overflow-x: hidden; }
+.kaposts-panel-body > .kaposts-scheduled-row[data-kaposts-scheduled-swipe] { touch-action: pan-y pinch-zoom; }
+.kaposts-scheduled-row.row-swipe-settling { transition: transform .22s cubic-bezier(.2,.9,.25,1); }
+@media (prefers-reduced-motion: reduce) {
+  .kaposts-scheduled-row.row-swipe-settling { transition-duration: .01s; }
+}

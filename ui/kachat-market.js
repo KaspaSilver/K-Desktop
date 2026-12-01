@@ -410,7 +410,12 @@ export function feeKasText(sompi, unit = KAS_UNIT) {
   return `${number} ${unit}`;
 }
 
+/** A figure the source couldn't tell (null: the chain copy's oldest events were trimmed) shows "–"
+ *  (K 5d9bb760, audit 2026-12-01 M10). */
+function feeKasOrDash(sompi) { return sompi == null ? "\u2013" : feeKasText(sompi); }
+
 function feeFiatText(sompi) {
+  if (sompi == null) return "";
   const text = deps?.kasFiatText?.(Number(sompi) / 100_000_000, () => { if (state.view === "fees") renderFeesBody(); });
   return text || "";
 }
@@ -421,7 +426,7 @@ function feesBodyHtml() {
     const period = (title, sompi) => `
       <div class="kmkt-card kmkt-fees-period">
         <span class="kmkt-fees-label">${esc(title)}</span>
-        <strong class="kmkt-fees-kas">${esc(feeKasText(sompi))}</strong>
+        <strong class="kmkt-fees-kas">${esc(feeKasOrDash(sompi))}</strong>
         <span class="kmkt-fees-fiat">${esc(feeFiatText(sompi)) || "&nbsp;"}</span>
       </div>`;
     const allFiat = feeFiatText(s.total);
@@ -429,7 +434,7 @@ function feesBodyHtml() {
       <div class="kmkt-card kmkt-fees-all">
         <span class="kmkt-fees-icon" aria-hidden="true">${ICON.stats}</span>
         <span class="kmkt-fees-label">All Time</span>
-        <strong class="kmkt-fees-kas">${esc(feeKasText(s.total))}</strong>
+        <strong class="kmkt-fees-kas">${esc(feeKasOrDash(s.total))}</strong>
         ${allFiat ? `<span class="kmkt-fees-fiat">${esc(allFiat)}</span>` : ""}
       </div>
       <div class="kmkt-fees-periods">${period("Last 7 Days", s.last7d)}${period("Last 30 Days", s.last30d)}</div>

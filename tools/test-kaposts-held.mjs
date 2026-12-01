@@ -162,9 +162,12 @@ test("ui/kaposts.js: scheduleForLater files the built post only under the accoun
   const schedule = fnText("scheduleForLater");
   ordered(schedule, "const owner = accountGuard(", "await buildScheduledPost(", "the owner is taken before the build");
   ordered(schedule, "await buildScheduledPost(", "if (!owner.still()) {", "and re-checked after it");
-  ordered(schedule, "if (!owner.still()) {", "scheduledPosts.push(entry);", "before the entry is stored");
-  ordered(schedule, "if (!owner.still()) {", "await scheduleOnServer(", "and before the indexer is asked under the current key");
-  ordered(schedule, "await scheduleOnServer(", "if (!owner.still()) return;\n    entry.onServer = true;", "the server answer saves only for its account");
+  // Storing it and asking the indexer moved into addScheduledEntry, shared with an edit's new version
+  // (K 5d9bb760): it's called only after that check.
+  ordered(schedule, "if (!owner.still()) {", "await addScheduledEntry(built, text, notBefore, { owner });", "before the entry is stored and the indexer asked");
+  const add = fnText("addScheduledEntry");
+  ordered(add, "scheduledPosts.push(entry);", "await scheduleOnServer(", "stored, then handed to the indexer under the current key");
+  ordered(add, "await scheduleOnServer(", "if (!owner.still()) { entry.onServer = true; return entry; }\n    entry.onServer = true;\n    saveScheduled();", "the server answer saves only for its account");
 });
 
 test("ui/kaposts.js: a notification poll that lands after a switch is dropped", () => {

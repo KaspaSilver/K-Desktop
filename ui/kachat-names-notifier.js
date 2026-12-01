@@ -17,7 +17,8 @@
 // the names and offers on the chatting key and every used spending address
 // (`actions.ownNamesAndOffers`), offers on them by any of its keys (`actions.isOwnKey`). For a name
 // on a spending address the indexer sends no pushes (they reach only the chatting address), so the
-// app also shows its own LOCAL reminders - renewal opens, expired, a day before grace ends - as OS
+// app also shows its own LOCAL reminders - renewal opens, 3 days and 1 day before expiry (K 5d9bb760),
+// expired, a day before grace ends - as OS
 // notifications through `notify({ id, title, body, name })` while `canNotify()` says the browser
 // allows them (engine/kachat-names/reminders.js says how they stand in for iOS's scheduled ones).
 

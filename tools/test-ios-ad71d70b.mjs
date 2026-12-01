@@ -12,11 +12,14 @@ import { readFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
-  addressKeyKind, spendsFrom, keyExposure, keyExposureTag, KEY_EXPOSURE_MAX_PAGES,
+  addressKeyKind, spendsFrom, keyExposure as rememberingKeyExposure, keyExposureTag, KEY_EXPOSURE_MAX_PAGES,
 } from "../engine/explorer.js";
 import { quantumRedeemScript, quantumAddressForRedeem } from "../engine/quantum.js";
 import { encodeAddress, AddressVersion } from "../engine/kachat-names/registry-state.js";
 import { coldQuantumTone } from "../ui/cold-cards.js";
+
+// K 5d9bb760 L15 remembers answers per address; these checks each walk afresh.
+const keyExposure = (options) => rememberingKeyExposure({ memory: null, ...options });
 
 const repo = join(dirname(fileURLToPath(import.meta.url)), "..");
 const read = (p) => readFileSync(join(repo, p), "utf8");
@@ -208,7 +211,7 @@ await test("cold: receiving or being Used never takes the tag; only a spend does
 
 await test("cold: marked at its own broadcast, so the tag goes at once", () => {
   const broadcast = fnOf(cold, "sendBroadcast");
-  assert.match(broadcast, /if \(flow\.unsigned\.isQuantumSource\) \{[\s\S]*markQuantumAddress\("spent", flow\.fromAddress\);\n\s+detailQuantumSpent\.add\(String\(flow\.fromAddress\)\.toLowerCase\(\)\);/);
+  assert.match(broadcast, /if \(flow\.unsigned\.isQuantumSource\) \{[\s\S]*markQuantumAddress\("spent", flow\.fromAddress, owner\);[\s\S]*?detailQuantumSpent\.add\(String\(flow\.fromAddress\)\.toLowerCase\(\)\);/); // owner: K 5d9bb760 L3
 });
 
 await test("cold: every reload checks again, the one after coins move too; a mark is never taken back", () => {

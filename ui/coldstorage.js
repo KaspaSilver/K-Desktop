@@ -333,21 +333,23 @@ function displayLabelFor(account, index) {
 // the history API may not show yet. Both only grow.
 const COLD_QUANTUM_MARKS_KEY = "kachat-cold-quantum-marks-v1"; // account-scoped: { used: [], spent: [] }
 
-function loadQuantumMarks() {
+// `owner` (K 5d9bb760, audit 2026-12-01 L3): the account the marks are filed under, the one active
+// now by default; a send passes the account it started on.
+function loadQuantumMarks(owner = undefined) {
   try {
-    const raw = JSON.parse(localStorage.getItem(deps.accountScopedKey(COLD_QUANTUM_MARKS_KEY)) || "{}") || {};
+    const raw = JSON.parse(localStorage.getItem(deps.accountScopedKey(COLD_QUANTUM_MARKS_KEY, owner)) || "{}") || {};
     return { used: new Set(raw.used || []), spent: new Set(raw.spent || []) };
   } catch { return { used: new Set(), spent: new Set() }; }
 }
 
-function markQuantumAddress(kind, address) {
+function markQuantumAddress(kind, address, owner = undefined) {
   const lowered = String(address || "").toLowerCase();
   if (!lowered) return;
-  const marks = loadQuantumMarks();
+  const marks = loadQuantumMarks(owner);
   if (marks[kind].has(lowered)) return;
   marks[kind].add(lowered);
   try {
-    localStorage.setItem(deps.accountScopedKey(COLD_QUANTUM_MARKS_KEY), JSON.stringify({ used: [...marks.used], spent: [...marks.spent] }));
+    localStorage.setItem(deps.accountScopedKey(COLD_QUANTUM_MARKS_KEY, owner), JSON.stringify({ used: [...marks.used], spent: [...marks.spent] }));
   } catch { /* the history says the same, later */ }
 }
 
@@ -2458,15 +2460,19 @@ async function sendBroadcast() {
   flow.broadcasting = true;
   flow.broadcastError = null;
   sendSwipe?.setBusy(true);
+  // the account this send started on: its marks go there even if the account changed while the
+  // broadcast was out (K 5d9bb760 markQuantumAddressSpent(_:owner:), audit 2026-12-01 L3)
+  const owner = deps.engine?.address || undefined;
   try {
     const txId = await broadcastSigned({ engine: deps.engine, unsigned: flow.unsigned, decoded: flow.decoded });
     if (flow.unsigned.isQuantumSource) {
       // The quantum address that took the change (or the compound) is used from now on, whatever
       // the history API says until it indexes the transaction; it stays reserved for the session.
       // The source's key is on chain now: its shield is slashed and it is never change again.
-      markQuantumAddress("used", flow.isCompound ? flow.reservedChange : flow.unsigned.changeAddress);
-      markQuantumAddress("spent", flow.fromAddress);
-      detailQuantumSpent.add(String(flow.fromAddress).toLowerCase());
+      markQuantumAddress("used", flow.isCompound ? flow.reservedChange : flow.unsigned.changeAddress, owner);
+      markQuantumAddress("spent", flow.fromAddress, owner);
+      // the open screen's tag only while it still shows that account
+      if ((deps.engine?.address || undefined) === owner) detailQuantumSpent.add(String(flow.fromAddress).toLowerCase());
     }
     flow.sent = true;
     if (send !== flow) return;

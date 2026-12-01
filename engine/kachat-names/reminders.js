@@ -1,6 +1,6 @@
 // Local reminders for this wallet's .kachat names, iOS d1026de `KachatNameReminders` (XP-024) and
-// K b49a021d: renewal opens, the name expired, a week before grace ends (where grace is long) and a
-// day before. The indexer's renewal and expiry pushes reach only the chatting address and stop at
+// K b49a021d: renewal opens, 3 days and 1 day before expiry (K 5d9bb760, audit 2026-12-01 M9), the
+// name expired, a week before grace ends (where grace is long) and a day before. The indexer's renewal and expiry pushes reach only the chatting address and stop at
 // expiry, so the app reminds by itself: all of them for a name on another address or with push off,
 // the grace-ending ones for every name. Nothing leaves the device.
 //
@@ -57,13 +57,14 @@ export function remindersStorageKeysForWallet(walletAddress) {
   return [...reminderNetworks.map((network) => remindersStorageKey(wallet, network)), `${legacyRemindersStoragePrefix}${wallet}`];
 }
 
+const dayMs = 86_400_000n;
 const lastCallBeforeMs = 86_400_000n;
 const weekMs = 7n * 86_400_000n;
 
 /**
  * Every reminder `names` (NameInfo[], all of this wallet's) want, past ones included:
  * `[{ id, at: unix ms Number, name, title, body }]` - per name `renew` (expiresAt - renewWindowMs),
- * `grace` (expiresAt), `graceweek` (a week before grace ends, where grace is over two weeks long)
+ * `3days` and `1day` (before expiry, never before renewal opens; K 5d9bb760), `grace` (expiresAt), `graceweek` (a week before grace ends, where grace is over two weeks long)
  * and `lastcall` (a day before grace ends, at most half the grace in). The texts are the iOS ones
  * (the Profile bell's). Ids carry `wallet` (the chatting address the set belongs to) and `network`
  * (`reminderIdPrefix`).
@@ -95,6 +96,20 @@ export function wantedReminders(names, params, { dayString = defaultDayString, w
         id: `${base}renew`, at: Number(expiresAt - window), name: n.name,
         title: `Renew ${display}`, body: `Renewal is open: renew it before ${dayString(Number(expiresAt))} to keep it.`,
       });
+      // 3 days and 1 day before expiry, as the indexer's pushes for the chatting address (K 5d9bb760,
+      // audit 2026-12-01 M9). Never before renewal opens: on testnet's short clock both land on
+      // renewal opening, where the renew reminder already rings, so they're skipped.
+      const renewAt = expiresAt - window;
+      const renewBody = `Renewal is open: renew it before ${dayString(Number(expiresAt))} to keep it.`;
+      const atLeastRenew = (t) => (t > renewAt ? t : renewAt);
+      const threeDays = atLeastRenew(expiresAt - 3n * dayMs);
+      const oneDay = atLeastRenew(expiresAt - dayMs);
+      if (threeDays !== renewAt && threeDays < expiresAt) {
+        out.push({ id: `${base}3days`, at: Number(threeDays), name: n.name, title: `${display} expires in 3 days`, body: renewBody });
+      }
+      if (oneDay !== renewAt && oneDay !== threeDays && oneDay < expiresAt) {
+        out.push({ id: `${base}1day`, at: Number(oneDay), name: n.name, title: `${display} expires tomorrow`, body: renewBody });
+      }
       out.push({ id: `${base}grace`, at: Number(expiresAt), name: n.name, title: `${display} has expired`, body: renewBy });
     }
     if (grace > 2n * weekMs) {

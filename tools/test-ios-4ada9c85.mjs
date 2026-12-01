@@ -130,7 +130,8 @@ test("Buy kUSDT: KAS to kUSDT prepared, its address step, Back to what to pay wi
   assert.match(fn, /flowPath = \[\{ kind: buyKusdtFirstStep\(cardBuyOffered\(\)\) \}\];/);
   assert.match(swaps, /case "buy": return renderCoinChoice\("What do you want to pay with\?"\);/);
   assert.match(swaps, /case "buyKusdt": return renderSellFrom\(false\);/);
-  assert.match(swaps, /\[data-swap-buy-kusdt-first\]"\)\) \{\n\s+if \(currentStep\(\)\.kind === "form" && lacksKusdtNow\(\)\) buyKusdtInstead\(\);/);
+  // on the order only; Swap > kUSDT turns the order round instead (K 5d9bb760)
+  assert.match(swaps, /\[data-swap-buy-kusdt-first\]"\)\) \{\n\s+if \(!isOrderStep\(currentStep\(\)\) \|\| !lacksKusdtNow\(\)\) return;\n[^\n]*\n\s+if \(swapMode === "kusdt"\) \{ flipDirection\(\); render\(\); \} else buyKusdtInstead\(\);/);
 });
 test("Where should your Kaspa land?: never blocked, the address holding most picked", () => {
   const dest = swaps.slice(swaps.indexOf("function renderDestination()"), swaps.indexOf("function destinationPickedAddress()"));
@@ -149,8 +150,9 @@ test("Where should your Kaspa land?: never blocked, the address holding most pic
 // The coin's whole name
 // ---------------------------------------------------------------------------
 test("the order's title: whole name, two lines", () => {
-  assert.match(swaps, /case "form": return kasIsSendSide \? `Sell Kaspa for \$\{otherCoin\.displayName\}` : `Buy Kaspa with \$\{otherCoin\.displayName\}`;/);
-  assert.match(swaps, /class="kaposts-title\$\{step\.kind === "form" \? " swap-form-title" : ""\}"/);
+  // the Wallet's Swap titles its order Swap (K 5d9bb760); Buy Kaspa with Crypto names the coin
+  assert.match(swaps, /case "form":\n\s+if \(swapMode\) return WALLET_SWAP_TEXT\.title;\n\s+return kasIsSendSide \? `Sell Kaspa for \$\{otherCoin\.displayName\}` : `Buy Kaspa with \$\{otherCoin\.displayName\}`;/);
+  assert.match(swaps, /class="kaposts-title\$\{isOrderStep\(step\) \? " swap-form-title" : ""\}"/);
   const rule = css.slice(css.indexOf(".swap-flow-header .kaposts-title.swap-form-title {"));
   assert.match(rule.slice(0, 300), /white-space: normal;/);
   assert.match(rule.slice(0, 300), /-webkit-line-clamp: 2;/);

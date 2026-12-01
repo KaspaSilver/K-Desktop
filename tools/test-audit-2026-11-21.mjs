@@ -99,7 +99,7 @@ test("Permissions-Policy and HSTS on the site; the secrets file is private; the 
   assert.match(headers, /\n {2}Strict-Transport-Security: max-age=31536000; includeSubDomains\n/);
   assert.doesNotMatch(headers, /preload/);
   assert.match(read("scripts", "kachat-cloud-setup.sh"), /\n {2}chmod 600 \.env\n/);
-  assert.match(read("vite.config.mjs"), /`K \$\{v\.version\} \(\$\{v\.build\}\)`/);
+  assert.match(read("vite.config.mjs"), /`K \$\{v\.version\} \(\$\{v\.shown\}\)`/);
 });
 
 console.log(`${passed}/6 passed`);

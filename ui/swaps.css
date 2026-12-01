@@ -126,11 +126,23 @@
 .swap-history-copy { display: grid; gap: 4px; min-width: 0; }
 .swap-history-copy strong { font-size: 15px; font-weight: 700; overflow-wrap: anywhere; }
 .swap-history-copy small { color: var(--muted); font-size: 12px; }
-.swap-history-delete {
-  width: 32px; height: 32px; flex: 0 0 auto; display: grid; place-items: center; cursor: pointer;
-  border: 0; background: transparent; color: var(--ios-red);
+/* Select (K 5d9bb760): no trash per row; a circle before each row, Select All and Delete along the
+   bottom, Select / Cancel at the top left. */
+.swap-flow-select { flex: 0 0 auto; }
+.swap-history-mark { flex: 0 0 auto; display: grid; place-items: center; color: var(--muted); }
+.swap-history-mark.on { color: var(--kaspa-ink); }
+.swap-history-mark svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.swap-history-row.picked { box-shadow: inset 0 0 0 1.5px var(--kaspa); }
+.swap-history-row .swap-history-copy { flex: 1; }
+.swap-history-select-bar {
+  position: sticky; bottom: 0; z-index: 2; display: flex; align-items: center; justify-content: space-between;
+  margin-top: 12px; padding: 14px 20px; border-radius: 16px; background: var(--surface-1);
+  -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px);
 }
-.swap-history-delete svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.swap-history-select-bar .swap-link { font-size: 16px; }
+.swap-history-delete-selected { display: inline-flex; align-items: center; gap: 6px; color: var(--ios-red); }
+.swap-history-delete-selected[disabled] { opacity: .45; cursor: default; }
+.swap-history-delete-selected svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .swap-status { font-size: 12.5px; font-weight: 700; white-space: nowrap; }
 .swap-status.ok { color: var(--ios-green); }
 .swap-status.bad { color: var(--ios-red); }
@@ -418,3 +430,36 @@
 @keyframes swap-sending-in { from { opacity: 0; } to { opacity: 1; } }
 @keyframes swap-sending-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .swap-sending-overlay, .swap-sending-spinner { animation: none; } }
+
+/* The Wallet's Swap and Buy (K 5d9bb760 StepChoiceSheet): full height, as Send's "What are you
+   sending?": the title in the step header, the big question, the choices, Cancel at the bottom. */
+.swap-sheet.swap-step-sheet { min-height: min(86vh, 720px); gap: 0; overflow: hidden; }
+.swap-step-sheet-head { padding: 2px 0 10px; text-align: center; }
+.swap-step-sheet-head h2 { margin: 0; font-size: 17px; font-weight: 650; }
+.swap-step-sheet-body { flex: 1; min-height: 0; overflow-y: auto; padding: 8px 0 16px; }
+.swap-step-sheet-question { font-size: 24px; margin-bottom: 14px; }
+.swap-step-sheet-rows { gap: 10px; }
+.swap-step-sheet-icon { min-width: 34px; }
+.swap-step-sheet-icon img, .swap-step-sheet-icon .swap-coin-icon { width: 30px; height: 30px; }
+.swap-step-sheet-note { margin-top: 12px; text-align: center; font-size: 14px; }
+.swap-step-sheet-foot { flex: 0 0 auto; padding-top: 8px; border-top: .5px solid var(--line); }
+.swap-step-sheet-cancel { width: 100%; height: 56px; border-radius: 999px; font-size: 17px; font-weight: 650; }
+
+/* Other Cryptos' order (K 5d9bb760): the coin on either side is picked on its card, and the arrows
+   between the cards turn the order round. */
+.swap-flip-row { display: flex; justify-content: center; margin: -4px 0; }
+button.swap-coin-badge.pickable { cursor: pointer; }
+
+/* A finished swap's Add to Portfolio, big and first under the swap (K 5d9bb760); "Added to
+   Portfolio" off while a portfolio holds it. */
+.swap-details-portfolio { display: inline-flex; align-items: center; justify-content: center; gap: 8px; width: 100%; height: 50px; margin: 8px 0 4px; border-radius: 999px; font-size: 16px; font-weight: 700; }
+.swap-details-portfolio svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.swap-details-portfolio.added, .swap-details-portfolio:disabled { background: var(--ios-gray5); color: var(--muted); opacity: 1; cursor: default; }
+
+/* Add to Portfolio's two steps for a swap (K 5d9bb760 AddToPortfolioSheet). */
+.swap-portfolio-summary { margin: 4px 4px 0; }
+.swap-portfolio-warn { display: flex; align-items: flex-start; gap: 8px; color: var(--ios-orange); }
+.swap-portfolio-warn svg { flex: 0 0 auto; width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.swap-portfolio-form { display: flex; flex-direction: column; gap: 12px; }
+.swap-portfolio-total > span:last-child { color: var(--muted); }
+.swap-portfolio-id { margin: 0 4px; font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

@@ -46,7 +46,8 @@ await test("reminders for every name; renewal and expiry only where push doesn't
   const kinds = (list) => list.map((w) => w.id.split("-").pop()).join(",");
   const long = { graceMs: BigInt(30 * day), renewWindowMs: BigInt(30 * day) };
   const ctx = { dayString: (ms) => `D${ms}`, wallet: "kaspa:qx", network: "mainnet" };
-  assert.equal(kinds(R.wantedReminders([n], long, ctx)), "renew,grace,graceweek,lastcall");
+  // K 5d9bb760 M9: 3 days and 1 day before expiry too
+  assert.equal(kinds(R.wantedReminders([n], long, ctx)), "renew,3days,1day,grace,graceweek,lastcall");
   assert.equal(kinds(R.wantedReminders([n], long, { ...ctx, pushCovered: () => true })), "graceweek,lastcall", "push sends renewal and expiry");
   const week = R.wantedReminders([n], long, ctx).find((w) => w.id.endsWith("graceweek"));
   assert.equal(week.at, E + 30 * day - 7 * day);

@@ -435,9 +435,9 @@ await check("the wiring: the deposit's send, the account switch, the Buy sheet, 
   assert.match(src, /deps\.kusdt\.balancesOf\(target\.address, \{ kasOnly \}\)/, "a Kaspa sale reads the address's KAS only");
   assert.match(src, /const keep = kusdtBalances\.key === key \? kusdtBalances : \{ kasSompi: null, units: null \};/, "L2: another address never shows the last one's KAS");
   const app = read("ui", "app.js");
-  assert.match(app, /openBuyKaspa\(\{ offersKusdt: true \}\)/);
-  // Kaspa or a debit card first where the card is offered, else the address step (K 7dcef32f)
-  assert.match(app, /if \(choice === "kusdt"\) openBuySell\("buyKusdtHow"\);/);
+  // the Wallet's Buy is the card purchases and its Swap Kaspa with kUSDT (K 5d9bb760,
+  // tools/test-ios-5d9bb760-swap.mjs): no Buy kUSDT row on the funding cards' sheet
+  assert.doesNotMatch(app, /openBuyKaspa\(\{ offersKusdt: true \}\)|choice === "kusdt"/);
   assert.match(app, /\.\.\.\(locked \? \{ spendingIndex: source\.spendingIndex, lockSource: true, sourceAddress: source\.address \} : \{\}\),/);
   assert.match(app, /refreshKusdt: \(\) => kusdtWallet\?\.refreshIfStale\(\),/, "M6: never every revealed address");
   const quote = read("ui", "swap-quote.js");

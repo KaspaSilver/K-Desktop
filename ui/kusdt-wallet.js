@@ -215,6 +215,30 @@ export function isHoldingUsed(holding, { usedIndices = new Set(), activity = [] 
     || activity.some((row) => row.holdingId === holding.id);
 }
 
+/** kUSDT Address Visibility's Used (K 5d9bb760 TokenAddressVisibilityView.knownUsed, as Kaspa's
+ *  list): true when anything known says so - kUSDT on it now or coins, Manage Addresses' used flag
+ *  or KAS (`usedIndices`, `kasSompi`), kUSDT history here; null when that can't tell (a history
+ *  probe answers then). The Chatting Address is always Used. */
+export function visibilityKnownUsed(holding, { usedIndices = new Set(), activity = [], kasSompi = null } = {}) {
+  if (holding?.spendingIndex == null) return true;
+  if (BigInt(holding.units ?? 0n) > 0n || Number(holding.coinCount || 0) > 0) return true;
+  if (usedIndices.has(holding.spendingIndex)) return true;
+  if (kasSompi != null && BigInt(kasSompi) > 0n) return true;
+  if (activity.some((row) => row.holdingId === holding.id)) return true;
+  return null;
+}
+
+/** A kUSDT Address Visibility row's right side (K 5d9bb760 balanceTags, as Kaspa's rows): the
+ *  token's amount, the KAS on the address, then Used, Unused, or "checking" while that's unknown.
+ *  An amount not known (null), or zero, isn't shown: never a guessed 0. */
+export function visibilityBalanceTags({ units = null, kasSompi = null, used = null } = {}) {
+  const tags = [];
+  if (units != null && BigInt(units) > 0n) tags.push({ kind: "kusdt", units: BigInt(units) });
+  if (kasSompi != null && BigInt(kasSompi) > 0n) tags.push({ kind: "kas", sompi: BigInt(kasSompi) });
+  tags.push({ kind: used === true ? "used" : used === false ? "unused" : "checking" });
+  return tags;
+}
+
 /** "kaspa:qyp4abcdef...123456": the first 14, "...", the last 6 (Manage kUSDT rows). */
 export function shortKusdtAddress(address) {
   const a = String(address || "");

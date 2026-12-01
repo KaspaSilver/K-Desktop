@@ -31,6 +31,12 @@ export const SELL_FROM_TEXT = Object.freeze({
   continue: "Continue",
   buyKusdtRowTitle: "Buy kUSDT",
   buyKusdtRowSubtitle: "Pay with Kaspa from one of your addresses. The kUSDT lands on that address.",
+  // Swap > Kaspa with kUSDT (K 5d9bb760 SwapSellFromStep(kusdtSwap:)): the same regular addresses,
+  // asked as the address the swap is made on, either way round
+  kusdtSwapQuestion: "Which address do you want to swap with?",
+  kusdtSwapNote: "Your Kaspa and kUSDT both come from and land on this address.",
+  // Swap > Kaspa with Other Cryptos (K 5d9bb760 executes:): the step's button makes the exchange
+  swap: "Swap",
 });
 
 const big = (value) => {

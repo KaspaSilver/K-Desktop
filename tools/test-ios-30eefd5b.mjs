@@ -6,6 +6,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { KachatNamesRegistry } from "../engine/kachat-names/registry.js";
+import { RegistryState } from "../engine/kachat-names/registry-state.js";
 
 const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), "utf8");
 const DAY = 86_400_000n;
@@ -76,15 +77,20 @@ test("indexer: no last30d - the activity is paged back past 30 days and priced, 
   assert.equal((await reg2.feeStats()).last30d, 50n * KAS);
 });
 
-test("indexer: no fee totals is a failure", async () => {
+test("indexer: no fee totals and no chain copy read to the tip is a failure (K 5d9bb760 M10)", async () => {
   const { reg } = registry(() => ({ activity: {} }));
+  reg.chainState = new RegistryState({ network: undefined, registryCovenantId: "00", reachedTip: false });
+  reg._cacheNetwork = undefined; // the copy is this (fake) manifest's network's
   await assert.rejects(reg.feeStats(), /no fee totals/);
 });
 
 test("chain: all three from the walked events", async () => {
   const { reg } = registry(() => { throw new Error("not asked"); });
   reg.source = { kind: "chain" };
-  reg.chainState = { events: [ev("a", "register", "alice", 1), ev("b", "register", "ab", 20), ev("c", "register", "abc", 60)] };
+  reg.chainState = new RegistryState({
+    network: undefined, registryCovenantId: "00", reachedTip: true, verifiedAt: NOW,
+    events: [ev("a", "register", "alice", 1), ev("b", "register", "ab", 20), ev("c", "register", "abc", 60)],
+  });
   assert.deepEqual(await reg.feeStats(), { last7d: 5n * KAS, last30d: 55n * KAS, total: 75n * KAS });
 });
 

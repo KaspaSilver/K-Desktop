@@ -31,8 +31,9 @@ test("the text is K's", () => {
 
 test("on only after Approve, off while an approval shows, off when the pool answers", () => {
   const run = fnSource("executeKusdtSwap");
-  assert.match(run, /if \(kusdtExecuting\) \{ kusdtExecuting = false; render\(\); \}\s*const approved = await askApproval\(request\);\s*if \(approved && account\(\) === startedOn\) \{ kusdtExecuting = true; render\(\); \}/);
-  assert.match(run, /kusdtExecuting = false;\s*render\(\);\s*\}$/);
+  // only this trade's session moves the cover (K 5d9bb760 kusdtSession, audit 2026-12-01 M4)
+  assert.match(run, /if \(kusdtExecuting && mine\(\)\) \{ kusdtExecuting = false; render\(\); \}\s*const approved = await askApproval\(request, session\);\s*if \(approved && account\(\) === startedOn && mine\(\)\) \{ kusdtExecuting = true; render\(\); \}/);
+  assert.match(run, /if \(!kusdtSession \|\| mine\(\)\) kusdtExecuting = false;\s*if \(mine\(\)\) kusdtSession = null;\s*render\(\);\s*\}$/);
 });
 
 test("render draws it over the step and runs the DAG only while it shows", () => {

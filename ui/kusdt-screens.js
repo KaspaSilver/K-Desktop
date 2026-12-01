@@ -32,20 +32,21 @@ import { sendFeeChangedError, SEND_OUTCOME_UNKNOWN } from "../engine/transaction
 import { addressNumber } from "../engine/quantum.js";
 import {
   escapeSendHtml as esc, recipientCardHtml, createSwipeUpScreen, SWIPE_UP_LABELS, selectablePillHtml, setSelectedPill,
-  shortSendAddress, SEND_ICONS,
+  shortSendAddress, SEND_ICONS, formatSompiPlain,
 } from "./send-kaspa-components.js";
 import {
   createStepFlow, keypadHtml, wireKeypad, applyKeypadKey, keypadAmountTextHtml, paintKeypadAmount, stepChipHtml,
   reviewRowHtml,
 } from "./send-steps.js";
-import { chooseDialog, confirmDialog, infoSheet, userFacingError } from "./dialogs.js";
+import { chooseDialog, confirmDialog, infoSheet, userFacingError, ACTION_TILE_ICONS } from "./dialogs.js";
 import { scanKaspaAddress } from "./qr-scan.js";
 import { startInlineRename, inlineRenameActive } from "./inline-rename.js";
 import { kusdtCoinIconHtml, kaspaCoinIconHtml, KUSDT_ICONS, receiveNoteIcon } from "./kusdt-icons.js";
 import {
   receiveNotesFor, kasAmountText, kusdtFeeText, isHoldingUsed, shortKusdtAddress, visibilityShortAddress,
-  KUSDT_VISIBILITY_PAGE, holdingIdFor, makeHolding,
+  KUSDT_VISIBILITY_PAGE, holdingIdFor, makeHolding, visibilityKnownUsed, visibilityBalanceTags,
 } from "./kusdt-wallet.js";
+import { attachRowSwipes } from "./row-swipe.js";
 
 let deps = null;
 let wallet = null;
@@ -961,6 +962,8 @@ const backButtonHtml = (attr) => `<button class="chatting-address-back" type="bu
 
 let manageEl = null;
 let manageUsed = new Set();
+// Its rows' swipe to hide (K 5d9bb760), Manage Addresses' machinery (ui/row-swipe.js).
+let manageSwipes = null;
 function mountManage() {
   if (manageEl) return manageEl;
   manageEl = overlay("manage-address-screen spending-manage-screen kusdt-manage-screen", "Manage kUSDT", `
@@ -1005,6 +1008,17 @@ function mountManage() {
     const row = event.target.closest("[data-kusdt-row]");
     if (row) openAddressPage(row.dataset.kusdtRow);
   });
+  // Swipe left to hide (K 5d9bb760, owner 2026-12-01), as Manage Addresses: a partial swipe shows
+  // Hide, a full swipe hides at once; the same rule as the ⋮'s Hide Address. Touch only; the
+  // Chatting Address row has no swipe.
+  const listEl = manageEl.querySelector("[data-kusdt-manage-list]");
+  manageSwipes = attachRowSwipes(listEl, {
+    rowAttr: "data-kusdt-swipe-row",
+    enabled: () => !manageEl.hidden && !inlineRenameActive(),
+    actionsFor: () => ({ left: [{ id: "hide", title: "Hide", icon: "eyeSlash", tint: "orange" }], right: [], fullLeft: true }),
+    iconFor: (key) => ACTION_TILE_ICONS[key] || "",
+    onAction(id) { hideHolding(wallet.holdingById(id)); },
+  });
   return manageEl;
 }
 
@@ -1043,7 +1057,7 @@ function holdingRowHtml(h) {
   ].filter(Boolean);
   const hasMore = !chatting || h.coinCount > 1;
   return `
-    <div class="spending-address-row address-card kusdt-holding-row${chatting ? " chatting-address-row" : ""}">
+    <div class="spending-address-row address-card kusdt-holding-row${chatting ? " chatting-address-row" : ""}"${chatting ? "" : ` data-kusdt-swipe-row="${id}"`}>
       <div class="address-card-body" data-kusdt-row="${id}" role="button" tabindex="0" aria-label="Open ${esc(label)}">
         <span class="address-card-head"><strong class="address-card-name">${esc(label)}</strong>
           ${hasMore ? `<span class="spending-address-row-menu-wrap"><button type="button" class="spending-row-menu-btn" data-kusdt-row-menu="${id}" aria-label="More">${KUSDT_ICONS.ellipsisVertical}</button></span>` : ""}
@@ -1094,6 +1108,7 @@ function renderManage() {
   }
   if (hidden > 0) html += `<button type="button" class="linklike-button kusdt-hidden-note" data-kusdt-hidden-note>${esc(`${hidden} hidden: they still count in the total.`)}</button>`;
   manageEl.querySelector("[data-kusdt-manage-list]").innerHTML = html;
+  manageSwipes?.refresh();
 }
 
 /** Manage kUSDT (iOS TokenManageView). Also where a "Received X kUSDT" notification goes. */
@@ -1127,10 +1142,17 @@ async function openRowMenu(id) {
   } else if (choice === "combine") {
     openCombineCoins(h);
   } else if (choice === "hide") {
-    if (wallet.isListed(h)) wallet.toggleListed(h);
-    renderManage();
-    deps.showToast?.(`Address hidden. Re-enable it in ${SYMBOL} Address Visibility.`);
+    hideHolding(h);
   }
+}
+
+/** The ⋮'s Hide Address and the swipe's Hide (K 5d9bb760): off Manage kUSDT's list, back from kUSDT
+ *  Address Visibility. Never the Chatting Address. */
+function hideHolding(h) {
+  if (!h || h.spendingIndex == null) return;
+  if (wallet.isListed(h)) wallet.toggleListed(h);
+  renderManage();
+  deps.showToast?.(`Address hidden. Re-enable it in ${SYMBOL} Address Visibility.`);
 }
 
 // Discover belongs to the screen (K 824a30bb: the top right's button, a pull on K): leaving doesn't
@@ -1205,14 +1227,34 @@ function mountVisibility() {
   });
   return visEl;
 }
-function amountTagHtml(units) {
-  return units > 0n
-    ? `<span class="spending-address-usage spending-visibility-usage used kusdt-vis-amount">${esc(formatKusdt(units))}</span>`
-    : '<span class="spending-address-usage spending-visibility-usage">Unused</span>';
+// Laid out as Kaspa's Address Visibility (K 5d9bb760, owner 2026-12-01): each row's name when it
+// has one, then on the right its kUSDT, its KAS and Used / Unused, with the same pager. KAS and Used
+// come first from what Manage Addresses already knows (deps.spendingKasInfo), then each row's own
+// read, five at a time as Kaspa's page fills in; a balance not known yet shows nothing, never 0.
+function visibilityTagsHtml(tags) {
+  return tags.map((tag) => {
+    if (tag.kind === "kusdt") return `<span class="spending-address-usage spending-visibility-usage kusdt-vis-amount">${esc(formatKusdt(tag.units))}</span>`;
+    if (tag.kind === "kas") return `<span class="spending-address-usage spending-visibility-usage kusdt-vis-kas">${esc(`${formatSompiPlain(tag.sompi)} ${deps.kasUnit || "KAS"}`)}</span>`;
+    const text = tag.kind === "used" ? "Used" : tag.kind === "unused" ? "Unused" : "…";
+    return `<span class="spending-address-usage spending-visibility-usage ${tag.kind}">${text}</span>`;
+  }).join("");
 }
 const checkSvg = (on) => (on
   ? '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="currentColor" stroke="none"/><path class="spending-vis-check" d="m7.5 12.5 3 3 6-6.5"/></svg>'
   : '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.2"/></svg>');
+// Each row's own read while the screen is open (address -> { kasSompi, used }), so a repaint (a
+// toggle, a lookup landing) keeps what was learnt instead of going back to "…".
+let visProbed = new Map();
+/** What's known of a row now: Manage Addresses' cache, then this screen's own read. */
+function visibilityRowState(h, { units, usedIndices, activity }) {
+  const cached = deps.spendingKasInfo?.(h.address) || {};
+  const probed = visProbed.get(h.address) || {};
+  const kasSompi = cached.kasSompi ?? probed.kasSompi ?? null;
+  const used = visibilityKnownUsed(h, { usedIndices, activity, kasSompi })
+    ?? (cached.used === true ? true : null)
+    ?? probed.used ?? null;
+  return { kasSompi, used, units };
+}
 async function renderVisibility() {
   if (!visEl || visEl.hidden) return;
   const token = ++visToken;
@@ -1222,7 +1264,9 @@ async function renderVisibility() {
   visEl.querySelector("[data-kusdt-vis-range]").textContent = `#${visPage === 0 ? 0 : addressNumber(start)} - #${addressNumber(end - 1)}`;
   visEl.querySelector("[data-kusdt-vis-prev]").disabled = visPage === 0;
   const list = visEl.querySelector("[data-kusdt-vis-list]");
-  const held = new Map((wallet.heldHoldings() || []).filter((h) => h.spendingIndex != null).map((h) => [h.spendingIndex, h]));
+  // null until kUSDT has been looked up: amounts stay blank then (iOS tokens.holdingsKnown)
+  const heldList = wallet.heldHoldings();
+  const held = new Map((heldList || []).filter((h) => h.spendingIndex != null).map((h) => [h.spendingIndex, h]));
   let derived = new Map();
   try { derived = await deps.spendingAddressesInRange?.(start, end) || new Map(); } catch { derived = new Map(); }
   if (token !== visToken || deps.account() !== owner) return;
@@ -1231,29 +1275,54 @@ async function renderVisibility() {
     const h = held.get(i) || (derived.get(i) ? makeHolding(i, derived.get(i), 0n, 0) : null);
     if (h) rows.push(h);
   }
-  const chatting = (wallet.heldHoldings() || []).find((h) => h.spendingIndex == null);
+  const usedIndices = deps.usedSpendingIndices?.() || new Set();
+  const activity = wallet.activity?.() || [];
+  const known = { usedIndices, activity };
+  const states = new Map(rows.map((h) => [h.spendingIndex, visibilityRowState(h, { ...known, units: heldList == null ? null : h.units })]));
+  const chatting = (heldList || []).find((h) => h.spendingIndex == null);
+  // #0: always on Manage kUSDT, checked and dimmed, and always Used
   const chattingRow = visPage === 0 && owner ? `
     <div class="spending-visibility-row spending-visibility-row-fixed">
       <span class="spending-visibility-toggle on locked" aria-hidden="true">${checkSvg(true)}</span>
       <div class="spending-visibility-info">
-        <div class="spending-visibility-head"><span class="spending-address-index">#0</span><span class="spending-visibility-label">Chatting Address</span>${amountTagHtml(chatting?.units ?? 0n)}</div>
+        <div class="spending-visibility-head"><span class="spending-address-index">#0</span><span class="spending-visibility-label">Chatting Address</span><span class="kusdt-vis-tags">${visibilityTagsHtml(visibilityBalanceTags({ units: heldList == null ? null : (chatting?.units ?? 0n), kasSompi: deps.chattingKasSompi?.() ?? null, used: true }))}</span></div>
         <span class="spending-address-value">${esc(visibilityShortAddress(owner))}</span>
       </div>
     </div>` : "";
-  list.innerHTML = chattingRow + (rows.length ? rows.map((h) => {
+  // the page that couldn't be derived says so first, then the Chatting Address (K 5d9bb760)
+  list.innerHTML = (rows.length ? "" : `<p class="spending-address-empty">${esc(KUSDT_TEXT.visibilityEmptyPage)}</p>`) + chattingRow + rows.map((h) => {
     const on = wallet.isListed(h);
+    const name = String(deps.customLabel?.(h.spendingIndex) || "").trim();
     return `<div class="spending-visibility-row${on ? "" : " off"}" data-kusdt-vis-row="${h.spendingIndex}" data-kusdt-vis-address="${esc(h.address)}" role="button" tabindex="0" aria-pressed="${on}">
       <span class="spending-visibility-toggle${on ? " on" : ""}" aria-hidden="true">${checkSvg(on)}</span>
       <div class="spending-visibility-info">
-        <div class="spending-visibility-head"><span class="spending-address-index">#${addressNumber(h.spendingIndex)}</span>${amountTagHtml(h.units)}</div>
+        <div class="spending-visibility-head"><span class="spending-address-index">#${addressNumber(h.spendingIndex)}</span>${name ? `<span class="spending-visibility-label">${esc(name)}</span>` : ""}<span class="kusdt-vis-tags" data-kusdt-vis-tags="${h.spendingIndex}">${visibilityTagsHtml(visibilityBalanceTags(states.get(h.spendingIndex)))}</span></div>
         <span class="spending-address-value">${esc(visibilityShortAddress(h.address))}</span>
       </div>
     </div>`;
-  }).join("") : `<p class="spending-address-empty">${esc(KUSDT_TEXT.visibilityEmptyPage)}</p>`);
+  }).join("");
+  // Fill in what isn't known yet, as Kaspa's page does: a row's KAS and its history, chunked so a
+  // page can't burst the REST rate limiter. A read that can't answer keeps "…", never a guess.
+  const pending = rows.filter((h) => { const st = states.get(h.spendingIndex); return st.used == null || st.kasSompi == null; });
+  for (let i = 0; i < pending.length; i += 5) {
+    await Promise.all(pending.slice(i, i + 5).map(async (h) => {
+      let usage = null;
+      try { usage = await deps.spendingUsage?.(h.address); } catch { usage = null; }
+      if (!usage || token !== visToken || deps.account() !== owner) return;
+      const kasSompi = usage.kasSompi != null && BigInt(usage.kasSompi) > 0n ? BigInt(usage.kasSompi) : null;
+      visProbed.set(h.address, { kasSompi, used: usage.used === true || usage.used === false ? usage.used : null });
+      const cell = list.querySelector(`[data-kusdt-vis-tags="${h.spendingIndex}"]`);
+      if (cell) cell.innerHTML = visibilityTagsHtml(visibilityBalanceTags(visibilityRowState(h, { ...known, units: heldList == null ? null : h.units })));
+    }));
+    if (token !== visToken) return;
+  }
 }
 function openVisibility() {
   mountVisibility();
   visPage = 0;
+  // every open starts from live reads, as Kaspa's Address Visibility
+  visProbed = new Map();
+  deps.resetSpendingUsage?.();
   visEl.hidden = false;
   renderVisibility();
 }
@@ -1498,7 +1567,9 @@ export function openKusdtGuide() {
  *  drawQr(canvas, address), secretKeyFor(holding), makeFundingRequest({ address, amountSompi, memo }),
  *  openSendKaspa({ paymentRequest, onClosed }), openManageAddresses(), openSwap(coinKey), kaspaTotalSompi(),
  *  spendingAddressesInRange(start, end), revealSpendingSlot(index, owner, { waiting }), customLabel(index),
- *  renameSpending(index, label), usedSpendingIndices(), modalAnchor(), log(line). */
+ *  renameSpending(index, label), usedSpendingIndices(), modalAnchor(), log(line); for kUSDT Address
+ *  Visibility's KAS and Used (K 5d9bb760) spendingKasInfo(address), spendingUsage(address),
+ *  resetSpendingUsage(), chattingKasSompi(). */
 export function initKusdtScreens(dependencies) {
   deps = dependencies;
   wallet = deps.wallet;

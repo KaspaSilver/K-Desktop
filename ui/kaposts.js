@@ -71,6 +71,21 @@ import {
   cancelScheduledEntry,
   flushPendingScheduledCancels,
   scheduledWaitingLine,
+  KAPOSTS_SCHEDULED_EDIT_MARGIN_MS,
+  KAPOSTS_SCHEDULED_EDIT_CHANGED,
+  KAPOSTS_SCHEDULED_EDIT_ABOUT_TO_GO,
+  KAPOSTS_SCHEDULED_EDIT_BUSY,
+  KAPOSTS_SCHEDULED_EDIT_RESCUED,
+  KAPOSTS_SCHEDULED_EDIT_RESCUED_ELSEWHERE,
+  KAPOSTS_SCHEDULED_EDIT_FAILED,
+  KAPOSTS_SCHEDULED_ACCOUNT_CHANGED,
+  KAPOSTS_POSTS_OFF,
+  scheduledEntryAllIds,
+  scheduledEditPreviousIds,
+  canEditScheduledEntry,
+  scheduledPostHasGoneOut,
+  cancelScheduledEntryForEdit,
+  purgeScheduledForPostsOff,
   draftSourceNotice,
   draftSourceIds,
   threadRemainderDraft,
@@ -130,6 +145,8 @@ import { cycleButtonHtml, updateCycleButton, restartFade } from "./cycle-button.
 import "./kapost-terms.css";
 // Conversations like X, View thread for the poster's own replies, notifications like X (K 961fc05a).
 import "./kaposts-conversation.css";
+// Scheduled posts can be edited until 2 minutes before they go out (K 5d9bb760).
+import "./kaposts-scheduled.css";
 import {
   nextSelfThreadSegment, pageHasPosterReply, createReplyOrderMemo, focusedTimestamp, replyingToAddress,
   kaPostsNotifPollDue, kaPostsNotifPollSoonDue, selfThreadChainRoot,
@@ -218,6 +235,8 @@ let replyInput, replyMeter, replySend;
 let composerQuoteTarget = null; // post being quoted, when the composer is a quote composer
 let composerPoll = null;        // { options: [..], lengthMs } while the composer carries a poll
 let composerScheduleAt = null;  // ms when the post should go out, while scheduling
+/// A scheduled post opened to edit, as it was: { id, text, notBefore } (K 5d9bb760 editingScheduled).
+let composerScheduledEdit = null;
 let composerReplyTarget = null; // post being replied to, when the composer is a reply composer
 let composerEditTarget = null;  // one of our own posts being edited (iOS 2d483a7): Save replaces its text
 let countdownTicker = null;
@@ -3740,18 +3759,19 @@ function renderComposerThreadUi() {
   }
   // The + appears once you type, and never while quoting or replying - both are one post about
   // one other post, so neither stacks into a thread.
-  if (addBtn) addBtn.hidden = Boolean(composerKeptSource) || Boolean(composerQuoteTarget) || Boolean(composerReplyTarget) || Boolean(composerEditTarget) || !trimmed || Boolean(composerPoll) || composerScheduleAt != null || Boolean(quickCompose);
+  if (addBtn) addBtn.hidden = Boolean(composerKeptSource) || Boolean(composerQuoteTarget) || Boolean(composerReplyTarget) || Boolean(composerEditTarget) || !trimmed || Boolean(composerPoll) || composerScheduleAt != null || Boolean(composerScheduledEdit) || Boolean(quickCompose);
   // iOS KaPostComposerView's header: an edit is "Edit Post" / "Save" whatever it edits, a reply
   // "Reply to Post" / "Reply", a quote "Quote Post"; this runs on every keystroke, so each mode
   // has to win here or the next render resets it.
   if (composerTitle) {
     composerTitle.textContent = composerEditTarget ? "Edit Post"
-      : composerReplyTarget ? "Reply to Post"
+      : composerScheduledEdit ? "Edit Scheduled Post"
+        : composerReplyTarget ? "Reply to Post"
         : composerQuoteTarget ? "Quote Post"
           : (composerThreadSegments.length ? "New Thread" : "New Post");
   }
   if (composerSubmit) {
-    composerSubmit.textContent = composerEditTarget ? "Save"
+    composerSubmit.textContent = composerEditTarget || composerScheduledEdit ? "Save"
       : composerReplyTarget ? "Reply"
         : composerPoll ? "Post Poll"
           : composerScheduleAt != null ? "Schedule"
@@ -3818,6 +3838,7 @@ function openComposer(quoteTarget = null, { replyTarget = null, editTarget = nul
   renderQuickComposerCard();
   editingDraftId = null;
   composerKeptSource = null;
+  composerScheduledEdit = null;
   composerEditTarget = editTarget;
   // Replying is a composer now, not a bar under the thread: the whole screen to write in, with
   // the post being answered rendered below - the same card a quote shows.
@@ -3993,7 +4014,7 @@ function submitQuickComposer() {
 // the quick composer over a game, which posts one post at once.
 function composerExtrasAllowed() {
   return !composerQuoteTarget && !composerReplyTarget && !composerEditTarget && !editingDraftId
-    && composerThreadSegments.length === 0 && !quickCompose;
+    && !composerScheduledEdit && composerThreadSegments.length === 0 && !quickCompose;
 }
 
 /// "Sep 24, 2026 at 9:27 AM" style, as iOS DateFormatter.localizedString(.medium, .short).
@@ -4007,6 +4028,9 @@ function renderComposerExtras() {
   const pollToggle = document.querySelector("[data-kaposts-poll-toggle]");
   const scheduleToggle = document.querySelector("[data-kaposts-schedule-toggle]");
   const allowed = composerExtrasAllowed();
+  // An edited scheduled post keeps Schedule (Reschedule) and its time, never a poll; the time can't
+  // be cleared (K 5d9bb760 extrasRow / scheduleRow).
+  const scheduleAllowed = allowed || Boolean(composerScheduledEdit);
   // iOS extrasRow: both chips stay while extras are allowed. Poll toggles to a filled "Remove
   // poll"; Schedule reads "Reschedule" (filled) once a time is set, and is dimmed and disabled
   // while a poll is on.
@@ -4017,7 +4041,7 @@ function renderComposerExtras() {
     if (label) label.textContent = composerPoll ? "Remove poll" : "Poll";
   }
   if (scheduleToggle) {
-    scheduleToggle.hidden = !allowed;
+    scheduleToggle.hidden = !scheduleAllowed;
     scheduleToggle.disabled = Boolean(composerPoll);
     scheduleToggle.classList.toggle("filled", composerScheduleAt != null);
     const label = scheduleToggle.querySelector("span");
@@ -4041,7 +4065,9 @@ function renderComposerExtras() {
     }
   }
   if (scheduleRow) {
-    scheduleRow.hidden = !(allowed && composerScheduleAt != null);
+    scheduleRow.hidden = !(scheduleAllowed && composerScheduleAt != null);
+    const remove = scheduleRow.querySelector("[data-kaposts-schedule-remove]");
+    if (remove) remove.hidden = Boolean(composerScheduledEdit);
     const label = scheduleRow.querySelector("[data-kaposts-schedule-label]");
     if (label) label.textContent = composerScheduleAt != null ? `Scheduled for ${scheduleWhenText(composerScheduleAt)}` : "";
   }
@@ -4108,6 +4134,7 @@ async function closeComposer({ keepDraft = null } = {}) {
   const hasContent = [String(composerInput?.value || ""), ...composerThreadSegments].some((s) => s.trim());
   let save = keepDraft;
   if (composerEditTarget) save = false; // an edit is not a draft
+  if (composerScheduledEdit) save = false; // closing an edited scheduled post discards the changes (K 5d9bb760)
   // The quick composer's X just closes it, back to the game (K KaPostQuickComposer).
   if (quickCompose) save = false;
   if (save === null && hasContent) {
@@ -4135,6 +4162,7 @@ async function closeComposer({ keepDraft = null } = {}) {
   // still submit as a reply to whatever it was last pointed at.
   composerReplyTarget = null;
   composerEditTarget = null;
+  composerScheduledEdit = null;
   composerThreadSegments = [];
   editingDraftId = null;
   composerKeptSource = null;
@@ -4846,6 +4874,7 @@ function renderPanel() {
     }
     if (panel.kind === "scheduled") {
       panelBodyEl.innerHTML = scheduledPanelHtml();
+      scheduledRowSwipes?.refresh(); // the row left open, put back after the redraw
       restorePanelScroll();
       if (!panel.refreshed) { panel.refreshed = true; refreshScheduledPanel(panel); }
       return;
@@ -5506,6 +5535,8 @@ export function kaPostsFeatureChanged() {
     cancelAllUndoables();
     stopKaPostsPolling();
     pendingComposeText = null;
+    // Every scheduled post is cancelled and deleted (K 5d9bb760, owner 2026-12-01; audit L13).
+    purgeScheduledPostsForPostsOff().catch(() => {});
     // asks first only when something is written in it, as its own X does
     if (composerEl && !composerEl.hidden) closeComposer().catch(() => {});
   }
@@ -6530,15 +6561,25 @@ const SCHEDULED_KEY = "kachat-kaposts-scheduled-v1";
 /// Posts being handed to the indexer, submitted or cancelled right now. Whichever started first
 /// decides, so a cancel can't race a submit and a second pass can't submit again (iOS ee5ec98).
 const scheduledInFlight = new Set();
+/// Posts whose edit is being saved right now (K 5d9bb760 KaPostsScheduledStore.editing, audit
+/// 2026-12-01 M5): held from Save until the new version is scheduled or the edit gives up. Nothing
+/// submits, cancels or removes them meanwhile, and their row can't be tapped.
+const scheduledEditing = new Set();
+/// Their coins, held from the next builds for the whole edit: the original leaves the list at the
+/// cancel, a moment before the new version on the same coins is filed.
+const scheduledEditHeld = new Map();
 /// Moves on when another account's list is loaded: work that was waiting on the network stops.
 let scheduledGeneration = 0;
-let scheduledPosts = [];   // { id (txId), text, notBefore, createdAt, spentOutpoints, serialized, restJson, onServer, status, error, submittedAt }
+let scheduledPosts = [];   // { id (txId), text, notBefore, createdAt, spentOutpoints, serialized, restJson, onServer, status, error, submittedAt, previousIds? }
 function loadScheduled() {
   scheduledGeneration += 1;
   try { scheduledPosts = JSON.parse(localStorage.getItem(deps.accountScopedKey(SCHEDULED_KEY)) || "[]") || []; }
   catch { scheduledPosts = []; }
   if (!Array.isArray(scheduledPosts)) scheduledPosts = [];
   publishReserved();
+  // Posts off (K 5d9bb760, owner 2026-12-01): an account signed in with Posts off has its scheduled
+  // posts cancelled and deleted too.
+  if (!postsFeatureOn() && scheduledPosts.length) purgeScheduledPostsForPostsOff().catch(() => {});
 }
 function saveScheduled() {
   scheduledPosts.sort((a, b) => a.notBefore - b.notBefore);
@@ -6546,7 +6587,10 @@ function saveScheduled() {
   publishReserved();
 }
 function reservedOutpoints() {
-  return scheduledPosts.filter((e) => e.status === "scheduled").flatMap((e) => e.spentOutpoints || []);
+  return [
+    ...scheduledPosts.filter((e) => e.status === "scheduled").flatMap((e) => e.spentOutpoints || []),
+    ...[...scheduledEditHeld.values()].flat(),
+  ];
 }
 function publishReserved() { setReservedOutpoints(reservedOutpoints()); }
 
@@ -6579,28 +6623,47 @@ async function scheduleForLater(text, notBefore) {
     showActionToast("Not scheduled - the account changed");
     return;
   }
+  const entry = await addScheduledEntry(built, text, notBefore, { owner });
+  if (!entry) { showActionToast(`Couldn't schedule: ${KAPOSTS_POSTS_OFF}`); return; }
+  if (!owner.still()) return;
+  const when = scheduleWhenText(notBefore);
+  showActionToast(entry.onServer ? `Scheduled for ${when}` : `Scheduled for ${when} - sends from this browser`);
+  renderAll();
+}
+
+/** Records a signed post for `notBefore`, hands it to the indexer, and - when the indexer can't be
+ *  reached - keeps it for this browser to submit later (K 5d9bb760 KaPostsScheduledStore.add).
+ *  `previousIds`: an edit's earlier versions. Null, and nothing recorded, while Posts is off: nothing
+ *  is scheduled then (audit 2026-12-01 L13). The caller checks `owner` just before. */
+async function addScheduledEntry(built, text, notBefore, { owner, previousIds = null } = {}) {
+  if (!postsFeatureOn()) return null;
   const entry = { id: built.txId, text, notBefore, createdAt: Date.now(), spentOutpoints: built.spentOutpoints, serialized: built.serialized, safeJson: built.safeJson || null, restJson: built.restJson, onServer: false, status: "scheduled", error: null, submittedAt: null };
+  if (Array.isArray(previousIds) && previousIds.length) entry.previousIds = [...previousIds];
   scheduledPosts = scheduledPosts.filter((e) => e.id !== entry.id);
   scheduledPosts.push(entry);
   saveScheduled();
-  const when = new Date(notBefore).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
   scheduledInFlight.add(entry.id);
   try {
-    await scheduleOnServer({ engine: deps.engine, txId: built.txId, notBeforeMs: notBefore, restJson: built.restJson });
+    await scheduleOnServer({ engine: deps.engine, txId: built.txId, notBeforeMs: notBefore, restJson: built.restJson, postsOn: postsFeatureOn() });
+    // Posts turned off while the indexer was asked: the purge may have missed this one on the
+    // indexer, so its cancel is owed too (K 5d9bb760, audit 2026-12-01 L13).
+    if (!postsFeatureOn()) {
+      savePendingScheduledCancels([...pendingScheduledCancels(owner.account || undefined), entry.id], owner.account || undefined);
+      flushScheduledCancels().catch(() => {});
+      entry.onServer = true;
+      return entry;
+    }
     // Stored under the account that is active NOW: after a switch that is someone else's list.
     // The entry stays saved in its own account as local-only, which sends the same transaction.
-    if (!owner.still()) return;
+    if (!owner.still()) { entry.onServer = true; return entry; }
     entry.onServer = true;
     saveScheduled();
-    showActionToast(`Scheduled for ${when}`);
   } catch (error) {
-    if (!owner.still()) return;
-    deps.appendEngineLog?.(`Scheduling on the indexer failed, keeping it local: ${error.message}`);
-    showActionToast(`Scheduled for ${when} - sends from this browser`);
+    if (owner.still()) deps.appendEngineLog?.(`Scheduling on the indexer failed, keeping it local: ${error.message}`);
   } finally {
     scheduledInFlight.delete(entry.id);
   }
-  renderAll();
+  return entry;
 }
 
 /** One pass at a time: the 15 s first tick and the minute interval must not both submit the same
@@ -6636,15 +6699,20 @@ async function flushScheduledCancels() {
   if (generation === scheduledGeneration) savePendingScheduledCancels(left);
 }
 async function sendDueScheduledNow() {
+  // Posts off: nothing is sent or scheduled, only owed cancels told (K 5d9bb760, audit L13) - here,
+  // every minute while K shows, they're retried until the indexer has them.
+  if (!postsFeatureOn()) { await purgeScheduledPostsForPostsOff(); return; }
   try { await flushScheduledCancels(); } catch { /* the next pass */ }
   if (scheduledPostsAwaitIndexer(scheduledPosts)) await refreshScheduledFromServer();
   const generation = scheduledGeneration;
   const changed = await submitDueScheduledPosts({
     readEntries: () => scheduledPosts,
     inFlight: scheduledInFlight,
+    editing: scheduledEditing,
+    postsOn: postsFeatureOn,
     stillOurs: () => generation === scheduledGeneration,
     submit: (entry) => submitScheduledLocally({ engine: deps.engine, serialized: entry.serialized, safeJson: entry.safeJson || null }),
-    handToIndexer: (entry) => scheduleOnServer({ engine: deps.engine, txId: entry.id, notBeforeMs: entry.notBefore, restJson: entry.restJson }),
+    handToIndexer: (entry) => scheduleOnServer({ engine: deps.engine, txId: entry.id, notBeforeMs: entry.notBefore, restJson: entry.restJson, postsOn: postsFeatureOn() }),
     isOnChain: async (entry) => Boolean(await fetchChainPost(entry.id)),
     onChange: saveScheduled,
     log: (line) => deps.appendEngineLog?.(line),
@@ -6653,12 +6721,13 @@ async function sendDueScheduledNow() {
 }
 
 async function refreshScheduledFromServer() {
+  if (!postsFeatureOn()) { await purgeScheduledPostsForPostsOff(); return; }
   try { await flushScheduledCancels(); } catch { /* the next pass */ }
   // Only posts the server holds have anything to learn from it (iOS e5a9b11).
   if (!scheduledPosts.some((entry) => entry.onServer)) return;
   const generation = scheduledGeneration;
   let remote;
-  try { remote = await fetchScheduledPosts({ engine: deps.engine }); } catch { return; }
+  try { remote = await fetchScheduledPosts({ engine: deps.engine, postsOn: postsFeatureOn() }); } catch { return; }
   if (generation !== scheduledGeneration) return;
   if (applyScheduledOutcomes(scheduledPosts, remote, scheduledInFlight)) saveScheduled();
 }
@@ -6676,6 +6745,7 @@ async function cancelScheduledPost(id) {
     id,
     readEntries: () => scheduledPosts,
     inFlight: scheduledInFlight,
+    editing: scheduledEditing,
     cancelOnServer: (entry) => cancelScheduledOnServer({ engine: deps.engine, txId: entry.id }),
     remove: (entry) => removeScheduledEntry(entry.id, { owner, generation }),
     // owed to the indexer by the account that cancelled it
@@ -6704,6 +6774,187 @@ function removeScheduledEntry(id, { owner, generation }) {
   } catch { /* kept as it was */ }
 }
 
+/** Posts turned off (K 5d9bb760 purgeForPostsOff, owner 2026-12-01; audit 2026-12-01 L13): every
+ *  scheduled post of the loaded account is cancelled and deleted. Each still scheduled becomes an
+ *  owed cancel and the list is emptied at once, so this browser never sends one; its coins go with
+ *  it. The owed cancels then go to the indexer (the one last call); any that fail stay owed, and owed
+ *  cancels are the only Posts indexer calls made while Posts is off (sendDueScheduledNow,
+ *  refreshScheduledFromServer), retried each minute while K shows. */
+async function purgeScheduledPostsForPostsOff() {
+  if (!deps?.engine?.address) return;
+  if (scheduledPosts.length) {
+    const purged = purgeScheduledForPostsOff(scheduledPosts, pendingScheduledCancels());
+    savePendingScheduledCancels(purged.pending);
+    scheduledPosts = purged.entries;
+    saveScheduled();
+    if (activePanel?.type === "list" && activePanel.kind === "scheduled") renderPanel();
+  }
+  try { await flushScheduledCancels(); } catch { /* owed still, the next pass */ }
+}
+
+// ---------------------------------------------------------------------------
+// Editing scheduled posts (K 5d9bb760, owner 2026-12-01): text and time, until 2 minutes before they
+// go out. Tap a row on the Scheduled screen (or swipe it right); a pencil marks the ones that can
+// be, redrawn each minute. Save signs the new version on exactly the original's coins, its id one
+// no earlier version had; the original is cancelled, then the new one scheduled.
+// ---------------------------------------------------------------------------
+
+/** Holds `id` busy for a whole edit. False when it's being submitted, cancelled or edited. */
+function beginScheduledEdit(id) {
+  if (scheduledInFlight.has(id) || scheduledEditing.has(id)) return false;
+  scheduledEditing.add(id);
+  const entry = scheduledPosts.find((e) => e.id === id);
+  if (entry) scheduledEditHeld.set(id, [...(entry.spentOutpoints || [])]);
+  return true;
+}
+function endScheduledEdit(id) {
+  scheduledEditing.delete(id);
+  scheduledEditHeld.delete(id);
+  publishReserved();
+}
+
+/** The composer as Edit Scheduled Post: text and time, no poll or thread, the time can't be cleared,
+ *  and closing discards the changes (K 5d9bb760 editingScheduled). */
+function openScheduledEdit(id) {
+  const entry = scheduledPosts.find((e) => e.id === id);
+  if (!entry || !canEditScheduledEntry(entry, { editing: scheduledEditing })) return;
+  openComposer();
+  composerScheduledEdit = { id: entry.id, text: entry.text, notBefore: entry.notBefore };
+  composerInput.value = entry.text || "";
+  composerScheduleAt = entry.notBefore;
+  composerInput.dispatchEvent(new Event("input", { bubbles: true }));
+  renderComposerExtras();
+  focusComposerAtEnd();
+}
+
+/** Saves a scheduled post's edit, under the account that keeps its Drafts. False when nothing was
+ *  written: no text, or that account is no longer in this browser (K 5d9bb760 saveRescued). */
+function saveRescuedScheduledDraft(text, address) {
+  if (!String(text || "").trim() || !address) return false;
+  const draft = { id: nowId(), text, threadSegments: [], quotedRemoteId: null, replyRemoteId: null, savedAt: Date.now() };
+  if (address === (deps?.engine?.address || "")) {
+    kapostDrafts = [draft, ...kapostDrafts];
+    saveDrafts();
+    return true;
+  }
+  try {
+    // Removing an account clears everything under its prefix, its scheduled list included.
+    if (localStorage.getItem(deps.accountScopedKey(SCHEDULED_KEY, address)) == null) return false;
+    const key = deps.accountScopedKey(KAPOSTS_DRAFTS_KEY, address);
+    const stored = JSON.parse(localStorage.getItem(key) || "[]");
+    localStorage.setItem(key, JSON.stringify([draft, ...(Array.isArray(stored) ? stored : [])]));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Saves an edited scheduled post (K 5d9bb760 saveScheduledEdit): a new version signed on the
+ *  original's own coins (so the two can never both go out), the original cancelled, then the new one
+ *  scheduled. If the original can't be cancelled it stays as it was; if the new one can't be
+ *  scheduled after that, its text is kept as a draft of the account it belonged to.
+ *
+ *  Audit 2026-12-01 M5: the original is held busy for the whole edit (no submit, cancel, remove or
+ *  second edit meanwhile); it's read afresh and the margin checked again right before the cancel,
+ *  and NOT_FOUND for one the indexer held is "maybe sent". H1: the new version's id is one no
+ *  earlier version had, and the list of them goes on. Everything is said in the Posts alert. */
+async function saveScheduledEdit(edit, text, notBefore) {
+  if (!edit || (text === edit.text && notBefore === edit.notBefore)) return;
+  const id = edit.id;
+  const owner = accountGuard(() => deps?.engine?.address);
+  const say = (message) => deps.alertDialog?.({ title: "Posts", message, confirmLabel: "OK" });
+  if (!beginScheduledEdit(id)) { say(KAPOSTS_SCHEDULED_EDIT_BUSY); return; }
+  renderScheduledPanelIfOpen();
+  let cancelled = false;
+  try {
+    if (!owner.account) throw new Error("No active wallet");
+    if (!postsFeatureOn()) throw new Error(KAPOSTS_POSTS_OFF);
+    // The stored copy: it carries every earlier version's id.
+    const current = scheduledPosts.find((e) => e.id === id);
+    if (!current || current.status !== "scheduled") { say(KAPOSTS_SCHEDULED_EDIT_CHANGED); return; }
+    if (current.notBefore - Date.now() <= KAPOSTS_SCHEDULED_EDIT_MARGIN_MS) { say(KAPOSTS_SCHEDULED_EDIT_ABOUT_TO_GO); return; }
+    const mentionedPubkeys = await mentionedPubkeysFor(text);
+    if (!owner.still()) throw new Error(KAPOSTS_SCHEDULED_ACCOUNT_CHANGED);
+    // Built (and its mass checked) before anything is cancelled.
+    const built = await buildScheduledPost({
+      engine: deps.engine, text, mentionedPubkeys,
+      reusing: current.spentOutpoints || [], avoidingIds: scheduledEntryAllIds(current),
+    });
+    if (!owner.still()) throw new Error(KAPOSTS_SCHEDULED_ACCOUNT_CHANGED);
+    const generation = scheduledGeneration;
+    const outcome = await cancelScheduledEntryForEdit({
+      id,
+      readEntries: () => scheduledPosts,
+      inFlight: scheduledInFlight,
+      stillOurs: () => owner.still() && generation === scheduledGeneration,
+      pendingCancels: () => pendingScheduledCancels(owner.account),
+      cancelOnServer: (entry) => cancelScheduledOnServer({ engine: deps.engine, txId: entry.id }),
+      hasGoneOut: (entry) => scheduledPostHasGoneOut({ engine: deps.engine, entry, address: owner.account }),
+      markSubmitted: (entry) => {
+        const row = scheduledPosts.find((e) => e.id === entry.id);
+        if (!row || row.status !== "scheduled") return;
+        row.status = "submitted";
+        row.submittedAt = Date.now();
+        saveScheduled();
+      },
+      remove: (entry) => removeScheduledEntry(entry.id, { owner: owner.account, generation }),
+      rememberCancel: (txId) => savePendingScheduledCancels([...pendingScheduledCancels(owner.account), txId], owner.account),
+      log: (line) => deps.appendEngineLog?.(line),
+    });
+    if (outcome.refused) { say(outcome.refused); return; }
+    const previousIds = scheduledEditPreviousIds(outcome.cancelled);
+    cancelled = true;
+    if (!owner.still()) throw new Error(KAPOSTS_SCHEDULED_ACCOUNT_CHANGED);
+    const added = await addScheduledEntry(built, text, notBefore, { owner, previousIds });
+    if (!added) throw new Error(KAPOSTS_POSTS_OFF);
+    if (!added.onServer && owner.still()) say(`Scheduled for ${scheduleWhenText(notBefore)} - sends from this browser`);
+  } catch (error) {
+    deps.appendEngineLog?.(`Editing a scheduled post failed: ${error?.message || error}`);
+    if (cancelled && saveRescuedScheduledDraft(text, owner.account)) {
+      // The original is gone and the new version isn't scheduled: the words are kept, under the
+      // account the post belonged to.
+      say(owner.still() ? KAPOSTS_SCHEDULED_EDIT_RESCUED : KAPOSTS_SCHEDULED_EDIT_RESCUED_ELSEWHERE);
+    } else {
+      say(`${KAPOSTS_SCHEDULED_EDIT_FAILED}: ${userFacingError(error)}`);
+    }
+  } finally {
+    endScheduledEdit(id);
+    renderAll();
+  }
+}
+
+function renderScheduledPanelIfOpen() {
+  if (activePanel?.type === "list" && activePanel.kind === "scheduled") renderPanel();
+}
+
+/** The Scheduled list is drawn again at each minute, so the pencil and the tap go at the edit
+ *  cutoff (K 5d9bb760 TimelineView(.everyMinute), audit 2026-12-01 M5). */
+function startScheduledMinuteRedraw() {
+  if (startScheduledMinuteRedraw.started) return;
+  startScheduledMinuteRedraw.started = true;
+  const tick = () => {
+    if (!document.hidden) renderScheduledPanelIfOpen();
+    window.setTimeout(tick, 60_000 - (Date.now() % 60_000) + 50);
+  };
+  window.setTimeout(tick, 60_000 - (Date.now() % 60_000) + 50);
+}
+
+// Swipe a row right to edit it (K 5d9bb760 swipeActions(edge: .leading)): touch only, the full swipe
+// runs it. The tap does the same with a mouse.
+const SCHEDULED_EDIT_ACTIONS = { left: [], right: [{ id: "edit", title: "Edit", icon: "pencil", tint: "accent" }] };
+const SCHEDULED_PENCIL_PATH = "m16.862 4.487 1.687-1.688a1.875 1.875 0 1 1 2.652 2.652L6.832 19.82a4.5 4.5 0 0 1-1.897 1.13l-2.685.8.8-2.685a4.5 4.5 0 0 1 1.13-1.897L16.863 4.487Zm0 0L19.5 7.125"; // pencil
+let scheduledRowSwipes = null;
+function attachScheduledRowSwipes() {
+  if (scheduledRowSwipes || !panelBodyEl) return;
+  scheduledRowSwipes = attachRowSwipes(panelBodyEl, {
+    rowAttr: "data-kaposts-scheduled-swipe",
+    enabled: () => activePanel?.type === "list" && activePanel.kind === "scheduled",
+    actionsFor: (id) => (canEditScheduledEntry(scheduledPosts.find((e) => e.id === id), { editing: scheduledEditing }) ? SCHEDULED_EDIT_ACTIONS : null),
+    iconFor: (key) => (key === "pencil" ? `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${SCHEDULED_PENCIL_PATH}"/></svg>` : ""),
+    onAction(id, actionId) { if (actionId === "edit") openScheduledEdit(id); },
+  });
+}
+
 /** What the Scheduled screen does on appear and on pull-to-refresh (iOS scheduledSheet):
  *  send what is due from here first, then read the indexer's statuses. */
 async function refreshScheduledPanel(panel) {
@@ -6719,6 +6970,7 @@ function scheduledPanelHtml() {
     return panelEmptyHtml("clock", "No scheduled posts", "Write a post, tap Schedule in the composer and pick a time. It is signed now and goes out then.");
   }
   const fmt = (ms) => new Date(ms).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
+  const now = Date.now();
   return scheduledPosts.map((entry) => {
     const when = fmt(entry.notBefore);
     // iOS scheduledIcon / scheduledLine: a status mark in the line's tint, the error on its own line.
@@ -6731,14 +6983,25 @@ function scheduledPanelHtml() {
       meta = scheduledWaitingLine(entry, when);
       icon = entry.onServer ? "clock" : "computer";
     }
-    return `
-      <div class="kaposts-draft-row kaposts-scheduled-row ${entry.status}">
-        <div class="kaposts-draft-open">
+    // K 5d9bb760: a pencil on the ones that can still be edited (tap or swipe right), a spinner on
+    // one being saved - which can't be tapped, cancelled or removed meanwhile.
+    const saving = scheduledEditing.has(entry.id);
+    const editable = canEditScheduledEntry(entry, { editing: scheduledEditing, now });
+    const id = deps.escapeHtml(entry.id);
+    const mark = saving
+      ? `<span class="kaposts-scheduled-saving" role="status" aria-label="Saving"></span>`
+      : editable ? `<svg class="kaposts-scheduled-pencil" viewBox="0 0 24 24" aria-hidden="true"><path d="${SCHEDULED_PENCIL_PATH}"/></svg>` : "";
+    const body = `
           <span class="kaposts-draft-preview">${deps.escapeHtml(entry.text)}</span>
-          <span class="kaposts-draft-meta kaposts-scheduled-line"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${PANEL_ICONS[icon]}"/></svg>${deps.escapeHtml(meta)}</span>
-          ${entry.status === "failed" && entry.error ? `<span class="kaposts-scheduled-error">${deps.escapeHtml(entry.error)}</span>` : ""}
-        </div>
-        <button class="kaposts-draft-delete" type="button" data-kaposts-cancel-scheduled="${deps.escapeHtml(entry.id)}" aria-label="${entry.status === "scheduled" ? "Cancel scheduled post" : "Remove"}" title="${entry.status === "scheduled" ? "Cancel" : "Remove"}">&times;</button>
+          <span class="kaposts-draft-meta kaposts-scheduled-line"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${PANEL_ICONS[icon]}"/></svg>${deps.escapeHtml(meta)}${mark}</span>
+          ${entry.status === "failed" && entry.error ? `<span class="kaposts-scheduled-error">${deps.escapeHtml(entry.error)}</span>` : ""}`;
+    const open = editable
+      ? `<button class="kaposts-draft-open editable" type="button" data-kaposts-edit-scheduled="${id}" aria-label="Edit scheduled post">${body}</button>`
+      : `<div class="kaposts-draft-open">${body}</div>`;
+    return `
+      <div class="kaposts-draft-row kaposts-scheduled-row ${entry.status}${saving ? " saving" : ""}" data-kaposts-scheduled-swipe="${id}">
+        ${open}
+        <button class="kaposts-draft-delete" type="button" data-kaposts-cancel-scheduled="${id}"${saving ? " disabled" : ""} aria-label="${entry.status === "scheduled" ? "Cancel scheduled post" : "Remove"}" title="${entry.status === "scheduled" ? "Cancel" : "Remove"}">&times;</button>
       </div>`;
   }).join("");
 }
@@ -7916,6 +8179,8 @@ export function initKaPosts(dependencies) {
   panelTitleEl = document.querySelector("[data-kaposts-panel-title]");
   panelBodyEl = document.querySelector("[data-kaposts-panel-body]");
   attachBellRowSwipes();
+  attachScheduledRowSwipes();
+  startScheduledMinuteRedraw();
   if (!initKaPosts.siteCardsWired) {
     initKaPosts.siteCardsWired = true;
     const siteCards = new MutationObserver((changes) => {
@@ -8075,6 +8340,16 @@ export function initKaPosts(dependencies) {
     if (composerKeptSource) return; // a draft whose source hasn't loaded (iOS ee5ec98)
     // The quick composer over a game posts at once (K 518fdc8c KaPostQuickComposer).
     if (quickCompose) { submitQuickComposer(); return; }
+    // Edit Scheduled Post's Save (K 5d9bb760): the text and time go to saveScheduledEdit.
+    if (composerScheduledEdit) {
+      const edit = composerScheduledEdit;
+      const editedText = composerInput.value.trim();
+      if (!editedText) return;
+      const at = composerScheduleAt ?? edit.notBefore;
+      closeComposer({ keepDraft: false });
+      saveScheduledEdit(edit, editedText, at).catch(() => {});
+      return;
+    }
     const text = composerInput.value.trim();
     const segments = text ? [...composerThreadSegments, text] : [...composerThreadSegments];
     if (!segments.length) return;
@@ -8173,7 +8448,11 @@ export function initKaPosts(dependencies) {
   scheduleSheet?.addEventListener("keydown", (event) => {
     if (event.key === "Escape") { event.stopPropagation(); closeScheduleSheet(); }
   });
-  document.querySelector("[data-kaposts-schedule-remove]")?.addEventListener("click", () => { composerScheduleAt = null; renderComposerExtras(); });
+  document.querySelector("[data-kaposts-schedule-remove]")?.addEventListener("click", () => {
+    if (composerScheduledEdit) return; // an edited scheduled post keeps a time: Reschedule moves it
+    composerScheduleAt = null;
+    renderComposerExtras();
+  });
 
   // X-style +: stack the current text as a thread segment and keep writing.
   composerThreadAddEl()?.addEventListener("click", () => {
@@ -8488,6 +8767,11 @@ export function initKaPosts(dependencies) {
     const cancelScheduled = event.target.closest("[data-kaposts-cancel-scheduled]");
     if (cancelScheduled) {
       cancelScheduledPost(cancelScheduled.dataset.kapostsCancelScheduled);
+      return;
+    }
+    const editScheduled = event.target.closest("[data-kaposts-edit-scheduled]");
+    if (editScheduled) {
+      openScheduledEdit(editScheduled.dataset.kapostsEditScheduled);
       return;
     }
     const openDraftBtn = event.target.closest("[data-kaposts-open-draft]");

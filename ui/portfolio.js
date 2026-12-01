@@ -3087,6 +3087,12 @@ export function listPortfolios() {
   return state.portfolios.map((p) => ({ id: p.id, name: p.name, isActive: p.id === state.activeId }));
 }
 
+/** The currency the portfolio counts in now ("usd", "eur"...): Buy/Sell History's Add to Portfolio
+ *  uses a dollar swap's own price only when it's dollars (K 5d9bb760 AddToPortfolioSheet.prefill). */
+export function portfolioCurrencyCode() {
+  return currencyCode();
+}
+
 /// Which portfolios already hold this on-chain transaction, so a chooser can flag a duplicate
 /// while the choice is still being made rather than silently double-counting it (iOS
 /// `portfolioIdsContaining(sourceTxId:)`).

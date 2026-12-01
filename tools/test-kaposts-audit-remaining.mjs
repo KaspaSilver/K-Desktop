@@ -221,7 +221,9 @@ test("2: wiring: the alert, and scheduling holds the guard", () => {
   assert.match(fn, /cancelScheduledEntry\(/);
   assert.match(fn, /inFlight: scheduledInFlight/);
   ordered(fn, "if (problem)", "deps.alertDialog", "the reason is shown");
-  ordered(fnText(kaposts, "scheduleForLater"), "scheduledInFlight.add(entry.id)", "scheduledInFlight.delete(entry.id)", "the guard is held across the hand-over");
+  // the hand-over is addScheduledEntry's since K 5d9bb760 (shared with an edit's new version)
+  assert.match(fnText(kaposts, "scheduleForLater"), /await addScheduledEntry\(built, text, notBefore, \{ owner \}\);/);
+  ordered(fnText(kaposts, "addScheduledEntry"), "scheduledInFlight.add(entry.id)", "scheduledInFlight.delete(entry.id)", "the guard is held across the hand-over");
 });
 
 // --- 3. A draft whose source can't load -----------------------------------------------------------

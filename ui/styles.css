@@ -14167,3 +14167,45 @@ body.guest-explorer .app-detail > :not([data-app-tab-screen="explorer"]) { displ
 /* K 9e6d97bf: an address's history that read only part of its list (the last list read, or the
    newest 25, kept while the rest failed) says so above the rows, in orange (K historyIncomplete). */
 .manage-address-history-partial > span { color: var(--ios-orange, #ff9f0a); font-size: 13px; }
+
+/* K 5d9bb760: Wallet's Receive (ReceiveSwitcherSheet) - a full-height sheet like Send's, the title
+   alone up top, the Fresh Address / Chatting Address buttons under it, Done at the bottom, and one
+   screen that never scrolls: no title row, the QR as big as the space left allows, up to 240
+   (--receive-qr-size, set by fitReceiveSwitcherQr), the rest from the top as on K. */
+.chatting-address-screen.receive-switcher .chatting-address-card { height: min(780px, calc(var(--app-h, 100dvh) - 44px)); max-height: none; }
+.chatting-address-screen.receive-switcher .chatting-address-header { padding: 14px 16px 6px; min-height: 40px; }
+.chatting-address-screen.receive-switcher .chatting-address-body { overflow: hidden; justify-content: flex-start; gap: 12px; padding: 6px 20px 8px; }
+.chatting-address-screen.receive-switcher .chatting-address-body > * { flex: 0 0 auto; }
+.chatting-address-screen.receive-switcher .chatting-address-qr-frame { padding: 12px; }
+.chatting-address-screen.receive-switcher .chatting-address-qr-frame canvas { width: var(--receive-qr-size, 240px) !important; height: var(--receive-qr-size, 240px) !important; max-width: 100%; aspect-ratio: 1 / 1; }
+.receive-switcher-pills { flex: 0 0 auto; padding: 6px 20px; }
+.receive-switcher-pills[hidden], .receive-switcher-bar[hidden], .chatting-address-label[hidden] { display: none; }
+/* the pills on the white sheet: dark text on a light material, the chosen one teal */
+.chatting-address-card .receive-switcher-pills .sk-select-pill { background: rgba(6,17,15,.05); color: #06110f; border-color: rgba(112,199,186,.35); }
+.chatting-address-card .receive-switcher-pills .sk-select-pill.selected { background: var(--kaspa, #70c7ba); color: #000; border-color: transparent; }
+.chatting-address-card .receive-switcher-pills .sk-select-pill:not(.selected):hover { background: rgba(6,17,15,.09); }
+/* the address's name, or the Chatting Address's balance, above the QR (K addressLabel / balanceLine) */
+.chatting-address-label { margin: 0; font-size: 14px; font-weight: 600; color: rgba(6,17,15,.6); font-variant-numeric: tabular-nums; }
+.receive-switcher-bar { flex: 0 0 auto; padding: 8px 20px calc(8px + env(safe-area-inset-bottom, 0px)); background: rgba(255,255,255,.92); backdrop-filter: blur(20px); }
+.receive-switcher-done {
+  width: 100%; height: 56px; border-radius: 999px; cursor: pointer;
+  border: 1px solid rgba(112,199,186,.35); background: rgba(6,17,15,.05); color: #06110f;
+  font: inherit; font-size: 17px; font-weight: 600;
+}
+.receive-switcher-done:hover { background: rgba(6,17,15,.09); }
+.receive-switcher-done:focus-visible, .receive-switcher-pills .sk-select-pill:focus-visible { outline: 2px solid #0a8f70; outline-offset: 2px; }
+@media (max-width: 620px) {
+  .chatting-address-screen.receive-switcher .chatting-address-card { height: calc(var(--app-h, 100dvh) - 16px); }
+}
+
+/* K 5d9bb760: kUSDT Address Visibility laid out as Kaspa's - each row's name, then its kUSDT
+   (accent), its KAS and Used / Unused. */
+.kusdt-vis-tags { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; }
+.kusdt-vis-tags .kusdt-vis-amount { color: var(--kaspa-ink); border-color: transparent; background: transparent; }
+.kusdt-vis-tags .kusdt-vis-kas { color: var(--muted); border-color: transparent; background: transparent; }
+.kusdt-vis-tags .spending-visibility-usage.checking { color: var(--muted); }
+
+/* K 5d9bb760: Manage kUSDT's rows swipe left to hide, with Manage Addresses' machinery. */
+.kusdt-holding-list { position: relative; }
+.kusdt-holding-list > .spending-address-row[data-kusdt-swipe-row] { touch-action: pan-y pinch-zoom; }
+.kusdt-holding-list > .chat-row-actions { border-radius: 18px; }

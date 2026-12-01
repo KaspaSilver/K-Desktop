@@ -603,25 +603,27 @@ await check("text: status names in words, whole sentences for Buy and Sell (#34,
   assert.equal(Q.swapStatusName("WAITING"), "Waiting");
   assert.equal(Q.swapStatusName("expired"), "Expired");
   assert.equal(Q.swapStatusName("some_new_state"), "Some_New_State");
-  assert.equal(swaps.portfolioPromptText({ type: "buy", amountKas: 12.5, fiatValue: 3 }, "$"), "Buy 12.5 KAS at $3.00 - choose which portfolio to add it to.");
-  assert.equal(swaps.portfolioPromptText({ type: "sell", amountKas: 1, fiatValue: 0.5 }, "$"), "Sell 1 KAS at $0.50 - choose which portfolio to add it to.");
+  // the one-line portfolio prompt gave way to Add to Portfolio's two steps (K 5d9bb760,
+  // tools/test-ios-5d9bb760-swap.mjs): whole sentences there, K's own
+  assert.equal(swaps.portfolioPromptText, undefined);
   assert.doesNotMatch(read("ui", "swaps.js"), /\$\{prefill\.type === "buy" \? "Buy" : "Sell"\}/);
 });
 
-await check("the Wallet: Send, Receive, Buy, Sell (K 824a30bb); Request Payment and Buy/Sell History are cards", () => {
+await check("the Wallet: Send, Receive, Swap, Buy (K 5d9bb760); Request Payment and Buy/Sell History are cards", () => {
   const html = read("index.html");
   const app = read("ui", "app.js");
   const row = html.slice(html.indexOf('<div class="wallet-actions">'), html.indexOf("data-backup-hygiene-card"));
-  const order = ["data-wallet-send", "data-wallet-receive", "data-wallet-buy", "data-wallet-sell"].map((m) => row.indexOf(m));
-  assert.ok(order.every((at, i) => at > 0 && (i === 0 || at > order[i - 1])), "Send, Receive, Buy, Sell");
+  const order = ["data-wallet-send", "data-wallet-receive", "data-wallet-swap>", "data-wallet-buy"].map((m) => row.indexOf(m));
+  assert.ok(order.every((at, i) => at > 0 && (i === 0 || at > order[i - 1])), "Send, Receive, Swap, Buy");
+  assert.doesNotMatch(row, /data-wallet-sell/);
   assert.doesNotMatch(row, /data-wallet-request|data-wallet-swap-action/);
   assert.match(html, /data-wallet-request>[\s\S]*?<span>Request Payment<\/span>/);
   assert.match(html, /data-wallet-swap-history>[\s\S]*?<span>Buy\/Sell History<\/span>/);
   assert.doesNotMatch(app, /walletSwapAction\.hidden|tabAllowed/);
-  // Buy first asks Crypto or Debit Card on mainnet (tools/test-debit-card-buy.mjs), and on the
-  // Wallet tab Buy kUSDT on every network (K 09c9e601)
-  assert.match(app, /\[data-wallet-buy\]"\)\?\.addEventListener\("click", \(\) => openBuyKaspa\(\{ offersKusdt: true \}\)\);/);
-  assert.match(app, /\[data-wallet-sell\]"\)\?\.addEventListener\("click", \(\) => openBuySell\("sell"\)\);/);
+  // each asks first in its step sheet (K 5d9bb760, tools/test-ios-5d9bb760-swap.mjs)
+  assert.match(app, /\[data-wallet-swap\]"\)\?\.addEventListener\("click", async \(\) => \{/);
+  assert.match(app, /\[data-wallet-buy\]"\)\?\.addEventListener\("click", async \(\) => \{/);
+  assert.doesNotMatch(app, /\[data-wallet-sell\]/);
   assert.equal(AM.sanitizeAmountInput("1,5"), "1.5");
 });
 

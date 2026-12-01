@@ -41,7 +41,7 @@ assert.match(sendFn, /engine\.send\(destination, amountKas, feeKas, \{ \.\.\.\(o
 assert.ok(sendFn.indexOf("expectedFeeSompi") > sendFn.indexOf("if (sendKaspaMaxMode) return sendKaspaPinnedMax"), "a Max has its own pin; Compound its own fee");
 const engineSrc = read("../engine/index.js");
 assert.match(engineSrc, /expectedFeeSompi: options\.expectedFeeSompi \?\? null,/);
-assert.match(engineSrc, /exactAmount = false, expectedFeeSompi = null, owner = this\.address \}\) \{/);
+assert.match(engineSrc, /exactAmount = false, expectedFeeSompi = null, owner = this\.address, expectedAddress = null \}\) \{/); // expectedAddress: K 5d9bb760 L1
 
 // --- Max capped at one transaction's coins ---------------------------------------------------
 assert.match(app, /capped: Boolean\(plan\.cappedAtInputLimit\),\s*\};/, "the chat payment's Max");

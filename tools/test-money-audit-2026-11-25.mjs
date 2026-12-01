@@ -186,7 +186,20 @@ async function main() {
       (e) => e.message === TR.TRADE_MESSAGES.coinsReserved, "#31 a swap from an address with a scheduled post's coin is refused");
     r.eq(log.join(","), "", "#31 refused before Trestly's prepare, no key");
   }
+  {
+    // K 5d9bb760 M3: coins that can't be read while a scheduled post holds coins - refused too
+    const { trade, log } = makeTrade({ outpointsOf: async () => { throw new Error("node down"); } });
+    await r.throws(() => trade.run({ method: "kusdt_swap", params, target, ask: async () => true }),
+      (e) => e.message === TR.TRADE_MESSAGES.coinsUnreadable, "M3 unreadable coins with a post scheduled are refused");
+    r.eq(log.join(","), "", "M3 refused before Trestly's prepare, no key");
+  }
   setReservedOutpoints([]);
+  {
+    // nothing scheduled: an unreadable list goes on as before
+    const { trade, log } = makeTrade({ outpointsOf: async () => { throw new Error("node down"); } });
+    try { await trade.run({ method: "kusdt_swap", params, target, ask: async () => false }); } catch { /* declined */ }
+    r.eq(log.includes("prepare"), true, "M3 unreadable coins with nothing scheduled still reach prepare");
+  }
   noteSpentOutpoints([present[0]]);
   {
     const { trade, log } = makeTrade();

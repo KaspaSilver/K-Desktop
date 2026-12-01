@@ -143,19 +143,35 @@ export function showsFundButton(balanceKas, flowOpen = false) {
   return Number(text) === 0;
 }
 
-/** K's Receive half sheet (owner 2026-11-28): its title and rows, word for word. */
-export const RECEIVE_CHOICE = Object.freeze({
+/** Wallet's Receive (K 5d9bb760 ReceiveSwitcherSheet, owner 2026-12-01; it replaced 2026-11-28's
+ *  half sheet asking which address first): a full-height sheet with the QR at once, a fresh address
+ *  first, two buttons to switch - Fresh Address on the left, Chatting Address on the right - and
+ *  Done at the bottom. */
+export const RECEIVE_SWITCHER = Object.freeze({
   title: "Receive",
-  options: Object.freeze([
-    Object.freeze({ id: "chatting", title: "Chatting Address", subtitle: "The address people message and pay you on." }),
-    Object.freeze({ id: "fresh", title: "Fresh Address", subtitle: "A new address that has never been used, so this payment stays apart from your username and chats." }),
+  pages: Object.freeze([
+    Object.freeze({ id: "fresh", title: "Fresh Address" }),
+    Object.freeze({ id: "chatting", title: "Chatting Address" }),
   ]),
+  done: "Done",
 });
 
-/** Receive's rows for this account (audit 2026-11-29 wallet 4): without 12 or 24 words there is no
- *  fresh address to make, so only the Chatting Address, which Receive then opens straight away. */
-export function receiveChoiceOptions(hasWords) {
-  return hasWords ? RECEIVE_CHOICE.options : RECEIVE_CHOICE.options.filter((o) => o.id !== "fresh");
+/** Receive's pages for this account (audit 2026-11-29 wallet 4): without 12 or 24 words there is no
+ *  fresh address to make, so only the Chatting Address, with no buttons to switch. The first page
+ *  is the one Receive opens on. */
+export function receiveSwitcherPages(hasWords) {
+  return hasWords ? RECEIVE_SWITCHER.pages : RECEIVE_SWITCHER.pages.filter((p) => p.id !== "fresh");
+}
+
+/** Receive is one screen that never scrolls (K 5d9bb760 receiveFitsScreen): the QR takes the space
+ *  left, up to the usual 240. `overflow` is how far the screen ran past its height with the QR at
+ *  240; the QR gives that back, down to a floor that still scans. */
+export const RECEIVE_QR_MAX = 240;
+export const RECEIVE_QR_MIN = 96;
+export function receiveQrFitSize(overflow, { max = RECEIVE_QR_MAX, min = RECEIVE_QR_MIN } = {}) {
+  const over = Number(overflow);
+  if (!Number.isFinite(over) || over <= 0) return max;
+  return Math.max(min, Math.floor(max - over));
 }
 
 /** The fund button's Buy half sheet row (K BuyKaspaSheet onReceive). */

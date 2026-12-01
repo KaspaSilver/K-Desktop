@@ -9,7 +9,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   revealReceivePatch, releaseFundedWaiting, showsFundButton, readWaitingSet, writeWaitingSet,
-  RECEIVE_CHOICE, FUND_RECEIVE_OPTION, FUND_BUTTON_TEXT, RECEIVE_WAITING_KEY,
+  RECEIVE_SWITCHER, FUND_RECEIVE_OPTION, FUND_BUTTON_TEXT, RECEIVE_WAITING_KEY,
 } from "../ui/receive-waiting.js";
 import { createCoalescedJsonCache, createRecentList } from "../ui/coalesced-json-cache.js";
 import { QUANTUM_INDEX_BASE } from "../engine/quantum.js";
@@ -163,15 +163,17 @@ test("app.js: the top bar swaps in the button; Buy Kaspa offers Receive Kaspa; t
 
 // MARK: - The Wallet tab (balance list, Receive)
 
-test("Receive asks Chatting Address or Fresh Address, in K's words", () => {
-  assert.equal(RECEIVE_CHOICE.title, "Receive");
-  assert.deepEqual(RECEIVE_CHOICE.options.map((o) => ({ ...o })), [
-    { id: "chatting", title: "Chatting Address", subtitle: "The address people message and pay you on." },
-    { id: "fresh", title: "Fresh Address", subtitle: "A new address that has never been used, so this payment stays apart from your username and chats." },
+// K 5d9bb760 replaced the half sheet with the QR at once (tools/test-ios-5d9bb760-receive.mjs).
+test("Receive offers Fresh Address and Chatting Address, in K's words", () => {
+  assert.equal(RECEIVE_SWITCHER.title, "Receive");
+  assert.deepEqual(RECEIVE_SWITCHER.pages.map((o) => ({ ...o })), [
+    { id: "fresh", title: "Fresh Address" },
+    { id: "chatting", title: "Chatting Address" },
   ]);
   assert.match(app, /document\.querySelector\("\[data-wallet-receive\]"\)\?\.addEventListener\("click", \(\) => \{ openWalletReceive\(\); \}\);/);
-  const receive = app.slice(app.indexOf("async function openWalletReceive("), app.indexOf('document.querySelector("[data-wallet-receive]")'));
-  assert.match(receive, /if \(choice === "chatting"\) openChattingAddressScreen\(\);\n  else if \(choice === "fresh"\) openReceiveKaspaScreen\(\);/);
+  const receive = app.slice(app.indexOf("function showWalletReceivePage("), app.indexOf('document.querySelector("[data-receive-switcher-pills]")'));
+  assert.match(receive, /if \(page === "fresh"\) \{ openReceiveKaspaScreen\(\{ switcher: "fresh" \}\); return; \}/);
+  assert.match(receive, /openChattingAddressScreen\(\{ title: RECEIVE_SWITCHER\.title, switcher: "chatting",/);
 });
 
 test("index.html: a balance list (Kaspa, kUSDT), no pager or pills, no Chatting Address row", () => {
@@ -187,8 +189,8 @@ test("index.html: a balance list (Kaspa, kUSDT), no pager or pills, no Chatting 
   for (const gone of ["data-wallet-card-pager", "data-wallet-card-pill", "data-wallet-chatting", "data-wallet-spending", "Tap to Manage", "Held On", "data-open-chatting-address"]) {
     assert.ok(!wallet.includes(gone), gone);
   }
-  // K's order: list, actions (Send, Receive, Buy, Sell), Backup Hygiene, Request Payment, Your Usernames, Buy/Sell History
-  const order = ["data-wallet-balance-list", "data-wallet-send", "data-wallet-receive", "data-wallet-buy", "data-wallet-sell",
+  // K's order: list, actions (Send, Receive, Swap, Buy: K 5d9bb760), Backup Hygiene, Request Payment, Your Usernames, Buy/Sell History
+  const order = ["data-wallet-balance-list", "data-wallet-send", "data-wallet-receive", "data-wallet-swap>", "data-wallet-buy",
     "data-backup-hygiene-card", "data-wallet-request", "data-open-domains-screen", "data-wallet-swap-history"].map((m) => wallet.indexOf(m));
   assert.deepEqual([...order].sort((a, b) => a - b), order);
   assert.ok(order.every((i) => i > 0));

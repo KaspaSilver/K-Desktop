@@ -1370,7 +1370,8 @@ async function main() {
     const W2 = "kaspatest:qpwalletbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbxyzw9999abcd";
     const ctx = { dayString: ds, wallet: W, network: "testnet-10" };
     const wanted = R.wantedReminders([nm(E)], p, ctx);
-    r.eq(wanted.map((w) => w.id.split("-").pop()).join(","), "renew,grace,lastcall", "reminders: renewal opens, expired, last call");
+    r.eq(wanted.map((w) => w.id.split("-").pop()).join(","), "renew,3days,1day,grace,lastcall", "reminders: renewal opens, 3 days, 1 day (K 5d9bb760 M9), expired, last call");
+    const kind = (list, k) => list.find((w) => w.id.endsWith(`-${k}`));
     r.check(wanted.every((w) => w.id.startsWith(`kachat-reminder-testnet-10-${W.slice(-12)}-alice-${E}-`)),
       "reminders: ids carry the network, the wallet tag, the name and its expiry (iOS 6128f1e)");
     r.eq(R.reminderWalletTag("KASPA:QXYZ0123456789AB"), "0123456789ab", "reminderWalletTag: the address's last 12, lowercased");
@@ -1379,23 +1380,34 @@ async function main() {
     r.check(R.wantedReminders([nm(E)], p, { ...ctx, network: "mainnet" }).every((w) => !w.id.startsWith(R.reminderIdPrefix(W, "testnet-10"))),
       "reminders: the other network's ids differ");
     r.eq(wanted[0].at, E - 30 * day, "reminders: renewal opens at expiresAt - renewWindowMs");
-    r.eq(wanted[1].at, E, "reminders: expired at expiresAt");
-    r.eq(wanted[2].at, E + 7 * day - day, "reminders: a day before grace ends");
-    r.eq(R.wantedReminders([nm(E)], { graceMs: BigInt(6 * 3_600_000), renewWindowMs: BigInt(day) }, ctx)[2].at, E + 3 * 3_600_000,
+    r.eq(kind(wanted, "3days").at, E - 3 * day, "reminders: 3 days before expiry (K 5d9bb760 M9)");
+    r.eq(kind(wanted, "3days").title, "alice.kachat expires in 3 days", "reminders: 3-day title");
+    r.eq(kind(wanted, "1day").at, E - day, "reminders: 1 day before expiry (K 5d9bb760 M9)");
+    r.eq(kind(wanted, "1day").title, "alice.kachat expires tomorrow", "reminders: 1-day title");
+    r.eq(kind(wanted, "1day").body, `Renewal is open: renew it before D${E} to keep it.`, "reminders: 1-day body");
+    r.eq(kind(wanted, "grace").at, E, "reminders: expired at expiresAt");
+    r.eq(kind(wanted, "lastcall").at, E + 7 * day - day, "reminders: a day before grace ends");
+    const shortClock = R.wantedReminders([nm(E)], { graceMs: BigInt(6 * 3_600_000), renewWindowMs: BigInt(day) }, ctx);
+    r.eq(kind(shortClock, "lastcall").at, E + 3 * 3_600_000,
       "reminders: last call at most half the grace in (testnet's short grace)");
+    r.eq(shortClock.map((w) => w.id.split("-").pop()).join(","), "renew,grace,lastcall",
+      "reminders: 3 days and 1 day land on renewal opening on a short clock and are skipped (K 5d9bb760 M9)");
+    const twoDayWindow = R.wantedReminders([nm(E)], { graceMs: BigInt(7 * day), renewWindowMs: BigInt(2 * day) }, ctx);
+    r.eq(twoDayWindow.map((w) => w.id.split("-").pop()).join(","), "renew,1day,grace,lastcall",
+      "reminders: 3 days clamped to renewal opening is skipped, 1 day kept");
     r.eq(wanted[0].title, "Renew alice.kachat", "reminders: renewal title");
     r.eq(wanted[0].body, `Renewal is open: renew it before D${E} to keep it.`, "reminders: renewal body");
-    r.eq(wanted[1].title, "alice.kachat has expired", "reminders: expired title");
-    r.eq(wanted[2].body, `Renew it before D${E + 7 * day} or anyone can claim it.`, "reminders: grace body");
+    r.eq(kind(wanted, "grace").title, "alice.kachat has expired", "reminders: expired title");
+    r.eq(kind(wanted, "lastcall").body, `Renew it before D${E + 7 * day} or anyone can claim it.`, "reminders: grace body");
     // a check before renewal opens arms all three; nothing fires
     let st = R.stepReminders({}, wanted, E - 40 * day);
-    r.eq(Object.keys(st.armed).length, 3, "reminders: future ones are armed");
+    r.eq(Object.keys(st.armed).length, 5, "reminders: future ones are armed");
     r.eq(st.due.length, 0, "reminders: nothing due yet");
     r.eq(R.nextReminderAt(st.armed), E - 30 * day, "reminders: the soonest is renewal");
     // renewal opened: it fires once
     st = R.stepReminders(st.armed, wanted, E - 10 * day);
     r.eq(st.due.map((d) => d.id.split("-").pop()).join(","), "renew", "reminders: renewal fires when its time comes");
-    r.eq(Object.keys(st.armed).length, 2, "reminders: a fired one leaves the armed set");
+    r.eq(Object.keys(st.armed).length, 4, "reminders: a fired one leaves the armed set");
     r.eq(R.stepReminders(st.armed, wanted, E - 9 * day).due.length, 0, "reminders: it fires only once");
     // app closed through expiry and the last call: only the latest shows
     const closed = R.stepReminders(st.armed, wanted, E + 6.5 * day);

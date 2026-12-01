@@ -29,8 +29,10 @@ test("the rows alike, in K's order, after the actions (K 824a30bb: Request Payme
     ["data-open-domains-screen", "Your Usernames"],
     ["data-wallet-swap-history", "Buy/Sell History"],
   ]);
-  assert.ok(wallet.indexOf("data-wallet-sell") < wallet.indexOf("data-wallet-request"), "Buy and Sell are actions above them");
-  assert.doesNotMatch(wallet, /data-wallet-swap>|Swap Stablecoins<\/span>|data-wallet-swap-action|data-open-chatting-address/);
+  // Swap and Buy are actions above them (K 5d9bb760: they replaced Buy and Sell)
+  assert.ok(wallet.indexOf("data-wallet-buy") < wallet.indexOf("data-wallet-request"), "Swap and Buy are actions above them");
+  assert.ok(wallet.indexOf("data-wallet-swap>") < wallet.indexOf("data-wallet-buy"), "Buy on Swap's right");
+  assert.doesNotMatch(wallet, /data-wallet-sell|Swap Stablecoins<\/span>|data-wallet-swap-action|data-open-chatting-address/);
   assert.equal((wallet.match(/class="profile-row-trailing"/g) || []).length, 3, "each with its chevron");
   assert.match(css, /\.wallet-screen \.profile-recovery-row > svg\.qr-glyph \{ fill: currentColor; stroke: none; \}/);
 });

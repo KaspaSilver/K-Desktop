@@ -24,11 +24,10 @@ test("Buy: Crypto or Debit Card on mainnet, straight to crypto on testnet; the f
   assert.match(app, /function debitCardBuyOffered\(\) \{\n\s+return !IS_TESTNET;\n\}/);
   assert.match(buy, /title: "Buy Kaspa with Crypto"/);
   assert.match(buy, /title: "Buy Kaspa with Debit Card"/);
-  // the Wallet tab's Buy also offers Buy kUSDT, on every network (K 09c9e601)
-  assert.match(app, /\[data-wallet-buy\]"\)\?\.addEventListener\("click", \(\) => openBuyKaspa\(\{ offersKusdt: true \}\)\);/);
-  // its subtitle names the card where it's offered (K 7dcef32f, tools/test-ios-7dcef32f.mjs)
-  assert.match(buy, /offersKusdt \? \{ id: "kusdt", title: "Buy kUSDT", subtitle: buyKusdtRowSubtitle\(debitCardBuyOffered\(\)\) \} : null,/);
-  assert.match(buy, /if \(choice === "kusdt"\) openBuySell\("buyKusdtHow"\);/);
+  // the Wallet tab's Buy is its own sheet, the card purchases only (K 5d9bb760, ui/swap-start.js,
+  // tools/test-ios-5d9bb760-swap.mjs); the funding cards' Buy has no Buy kUSDT any more
+  assert.match(app, /pick = await chooseWalletBuy\(\{ cardOffered: debitCardBuyOffered\(\) \}\);/);
+  assert.doesNotMatch(buy, /offersKusdt|id: "kusdt"/);
   assert.match(app, /openBuyKaspa\(\{ toChatting: true \}\);/);
 });
 

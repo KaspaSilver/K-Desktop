@@ -882,8 +882,10 @@ export class KachatNamesRegistry {
    *  miners as fee. An indexer's `/names/activity/stats` fees (every .kachat transaction's inputs
    *  minus outputs, once each) give 7 days and all time; 30 days is its `last30d` once served,
    *  until then the registry prices of the last 30 days' activity, which leave out only the network
-   *  fee. Without an indexer, all three from the walked events' prices.
-   *  -> `{ last7d, last30d, total }`. */
+   *  fee. Without an indexer, or one with no fee totals, all three from the chain copy: its walked
+   *  events and its day totals, which unlike the events are never trimmed (K 5d9bb760, audit
+   *  2026-12-01 M10). -> `{ last7d, last30d, total }`, each null when this source can't tell (the
+   *  screen shows "–"). */
   async feeStats() {
     const m = await this.prepare();
     const params = m.params;
@@ -891,60 +893,62 @@ export class KachatNamesRegistry {
     const day = 86_400_000n;
     if (this.source.kind === "indexer") {
       const base = this.source.base;
-      const j = await this._get(base, "/names/activity/stats");
+      let j = null;
+      try { j = await this._get(base, "/names/activity/stats"); } catch { j = null; }
       const fees = j && typeof j === "object" && j.fees && typeof j.fees === "object" ? j.fees : null;
       const read = (v) => (typeof v === "string" && /^[0-9]+$/.test(v) ? parseU64(v) : null);
       const total = read(fees?.total);
       const week = read(fees?.last7d);
-      if (total == null || week == null) throw new Error("the names indexer has no fee totals");
-      const month = read(fees?.last30d);
-      if (month != null) return { last7d: week, last30d: month, total };
-      // Page the activity back past 30 days (200 events a page).
-      const events = [];
-      let cursor = null;
-      for (let i = 0; i < 25; i++) {
-        let path = "/names/activity?length=200";
-        if (cursor) path += `&cursor=${encodeURIComponent(cursor)}`;
-        const page = IndexerAPI.events(await this._get(base, path));
-        events.push(...page.events);
-        cursor = page.next;
-        const oldest = events.length ? events[events.length - 1].at : null;
-        if (!cursor || oldest == null || !(oldest > now - 30n * day)) break;
+      if (total != null && week != null) {
+        const month = read(fees?.last30d);
+        if (month != null) return { last7d: week, last30d: month, total };
+        // Page the activity back past 30 days (200 events a page).
+        const events = [];
+        let cursor = null;
+        for (let i = 0; i < 25; i++) {
+          let path = "/names/activity?length=200";
+          if (cursor) path += `&cursor=${encodeURIComponent(cursor)}`;
+          const page = IndexerAPI.events(await this._get(base, path));
+          events.push(...page.events);
+          cursor = page.next;
+          const oldest = events.length ? events[events.length - 1].at : null;
+          if (!cursor || oldest == null || !(oldest > now - 30n * day)) break;
+        }
+        const paid = RegistryState.pricesPaid(events, now - 30n * day, params);
+        // never below the week's own total, which includes network fees
+        return { last7d: week, last30d: paid > week ? paid : week, total };
       }
-      const paid = KachatNamesRegistry.pricesPaid(events, now - 30n * day, params);
-      // never below the week's own total, which includes network fees
-      return { last7d: week, last30d: paid > week ? paid : week, total };
+      this.deps.log("[KachatNames] the names indexer sent no fee totals; counting them from the chain copy");
     }
-    const events = this.chainState?.events ?? [];
+    let state;
+    if (this.source.kind === "chain") {
+      state = this._readChainState();
+    } else {
+      // the standby copy: fee totals don't need it to the minute, only read to the tip once
+      if (this.chainState == null || this._cacheNetwork !== m.network) {
+        const saved = await this._loadCache(m);
+        // another caller may have loaded it (or a walk filled it in) meanwhile
+        if (this.chainState == null || this._cacheNetwork !== m.network) {
+          this.chainState = saved ?? RegistryState.atGenesis(m);
+          this._cacheNetwork = m.network;
+        }
+      }
+      state = this.chainState;
+      if (state?.reachedTip !== true) throw new Failure("the names indexer has no fee totals and the chain copy isn't read yet");
+    }
     return {
-      last7d: KachatNamesRegistry.pricesPaid(events, now - 7n * day, params),
-      last30d: KachatNamesRegistry.pricesPaid(events, now - 30n * day, params),
-      total: KachatNamesRegistry.pricesPaid(events, null, params),
+      last7d: state.pricesPaid(now - 7n * day, params),
+      last30d: state.pricesPaid(now - 30n * day, params),
+      total: state.pricesPaid(null, params),
     };
   }
 
   /** The registry prices `events` paid after `since` (ms BigInt, null = all time): a registration's
    *  first period at the register price and the rest at the renewal price; renewals and extensions
    *  per period. Imports pay nothing here, and the other operations only the network fee.
-   *  Swift `pricesPaid(_:since:params:)` (K 30eefd5b). */
+   *  Swift `RegistryState.pricesPaid(_:since:params:)` (K 30eefd5b; moved there in K 5d9bb760). */
   static pricesPaid(events, since, params) {
-    let sum = 0n;
-    const seen = new Set();
-    const maxYears = params.maxYears > 1n ? params.maxYears : 1n;
-    for (const e of events ?? []) {
-      if (e?.at == null || e.name == null || (since != null && !(e.at > since))) continue;
-      const id = `${e.txId}:${e.op}:${e.name}`;
-      if (seen.has(id)) continue;
-      seen.add(id);
-      // a server's number: kept to what a name can hold
-      let years = e.years ?? 1n;
-      if (years < 1n) years = 1n;
-      if (years > maxYears) years = maxYears;
-      const length = utf8Length(e.name);
-      if (e.op === "register") sum += paramsRegisterCost(params, length, years);
-      else if (e.op === "renew" || e.op === "extend") sum += paramsRenewPrice(params, length) * years;
-    }
-    return sum;
+    return RegistryState.pricesPaid(events, since, params);
   }
 
   /** Every registry event an indexer's `/names/activity` holds, newest first, page by page (at

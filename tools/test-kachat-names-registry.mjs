@@ -230,6 +230,18 @@ function runWalker(v, r) {
     r.check(false, "v5: the vectors have no migrationRules.snapshot.entries");
   }
   r.eq(state.offers.length, 0, "offers left after the e2e plan");
+  // K 5d9bb760 (audit 2026-12-01 M10): the fee day totals (never trimmed) add up to what the events paid
+  {
+    const paid = R.RegistryState.pricesPaid(state.events, null, m.params);
+    r.check(paid > 0n, "fees: the e2e plan paid registry prices");
+    r.eq([...(state.feeDays?.values() ?? [])].reduce((a, b) => a + b, 0n), paid, "fees: day totals = the events' prices");
+    r.eq(state.pricesPaid(null, m.params), paid, "fees: all time from the walked copy");
+    const trimmed = state.clone();
+    trimmed.events = Array.from({ length: R.RegistryState.eventsKeep }, () => new R.Event({ txId: "00", op: "list", name: "x", at: 5_000n }));
+    r.eq(trimmed.pricesPaid(null, m.params), paid, "fees: all time survives trimmed events");
+    trimmed.feeDays = null;
+    r.eq(trimmed.pricesPaid(null, m.params), null, "fees: unknown without day totals once events were trimmed");
+  }
   // registry v4: no price record to follow, no price events
   r.check(state.shards === undefined && state.priceCovenantId === undefined, "registry v4: the state has no price shards");
   r.check(!state.events.some((e) => e.op.startsWith("price")), "registry v4: no price events");

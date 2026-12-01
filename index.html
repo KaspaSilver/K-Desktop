@@ -16,7 +16,7 @@
        fetched again once and the page reloads; see public/asset-repair.js. -->
   <script src="/asset-repair.js"></script>
   <title>K</title>
-  <link rel="stylesheet" href="./ui/styles.css?v=472" />
+  <link rel="stylesheet" href="./ui/styles.css?v=473" />
   <meta name="theme-color" content="#000000" />
   <link rel="manifest" href="manifest.json" />
   <!-- The app icon (K's globe, dark only since K b0f0a4e6) is the tab icon too. -->
@@ -898,15 +898,16 @@
               <span class="wallet-action-circle" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 4v16M5.5 13.5 12 20l6.5-6.5"/></svg></span>
               <span>Receive</span>
             </button>
-            <!-- Buy and Sell, each its own button (K 824a30bb, owner 2026-11-26); Request Payment and
-                 Buy/Sell History are cards below. They open the Buy/Sell steps (ui/swaps.js). -->
+            <!-- Swap, then Buy on its right (K 5d9bb760, owner 2026-12-01; they replaced Buy and Sell):
+                 Swap is Kaspa with kUSDT or with Other Cryptos, Buy the debit card purchases. Each asks
+                 first in a step sheet (ui/swap-start.js); Request Payment and Buy/Sell History are cards below. -->
+            <button class="wallet-action" type="button" data-wallet-swap>
+              <span class="wallet-action-circle" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 8h15M15 4l4 4-4 4"/><path d="M20 16H5M9 12l-4 4 4 4"/></svg></span>
+              <span>Swap</span>
+            </button>
             <button class="wallet-action" type="button" data-wallet-buy>
               <span class="wallet-action-circle" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></span>
               <span>Buy</span>
-            </button>
-            <button class="wallet-action" type="button" data-wallet-sell>
-              <span class="wallet-action-circle" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 12h14"/></svg></span>
-              <span>Sell</span>
             </button>
           </div>
 
@@ -956,7 +957,11 @@
           <button class="profile-card profile-recovery-row" type="button" data-wallet-swap-history>
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 12a8.5 8.5 0 1 0 2.5-6"/><path d="M3.5 4.5V8H7"/><path d="M12 7.5V12l3 2"/></svg>
             <span>Buy/Sell History</span>
-            <span class="profile-row-trailing"><svg viewBox="0 0 8 13" aria-hidden="true"><path d="M1.5 1.5l5 5-5 5"/></svg></span>
+            <!-- how many swaps it holds (K 5d9bb760 SwapHistoryCountText), as Your Usernames shows its names -->
+            <span class="profile-row-trailing">
+              <span class="profile-domains-count" data-wallet-swap-history-count></span>
+              <svg viewBox="0 0 8 13" aria-hidden="true"><path d="M1.5 1.5l5 5-5 5"/></svg>
+            </span>
           </button>
         </div>
 
@@ -2298,7 +2303,15 @@
         <span class="chatting-address-header-spacer" data-chatting-address-spacer aria-hidden="true"></span>
         <button class="linklike-button chatting-address-done" type="button" data-chatting-address-done hidden>Done</button>
       </header>
+      <!-- Wallet's Receive (K 5d9bb760 ReceiveSwitcherSheet): two buttons switch the QR, Fresh Address
+           on the left and Chatting Address on the right. -->
+      <div class="sk-select-pills receive-switcher-pills" data-receive-switcher-pills hidden>
+        <button type="button" class="sk-select-pill" data-receive-page="fresh" aria-pressed="false">Fresh Address</button>
+        <button type="button" class="sk-select-pill" data-receive-page="chatting" aria-pressed="false">Chatting Address</button>
+      </div>
       <div class="chatting-address-body">
+        <!-- Above the QR on Wallet's Receive (K AddressReceiveView): the address's name, or the balance -->
+        <p class="chatting-address-label" data-chatting-address-label hidden></p>
         <div class="chatting-address-qr-frame">
           <canvas width="512" height="512" data-chatting-address-qr></canvas>
         </div>
@@ -2313,6 +2326,10 @@
           <span class="chatting-address-status-spinner" data-chatting-address-status-spinner aria-hidden="true"></span>
           <p data-chatting-address-status-text></p>
         </div>
+      </div>
+      <!-- Wallet's Receive: Done at the bottom (K 5d9bb760), as Send's first step has Cancel -->
+      <div class="receive-switcher-bar" data-receive-switcher-bar hidden>
+        <button type="button" class="receive-switcher-done" data-receive-switcher-done>Done</button>
       </div>
     </div>
   </div>

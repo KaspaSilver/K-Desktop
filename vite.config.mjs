@@ -89,13 +89,15 @@ function nextcloudProxy() {
 
 // The launch screen (index.html .boot-splash) shows "K 5.3 (318)" under the Kaspa logo
 // before any script has run, so the label is written into the HTML here - read from ui/app.js's
-// APP_VERSION / APP_BUILD each time, so it can never disagree with the one Settings shows.
+// APP_VERSION / APP_DISPLAY_BUILD each time, so it can never disagree with the one Settings shows.
 function readAppVersion() {
   try {
     const source = readFileSync(new URL("./ui/app.js", import.meta.url), "utf8");
     const version = source.match(/^const APP_VERSION = "([^"]+)";/m)?.[1];
     const build = Number(source.match(/^const APP_BUILD = (\d+);/m)?.[1]);
-    return version && build ? { version, build } : null;
+    // The number shown ("5.5 (1)"); build stays the never-reset order the update check compares.
+    const shown = Number(source.match(/^const APP_DISPLAY_BUILD = (\d+);/m)?.[1]) || build;
+    return version && build ? { version, build, shown } : null;
   } catch { return null; }
 }
 function appVersionLabel() {
@@ -103,7 +105,7 @@ function appVersionLabel() {
     name: "kachat-app-version-label",
     transformIndexHtml(html) {
       const v = readAppVersion();
-      return html.replace("%KACHAT_VERSION_LABEL%", v ? `K ${v.version} (${v.build})` : "");
+      return html.replace("%KACHAT_VERSION_LABEL%", v ? `K ${v.version} (${v.shown})` : "");
     },
     // version.json: what the open app compares itself with to update in place (ui/app-update.js).
     // Written next to index.html on build; the dev server answers it from the source.

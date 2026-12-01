@@ -22,7 +22,7 @@ import { schnorrOwner, kusdtUnitsFromText, formatKusdt } from "./kusdt.js";
 import { hex, unhex32, bytesEqual } from "./kachat-names/codec.js";
 import { sompiFromUserText, sanitizeAmountInput, kasTextFromSompi, groupedAmountText } from "./amounts.js";
 import { KusdtCoreError } from "./kusdt-core.js";
-import { coinsInUseReason, enqueueSend, heldOutpointKeys } from "./transactions.js";
+import { coinsInUseReason, enqueueSend, hasReservedOutpoints, heldOutpointKeys } from "./transactions.js";
 
 /** A maybe-sent trade holds its address this long (iOS `holdSeconds`). */
 export const TRADE_HOLD_MS = 600_000;
@@ -44,6 +44,7 @@ export const TRADE_MESSAGES = Object.freeze({
   paused: "Trestly's pool is paused right now, so swaps are stopped for the moment.",
   breaker: "The pool's circuit breaker limits sells right now. Try a smaller amount, or again later.",
   // Trestly's code picks its own coins and can't be told which to leave (audit 2026-11-25 #31).
+  coinsUnreadable: "K couldn't read this address's coins to check them before the trade. Nothing was sent. Try again in a moment.",
   coinsReserved: "A scheduled KaPost holds coins on this address, and a swap could spend them. Swap from another address, or wait for the post to go out (or cancel it in KaPost > Scheduled). Nothing was sent.",
   coinsHeld: "A send from this address hasn't reached a block yet. Try the swap again in a moment. Nothing was sent.",
 });
@@ -174,6 +175,7 @@ export function createTrestlyTrade(deps) {
   const now = deps.now || (() => Date.now());
   const inFlight = new Set();
   const coinsInUse = deps.coinsInUse === undefined ? coinsInUseReason : deps.coinsInUse;
+  const anyReserved = deps.anyReserved || hasReservedOutpoints;
   const queue = deps.queue === undefined ? enqueueSend : deps.queue;
   const heldOutpoints = deps.heldOutpoints || heldOutpointKeys;
 
@@ -255,14 +257,23 @@ export function createTrestlyTrade(deps) {
    *  sends still needs a coin the node lists there: Trestly's code picks coins itself and takes no
    *  list to leave out (audit 2026-11-25 #31). Without the hook, or the coins, nothing is checked. */
   function refuseCoinsInUse(coins) {
-    if (!coinsInUse || !coins?.length) return;
+    // Unreadable while scheduled posts hold coins: K can't tell which address they're on, so the
+    // trade waits (K 5d9bb760 M3 coinsClearOfK). Unreadable with nothing scheduled goes on, as before.
+    if (coins == null) {
+      let scheduled = false;
+      try { scheduled = Boolean(coinsInUse && anyReserved()); } catch { scheduled = false; }
+      if (scheduled) throw new TradeError(TRADE_CODE.busy, TRADE_MESSAGES.coinsUnreadable);
+      return;
+    }
+    if (!coinsInUse || !coins.length) return;
     let reason = null;
     try { reason = coinsInUse(coins); } catch { reason = null; }
     if (reason === "reserved") throw new TradeError(TRADE_CODE.busy, TRADE_MESSAGES.coinsReserved);
     if (reason === "held") throw new TradeError(TRADE_CODE.busy, TRADE_MESSAGES.coinsHeld);
   }
   async function coinsAt(address) {
-    try { return (await deps.outpointsOf?.(address)) || []; } catch { return []; }
+    if (!deps.outpointsOf) return [];
+    try { return (await deps.outpointsOf(address)) || []; } catch { return null; }
   }
 
   /** Their `prepare` alone: the quote and its checks, nothing signed or sent. */
@@ -322,9 +333,10 @@ export function createTrestlyTrade(deps) {
         const executeOnce = async () => {
           // the address's coins as they were before the trade: if it gives no answer these are held,
           // and the hold ends early once one of them is spent (the trade landed)
-          const coinsBefore = await coinsAt(address);
+          const readCoins = await coinsAt(address);
           if (isClosed()) throw new TradeError(TRADE_CODE.rejected, TRADE_MESSAGES.declined);
-          refuseCoinsInUse(coinsBefore);
+          refuseCoinsInUse(readCoins);
+          const coinsBefore = readCoins || [];
 
           const bytes = keyBytesFor(target, owner);
           const request = {
