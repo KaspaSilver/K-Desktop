@@ -27,7 +27,7 @@ test("it shows on the feed once the top has scrolled away", () => {
   assert.match(kaposts, /threadStack\.length === 0 && !activePanel\n\s+&& scroller\.clientHeight > 0 && scroller\.scrollTop > TO_TOP_AFTER_PX;/);
   assert.match(kaposts, /contentScrollTop = contentScroller\.scrollTop;\n\s+syncFeedToTopButton\(\);/, "on every scroll");
   assert.match(kaposts, /scroller\.scrollTop = resetScroll \? 0 : previousTop;\n\s+syncFeedToTopButton\(\);/, "after every repaint");
-  assert.match(kaposts, /if \(feedHeadEl\) feedHeadEl\.hidden = !showFeed;\n\s+syncFeedToTopButton\(\);/, "gone the moment a post or a section covers the feed");
+  assert.match(kaposts, /if \(feedHeadEl\) feedHeadEl\.hidden = !showFeed;\n[\s\S]{0,500}?\n\s+syncFeedToTopButton\(\);\n\}/, "gone the moment a post or a section covers the feed");
 });
 test("a click goes to the top", () => {
   assert.match(kaposts, /if \(event\.target\.closest\("\[data-kaposts-to-top\]"\)\) \{\n\s+kapostsScrollEl\(\)\?\.scrollTo\(\{ top: 0, behavior: "smooth" \}\);\n\s+return;/);

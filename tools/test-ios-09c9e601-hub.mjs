@@ -150,7 +150,7 @@ test("Posts off: Profile keeps only who you are", () => {
   assert.match(kaposts, /\$\{bare \? "" : `<span class="kaposts-profile-counts">/);
   assert.match(kaposts, /\$\{isRootProfilePanel\(panel\) && !bare \? `<span class="kaposts-profile-actions">/, "no See All Posts");
   assert.match(kaposts, /const pageHtml = bare \? "" : `/, "no Posts / Replies or rows");
-  assert.match(fn(kaposts, "syncRootCompose"), /rootComposeEl\.hidden = !isRootProfilePanel\(activePanel\) \|\| !postsFeatureOn\(\);/);
+  assert.match(fn(kaposts, "syncRootCompose"), /rootComposeEl\.hidden = !isRootProfilePanel\(activePanel\) \|\| !postsFeatureOn\(\)/);
   assert.match(fn(kaposts, "openPosterProfile"), /if \(isRootProfilePanel\(panel\) && !postsFeatureOn\(\)\) \{\n\s*panel\.loading = false;/, "nothing of Posts loads");
   // Edit Profile and Log Out stay
   assert.match(fn(kaposts, "rootProfileButtonsHtml"), /data-kaposts-edit-profile[\s\S]*data-kaposts-log-out/);

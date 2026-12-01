@@ -2620,6 +2620,11 @@ function syncSurfaces(threadPost) {
   if (panelEl) panelEl.hidden = !showPanel;
   if (feedEl) feedEl.hidden = !showFeed;
   if (feedHeadEl) feedHeadEl.hidden = !showFeed;
+  // A post opened over the Profile tab's profile (from the bell, a mention, a profile's post): the
+  // thread scrolls as Posts' does and the compose button goes (Desktop-only, owner 2026-11-30: it
+  // couldn't scroll, and the button sat on the reply bar).
+  document.querySelector('[data-app-tab-screen="kaposts"]')?.classList.toggle("kaposts-thread-shown", showThread);
+  syncRootCompose();
   syncFeedToTopButton();
 }
 
@@ -4381,7 +4386,8 @@ function syncRootCompose() {
     host.appendChild(rootComposeEl);
   }
   // Posts switched off: Profile keeps only who you are, no compose (K 09c9e601)
-  rootComposeEl.hidden = !isRootProfilePanel(activePanel) || !postsFeatureOn();
+  // and none over a post opened from the profile, which has its own reply bar
+  rootComposeEl.hidden = !isRootProfilePanel(activePanel) || !postsFeatureOn() || Boolean(threadEl && !threadEl.hidden);
 }
 
 function syncRailActive() {
