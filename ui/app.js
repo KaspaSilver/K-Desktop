@@ -2619,18 +2619,22 @@ function routeLaunchChallengeLink() {
 }
 // --- A room link opened in the browser (owner, 2026-12-02) ----------------------------------------
 // https://kachat.app/broadcast/<room> is a page with "Use K in your browser"; on a computer that is
-// the way in. It opens Desktop at #broadcast/<room>, and Desktop takes it from there: off the address
-// bar at once, so a reload or a bookmark never asks again, and kept for this tab until an account is
+// the way in. It opens Desktop at ?room=<room> (what the page's button uses) or #broadcast/<room>,
+// and Desktop takes it from there: off the address bar at once, so a reload or a bookmark never asks again, and kept for this tab until an account is
 // in, through the sign-in screen and the reload a sign-in ends in (sessionStorage). Then it is the
 // same as a room link clicked in a chat: a room in the list opens, any other asks to join first.
 const PENDING_ROOM_LINK_KEY = "kachat-pending-room-link-v1";
 const PENDING_ROOM_LINK_TTL_MS = 30 * 60_000;
 var pendingRoomLinkTimer = 0;
-/** The room a #broadcast/<room> fragment names, through the same checks as any room link, or null. */
+/** The room a launch address names, through the same checks as any room link, or null. */
 function roomFromLaunchHash(hash) {
   const match = /^#broadcast\/([^/?#]+)\/?$/i.exec(String(hash || ""));
   const link = match ? parseKaChatInternalLink(`https://${KACHAT_UNIVERSAL_LINK_HOST}/broadcast/${match[1]}`) : null;
   return link?.kind === "broadcast" ? link.channel : null;
+}
+function roomFromLaunchSearch(search) {
+  const name = String(new URLSearchParams(String(search || "")).get("room") || "").trim();
+  return name ? roomFromLaunchHash(`#broadcast/${encodeURIComponent(name)}`) : null;
 }
 function readPendingRoomLink() {
   try {
@@ -2642,9 +2646,13 @@ function readPendingRoomLink() {
   return null;
 }
 function routeLaunchRoomLink() {
-  if (/^#broadcast\//i.test(location.hash)) {
-    const channel = roomFromLaunchHash(location.hash);
-    try { history.replaceState(history.state, "", location.pathname + location.search); } catch { /* cosmetic */ }
+  const params = new URLSearchParams(location.search);
+  const byHash = /^#broadcast\//i.test(location.hash);
+  if (byHash || params.has("room")) {
+    const channel = (byHash ? roomFromLaunchHash(location.hash) : null) || roomFromLaunchSearch(location.search);
+    params.delete("room");
+    const query = params.toString();
+    try { history.replaceState(history.state, "", `${location.pathname}${query ? `?${query}` : ""}${byHash ? "" : location.hash || ""}`); } catch { /* cosmetic */ }
     if (channel) { try { sessionStorage.setItem(PENDING_ROOM_LINK_KEY, JSON.stringify({ channel, at: Date.now() })); } catch { /* storage blocked */ } }
   }
   openPendingRoomLink();
@@ -15346,10 +15354,10 @@ document.querySelector("[data-help-kusdt]")?.addEventListener("click", () => { o
 const APP_VERSION = "5.5";
 // The build shown: "5.5 (1)". Bumped by one on every push, so About says exactly which build is
 // running; it started over at 1 for the Beta-5.5 test site (after 5.5 (390) on desktop.kachat.app).
-const APP_DISPLAY_BUILD = 6;
+const APP_DISPLAY_BUILD = 7;
 // Never shown, never reset: bumped by one on every push too, so an open K compares builds in order
 // (ui/app-update.js reads version.json's build) - a reset count would leave everyone on 390 behind.
-const APP_BUILD = 396;
+const APP_BUILD = 397;
 // "5.2.2 (194)", as iOS AppVersion.display writes it.
 const APP_VERSION_LABEL = `${APP_VERSION} (${APP_DISPLAY_BUILD})`;
 // Stay on the newest build without a manual reload (ui/app-update.js): never while a message of

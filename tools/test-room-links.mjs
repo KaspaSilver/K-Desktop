@@ -25,8 +25,8 @@ const store = new Map();
 const timers = [];
 const location = { hash: "", pathname: "/", search: "" };
 const context = vm.createContext({
-  opened, location, URL, JSON, Date, Number, String, Boolean,
-  history: { state: null, replaceState: (_s, _t, url) => { replaced.push(url); location.hash = ""; } },
+  opened, location, URL, URLSearchParams, JSON, Date, Number, String, Boolean,
+  history: { state: null, replaceState: (_s, _t, url) => { replaced.push(url); const u = new URL(url, "https://x"); location.hash = u.hash; location.search = u.search; } },
   sessionStorage: { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, String(v)), removeItem: (k) => store.delete(k) },
   window: { setTimeout: (f) => { timers.push(f); return timers.length; }, clearTimeout: () => {} },
   engine: { address: "" }, loggedOutScreen: { hidden: false }, mainAppShell: { hidden: true },
@@ -37,7 +37,7 @@ const context = vm.createContext({
 vm.runInContext([
   line(app, "const INTERNAL_LINK_IN_TEXT_RE"), line(app, "const KACHAT_UNIVERSAL_LINK_HOST"),
   line(app, "const PENDING_ROOM_LINK_KEY"), line(app, "const PENDING_ROOM_LINK_TTL_MS"), "var pendingRoomLinkTimer = 0;",
-  ...["isUnsafeObjectKey", "parseKaChatInternalLink", "firstInternalLinkIn", "trimLinkPunctuation", "roomFromLaunchHash", "readPendingRoomLink", "routeLaunchRoomLink", "openPendingRoomLink"].map((name) => fn(app, name)),
+  ...["isUnsafeObjectKey", "parseKaChatInternalLink", "firstInternalLinkIn", "trimLinkPunctuation", "roomFromLaunchHash", "roomFromLaunchSearch", "readPendingRoomLink", "routeLaunchRoomLink", "openPendingRoomLink"].map((name) => fn(app, name)),
 ].join("\n"), context);
 const { parseKaChatInternalLink: parse, firstInternalLinkIn: find, roomFromLaunchHash } = context;
 const channel = (raw) => parse(raw)?.channel ?? null;
@@ -66,6 +66,12 @@ for (const name of ["kaspa", "report-bugs", "kaspa-中文", "日本", "c++", "a&
 assert.equal(roomFromLaunchHash("#broadcast/kaspa"), "kaspa");
 assert.equal(roomFromLaunchHash("#broadcast/%E6%97%A5%E6%9C%AC"), "日本");
 for (const hash of ["", "#", "#broadcast/", "#broadcast/a/b", "#explorer/tx/ab", "#broadcast/a%2Fb", "#xbroadcast/kaspa"]) assert.equal(roomFromLaunchHash(hash), null, hash);
+
+// ?room=<room>, what kachat.app's room page opens
+for (const [search, room] of [["?room=kaspa", "kaspa"], ["?room=%23Kaspa", "kaspa"], ["?room=%20kaspa%20", "kaspa"], ["?x=1&room=%E6%97%A5%E6%9C%AC", "日本"], ["?room=c%2B%2B", "c++"], ["?room=a%26b", "a&b"],
+  ["", null], ["?room=", null], ["?room=%20", null], ["?room=a%20b", null], ["?room=a%2Fb", null], ["?room=a%3Ab", null], ["?room=a%25b", null], ["?room=a%40b", null], ["?room=a..b", null], ["?room=%zz", null], ["?room=__proto__", null], ["?room=ka%E2%80%AEspa", null], [`?room=${"a".repeat(37)}`, null]]) {
+  assert.equal(context.roomFromLaunchSearch(search), room, search);
+}
 
 // signed out: kept, through the reload a sign-in ends in, then opened once
 location.hash = "#broadcast/kaspa";
@@ -97,6 +103,17 @@ assert.equal(opened.length, 1); assert.equal(store.size, 0);
 location.hash = "#broadcast/a%2Fb";
 context.routeLaunchRoomLink();
 assert.equal(opened.length, 1); assert.equal(location.hash, "");
+
+// ?room= the same way, leaving the rest of the address alone; a bad name goes silently
+location.search = "?a=1&room=kaspa"; location.hash = "#keep";
+context.routeLaunchRoomLink();
+assert.equal(replaced.at(-1), "/?a=1#keep");
+assert.equal(opened.length, 2); assert.equal(opened[1].channel, "kaspa");
+context.routeLaunchRoomLink();
+assert.equal(opened.length, 2, "a reload doesn't open it again");
+location.search = "?room=a%2Fb"; location.hash = "";
+context.routeLaunchRoomLink();
+assert.equal(replaced.at(-1), "/"); assert.equal(opened.length, 2); assert.equal(store.size, 0);
 
 // started after the rooms module, and for a link pasted into an open Desktop
 assert.ok(app.indexOf("try { routeLaunchRoomLink(); }") > app.indexOf("initBroadcasts({"));
