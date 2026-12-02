@@ -104,8 +104,8 @@ test("each card shows Notifies (bell) or Silent, from ringsOnReceive", () => {
 test("the ⋮ has K's Turn Off / On Notifications with K's wording", () => {
   const option = between("function receiveSwitchOption(", "\n}\n");
   assert.match(option, /title: on \? "Turn Off Notifications" : "Turn On Notifications"/);
-  assert.match(option, /"Stops the notification when Kaspa arrives on this address\. It's still listed in Notifications\."/);
-  assert.match(option, /"Stops the notification when Kaspa is sent to this address outside a chat\. It's still listed in Notifications\."/);
+  assert.match(option, /"Stops the notification when Kaspa arrives on this address\. It isn't listed in Notifications either\."/);
+  assert.match(option, /"Stops the notification when Kaspa is sent to this address outside a chat\. It isn't listed in Notifications either\."/);
   assert.match(option, /"Notifies you when Kaspa arrives on this address\."/);
   assert.match(option, /"Received notifications are off in Settings > Notifications > Wallet, so this address doesn't notify now\."/);
   assert.match(option, /const appWideOff = on && !addressRingsOnReceive\(address, \{ isChatting \}\);/);

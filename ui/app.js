@@ -13101,9 +13101,8 @@ spendingRowSwipes = spendingListEl ? attachRowSwipes(spendingListEl, {
 
 /** The ⋮'s Turn Off / On Notifications (K b2d6775c receiveSwitchRow): one address's Received
  *  notification. Since K 46bde0ad off also keeps its receives out of Profile's bell
- *  (addressListsInBell); the subtitle still says "still listed in Notifications" because K's does
- *  (its wording wasn't changed with the rule). On while the app-wide switches keep it quiet, it
- *  says so. */
+ *  (addressListsInBell), and the subtitle says so (K e99cde40). On while the app-wide switches keep
+ *  it quiet, it says that instead. */
 function receiveSwitchOption(address, { isChatting = false } = {}) {
   const on = isAddressReceiveSwitchOn(address);
   const appWideOff = on && !addressRingsOnReceive(address, { isChatting });
@@ -13111,8 +13110,8 @@ function receiveSwitchOption(address, { isChatting = false } = {}) {
     ? "Received notifications are off in Settings > Notifications > Wallet, so this address doesn't notify now."
     : on
       ? (isChatting
-        ? "Stops the notification when Kaspa is sent to this address outside a chat. It's still listed in Notifications."
-        : "Stops the notification when Kaspa arrives on this address. It's still listed in Notifications.")
+        ? "Stops the notification when Kaspa is sent to this address outside a chat. It isn't listed in Notifications either."
+        : "Stops the notification when Kaspa arrives on this address. It isn't listed in Notifications either.")
       : "Notifies you when Kaspa arrives on this address.";
   return { id: "receive-switch", title: on ? "Turn Off Notifications" : "Turn On Notifications", subtitle, leadingHtml: manageAddressSheetIcon(on ? "bellSlash" : "bell") };
 }
@@ -15293,10 +15292,10 @@ document.querySelector("[data-help-kusdt]")?.addEventListener("click", () => { o
 const APP_VERSION = "5.5";
 // The build shown: "5.5 (1)". Bumped by one on every push, so About says exactly which build is
 // running; it started over at 1 for the Beta-5.5 test site (after 5.5 (390) on desktop.kachat.app).
-const APP_DISPLAY_BUILD = 4;
+const APP_DISPLAY_BUILD = 5;
 // Never shown, never reset: bumped by one on every push too, so an open K compares builds in order
 // (ui/app-update.js reads version.json's build) - a reset count would leave everyone on 390 behind.
-const APP_BUILD = 394;
+const APP_BUILD = 395;
 // "5.2.2 (194)", as iOS AppVersion.display writes it.
 const APP_VERSION_LABEL = `${APP_VERSION} (${APP_DISPLAY_BUILD})`;
 // Stay on the newest build without a manual reload (ui/app-update.js): never while a message of
