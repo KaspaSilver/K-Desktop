@@ -440,7 +440,7 @@
 .swap-step-sheet-question { font-size: 24px; margin-bottom: 14px; }
 .swap-step-sheet-rows { gap: 10px; }
 .swap-step-sheet-icon { min-width: 34px; }
-.swap-step-sheet-icon img, .swap-step-sheet-icon .swap-coin-icon { width: 30px; height: 30px; }
+.swap-step-sheet-icon > img, .swap-step-sheet-icon > .swap-coin-icon { width: 30px; height: 30px; }
 .swap-step-sheet-note { margin-top: 12px; text-align: center; font-size: 14px; }
 .swap-step-sheet-foot { flex: 0 0 auto; padding-top: 8px; border-top: .5px solid var(--line); }
 .swap-step-sheet-cancel { width: 100%; height: 56px; border-radius: 999px; font-size: 17px; font-weight: 650; }
