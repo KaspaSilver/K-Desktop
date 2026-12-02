@@ -34,9 +34,9 @@ test("the snippet stops at 300 characters without splitting an emoji", () => {
   assert.ok(out.endsWith("😀…"));
 });
 
-test("kaposts:// post links are found in text and parsed, only for posts", () => {
-  for (const source of [app, format]) assert.match(source, /kaposts:\\\/\\\/kapost\\\/\[\^\\s<>"'\]\+/);
-  assert.match(app, /text\.match\(\/\^kaposts:\\\/\\\/kapost\\\/\(\[\^\/\?#\]\+\)/);
+test("kaposts:// links are found in text and parsed, only for posts and rooms (K LinkPreviewService)", () => {
+  for (const source of [app, format]) assert.match(source, /kaposts:\\\/\\\/\(\?:kapost\|broadcast\)\\\/\[\^\\s<>"'\]\+/);
+  assert.match(app, /text\.match\(\/\^kaposts:\\\/\\\/\(kapost\|broadcast\)\\\/\(\[\^\/\?#\]\+\)/);
 });
 
 test("the card's lookup sends a placeholder key and doesn't touch the feed's pool", () => {

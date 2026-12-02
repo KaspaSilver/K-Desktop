@@ -2416,7 +2416,7 @@ const URL_IN_TEXT_RE = /https?:\/\/[^\s<>"']+/g;
 
 // A link that points back INSIDE KaChat (iOS KaChatInternalLink). Both forms are accepted:
 //   kachat://kapost/<txid>        https://kachat.app/post/<txid>    (and kaposts://kapost/<txid>, iOS a8a5807a)
-//   kachat://broadcast/<channel>  https://kachat.app/broadcast/<channel>
+//   kachat://broadcast/<channel>  https://kachat.app/broadcast/<channel>  (and kaposts://broadcast/<channel>)
 //   kachat://profile/<address>    https://kachat.app/u/<address>       (iOS 863b0e9; a missing kaspa: prefix means mainnet)
 //   kachat://pay/<address>?...    https://kachat.app/pay/<address>?... (iOS c6851d6 / 7c71a98, engine/payment-request.js)
 //   kachat://hub/<card>           https://kachat.app/hub/<card>        (K 961fc05a, ui/hub-links.js: opens that screen)
@@ -2425,7 +2425,7 @@ const URL_IN_TEXT_RE = /https?:\/\/[^\s<>"']+/g;
 // Those have no card in a chat: INTERNAL_LINK_IN_TEXT_RE leaves them out, and only a KaPost draws them.
 // Everything a pasted link carries is untrusted, so the payload is re-validated here rather
 // than trusted from the URL's text.
-const INTERNAL_LINK_IN_TEXT_RE = /(?:kachat:\/\/(?:kapost|broadcast|profile|pay|hub)\/[^\s<>"']+|kaposts:\/\/kapost\/[^\s<>"']+|https?:\/\/(?:www\.)?kachat\.app\/(?:post|broadcast|u|pay|hub)\/[^\s<>"']+)/i;
+const INTERNAL_LINK_IN_TEXT_RE = /(?:kachat:\/\/(?:kapost|broadcast|profile|pay|hub)\/[^\s<>"']+|kaposts:\/\/(?:kapost|broadcast)\/[^\s<>"']+|https?:\/\/(?:www\.)?kachat\.app\/(?:post|broadcast|u|pay|hub)\/[^\s<>"']+)/i;
 // A payment request's link checked once (iOS matchCache, 427f19b): its signature check runs on
 // every message render otherwise. Keyed by the link text; the network is fixed for the page.
 var paymentRequestLinkCache = new Map();
@@ -2465,10 +2465,10 @@ function parseKaChatInternalLink(raw) {
   // with `?chat=1` (iOS 724d477e), which opens the chat only when it comes from outside the app;
   // inside it, it is the person's profile link like any other.
   const custom = text.match(/^kachat:\/\/(kapost|broadcast|profile)\/([^/?#]+)\/?(?:\?[^#]*)?$/i);
-  // KaPost's own scheme: only its post links are ours to recognize (iOS a8a5807a).
-  const kaPostScheme = custom ? null : text.match(/^kaposts:\/\/kapost\/([^/?#]+)\/?(?:\?[^#]*)?$/i);
+  // KaPost's own scheme: its post and room links are ours to recognize (iOS a8a5807a, K's parse).
+  const kaPostScheme = custom ? null : text.match(/^kaposts:\/\/(kapost|broadcast)\/([^/?#]+)\/?(?:\?[^#]*)?$/i);
   if (custom) { target = custom[1].toLowerCase(); payload = custom[2]; }
-  else if (kaPostScheme) { target = "kapost"; payload = kaPostScheme[1]; }
+  else if (kaPostScheme) { target = kaPostScheme[1].toLowerCase(); payload = kaPostScheme[2]; }
   else {
     const universal = text.match(/^https?:\/\/(?:www\.)?kachat\.app\/(post|broadcast|u)\/([^/?#]+)\/?(?:\?[^#]*)?$/i);
     if (!universal) return null;
@@ -2495,21 +2495,25 @@ function parseKaChatInternalLink(raw) {
     if (id.length < 8 || id.length > 128 || !/^[A-Za-z0-9_-]+$/.test(id)) return null;
     return { kind: "kapost", txId: id };
   }
-  const channel = payload.trim().replace(/^#/, "").toLowerCase();
+  // K normalizeAndValidateChannel: any leading "#"s go, and a name with URL or quote characters, or
+  // invisible and direction-changing ones (which make one room's name read as another's), is refused.
+  const channel = payload.trim().replace(/^#+/, "").toLowerCase();
   if (isUnsafeObjectKey(channel)) return null;
-  if (!channel || channel.length > 36 || /[\s:/\\?#%@]/.test(channel) || channel.includes("..") || /[\u0000-\u001f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/.test(channel)) return null;
+  if (!channel || channel.length > 36 || /[\s:/\\?#%@"'<>]/.test(channel) || channel.includes("..") || /[\p{Cc}\p{Cf}]/u.test(channel)) return null;
   return { kind: "broadcast", channel };
 }
 function firstInternalLinkIn(text) {
-  const match = String(text || "").match(INTERNAL_LINK_IN_TEXT_RE);
-  if (!match) return null;
-  let candidate = match[0];
-  // Trailing prose punctuation is not part of a payment request ("... pay kachat.app/pay/...?amount=1.")
-  // or a Hub card's link ("open kachat.app/hub/kaplay!").
-  if (/\/(?:pay|hub)\//i.test(candidate)) candidate = candidate.replace(/[.,;:!?)\]}'"]+$/, "");
-  const link = parseKaChatInternalLink(candidate);
-  return link ? { ...link, raw: candidate } : null;
+  // The first one that is really ours: a malformed link before it doesn't hide it (K uncachedMatch).
+  for (const match of String(text || "").matchAll(new RegExp(INTERNAL_LINK_IN_TEXT_RE.source, "gi"))) {
+    const candidate = trimLinkPunctuation(match[0]);
+    const link = parseKaChatInternalLink(candidate);
+    if (link) return { ...link, raw: candidate };
+  }
+  return null;
 }
+/** Trailing prose punctuation is not part of a link (K trailingTrim): "join kachat.app/broadcast/kaspa."
+ *  is the room "kaspa", not one named "kaspa.". */
+function trimLinkPunctuation(url) { return String(url || "").replace(/[.,;:!?)\]}'"]+$/, ""); }
 // Opens the target screen (iOS KaChatLinkRouter) - never the browser for an in-app target.
 function openKaChatInternalLink(link) {
   if (!link) return;
@@ -2613,6 +2617,54 @@ function routeLaunchChallengeLink() {
   };
   open();
 }
+// --- A room link opened in the browser (owner, 2026-12-02) ----------------------------------------
+// https://kachat.app/broadcast/<room> is a page with "Use K in your browser"; on a computer that is
+// the way in. It opens Desktop at #broadcast/<room>, and Desktop takes it from there: off the address
+// bar at once, so a reload or a bookmark never asks again, and kept for this tab until an account is
+// in, through the sign-in screen and the reload a sign-in ends in (sessionStorage). Then it is the
+// same as a room link clicked in a chat: a room in the list opens, any other asks to join first.
+const PENDING_ROOM_LINK_KEY = "kachat-pending-room-link-v1";
+const PENDING_ROOM_LINK_TTL_MS = 30 * 60_000;
+var pendingRoomLinkTimer = 0;
+/** The room a #broadcast/<room> fragment names, through the same checks as any room link, or null. */
+function roomFromLaunchHash(hash) {
+  const match = /^#broadcast\/([^/?#]+)\/?$/i.exec(String(hash || ""));
+  const link = match ? parseKaChatInternalLink(`https://${KACHAT_UNIVERSAL_LINK_HOST}/broadcast/${match[1]}`) : null;
+  return link?.kind === "broadcast" ? link.channel : null;
+}
+function readPendingRoomLink() {
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(PENDING_ROOM_LINK_KEY) || "null");
+    const age = Date.now() - Number(saved?.at || 0);
+    if (typeof saved?.channel === "string" && age >= 0 && age < PENDING_ROOM_LINK_TTL_MS) return saved.channel;
+    sessionStorage.removeItem(PENDING_ROOM_LINK_KEY);
+  } catch { /* nothing kept */ }
+  return null;
+}
+function routeLaunchRoomLink() {
+  if (/^#broadcast\//i.test(location.hash)) {
+    const channel = roomFromLaunchHash(location.hash);
+    try { history.replaceState(history.state, "", location.pathname + location.search); } catch { /* cosmetic */ }
+    if (channel) { try { sessionStorage.setItem(PENDING_ROOM_LINK_KEY, JSON.stringify({ channel, at: Date.now() })); } catch { /* storage blocked */ } }
+  }
+  openPendingRoomLink();
+}
+function openPendingRoomLink() {
+  window.clearTimeout(pendingRoomLinkTimer);
+  const channel = readPendingRoomLink();
+  if (!channel) return;
+  // The sign-in screen, a locked account, one still on its way in, or a new account's Setup Guide
+  // (the join question came up over its first page): the room waits.
+  if (!engine.address || isAppLocked() || (loggedOutScreen && !loggedOutScreen.hidden) || (mainAppShell && mainAppShell.hidden)
+    || isOnboardingRunPending() || (setupGuideModal && !setupGuideModal.hidden)) {
+    pendingRoomLinkTimer = window.setTimeout(openPendingRoomLink, 500);
+    return;
+  }
+  try { sessionStorage.removeItem(PENDING_ROOM_LINK_KEY); } catch { /* opened anyway */ }
+  openKaChatInternalLink({ kind: "broadcast", channel });
+}
+// The same link pasted into an open Desktop's address bar changes only the fragment: no reload.
+window.addEventListener("hashchange", () => { if (/^#broadcast\//i.test(location.hash)) routeLaunchRoomLink(); });
 /** Someone's profile link shows their User Info, contact or not (iOS 81df734); Open Chat is one
  *  click from there. Your own link lands on Chats. */
 function openProfileLink(address) {
@@ -3376,16 +3428,18 @@ function openOwnPaymentRequestSheet(request) {
   sheet.querySelector("[data-payreq-own-share]")?.addEventListener("click", () => sharePaymentRequestLink(link));
 }
 
-// An https universal link rendered as an anchor still opens inside the app.
+// An https universal link rendered as an anchor still opens inside the app, in a chat, a group or a
+// public room. Capture phase: a message's link stops its own click (so the bubble's menu stays shut),
+// which kept this from ever seeing it, and the link opened kachat.app in a new tab.
 document.addEventListener("click", (event) => {
-  const anchor = event.target.closest(".message-text a[href], .group-message-text a[href]");
+  const anchor = event.target.closest?.("a.message-link[href], .message-text a[href], .group-message-text a[href]");
   if (!anchor) return;
   const link = parseKaChatInternalLink(anchor.getAttribute("href"));
   if (!link) return;
   event.preventDefault();
   event.stopPropagation();
   openKaChatInternalLink(link);
-});
+}, true);
 
 /** True when `text` is (only) a Nextcloud share link. A share link is the address of someone's
  *  photo or file; the preview exists so the recipient can see it, and a menu entry that puts the
@@ -15292,10 +15346,10 @@ document.querySelector("[data-help-kusdt]")?.addEventListener("click", () => { o
 const APP_VERSION = "5.5";
 // The build shown: "5.5 (1)". Bumped by one on every push, so About says exactly which build is
 // running; it started over at 1 for the Beta-5.5 test site (after 5.5 (390) on desktop.kachat.app).
-const APP_DISPLAY_BUILD = 5;
+const APP_DISPLAY_BUILD = 6;
 // Never shown, never reset: bumped by one on every push too, so an open K compares builds in order
 // (ui/app-update.js reads version.json's build) - a reset count would leave everyone on 390 behind.
-const APP_BUILD = 395;
+const APP_BUILD = 396;
 // "5.2.2 (194)", as iOS AppVersion.display writes it.
 const APP_VERSION_LABEL = `${APP_VERSION} (${APP_DISPLAY_BUILD})`;
 // Stay on the newest build without a manual reload (ui/app-update.js): never while a message of
@@ -33809,7 +33863,8 @@ queueMicrotask(async () => {
       onBlockedAccountsChanged: () => { try { broadcastBlockedAccountsChanged(); } catch { /* rooms not started */ } },
       // A KaChat link from a post opens in the app (iOS 5090ad9); returns whether it was one.
       // `author`: the post's signer, for an arcade challenge card (K 518fdc8c, audit 2026-11-24 #21).
-      openKaChatLink: (raw, { author = null } = {}) => { const link = parseKaChatInternalLink(raw); if (!link) return false; openKaChatInternalLink(author ? { ...link, author } : link); return true; },
+      openKaChatLink: (raw, { author = null } = {}) => { const link = parseKaChatInternalLink(raw) || parseKaChatInternalLink(trimLinkPunctuation(raw)); if (!link) return false; openKaChatInternalLink(author ? { ...link, author } : link); return true; },
+      isKaChatLink: (raw) => Boolean(parseKaChatInternalLink(trimLinkPunctuation(raw))),
       // A Kaspa Hub card's name, line and dock icon, for its card in a post (K 961fc05a).
       hubCardInfo,
       // Push on and this browser registered: KaPost's poll is only a safety net (K 961fc05a).
@@ -34323,6 +34378,8 @@ queueMicrotask(async () => {
 
   // Chess Online is one screen: whatever goes wrong there must not stop the rest of startup.
   try { initChessTournamentsSafe(); routeLaunchChallengeLink(); } catch (error) { appendEngineLog(`Chess Online did not start: ${error?.message || error}`); }
+  // A room link opened in the browser, or one waiting since before a sign-in.
+  try { routeLaunchRoomLink(); } catch (error) { appendEngineLog(`The room link did not open: ${error?.message || error}`); }
   // Kaspa Hub, 5.2: the .kachat marketplace (UI only).
   try {
     // .kachat names are live on testnet-10 (iOS 5df42b4): one shared service/registry/actions runtime.
@@ -36365,7 +36422,7 @@ function openLinkActionsMenuFor(event, onReply) {
   openMsgContextMenu({
     x: event.clientX, y: event.clientY, preview: url,
     items: [
-      { label: "Open Link", hint: "Opens in your browser.", icon: MSG_MENU_ICONS.explorer, onClick: () => {
+      { label: "Open Link", hint: parseKaChatInternalLink(url) ? "Opens in K." : "Opens in your browser.", icon: MSG_MENU_ICONS.explorer, onClick: () => {
         const internal = firstInternalLinkIn(url);
         if (internal && internal.raw === url) openKaChatInternalLink(internal);
         else window.open(url, "_blank", "noopener,noreferrer");

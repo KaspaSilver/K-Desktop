@@ -8868,7 +8868,7 @@ export function initKaPosts(dependencies) {
       const href = link.dataset.kapostsLink;
       openPopover(link, `
         <div class="kaposts-pop-url">${deps.escapeHtml(href)}</div>
-        <button type="button" class="kaposts-pop-row" data-kaposts-link-open="${deps.escapeHtml(href)}"><strong>Open Link</strong><small>Opens in your browser.</small></button>
+        <button type="button" class="kaposts-pop-row" data-kaposts-link-open="${deps.escapeHtml(href)}"><strong>Open Link</strong><small>${deps.isKaChatLink?.(href) ? "Opens in K." : "Opens in your browser."}</small></button>
         <button type="button" class="kaposts-pop-row" data-kaposts-link-copy="${deps.escapeHtml(href)}"><strong>Copy Link</strong><small>Copies the address to your clipboard.</small></button>`);
       // Scrolling locks while the link menu is up - click away (or pick an option) to release.
       setKaPostsScrollLock(true);

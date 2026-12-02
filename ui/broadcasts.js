@@ -941,15 +941,15 @@ function retentionMillisFor(channel) {
   return stored > 0 ? Math.min(MAX_RETENTION_MS, stored) : DEFAULT_RETENTION_MS;
 }
 
-// The share text and links for a room (iOS KaChatInternalLink.broadcastRoomShareText): one human
-// line, then BOTH accepted link forms.
+// The share text and link for a room (K KaChatInternalLink.publicChatRoomShareText): one human line
+// and the kachat.app link, which previews everywhere, opens K on a phone, and on a computer leads to
+// the room here (kachat.app's "Use K in your browser", app.js routeLaunchRoomLink).
 function roomShareLink(channel) {
   return `https://${LINK_HOST}/broadcast/${encodeURIComponent(normalizeBroadcastChannel(channel))}`;
 }
 function roomShareText(channel) {
   const name = normalizeBroadcastChannel(channel);
-  // One human line and the kachat.app link (iOS 688a02e): a bare kachat:// line previews nowhere.
-  return `Join #${name} on KaChat.\n\n${roomShareLink(name)}`;
+  return `Join #${name} on K.\n\n${roomShareLink(name)}`;
 }
 
 // ---------------------------------------------------------------------------
