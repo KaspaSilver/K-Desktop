@@ -192,7 +192,8 @@ test("6: the floor moves after the address's receives were handled, never before
   const saves = [...fn.matchAll(/saveActivityFloor\(address, floorToSave\)/g)].map((m) => m.index);
   assert.equal(saves.length, 2, "the first look's and the one after the loop");
   assert.ok(saves[0] > look && saves[0] < loop && /if \(firstLookOnly\) \{ if \(floorToSave\) saveActivityFloor\(address, floorToSave\); continue; \}/.test(fn), "a first look only sets it");
-  const loopEnd = fn.indexOf("if (!attributed && mayFallBack)");
+  // (K 46bde0ad: what the history didn't explain is read from the coins after this)
+  const loopEnd = fn.indexOf("if (!attributed && !isChatting)");
   assert.ok(saves[1] > fn.indexOf("recordGlobalNotification({", loop) && saves[1] < loopEnd, "after the receives are announced");
 });
 

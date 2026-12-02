@@ -1140,6 +1140,11 @@ export async function buildUnsignedTransaction({ engine, fromAddress, toAddress,
     // where the change went (null when there is none)
     changeAddress: changeSompi > 0n ? (changeAddress || fromAddress) : null,
     coinsLeftBehind,
+    // Pays something out of the account: false for a send back to the source (the caller also clears
+    // it for a Compound, which may move a quantum source's coins to another address of the account).
+    // Only a send that moves money out has its coins remembered after an unknown outcome (K 46bde0ad
+    // movesMoneyOut, audit 2026-12-01-2 L3).
+    movesMoneyOut: String(toAddress || "").toLowerCase() !== String(fromAddress || "").toLowerCase(),
   };
 }
 
@@ -1214,9 +1219,10 @@ export async function estimateMaxAmount({ engine, fromAddress, feeRateOverride =
     // offered a Max that could not be built: the build needs every UTXO to reach it, hits the
     // input cap, and refuses - and the reader only finds that out after pressing Build. Compound
     // is the way to spend the rest, and it is a press away in the same menu.
-    utxosToUse = [...spendable]
-      .sort(byAmountDescending)
-      .slice(0, KSPT_MAX_INPUTS);
+    // After a "Not confirmed" send the selector leads with one of its coins, wherever it ranks, so
+    // Max does too (K 46bde0ad, audit 2026-12-01-2 L1): else past the cap it offered the largest
+    // coins' sum, which the lead plus the others can't reach.
+    utxosToUse = quantumSourceCoins(spendable, conflictingOutpointKey(spendable));
   }
 
   const totalBalance = utxosToUse.reduce((sum, u) => sum + u.amountSompi, 0n);
@@ -1281,18 +1287,18 @@ export function unsignedToKsptBytes(unsigned) {
  *  whole spend is then checked offline (each signature against its sighash, engine/quantum.js
  *  verifyKip22Spend) before it goes out. A reply binding covenants is never what was asked for. */
 export async function broadcastSigned({ engine, unsigned, decoded }) {
-  if (!decoded.signed) throw new Error("Scanned transaction is not signed");
+  if (!decoded.signed) throw new Error("The scanned transaction isn't signed.");
   // Nothing this app builds binds a covenant: a reply that does is not what was signed for.
   if ((decoded.records || []).some((record) => record.type === "covenant" || record.type === "coinCovenant")) {
     throw new Error(UNEXPECTED_COVENANT);
   }
-  if (decoded.inputs.length !== unsigned.inputs.length) throw new Error("Signed transaction has a different number of inputs");
-  if (decoded.outputs.length !== unsigned.outputs.length) throw new Error("Signed transaction has a different number of outputs");
+  if (decoded.inputs.length !== unsigned.inputs.length) throw new Error("The signed transaction has a different number of inputs, so it won't be broadcast.");
+  if (decoded.outputs.length !== unsigned.outputs.length) throw new Error("The signed transaction has a different number of outputs, so it won't be broadcast.");
 
   decoded.outputs.forEach((decodedOutput, index) => {
     const original = unsigned.outputs[index];
     if (decodedOutput.valueSompi !== original.valueSompi || decodedOutput.spkScriptHex !== original.spkScriptHex) {
-      throw new Error(`Signed transaction's output ${index} doesn't match what was sent for signing, so it won't be broadcast`);
+      throw new Error(`The signed transaction's output ${index} doesn't match what was sent for signing, so it won't be broadcast.`);
     }
   });
 
@@ -1300,17 +1306,17 @@ export async function broadcastSigned({ engine, unsigned, decoded }) {
   const signedInputs = unsigned.inputs.map((input, index) => {
     const decodedInput = decoded.inputs[index];
     if (decodedInput.prevTxId !== input.prevTxId || decodedInput.prevIndex !== input.prevIndex) {
-      throw new Error(`Signed transaction's input ${index} doesn't match what was sent for signing`);
+      throw new Error(`The signed transaction's input ${index} doesn't match what was sent for signing, so it won't be broadcast.`);
     }
-    if (!decodedInput.signatureHex) throw new Error(`Input ${index} wasn't signed`);
+    if (!decodedInput.signatureHex) throw new Error(`Input ${index} wasn't signed, so the transaction won't be broadcast.`);
     const sigBytes = hexToBytes(decodedInput.signatureHex);
-    if (!sigBytes || sigBytes.length !== 64) throw new Error(`Unexpected signature length (${sigBytes?.length ?? 0} bytes, expected 64)`);
+    if (!sigBytes || sigBytes.length !== 64) throw new Error(`A signature came back ${sigBytes?.length ?? 0} bytes long instead of 64, so the transaction won't be broadcast.`);
 
     // Only SIGHASH_ALL (IOS-019): a NONE / ANYONECANPAY signature doesn't commit to the outputs,
     // so anyone seeing it in the mempool could redirect the funds.
     const sighashType = decodedInput.sighashType ?? 0x01;
     if (sighashType !== 0x01) {
-      throw new Error(`Input ${index} was signed with a signature type that doesn't cover the whole transaction, so it won't be broadcast`);
+      throw new Error(`Input ${index} was signed with a signature type that doesn't cover the whole transaction, so it won't be broadcast.`);
     }
 
     // Standard P2PK signature script: push-64 opcode + 64-byte Schnorr sig + 1-byte sighash.
@@ -1330,7 +1336,7 @@ export async function broadcastSigned({ engine, unsigned, decoded }) {
       sigScriptHex = bytesToHex(kip22SignatureScript(hexToBytes(sigScriptHex), redeem));
     } else if (redeem) {
       // a plain single-key input never carries one
-      throw new Error(`Signed transaction's input ${index} doesn't match what was sent for signing`);
+      throw new Error(`The signed transaction's input ${index} doesn't match what was sent for signing, so it won't be broadcast.`);
     }
 
     return {
@@ -1386,9 +1392,11 @@ export async function broadcastSigned({ engine, unsigned, decoded }) {
     escalateOrphan: false,
     label: "Cold storage broadcast",
     log: typeof engine.log === "function" ? engine.log : () => {},
+    // only a send that moves money out steers the next pick (K 46bde0ad L3; a Compound doesn't)
+    marksUnknownOutcome: unsigned.movesMoneyOut !== false,
   }).catch((error) => {
     // "Not confirmed": the next automatic pick leads with one of these coins.
-    if (error?.code === SEND_OUTCOME_UNKNOWN) markColdUnknownOutcome(spends);
+    if (error?.code === SEND_OUTCOME_UNKNOWN && unsigned.movesMoneyOut !== false) markColdUnknownOutcome(spends);
     throw error;
   });
   return txid || tx.id;

@@ -244,6 +244,45 @@ export function formatQuotedAmount(value) {
   return text;
 }
 
+/** "1234567.5" as "1,234,567.5": the whole part grouped, the decimals as they are. */
+function groupedDecimal(text) {
+  const [whole, frac] = String(text).split(".");
+  return `${whole.replace(/\B(?=(\d{3})+(?!\d))/g, ",")}${frac != null ? `.${frac}` : ""}`;
+}
+
+/** A saved swap amount ("12.50000000", "0.26") as people read it (K 46bde0ad swapAmountText, audit
+ *  2026-12-01-2 L39: history rows, details and the rate were always eight places): no trailing
+ *  zeros, up to eight places, grouped. Text that isn't a plain number is shown as it is. */
+export function swapAmountText(text) {
+  const raw = String(text ?? "");
+  const plain = raw.trim();
+  if (!plain || !/^[0-9.]+$/.test(plain)) return raw;
+  const value = Number(plain);
+  if (!Number.isFinite(value)) return raw;
+  const dot = plain.indexOf(".");
+  // already short enough: as typed (a KAS amount keeps its exact sompi), only trimmed
+  if (dot >= 0 && plain.length - dot - 1 <= 8) {
+    let trimmed = plain;
+    while (trimmed.endsWith("0")) trimmed = trimmed.slice(0, -1);
+    if (trimmed.endsWith(".")) trimmed = trimmed.slice(0, -1);
+    return groupedDecimal(trimmed || "0");
+  }
+  if (dot < 0) return groupedDecimal(plain);
+  return groupedDecimal(formatQuotedAmount(value));
+}
+
+/** ChangeNOW's actual amount (`amountFrom` / `amountTo` of exchange/by-id) as the history stores it:
+ *  plain digits, up to eight places, no grouping or exponent (K 46bde0ad SwapService.amountText,
+ *  audit 2026-12-01-3 W5). Lenient as K's ChangeNowNumber: a number or a numeric string; null for
+ *  anything else, or for nothing above zero, so an odd value never replaces the quote's. */
+export function changeNowFinalAmount(value) {
+  if (value == null || typeof value === "boolean") return null;
+  const n = typeof value === "number" ? value : (/^\s*[0-9.eE+-]+\s*$/.test(String(value)) ? Number(String(value).trim()) : NaN);
+  if (!Number.isFinite(n) || n <= 0) return null;
+  const text = formatQuotedAmount(n);
+  return text === "0" ? null : text;
+}
+
 /** Rounds up at the eighth place, so a payout errs toward the target, not under it. */
 function ceil8(value) {
   return Math.ceil(value * 100_000_000) / 100_000_000;
@@ -439,10 +478,12 @@ export function createSwapQuoter(client, { now = () => Date.now(), ttlMs = 60_00
   return { quote, reverseQuote, linearQuote, clearCache: () => lines.clear() };
 }
 
-/** The rate line under the cards (iOS rateText): "1 X ≈ 0.12345678 Y", from the quote itself. */
+/** The rate line under the cards (iOS rateText): "1 X ≈ 0.12345678 Y", from the quote itself;
+ *  trailing zeros trimmed and grouped (K 46bde0ad, audit 2026-12-01-2 L39: it was always eight
+ *  places). */
 export function rateLine({ fromAmount, toAmount, fromLabel, toLabel }) {
   if (!(Number(fromAmount) > 0)) return "N/A";
-  return `1 ${fromLabel} ≈ ${(Number(toAmount) / Number(fromAmount)).toFixed(8)} ${toLabel}`;
+  return `1 ${fromLabel} ≈ ${swapAmountText(formatQuotedAmount(Number(toAmount) / Number(fromAmount)))} ${toLabel}`;
 }
 
 /** What a finished swap adds to a portfolio (iOS SwapService.portfolioPrefill): a buy when KAS came

@@ -302,7 +302,40 @@ await check("no second \"Received kUSDT\" banner for a transfer a chat's notice 
   tick(W.KUSDT_NOTICE_WAIT_MS + 1000);
   await wallet.refresh();
   // no block time known: it counts as now, so it rings (K 961fc05a)
-  assert.deepEqual(notes, [{ title: "Received 2.00 kUSDT", body: "", ring: true, happenedAtMs: null }], "one no notice filed still rings, after the wait");
+  assert.deepEqual(notes.map(({ outpoints, ...rest }) => rest), [{ title: "Received 2.00 kUSDT", body: "", ring: true, happenedAtMs: null }], "one no notice filed still rings, after the wait");
+});
+
+// K 46bde0ad (audit 2026-12-01-3 S5/N3/N6): the bell and the ping by the holding's own address.
+await check("K 46bde0ad: an address with notifications off stays out of the bell; the ping follows its switch; a stable id", async () => {
+  const w = world();
+  w.coins[ME] = [{ n: 1, units: 1_000_000n }];
+  let listed = false;
+  let rings = true;
+  const asked = [];
+  const { wallet, notes, tick } = makeWallet(w, {
+    listsInBell: (address) => { asked.push(["bell", address]); return listed; },
+    ringsOnReceive: (address, { isChatting }) => { asked.push(["ring", address, isChatting]); return rings; },
+  });
+  await wallet.refresh(); // first look
+  w.coins[ME].push({ n: 9, units: AMOUNT });
+  tick(W.KUSDT_NOTICE_WAIT_MS + 1000);
+  await wallet.refresh();
+  tick(W.KUSDT_NOTICE_WAIT_MS + 1000);
+  await wallet.refresh();
+  assert.deepEqual(notes, [], "notifications off on that address: nothing in the bell");
+  assert.ok(asked.some(([kind, address]) => kind === "bell" && address === ME), "asked by the holding's own address");
+  assert.equal(wallet.activity().filter((r) => r.kind === "received").length, 1, "its history row is still recorded");
+  listed = true;
+  rings = false;
+  w.coins[ME].push({ n: 10, units: 2_000_000n });
+  tick(W.KUSDT_NOTICE_WAIT_MS + 1000);
+  await wallet.refresh();
+  tick(W.KUSDT_NOTICE_WAIT_MS + 1000);
+  await wallet.refresh();
+  assert.equal(notes.length, 1);
+  assert.equal(notes[0].ring, false, "in the bell, no ping: the address's switch says silent");
+  assert.ok(asked.some(([kind, address, chatting]) => kind === "ring" && address === ME && chatting === true));
+  assert.deepEqual(notes[0].outpoints, [`${txid(10)}:0`], "its coin's outpoint, so the bell id is stable");
 });
 
 // MARK: - Tip In

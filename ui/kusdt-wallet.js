@@ -228,15 +228,13 @@ export function visibilityKnownUsed(holding, { usedIndices = new Set(), activity
   return null;
 }
 
-/** A kUSDT Address Visibility row's right side (K 5d9bb760 balanceTags, as Kaspa's rows): the
- *  token's amount, the KAS on the address, then Used, Unused, or "checking" while that's unknown.
- *  An amount not known (null), or zero, isn't shown: never a guessed 0. */
-export function visibilityBalanceTags({ units = null, kasSompi = null, used = null } = {}) {
-  const tags = [];
-  if (units != null && BigInt(units) > 0n) tags.push({ kind: "kusdt", units: BigInt(units) });
-  if (kasSompi != null && BigInt(kasSompi) > 0n) tags.push({ kind: "kas", sompi: BigInt(kasSompi) });
-  tags.push({ kind: used === true ? "used" : used === false ? "unused" : "checking" });
-  return tags;
+/** A kUSDT Address Visibility row's right side, as Kaspa's list does for KAS but kUSDT only (K
+ *  46bde0ad balanceTags, owner 2026-12-01): the address's kUSDT when it holds some (the balance says
+ *  it's used), else Used, Unused, or "checking" while that's still unknown (or the check failed).
+ *  No KAS here. An amount not known (null), or zero, isn't shown: never a guessed 0. */
+export function visibilityBalanceTags({ units = null, used = null } = {}) {
+  if (units != null && BigInt(units) > 0n) return [{ kind: "kusdt", units: BigInt(units) }];
+  return [{ kind: used === true ? "used" : used === false ? "unused" : "checking" }];
 }
 
 /** "kaspa:qyp4abcdef...123456": the first 14, "...", the last 6 (Manage kUSDT rows). */
@@ -262,16 +260,11 @@ export function kasAmountText(sompi, unit = "KAS") {
   return `${negative ? "-" : ""}${whole}${frac ? `.${frac}` : ""} ${unit}`;
 }
 
-/** A history row's fee (iOS TokenActivityRow.feeText): four decimals, eight under 0.001 KAS. */
+/** A history row's fee (K 46bde0ad TokenActivityRow.feeText, audit 2026-12-01-2 L39: four places
+ *  hid part of it): the fee exactly, trailing zeros trimmed ("0.0002 KAS"), as the send screens
+ *  write KAS. */
 export function kusdtFeeText(sompi, unit = "KAS") {
-  const v = BigInt(sompi ?? 0);
-  const digits = v < 100_000n ? 8 : 4; // 0.001 KAS = 100,000 sompi
-  const scale = 10n ** BigInt(8 - digits);
-  // rounded half up at the digit shown, as String(format: "%.4f")
-  const rounded = digits === 8 ? v : (v + scale / 2n) / scale;
-  const whole = digits === 8 ? v / 100_000_000n : rounded / (10n ** BigInt(digits));
-  const frac = digits === 8 ? (v % 100_000_000n).toString().padStart(8, "0") : (rounded % (10n ** BigInt(digits))).toString().padStart(digits, "0");
-  return `${whole}.${frac} ${unit}`;
+  return kasAmountText(sompi, unit);
 }
 
 /** The fresh regular slot Receive kUSDT and Generate New Address use (iOS freshReceiveAddress):
@@ -370,6 +363,9 @@ export function makeHolding(spendingIndex, address, units, coinCount) {
  *                               from the last six minutes, K 961fc05a) and the bell (dated
  *                               `happenedAtMs`, when the newest came)
  *   ringWindowMs                how recent a coin rings (KUSDT_RING_WINDOW_MS)
+ *   listsInBell(address)        a received coin on this address goes in the bell at all (K 46bde0ad)
+ *   ringsOnReceive(address, { isChatting })  and pings (K 46bde0ad N6); `notify` also gets
+ *                               `outpoints` ("txid:index" of the coins announced) for a stable bell id
  *   isNoticeFiled(txid)         a contact's Send Dollars the chat already filed and announced
  *                               (token_payment_notice): no second "Received kUSDT" banner
  *   markOwnTransaction(txid)    ui/address-activity.js: a send's KAS change isn't "Received KAS"
@@ -504,6 +500,10 @@ export function createKusdtWallet(deps) {
   async function announce(previous, owner) {
     const store = storeFor(owner);
     const currentList = (holdings || []).map((h) => ({ holdingId: h.id, coins: coins.get(h.id) || [] }));
+    // Each holding's own address, read now, before any await (K 46bde0ad holdingAddressMap, audit
+    // 2026-12-01-3 S5): the bell's and the ping's switches are looked up by it, never by whatever
+    // account is open later.
+    const addressOf = holdingAddressMap(owner);
     let found;
     try {
       found = await findReceived({
@@ -529,20 +529,49 @@ export function createKusdtWallet(deps) {
     } catch (error) { log(`[kUSDT] received check failed: ${error?.message || error}`); return; }
     if (account() !== owner || !found.received.length) return;
     emit(); // the new history rows
-    // The bell always gets it; only the ping follows Address Activity (K 01f71184, owner 2026-11-27).
+    // The app-wide switches only decide the ping (K 01f71184, owner 2026-11-27).
     let ringing = false;
     try { ringing = deps.notificationsEnabled?.() !== false; } catch { ringing = false; }
     // a contact's Send Dollars the chat already showed and announced: no second banner (KaChat iOS
-    // 5b7c772c isNoticeBubble); its history row stays
+    // 5b7c772c isNoticeBubble); an address whose notifications are off stays out of the bell too (K
+    // 46bde0ad, owner 2026-12-01). Their history rows stay.
     const announced = found.received.filter((r) => {
-      try { return !deps.isNoticeFiled?.(String(r.transactionId || "").toLowerCase()); } catch { return true; }
+      try { if (deps.isNoticeFiled?.(String(r.transactionId || "").toLowerCase())) return false; } catch { /* not filed */ }
+      return holdingListsInBell(addressOf.get(r.holdingId));
     });
     if (!announced.length) return;
     const ids = [...new Set(announced.map((r) => r.holdingId))];
     const labels = (holdings || []).filter((h) => ids.includes(h.id)).map(labelOf);
     const note = receivedNotification(announced, labels.length ? labels : ids.map(() => "address"), (u) => formatKusdt(u));
-    const { ring, happenedAtMs } = receivedRing(announced, { windowMs: deps.ringWindowMs ?? KUSDT_RING_WINDOW_MS, now: now() });
-    try { deps.notify?.({ ...note, ring: ring && ringing, happenedAtMs }); } catch { /* the notification's own problem */ }
+    const windowMs = deps.ringWindowMs ?? KUSDT_RING_WINDOW_MS;
+    // dated when the newest came; only a holding whose address rings can ring (Settings'
+    // spending-address switch holds for kUSDT as for Kaspa: K 46bde0ad, audit 2026-12-01-3 N6)
+    const { happenedAtMs } = receivedRing(announced, { windowMs, now: now() });
+    const ringable = announced.filter((r) => holdingRingsOnReceive(addressOf.get(r.holdingId), r.holdingId === CHATTING_HOLDING_ID));
+    const { ring } = ringable.length ? receivedRing(ringable, { windowMs, now: now() }) : { ring: false };
+    // the same coins always make the same bell id (K 46bde0ad stableHash, N3)
+    const outpoints = announced.map((r) => `${String(r.transactionId).toLowerCase()}:${r.index}`);
+    try { deps.notify?.({ ...note, ring: ring && ringing, happenedAtMs, outpoints }); } catch { /* the notification's own problem */ }
+  }
+
+  /** Each holding id's address for `owner`, from the holdings this refresh found (K 46bde0ad S5). */
+  function holdingAddressMap(owner) {
+    const map = new Map([[CHATTING_HOLDING_ID, owner]]);
+    for (const h of holdings || []) if (h?.id && h.address) map.set(h.id, h.address);
+    return map;
+  }
+  /** Whether a received coin on this holding goes in the bell: its address's own notification switch
+   *  (K 46bde0ad listsInBell). Unknown address: listed. */
+  function holdingListsInBell(address) {
+    if (!address) return true;
+    try { return deps.listsInBell ? deps.listsInBell(address) !== false : true; } catch { return true; }
+  }
+  /** Whether it pings, as Kaspa's: the address's switch, and Settings' spending-address switch for a
+   *  spending address (K 46bde0ad ringsOnReceive, N6). An unknown address rings only as the chatting
+   *  holding. */
+  function holdingRingsOnReceive(address, isChatting) {
+    if (!address) return isChatting;
+    try { return deps.ringsOnReceive ? deps.ringsOnReceive(address, { isChatting }) !== false : true; } catch { return true; }
   }
 
   function scheduleFollowUp(ms, owner) {

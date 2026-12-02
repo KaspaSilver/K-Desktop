@@ -388,6 +388,12 @@ function notation(played) {
   return `${letter}${captured ? "x" : ""}${Chess.algebraic(move.to)}${promotion}`;
 }
 
+/** Posts is on (Settings > Customization): with it off a stamped win has no Share to KaPost, while
+ *  stamping and its retry still show (K 46bde0ad, audit 2026-12-01-2 L13). */
+function postsOn() {
+  try { return deps().postsOn?.() !== false; } catch { return true; }
+}
+
 /** Share to KaPost, once the win is on chain: what the post shows off can be looked up. */
 function shareButtonHtml(g) {
   // May have gone through (iOS 4922804): no Retry - a second stamp of the same game - and nothing
@@ -410,7 +416,7 @@ function endOverlayHtml(g) {
         <strong>${headline}</strong>
         <small>${esc(statusText(g))}</small>
         ${unlockedLine}
-        ${result.kind === "won" ? shareButtonHtml(g) : ""}
+        ${result.kind === "won" && (postsOn() || g.stamp !== "stamped") ? shareButtonHtml(g) : ""}
         <div class="chess-bot-end-actions">
           <button class="primary-button" type="button" data-chess-bot-again>Play again</button>
           <button class="secondary-button chess-bot-done" type="button" data-chess-bot-done>Done</button>
@@ -446,7 +452,7 @@ function renderGame() {
   const promo = pendingPromotion ? `
     <div class="chess-promo chess-bot-promo" data-chess-bot-promo-cancel>
       <div class="chess-promo-card"><p>Promote to</p><div class="chess-promo-options">
-        ${["queen", "rook", "bishop", "knight"].map((type) => `<button type="button" class="${g.playerColor}" data-chess-bot-promo="${type}" aria-label="${type}">${Chess.PIECE_GLYPHS[type]}</button>`).join("")}
+        ${["queen", "rook", "bishop", "knight"].map((type) => `<button type="button" class="${g.playerColor}" data-chess-bot-promo="${type}" aria-label="${Chess.pieceName(type)}">${Chess.PIECE_GLYPHS[type]}</button>`).join("")}
       </div></div>
     </div>` : "";
 
@@ -690,7 +696,7 @@ export function chessBotsClick(event) {
   if (t.closest("[data-chess-bot-retry]")) { game?.retry(); return; }
   if (t.closest("[data-chess-bot-share]")) {
     const g = game;
-    if (g?.stamp === "stamped") shareWin(g);
+    if (g?.stamp === "stamped") { if (postsOn()) shareWin(g); }
     else if (g?.stamp === "failed") g.retry();
     return;
   }

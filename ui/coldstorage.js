@@ -62,7 +62,7 @@ import {
 import "./send-steps.css";
 import "./coldstorage-steps.css";
 import "./coldstorage-cards.css";
-import { listPortfolios, addTransactionToPortfolio, portfolioIdsContainingTx, historicalKasPrice, parsePortfolioNumber, formatPortfolioCurrency } from "./portfolio.js";
+import { listPortfolios, addTransactionToPortfolio, portfolioIdsHoldingKaspaTx, createPortfolio, PORTFOLIO_EMPTY_TEXT, historicalKasPrice, parsePortfolioNumber, formatPortfolioCurrency } from "./portfolio.js";
 
 const COLD_ACCOUNTS_KEY = "kachat-cold-accounts-v1"; // account-scoped: [{ id, label, kpub, addedAt, maxIndex, labels, hidden }]
 const COLD_UTXO_LABELS_KEY = "kachat-cold-utxo-labels-v1"; // account-scoped: { [address]: { [outpointKey]: label } }
@@ -946,6 +946,7 @@ function renderColdSheet() {
   if (coldSheet.kind === "address") return renderColdAddressSheet();
   if (coldSheet.kind === "transaction") return renderColdTransactionSheet();
   if (coldSheet.kind === "portfolio-pick") return renderColdPortfolioPicker();
+  if (coldSheet.kind === "portfolio-create") return renderColdPortfolioCreate();
   if (coldSheet.kind === "portfolio-details") return renderColdPortfolioDetails();
   if (coldSheet.kind === "quantum-add" || coldSheet.kind === "quantum-number") return renderColdQuantumSheet();
 }
@@ -1007,6 +1008,27 @@ function renderColdPortfolioPicker() {
       })).join("")}
     </div>
     <p class="field-hint cold-actions-summary">${deps.escapeHtml(coldTxSummaryLine(coldSheet.tx))}</p>`;
+}
+
+/// Step 1 with no portfolio (every one deleted, K 5213b7a2 AddToPortfolioSheet createFirstPortfolio):
+/// name one, and the details step opens on it.
+function renderColdPortfolioCreate() {
+  const body = modalsEl?.querySelector("[data-cold-actions-body]");
+  if (!body) return;
+  const name = String(coldSheet.newName ?? "");
+  body.innerHTML = `
+    <div class="modal-head">
+      <div><h2>Add to Portfolio</h2></div>
+      <button class="modal-close" type="button" data-cold-actions-close aria-label="Close">×</button>
+    </div>
+    <p class="cold-sheet-section">${deps.escapeHtml(PORTFOLIO_EMPTY_TEXT.createTitle)}</p>
+    <div class="portfolio-editor-body cold-portfolio-form">
+      <input class="field-input" type="text" maxlength="40" placeholder="${deps.escapeHtml(PORTFOLIO_EMPTY_TEXT.nameField)}" aria-label="${deps.escapeHtml(PORTFOLIO_EMPTY_TEXT.nameField)}" data-cold-pf-new-name value="${deps.escapeHtml(name)}" />
+      <p class="field-hint">${deps.escapeHtml(PORTFOLIO_EMPTY_TEXT.footer)}</p>
+    </div>
+    <div class="modal-actions">
+      <button class="primary-button" type="button" data-cold-pf-create ${name.trim() ? "" : "disabled"}>${deps.escapeHtml(PORTFOLIO_EMPTY_TEXT.createButton)}</button>
+    </div>`;
 }
 
 /// iOS AddToPortfolioSheet.summaryLine: "Sent 1,234.5 KAS on Oct 16, 2026, 3:04 PM".
@@ -2280,6 +2302,9 @@ async function sendBuild() {
       releaseQuantumChange(changeAddress);
       flow.reservedChange = null;
     }
+    // a Compound moves nothing out of the account (a quantum one to a new address of it): its coins
+    // don't steer the next pick after an unknown outcome (K 46bde0ad movesMoneyOut, L3)
+    if (flow.isCompound) unsigned.movesMoneyOut = false;
     flow.unsigned = unsigned;
     flow.frames = chunkQrFrames(unsignedToKsptBytes(unsigned));
     flow.frameIndex = 0;
@@ -2435,7 +2460,7 @@ function handleSignedResponse(bytes) {
   try {
     decoded = decodeKspt(bytes);
     // The unsigned QR scanned back is not "Signed by KasSigner".
-    if (!decoded.signed) throw new Error("Scanned transaction is not signed");
+    if (!decoded.signed) throw new Error("The scanned transaction isn't signed.");
   } catch (error) {
     send.step = "failed";
     send.error = error.message;
@@ -2631,6 +2656,22 @@ function sendReviewAmountHtml(amountSompi) {
   return `<div class="ss-review-amount">${eyebrow}<strong class="ss-review-big">${deps.escapeHtml(`${formatSompiPlain(amountSompi)} ${KAS_UNIT}`)}</strong></div>`;
 }
 
+/// The Review's To and From (K 46bde0ad SendReviewParty, owner 2026-12-01): the picture, the name and
+/// the full address, both sides alike; a compound into itself keeps its one line.
+function sendReviewPartyRowHtml(options) {
+  if (typeof deps.reviewPartyHtml === "function") return deps.reviewPartyHtml(options);
+  return reviewRowHtml(options.label, reviewAddressHtml({ name: options.name || options.fallbackName || null, address: options.address || "" }));
+}
+function sendToRowHtml(recipient) {
+  if (send.isCompound && !send.isQuantumSource) return reviewRowHtml("To", sendToRowValueHtml(recipient));
+  if (send.isCompound && !recipient?.address) return reviewRowHtml("To", sendToRowValueHtml(recipient));
+  const name = recipient?.name || (send.isQuantumSource && quantumRecordFor(recipient?.address) ? quantumDisplayLabel(recipient.address) : null);
+  return sendReviewPartyRowHtml({ label: "To", address: recipient?.address || "", name, isRecipient: true });
+}
+function sendFromRowHtml() {
+  return sendReviewPartyRowHtml({ label: "From", address: send.fromAddress || "", fallbackName: "Cold Storage" });
+}
+
 function sendToRowValueHtml(recipient) {
   // A quantum address compounds into a fresh quantum address of the account, named (K 961fc05a).
   if (send.isCompound && !send.isQuantumSource) return deps.escapeHtml("This address (consolidating)");
@@ -2680,8 +2721,8 @@ function sendSummaryCardHtml() {
   const amount = send.builtAmountSompi;
   return `
     <div class="sk-card ss-review-card">
-      ${reviewRowHtml("To", sendToRowValueHtml(send.builtRecipient))}
-      ${reviewRowHtml("From", reviewAddressHtml({ name: "Cold Storage", address: send.fromAddress }))}
+      ${sendToRowHtml(send.builtRecipient)}
+      ${sendFromRowHtml()}
       ${reviewRowHtml("Network Fee", deps.escapeHtml(`${formatSompiPlain(fee)} ${KAS_UNIT}`))}
       ${amount != null ? reviewRowHtml("Total", `<strong>${deps.escapeHtml(`${formatSompiPlain(amount + fee)} ${KAS_UNIT}`)}</strong>`) : ""}
     </div>`;
@@ -2743,13 +2784,13 @@ function sendStepHtml() {
         step: "review",
         title: send.isCompound ? "Compound UTXOs" : "Review",
         // A tap, not a swipe: this only builds the transaction for KasSigner to sign.
-        continueTitle: send.building ? "Building..." : "Build Unsigned Transaction",
+        continueTitle: send.building ? "Building the transaction…" : "Build Unsigned Transaction",
         bodyHtml: `
           <div class="ss-review-stack">
             ${sendReviewAmountHtml(amount)}
             <div class="sk-card ss-review-card">
-              ${reviewRowHtml("To", sendToRowValueHtml({ name: send.resolvedDomain, address: sendEffectiveAddress() }))}
-              ${reviewRowHtml("From", reviewAddressHtml({ name: "Cold Storage", address: send.fromAddress }))}
+              ${sendToRowHtml({ name: send.resolvedDomain, address: sendEffectiveAddress() })}
+              ${sendFromRowHtml()}
               ${reviewRowHtml("Total", total)}
             </div>
             ${send.isCompound ? `<p class="sk-caption cold-send-center">${send.isQuantumSource
@@ -3164,6 +3205,12 @@ function buildModals() {
       if (save && coldSheet.kind === "quantum-add") save.disabled = !coldSheet.form.address.trim();
       return;
     }
+    if (coldSheet?.kind === "portfolio-create" && event.target.matches("[data-cold-pf-new-name]")) {
+      coldSheet.newName = event.target.value;
+      const create = actionsModal.querySelector("[data-cold-pf-create]");
+      if (create) create.disabled = !coldSheet.newName.trim();
+      return;
+    }
     if (coldSheet?.kind !== "portfolio-details") return;
     const target = event.target;
     if (target.matches("[data-cold-pf-amount]")) coldSheet.details.amount = target.value;
@@ -3198,11 +3245,24 @@ function buildModals() {
     }
     if (event.target.closest("[data-cold-tx-portfolio]")) {
       const portfolios = listPortfolios();
-      if (!portfolios.length) { deps.showToast?.("No portfolio to add this to yet."); return; }
-      const duplicates = portfolioIdsContainingTx(coldSheet.tx.txId);
+      // its txid, and the Buy/Sell History swap it was part of (K 46bde0ad, audit 2026-12-01-2 M11)
+      const duplicates = portfolioIdsHoldingKaspaTx(coldSheet.tx.txId);
       const tx = coldSheet.tx;
+      // No portfolio (every one deleted): the first step creates one (K 5213b7a2).
+      if (!portfolios.length) {
+        openColdSheet({ kind: "portfolio-create", tx, portfolios, duplicates, sourceAddress: coldSheet.sourceAddress || null, newName: "Portfolio 1" });
+        return;
+      }
       // Always the choice first, even with one portfolio (iOS AddToPortfolioSheet .choosePortfolio).
       openColdSheet({ kind: "portfolio-pick", tx, portfolios, duplicates, sourceAddress: coldSheet.sourceAddress || null });
+      return;
+    }
+    if (event.target.closest("[data-cold-pf-create]") && coldSheet?.kind === "portfolio-create") {
+      const made = String(coldSheet.newName || "").trim() ? createPortfolio(coldSheet.newName) : null;
+      if (!made) return;
+      coldSheet.portfolios = listPortfolios();
+      coldSheet.duplicates = portfolioIdsHoldingKaspaTx(coldSheet.tx.txId);
+      openColdPortfolioDetails(made.id);
       return;
     }
     const portfolioPick = event.target.closest("[data-cold-portfolio-pick]");

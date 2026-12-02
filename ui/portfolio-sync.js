@@ -25,6 +25,15 @@ export const PORTFOLIO_MAX_KAS = 29_000_000_000;
 
 export const PORTFOLIO_SEED_NAME = "Portfolio 1";
 
+/** With no portfolio (every one deleted, K 5213b7a2, owner 2026-12-01): Portfolio's + and Add to
+ *  Portfolio's first step ask for one first, in K's words. */
+export const PORTFOLIO_EMPTY_TEXT = Object.freeze({
+  createTitle: "Create a Portfolio",
+  createButton: "Create Portfolio",
+  nameField: "Portfolio Name",
+  footer: "You don't have a portfolio yet. Create one to add transactions to it.",
+});
+
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const TX_TYPES = new Set(["buy", "sell", "transfer"]);
 
@@ -625,6 +634,14 @@ export function mergePortfolioSync(sides) {
     fees: feeList.sort((a, b) => compareStrings(portfolioFeeKey(a), portfolioFeeKey(b))),
     tombstones,
   };
+}
+
+/** Whether `merged` (this device's sync `local` merged with another copy) changes anything here, so
+ *  it's applied. An empty list counts (K 5213b7a2): every portfolio deleted, on this device or the
+ *  other, is a real state now, never refused. Compared in the merge's own order, so a copy that
+ *  adds nothing writes nothing. */
+export function portfolioSyncApplyable(local, merged) {
+  return JSON.stringify(merged) !== JSON.stringify(mergePortfolioSync([local]));
 }
 
 /** The shared file's two sides' portfolio keys merged, in the archive's shape; the empty ones

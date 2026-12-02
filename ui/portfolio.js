@@ -38,7 +38,9 @@ import {
   portfolioSyncToArchive, portfolioSyncForArchive, portfolioSyncForUpload, isPortfolioSyncEmpty,
   portfolioCsvText, importPortfolioCsv, portfolioCsvImportMessage, PORTFOLIO_MAX_KAS,
   portfolioFiatCurrency, stampPortfolioFiatCurrency, portfolioFiatCurrencyMismatch, portfolioFeeFiatMismatch,
+  PORTFOLIO_EMPTY_TEXT, portfolioSyncApplyable,
 } from "./portfolio-sync.js";
+import { readStoredSwapHistory, kaspaTxIdsHeldAsSwaps, portfolioKeysForKaspaTxId } from "./portfolio-swap-keys.js";
 // Imported, not a string path: Vite only rewrites and emits assets it can SEE, and a path inside
 // a template literal is invisible to it - which left this 404ing on the built site.
 import kaspaLogoUrl from "./assets/kaspa-logo.png";
@@ -94,6 +96,9 @@ let modalsEl = null;
 let state = { activeId: null, portfolios: [] };
 let fees = [];             // every portfolio's PortfolioFeeRecords for this account (FEES_KEY)
 let tombstones = [];       // this account's deleted portfolios and rows (TOMBSTONES_KEY)
+// This account has saved a portfolio list before (K 5213b7a2 hasSavedPortfolioList): an empty one
+// is then every portfolio deleted, never seeded again.
+let hasSavedList = false;
 // The list as last saved (a deep copy: rows are edited in place), so a save can tell what changed
 // (stamped) and what went (a tombstone) - iOS savedPortfolios / savedTransactions (11f1548).
 let savedPortfolios = [];
@@ -273,9 +278,14 @@ function loadState() {
   loadFees();
   loadTombstones();
   state = { activeId: null, portfolios: [] };
+  hasSavedList = false;
   try {
     const parsed = JSON.parse(localStorage.getItem(deps.accountScopedKey(PORTFOLIO_KEY)) || "null");
-    if (parsed?.portfolios?.length) state = parsed;
+    // An empty saved list is real: every portfolio was deleted (K 5213b7a2, owner 2026-12-01).
+    if (Array.isArray(parsed?.portfolios)) {
+      state = { ...parsed, activeId: parsed.activeId ?? null, portfolios: parsed.portfolios };
+      hasSavedList = true;
+    }
   } catch { /* fall through */ }
   if (migrateForSync()) writeState();
   // rows saved before each value carried its currency are in the one counted in now (audit
@@ -320,6 +330,7 @@ function snapshotPortfolios() {
 
 function writeState() {
   localStorage.setItem(deps.accountScopedKey(PORTFOLIO_KEY), JSON.stringify(state));
+  hasSavedList = true;
 }
 
 /// Saves the list: anything added, renamed, moved or edited is stamped and anything gone is recorded
@@ -371,24 +382,49 @@ function forgetPortfolioFees(portfolioId) {
   if (fees.length !== before) saveFees();
 }
 
+/** Seeds "Portfolio 1" only for a wallet that never saved a portfolio list (K 5213b7a2
+ *  PortfolioManager.setCurrentWallet with PortfolioLedgerStore.hasSavedPortfolioList): an empty
+ *  saved list means the person deleted every portfolio (owner, 2026-12-01), and it stays empty
+ *  until they make one. Then points the active id at a portfolio that exists, or at none. */
 function ensureDefaultPortfolio() {
-  if (state.portfolios.length === 0) {
-    // The seed is written as is, never stamped: untouched, it stays out of the backup and gives
-    // way to the real list when one arrives (iOS 11f1548).
-    const p = { id: nowId(), name: PORTFOLIO_SEED_NAME, createdAt: Date.now(), transactions: [] };
-    state.portfolios.push(p);
-    state.activeId = p.id;
-    writeState();
-    savedPortfolios = snapshotPortfolios();
-  }
-  if (!state.portfolios.some((p) => p.id === state.activeId)) {
-    state.activeId = state.portfolios[0].id;
-  }
+  if (state.portfolios.length === 0 && !hasSavedList) seedPortfolio();
+  fixActiveId();
 }
 
+/** "Portfolio 1" into an empty list, whatever was saved before (K seedDefaultPortfolioIfEmpty): a
+ *  CSV import still makes one. The seed is written as is, never stamped: untouched, it stays out of
+ *  the backup and gives way to the real list when one arrives (iOS 11f1548). */
+function seedPortfolio() {
+  if (state.portfolios.length) return;
+  const p = { id: nowId(), name: PORTFOLIO_SEED_NAME, createdAt: Date.now(), transactions: [] };
+  state.portfolios.push(p);
+  state.activeId = p.id;
+  writeState();
+  savedPortfolios = snapshotPortfolios();
+}
+
+function fixActiveId() {
+  if (!state.portfolios.length) { state.activeId = null; return; }
+  if (!state.portfolios.some((p) => p.id === state.activeId)) state.activeId = state.portfolios[0].id;
+}
+
+/** The portfolio shown, or null when this account has none (every one deleted). */
 function activePortfolio() {
   ensureDefaultPortfolio();
-  return state.portfolios.find((p) => p.id === state.activeId);
+  return state.portfolios.find((p) => p.id === state.activeId) || null;
+}
+
+/** A new portfolio, made the active one (K PortfolioManager.addPortfolio): a blank name is
+ *  "Portfolio <n>". Null when there are already MAX_PORTFOLIOS. */
+function addPortfolio(name) {
+  if (state.portfolios.length >= MAX_PORTFOLIOS) return null;
+  const trimmed = String(name ?? "").trim();
+  const p = { id: nowId(), name: trimmed || `Portfolio ${state.portfolios.length + 1}`, createdAt: Date.now(), transactions: [] };
+  state.portfolios.push(p);
+  state.activeId = p.id;
+  exitSelectMode();
+  saveState();
+  return p;
 }
 
 // ---------------------------------------------------------------------------
@@ -934,7 +970,7 @@ function squaresHtml(summary) {
   const pPos = (change ?? 0) >= 0;
   // The last 24 hours, not all-time P&L: a number that only grows over the life of the
   // portfolio says nothing about today, and it sat next to the Kaspa card's 24h figure.
-  const today = todayChange(activePortfolio().transactions || []);
+  const today = todayChange(activePortfolio()?.transactions || []);
   const plPos = (today?.amount ?? 0) >= 0;
   return `
     <div class="portfolio-squares">
@@ -972,6 +1008,7 @@ function renderCardModal() {
   const body = modalsEl?.querySelector("[data-portfolio-card-body]");
   const portfolio = state.portfolios.find((p) => p.id === cardModalId);
   if (!body || !portfolio) return;
+  // nothing to reorder with one card; the last one can still be deleted (K 5213b7a2)
   const hasOthers = state.portfolios.length > 1;
   const head = (title) => `
     <div class="modal-header">
@@ -1020,12 +1057,11 @@ function renderCardModal() {
       ${hasOthers ? `
       <button type="button" class="cold-action-row" data-portfolio-card-mode="reorder">
         <span class="cold-action-copy"><strong>Reorder Portfolios</strong></span>
-      </button>
+      </button>` : ""}
       <button type="button" class="cold-action-row cold-action-row-danger" data-portfolio-card-mode="delete">
         <span class="cold-action-copy"><strong>Delete '${deps.escapeHtml(portfolio.name)}'</strong></span>
-      </button>` : ""}
-    </div>
-    ${hasOthers ? "" : `<p class="field-hint">This is your only portfolio, so it can't be deleted or reordered.</p>`}`;
+      </button>
+    </div>`;
 }
 
 /// Hold a transaction (or right-click it): move it to another portfolio (iOS b438f2d). The row
@@ -1035,7 +1071,7 @@ function renderCardModal() {
 /// of the same transaction still recognises it wherever it now lives.
 let movingTxId = null;
 function openMoveSheet(txId) {
-  const tx = (activePortfolio().transactions || []).find((t) => t.id === txId);
+  const tx = (activePortfolio()?.transactions || []).find((t) => t.id === txId);
   if (!tx || !modalsEl) return;
   movingTxId = txId;
   renderMoveSheet();
@@ -1051,7 +1087,7 @@ function closeMoveSheet() {
 function renderMoveSheet() {
   const body = modalsEl?.querySelector("[data-portfolio-move-body]");
   const source = activePortfolio();
-  const tx = (source.transactions || []).find((t) => t.id === movingTxId);
+  const tx = (source?.transactions || []).find((t) => t.id === movingTxId);
   if (!body || !tx) return;
   const others = state.portfolios.filter((p) => p.id !== source.id);
   const alreadyHolding = portfolioIdsContainingTx(tx.sourceTxId || "");
@@ -1077,8 +1113,8 @@ function renderMoveSheet() {
 function moveTransaction(txId, destinationId) {
   const source = activePortfolio();
   const destination = state.portfolios.find((p) => p.id === destinationId);
-  const index = (source.transactions || []).findIndex((t) => t.id === txId);
-  if (!destination || destination.id === source.id || index < 0) return;
+  const index = (source?.transactions || []).findIndex((t) => t.id === txId);
+  if (!source || !destination || destination.id === source.id || index < 0) return;
   const [tx] = source.transactions.splice(index, 1);
   (destination.transactions ||= []).push(tx);
   selectedTxIds.delete(txId);
@@ -1123,7 +1159,7 @@ function settleConfirm(result) {
 let namePromptResolve = null;
 /// iOS portfolioNameSheet: one "Portfolio Name" field, and the confirm button stays off while it
 /// is blank.
-function namePromptOverlay({ title, placeholder = "Portfolio Name", initial = "", confirmLabel = "Create" }) {
+function namePromptOverlay({ title, placeholder = "Portfolio Name", initial = "", confirmLabel = "Create", hint = "" }) {
   return new Promise((resolve) => {
     const body = modalsEl?.querySelector("[data-portfolio-name-body]");
     if (!body) { resolve(null); return; }
@@ -1135,6 +1171,7 @@ function namePromptOverlay({ title, placeholder = "Portfolio Name", initial = ""
       </div>
       <div class="portfolio-editor-body">
         <input class="field-input" type="text" maxlength="40" placeholder="${deps.escapeHtml(placeholder)}" aria-label="${deps.escapeHtml(placeholder)}" data-portfolio-name-input data-portfolio-name-required value="${deps.escapeHtml(initial)}" />
+        ${hint ? `<p class="field-hint">${deps.escapeHtml(hint)}</p>` : ""}
       </div>
       <div class="modal-actions">
         <button class="secondary-button" type="button" data-portfolio-name-cancel>Cancel</button>
@@ -1153,6 +1190,21 @@ function settleNamePrompt(value) {
   const resolve = namePromptResolve;
   namePromptResolve = null;
   resolve?.(value);
+}
+
+/** The +'s first step with no portfolio (K 5213b7a2): "Create a Portfolio", its name prefilled,
+ *  then the + sheet opens on the new one. Cancel leaves the list empty. */
+async function createFirstPortfolio() {
+  const name = await namePromptOverlay({
+    title: PORTFOLIO_EMPTY_TEXT.createTitle,
+    initial: PORTFOLIO_SEED_NAME,
+    confirmLabel: "Create",
+    hint: PORTFOLIO_EMPTY_TEXT.footer,
+  });
+  if (!name?.trim()) return;
+  const made = addPortfolio(name);
+  render();
+  if (made) openPortfolioActionSheet();
 }
 
 /** The wallet's own chatting address, when one is loaded. */
@@ -1511,7 +1563,7 @@ function fmtFeeKas(value) {
 /// - Fees Spent: network fees the portfolio's imported addresses paid, in KAS and in the app
 ///   currency at each day's price. Fed by Add Chatting Address (and Add Kaspa Address).
 function insightCardsHtml(portfolio) {
-  const pl = computeRealizedPL(portfolio.transactions || [], new Date().getFullYear());
+  const pl = computeRealizedPL(portfolio?.transactions || [], new Date().getFullYear());
   const notes = [];
   if (pl.sellCount === 0) {
     notes.push("No sells yet this year.");
@@ -1530,7 +1582,7 @@ function insightCardsHtml(portfolio) {
   const plText = amountsHidden ? MASKED_AMOUNT : plMixed ? MIXED_CURRENCY_DASH : `${plShown > 0 ? "+" : ""}${fmtFiat(pl.amount)}`;
   const plClass = amountsHidden || plMixed || pl.sellCount === 0 || plShown === 0 ? "" : (plShown > 0 ? "gain" : "loss");
 
-  const fee = computeFeeSummary(portfolio.id);
+  const fee = computeFeeSummary(portfolio?.id ?? null);
   const feeBody = fee.count === 0
     ? `<span class="portfolio-hashrate-value">--</span>
        <span class="portfolio-insight-note">Add your chatting address with + to count the network fees it has paid.</span>`
@@ -1696,7 +1748,7 @@ function valueViewHtml(summary) {
   const flipped = pairActive && pairUnit();
   const baseValuePoints = valuePoints;
   if (flipped) {
-    const scoped = activePortfolio().transactions || [];
+    const scoped = activePortfolio()?.transactions || [];
     const inPair = pairHistory();
     valuePoints = inPair ? cutValueToFirstTransaction(computeValueHistory(scoped, inPair), scoped) : [];
   }
@@ -1738,8 +1790,9 @@ function valueViewHtml(summary) {
 
 function render() {
   if (!rootEl) return;
+  // null with every portfolio deleted (K 5213b7a2): the screen shows no portfolio and nothing in it
   const portfolio = activePortfolio();
-  const scoped = portfolio.transactions || [];
+  const scoped = portfolio?.transactions || [];
   // Resolved per render (session cache, else the persisted copy for this exact range) so a
   // refresh in flight never blanks the chart and a range switch repaints instantly.
   history = historyForRange(rangeDays);
@@ -1922,6 +1975,7 @@ function setEditorType(type) {
 }
 function openTxEditor(txId) {
   const portfolio = activePortfolio();
+  if (!portfolio) return;
   const tx = txId ? (portfolio.transactions || []).find((t) => t.id === txId) : null;
   // an existing row in its own currency (its price is shown and saved in it), else the app's
   // (K e0ecf6ec PortfolioTransactionEditor.currency)
@@ -1991,6 +2045,7 @@ function saveTxEditor() {
   const fiatCurrency = editingTx?.currency || currencyCode();
 
   const portfolio = activePortfolio();
+  if (!portfolio) { closeTxEditor(); render(); return; }
   portfolio.transactions ||= [];
   if (editingTx?.id) {
     const index = portfolio.transactions.findIndex((t) => t.id === editingTx.id);
@@ -2014,7 +2069,7 @@ function saveTxEditor() {
 /** The export as { filename, csv }, or null (with the toast said) when there is nothing to export. */
 function buildCsvExport() {
   const portfolio = activePortfolio();
-  if (!(portfolio.transactions || []).length) { deps.showToast?.("Nothing to export yet. Add a transaction first"); return null; }
+  if (!(portfolio?.transactions || []).length) { deps.showToast?.("Nothing to export yet. Add a transaction first"); return null; }
   return { filename: `${portfolioExportBaseName(portfolio)}.csv`, csv: portfolioCsvText(portfolio, { currency: currencyCode() }) };
 }
 
@@ -2067,7 +2122,10 @@ function importFromNextcloud() {
  *  rows without one to the active portfolio, which then becomes the first portfolio imported into.
  *  { count, portfolioNames }. */
 function importCsvText(content) {
+  // a CSV import still makes one when every portfolio was deleted (K 5213b7a2
+  // ensureActivePortfolio(seedIfNone: true)): its "Portfolio 1", renamed to the file's portfolio
   ensureDefaultPortfolio();
+  seedPortfolio();
   const before = state.activeId;
   // the rows' currency: their Currency column, the header's, else the app's (K e0ecf6ec)
   const result = importPortfolioCsv(state, content, {
@@ -2387,12 +2445,18 @@ async function runAddressImport(addressRaw) {
     finishAddressImport("That doesn't look like a valid Kaspa address.");
     return;
   }
+  // no portfolio to import into (every one deleted; the + asks for one first) - K's noActivePortfolio
+  const startedIn = activePortfolio();
+  if (!startedIn) {
+    finishAddressImport("No active portfolio to import into.");
+    return;
+  }
   addressImport.busy = true;
   syncImportModal();
 
   try {
     // The portfolio the import started in, which is also where its rows and fees land.
-    const targetPortfolioId = activePortfolio().id;
+    const targetPortfolioId = startedIn.id;
     // The account it started in: the fetch takes a while, and an account switch meanwhile reloads
     // `state` with the other account's portfolios, which must not get this address's history.
     const accountKey = deps.accountScopedKey(PORTFOLIO_KEY);
@@ -2414,6 +2478,14 @@ async function runAddressImport(addressRaw) {
         if (tx.sourceAddress === address && tx.sourceTxId) existingTxIds.add(tx.sourceTxId);
       }
     }
+    // A swap added from Buy/Sell History is in the portfolio under its swap key, not its Kaspa
+    // txid: its Kaspa transaction (a Trestly trade, a ChangeNOW sale K paid) isn't imported again as
+    // a plain buy or sell (K 46bde0ad, audit 2026-12-01-3 W2), as Add to Portfolio already checks.
+    const targetKeys = new Set();
+    for (const tx of state.portfolios.find((p) => p.id === targetPortfolioId)?.transactions || []) {
+      if (tx.sourceTxId) targetKeys.add(tx.sourceTxId);
+    }
+    for (const id of kaspaTxIdsHeldAsSwaps(targetKeys, storedSwapHistory())) existingTxIds.add(id);
     // Fees are deduped per portfolio by txid (iOS existingFeeTxIds).
     const existingFeeTxIds = new Set(fees.filter((f) => f.portfolioId === targetPortfolioId).map((f) => f.txId));
 
@@ -2458,6 +2530,10 @@ async function runAddressImport(addressRaw) {
 
     // The portfolio the import started in - unless it was deleted meanwhile.
     const portfolio = state.portfolios.find((p) => p.id === targetPortfolioId) || activePortfolio();
+    if (!portfolio) {
+      finishAddressImport("No active portfolio to import into.");
+      return;
+    }
     portfolio.transactions ||= [];
     let missingPriceCount = 0;
     for (const c of candidates) {
@@ -2796,9 +2872,12 @@ function buildModals() {
     }
     if (event.target.closest("[data-portfolio-card-delete-confirm]")) {
       const portfolio = state.portfolios.find((p) => p.id === cardModalId);
-      if (portfolio && state.portfolios.length > 1) {
+      // The last one can go too (K 5213b7a2, owner 2026-12-01): the list is then empty, saved as
+      // such (never seeded again), its deletion recorded so a synced copy can't bring it back, and
+      // Portfolio's + asks for a new one first.
+      if (portfolio) {
         state.portfolios = state.portfolios.filter((p) => p.id !== portfolio.id);
-        if (state.activeId === portfolio.id) state.activeId = state.portfolios[0].id;
+        if (state.activeId === portfolio.id) { state.activeId = state.portfolios[0]?.id ?? null; exitSelectMode(); }
         saveState();
         forgetPortfolioFees(portfolio.id);
       }
@@ -2842,7 +2921,7 @@ function buildModals() {
     if (event.target.closest("[data-portfolio-editor-delete]")) {
       if (editingTx?.id && await confirmOverlay({ title: "Delete Transaction?", message: "This can't be undone." })) {
         const portfolio = activePortfolio();
-        portfolio.transactions = (portfolio.transactions || []).filter((t) => t.id !== editingTx.id);
+        if (portfolio) portfolio.transactions = (portfolio.transactions || []).filter((t) => t.id !== editingTx?.id);
         saveState();
         closeTxEditor();
         render();
@@ -3062,11 +3141,12 @@ export function importPortfolioSync(incoming) {
   if (!deps || isPortfolioSyncEmpty(incoming)) return false;
   const local = currentPortfolioSync();
   const merged = mergePortfolioSync([local, incoming]);
-  // Compared in the merge's own order, so an archive that adds nothing writes nothing.
-  if (!merged.portfolios.length || JSON.stringify(merged) === JSON.stringify(mergePortfolioSync([local]))) return false;
+  // Compared in the merge's own order, so an archive that adds nothing writes nothing. An empty
+  // list is applied too (K 5213b7a2): a deletion of the last portfolio, here or on the other copy.
+  if (!portfolioSyncApplyable(local, merged)) return false;
   const next = portfolioSyncToDesktop(merged);
   state.portfolios = next.portfolios;
-  if (!state.portfolios.some((p) => p.id === state.activeId)) state.activeId = state.portfolios[0].id;
+  if (!state.portfolios.some((p) => p.id === state.activeId)) { state.activeId = state.portfolios[0]?.id ?? null; exitSelectMode(); }
   fees = next.fees;
   tombstones = next.tombstones;
   // a row from a file without currencies (older ones, iOS) is in the one counted in now
@@ -3081,10 +3161,40 @@ export function importPortfolioSync(incoming) {
   return true;
 }
 
-/** For a chooser's "Add to Portfolio" (Cold Storage): the available portfolios (id + name). */
+/** For a chooser's "Add to Portfolio" (Cold Storage): the available portfolios (id + name). Empty
+ *  when every portfolio was deleted (K 5213b7a2): the chooser's first step then creates one. */
 export function listPortfolios() {
+  if (!deps) return [];
   ensureDefaultPortfolio();
   return state.portfolios.map((p) => ({ id: p.id, name: p.name, isActive: p.id === state.activeId }));
+}
+
+/** Add to Portfolio's first step with no portfolio (K 5213b7a2 AddToPortfolioSheet
+ *  createFirstPortfolio): makes one, active, and returns { id, name }; null when it can't. */
+export function createPortfolio(name) {
+  if (!deps) return null;
+  const made = addPortfolio(name);
+  if (!made) return null;
+  render();
+  return { id: made.id, name: made.name };
+}
+
+export { PORTFOLIO_EMPTY_TEXT };
+
+/** This account's Buy/Sell History, as saved (ui/swaps.js keeps it): [] without one. */
+function storedSwapHistory() {
+  try { return readStoredSwapHistory((key) => localStorage.getItem(deps.accountScopedKey(key))); } catch { return []; }
+}
+
+/** Which portfolios already hold a Kaspa transaction from an address's history: under its txid, or
+ *  as the swap it was part of, added from Buy/Sell History under the swap's key (a Trestly trade
+ *  with this txid, a ChangeNOW sale whose deposit K paid with it) - K 46bde0ad AddToPortfolioSheet
+ *  allDuplicateKeys with SwapService.portfolioKeys(forKaspaTxId:) (audit 2026-12-01-2 M11). */
+export function portfolioIdsHoldingKaspaTx(txId) {
+  const keys = [String(txId || "").trim(), ...portfolioKeysForKaspaTxId(txId, storedSwapHistory())];
+  const ids = new Set();
+  for (const key of new Set(keys.filter(Boolean))) for (const id of portfolioIdsContainingTx(key)) ids.add(id);
+  return ids;
 }
 
 /** The currency the portfolio counts in now ("usd", "eur"...): Buy/Sell History's Add to Portfolio
@@ -3097,6 +3207,7 @@ export function portfolioCurrencyCode() {
 /// while the choice is still being made rather than silently double-counting it (iOS
 /// `portfolioIdsContaining(sourceTxId:)`).
 export function portfolioIdsContainingTx(sourceTxId) {
+  if (!deps) return new Set();
   ensureDefaultPortfolio();
   const target = String(sourceTxId || "").trim();
   if (!target) return new Set();
@@ -3123,7 +3234,9 @@ export function addTransactionToPortfolio(portfolioId, {
   timestamp = null, sourceTxId = null, sourceAddress = null, fiatCurrency = null, pricePending = false,
 } = {}) {
   const portfolio = state.portfolios.find((p) => p.id === portfolioId) || activePortfolio();
-  if (!(Math.abs(Number(amountKas) || 0) <= PORTFOLIO_MAX_KAS)) return;
+  // no portfolio at all (every one deleted): nothing to add it to (Add to Portfolio makes one first)
+  if (!portfolio) return false;
+  if (!(Math.abs(Number(amountKas) || 0) <= PORTFOLIO_MAX_KAS)) return false;
   (portfolio.transactions ||= []).push({
     id: nowId(),
     type: type === "sell" || type === "transfer" ? type : "buy",
@@ -3143,6 +3256,7 @@ export function addTransactionToPortfolio(portfolioId, {
   saveState();
   render();
   if (pricePending) startPriceBackfillIfNeeded();
+  return true;
 }
 
 export function refreshPortfolio() {
@@ -3253,12 +3367,7 @@ export function initPortfolio(dependencies) {
     if (event.target.closest("[data-portfolio-add]")) {
       if (state.portfolios.length >= MAX_PORTFOLIOS) return;
       const name = await namePromptOverlay({ title: "New Portfolio", confirmLabel: "Create" });
-      if (name?.trim()) {
-        const p = { id: nowId(), name: name.trim(), createdAt: Date.now(), transactions: [] };
-        state.portfolios.push(p);
-        state.activeId = p.id;
-        saveState(); render();
-      }
+      if (name?.trim()) { addPortfolio(name); render(); }
       return;
     }
 
@@ -3328,7 +3437,7 @@ export function initPortfolio(dependencies) {
         message: "This can't be undone.",
       })) {
         const portfolio = activePortfolio();
-        portfolio.transactions = (portfolio.transactions || []).filter((t) => !selectedTxIds.has(t.id));
+        if (portfolio) portfolio.transactions = (portfolio.transactions || []).filter((t) => !selectedTxIds.has(t.id));
         exitSelectMode();
         saveState(); render();
       }
@@ -3347,12 +3456,18 @@ export function initPortfolio(dependencies) {
       return;
     }
 
-    if (event.target.closest("[data-portfolio-actions]")) { openPortfolioActionSheet(); return; }
+    if (event.target.closest("[data-portfolio-actions]")) {
+      // With no portfolio (every one deleted), the + asks for one first, then its sheet opens on it
+      // (K 5213b7a2 createFirstPortfolioSheet).
+      if (!state.portfolios.length) await createFirstPortfolio();
+      else openPortfolioActionSheet();
+      return;
+    }
     const txDelete = event.target.closest("[data-portfolio-tx-delete]");
     if (txDelete) {
       if (await confirmOverlay({ title: "Delete Transaction?", message: "This can't be undone." })) {
         const portfolio = activePortfolio();
-        portfolio.transactions = (portfolio.transactions || []).filter((t) => t.id !== txDelete.dataset.portfolioTxDelete);
+        if (portfolio) portfolio.transactions = (portfolio.transactions || []).filter((t) => t.id !== txDelete.dataset.portfolioTxDelete);
         saveState(); render();
       }
       return;

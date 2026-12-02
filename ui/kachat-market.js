@@ -496,7 +496,22 @@ function openFeeStats() {
   state.view = "fees";
   render();
   el.scrollTop = 0;
+  watchFeeTotals();
   if (!fees.stats) loadFeeStats();
+}
+
+/** All Time counted from the genesis for an old chain copy (K 46bde0ad, audit 2026-12-01 L25): the
+ *  screen loads again once those totals are in. Subscribed once, to the registry in use. */
+let feeTotalsWatched = null;
+function watchFeeTotals() {
+  const registry = kachatNames()?.registry;
+  if (!registry?.onFeeTotalsChange || feeTotalsWatched === registry) return;
+  feeTotalsWatched = registry;
+  registry.onFeeTotalsChange(() => {
+    if (feeTotalsWatched !== registry) return;
+    if (state.view === "fees") loadFeeStats();
+    else fees.stats = null; // the next visit loads afresh
+  });
 }
 
 // ---------------------------------------------------------------------------------------------

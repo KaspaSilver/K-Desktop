@@ -169,6 +169,8 @@ function activityHarness({ switchDuring = null } = {}) {
     addressActivityCenterTarget: () => ({}),
     openAddressActivityTarget: () => {},
     shortAddress: (address) => address,
+    // K 46bde0ad: an address whose notifications are off stays out of the bell (tools/test-ios-46bde0ad-chats.mjs)
+    addressListsInBell: () => true,
   };
   const source = between("async function attributeAndNotifyAddressActivity(", "// Where a tapped address-activity notification goes");
   const { attributeAndNotifyAddressActivity } = build(source, env, "{ attributeAndNotifyAddressActivity }");

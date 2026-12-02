@@ -228,6 +228,18 @@ export class KachatNamesRegistry {
     this._ownProfileSyncs = new Map();
     /** lowercased address -> unix ms of its last answered own-profile sync */
     this._ownProfileSyncedAt = new Map();
+    // Fee totals for a copy saved before they existed (K 46bde0ad, audit 2026-12-01 L25, -3 R1/R5)
+    /** bumped when a rebuild filled in a copy's day totals: the Username Fees screen loads again */
+    this.feeTotalsRevision = 0;
+    this._feeListeners = new Set();
+    /** the rebuild under way (a promise), or null */
+    this._feeRebuild = null;
+    /** moves on at `reset`: a rebuild started before then is let go */
+    this._feeRebuildGeneration = 0;
+    /** a finished rebuild's totals waiting to go on the copy: `{ network, rebuild }` | null */
+    this._rebuiltFeeDays = null;
+    /** unix ms the last rebuild failed or stopped short of the tip (in memory: a reload may try again) */
+    this._feeRebuildFailedAt = null;
   }
 
   // MARK: - Observing (Swift @Published)
@@ -299,6 +311,10 @@ export class KachatNamesRegistry {
     this._profileMisses = new Map();
     this._ownProfileSyncs = new Map();
     this._ownProfileSyncedAt = new Map();
+    this._feeRebuildGeneration += 1;
+    this._feeRebuild = null;
+    this._rebuiltFeeDays = null;
+    this._feeRebuildFailedAt = null;
     this.lastError = null;
     this.registryUpgrading = false;
     this.refreshedAt = null;
@@ -565,9 +581,19 @@ export class KachatNamesRegistry {
     if (report.unresolved.length) {
       this.deps.log(`[KachatNames] ${report.unresolved.length} spent registry UTXO(s) wait for the REST API to index their spend`);
     }
+    // A fee rebuild that finished while this walked: its totals go on this state, which is written
+    // over the copy it would have filled in, once this walk has taken the copy at least as far as
+    // the rebuild (K 46bde0ad, audit 2026-12-01-3 R1).
+    let adopted = false;
+    if (this._rebuiltFeeDays) {
+      const outcome = this._withRebuiltFeeDays(state, m);
+      if (outcome.kind === "adopted") { state = outcome.state; this._rebuiltFeeDays = null; adopted = true; }
+      else if (outcome.kind === "moot") this._rebuiltFeeDays = null;
+    }
     this.chainState = state;
     this.lastWalk = report;
     await this._saveCache(state);
+    if (adopted) this._bumpFeeTotals();
     return report;
   }
 
@@ -723,18 +749,27 @@ export class KachatNamesRegistry {
    *  Addresses and KasSigner. Empty where the registry is off (`isEnabled()` false: mainnet); an
    *  address whose lookup fails just isn't tagged. -> Promise<Set<string>> (the addresses as given). */
   async ownersOfNames(addresses) {
+    return (await this.readOwnersOfNames(addresses)).owners;
+  }
+
+  /** `ownersOfNames`, saying whether every lookup answered: `{ owners: Set, complete }`. A failed
+   *  read isn't "no names": anything that acts on the absence of a name (hiding the addresses that
+   *  hold none) must check `complete` first (K 46bde0ad readOwnersOfNames, audit 2026-12-01-3 S2).
+   *  An address that can't hold a name (not a regular one on this network) is a complete answer. */
+  async readOwnersOfNames(addresses) {
     const list = Array.isArray(addresses) ? addresses.filter((a) => typeof a === "string" && a) : [];
     const owners = new Set();
-    if (!this.deps.isEnabled() || list.length === 0) return owners;
+    if (!this.deps.isEnabled() || list.length === 0) return { owners, complete: true };
     if (this.refreshedAt == null) await this.refresh();
+    let complete = true;
     for (const address of list) {
       const key = keyOf(address);
       if (!key) continue;
       try {
         if ((await this.heldNames(key)).length > 0) owners.add(address);
-      } catch { /* not tagged */ }
+      } catch { complete = false; }
     }
-    return owners;
+    return { owners, complete };
   }
 
   /** Active names listed for sale, most recently changed first. */
@@ -891,10 +926,18 @@ export class KachatNamesRegistry {
     const params = m.params;
     const now = this._nowMs();
     const day = 86_400_000n;
+    // The indexer not answering (a transport error, a 5xx) is not the same as an indexer that
+    // answered without fee totals (an older one: a 404 or no `fees`): both count from the chain
+    // copy, but only the first, when the copy can't answer, is the error shown (K 46bde0ad, audit
+    // 2026-12-01 L29).
+    let indexerError = null;
     if (this.source.kind === "indexer") {
       const base = this.source.base;
       let j = null;
-      try { j = await this._get(base, "/names/activity/stats"); } catch { j = null; }
+      try { j = await this._get(base, "/names/activity/stats"); } catch (error) {
+        j = null;
+        if (this._indexerIsDown(error)) indexerError = error;
+      }
       const fees = j && typeof j === "object" && j.fees && typeof j.fees === "object" ? j.fees : null;
       const read = (v) => (typeof v === "string" && /^[0-9]+$/.test(v) ? parseU64(v) : null);
       const total = read(fees?.total);
@@ -902,45 +945,170 @@ export class KachatNamesRegistry {
       if (total != null && week != null) {
         const month = read(fees?.last30d);
         if (month != null) return { last7d: week, last30d: month, total };
-        // Page the activity back past 30 days (200 events a page).
-        const events = [];
-        let cursor = null;
-        for (let i = 0; i < 25; i++) {
-          let path = "/names/activity?length=200";
-          if (cursor) path += `&cursor=${encodeURIComponent(cursor)}`;
-          const page = IndexerAPI.events(await this._get(base, path));
-          events.push(...page.events);
-          cursor = page.next;
-          const oldest = events.length ? events[events.length - 1].at : null;
-          if (!cursor || oldest == null || !(oldest > now - 30n * day)) break;
+        // Page the activity back past 30 days (200 events a page). A page that fails counts the 30
+        // days from the chain copy instead, or leaves them "–" (L29).
+        let paid = null;
+        try {
+          const events = [];
+          let cursor = null;
+          for (let i = 0; i < 25; i++) {
+            let path = "/names/activity?length=200";
+            if (cursor) path += `&cursor=${encodeURIComponent(cursor)}`;
+            const page = IndexerAPI.events(await this._get(base, path));
+            events.push(...page.events);
+            cursor = page.next;
+            const oldest = events.length ? events[events.length - 1].at : null;
+            if (!cursor || oldest == null || !(oldest > now - 30n * day)) break;
+          }
+          paid = RegistryState.pricesPaid(events, now - 30n * day, params);
+        } catch (error) {
+          this.deps.log("[KachatNames] a page of the names activity failed; counting 30 days from the chain copy:", error?.message ?? error);
+          try { paid = (await this._feeChainCopy(m)).pricesPaid(now - 30n * day, params); } catch { paid = null; }
         }
-        const paid = RegistryState.pricesPaid(events, now - 30n * day, params);
         // never below the week's own total, which includes network fees
-        return { last7d: week, last30d: paid > week ? paid : week, total };
+        return { last7d: week, last30d: paid == null ? null : (paid > week ? paid : week), total };
       }
-      this.deps.log("[KachatNames] the names indexer sent no fee totals; counting them from the chain copy");
+      if (indexerError) this.deps.log("[KachatNames] the names indexer didn't answer for fee totals; counting them from the chain copy:", indexerError?.message ?? indexerError);
+      else this.deps.log("[KachatNames] the names indexer sent no fee totals; counting them from the chain copy");
     }
     let state;
-    if (this.source.kind === "chain") {
-      state = this._readChainState();
-    } else {
-      // the standby copy: fee totals don't need it to the minute, only read to the tip once
-      if (this.chainState == null || this._cacheNetwork !== m.network) {
-        const saved = await this._loadCache(m);
-        // another caller may have loaded it (or a walk filled it in) meanwhile
-        if (this.chainState == null || this._cacheNetwork !== m.network) {
-          this.chainState = saved ?? RegistryState.atGenesis(m);
-          this._cacheNetwork = m.network;
-        }
-      }
-      state = this.chainState;
-      if (state?.reachedTip !== true) throw new Failure("the names indexer has no fee totals and the chain copy isn't read yet");
+    try {
+      state = await this._feeChainCopy(m);
+    } catch (error) {
+      throw indexerError ?? error;
     }
+    const total = state.pricesPaid(null, params);
+    // a copy saved before the day totals existed, its events trimmed: counted from the genesis
+    if (total == null) this._rebuildFeeDaysIfNeeded(m);
     return {
       last7d: state.pricesPaid(now - 7n * day, params),
       last30d: state.pricesPaid(now - 30n * day, params),
-      total: state.pricesPaid(null, params),
+      total,
     };
+  }
+
+  /** The chain copy fee totals are counted from: the current one on the chain, else the standby copy
+   *  (fee totals don't need it to the minute, only read to the tip once). */
+  async _feeChainCopy(m) {
+    if (this.source?.kind === "chain") return this._readChainState();
+    if (this.chainState == null || this._cacheNetwork !== m.network) {
+      const saved = await this._loadCache(m);
+      // another caller may have loaded it (or a walk filled it in) meanwhile
+      if (this.chainState == null || this._cacheNetwork !== m.network) {
+        this.chainState = saved ?? RegistryState.atGenesis(m);
+        this._cacheNetwork = m.network;
+      }
+    }
+    const state = this.chainState;
+    if (state?.reachedTip !== true) throw new Failure("the names indexer has no fee totals and the chain copy isn't read yet");
+    return state;
+  }
+
+  // MARK: Fee totals for a copy saved before they existed (K 46bde0ad, audit 2026-12-01 L25)
+
+  /** `listener(registry)` when a fee rebuild filled in the copy's day totals; returns the
+   *  unsubscribe (Swift `$feeTotalsRevision`). */
+  onFeeTotalsChange(listener) {
+    this._feeListeners.add(listener);
+    return () => this._feeListeners.delete(listener);
+  }
+
+  _bumpFeeTotals() {
+    this.feeTotalsRevision += 1;
+    for (const l of [...this._feeListeners]) {
+      try { l(this); } catch (e) { this.deps.log("[KachatNames] fee listener failed:", e?.message ?? e); }
+    }
+  }
+
+  /** A failed rebuild waits this long before the next (audit 2026-12-01-3 R5): it reads the whole
+   *  history, so it isn't started again on every stats visit. */
+  static get feeRebuildRetryAfterMs() { return 6 * 3_600_000; }
+
+  /** A copy saved before the day totals existed, whose events were already trimmed, can't tell what
+   *  usernames paid before its oldest event, so All Time stayed "–" for good. Rather than drop every
+   *  saved copy, this walks the history once from the genesis on the side, in a throwaway state,
+   *  only for such a copy, on a connection that isn't metered, and keeps only its day totals. The
+   *  copy in use is never touched until then. */
+  _rebuildFeeDaysIfNeeded(m) {
+    const st = this.chainState;
+    if (this._feeRebuild || this._rebuiltFeeDays || !st || st.feeDays != null
+      || st.events.length < RegistryState.eventsKeep) return;
+    const connection = globalThis.navigator?.connection;
+    if (connection?.saveData === true || ["slow-2g", "2g", "3g"].includes(connection?.effectiveType)) return;
+    if (this._feeRebuildFailedAt != null && Number(this._nowMs()) - this._feeRebuildFailedAt < KachatNamesRegistry.feeRebuildRetryAfterMs) return;
+    this.deps.log("[KachatNames] the chain copy has no day totals and its events are trimmed; counting fees from the genesis");
+    const generation = this._feeRebuildGeneration;
+    const run = async () => {
+      const fresh = RegistryState.atGenesis(m);
+      const counted = new Set();
+      // every transaction it applies, untrimmed: the copy's catch-up check needs them all
+      const applied = new Set(fresh.applied);
+      const ids = [hex(m.registryCovenantId)];
+      let reachedTip = false;
+      try {
+        for (let i = 0; i < 200; i++) {
+          if (generation !== this._feeRebuildGeneration || this._preparedNetwork !== m.network) break;
+          const report = await fresh.walk({
+            manifest: m,
+            address: (script) => p2shAddress(script),
+            live: (addresses) => this._liveOutpoints(addresses, ids),
+            transactions: (address, wanted) => this.restTransactions(address, wanted),
+          });
+          for (const e of report.events) counted.add(String(e.txId));
+          for (const t of report.applied) applied.add(String(t).toLowerCase());
+          if (report.reachedTip) { reachedTip = true; break; }
+          // stopped short (an indexing delay of the REST API), not out of rounds: tried again later
+          if (report.rounds < 64) break;
+        }
+      } catch (error) {
+        this.deps.log("[KachatNames] counting fees from the genesis failed:", error?.message ?? error);
+      }
+      // let go by `reset`, which may have started another since
+      if (generation !== this._feeRebuildGeneration) return;
+      this._feeRebuild = null;
+      if (this._preparedNetwork !== m.network) return;
+      if (!reachedTip || fresh.feeDays == null) {
+        this._feeRebuildFailedAt = Number(this._nowMs());
+        return;
+      }
+      this._feeRebuildFailedAt = null;
+      this._rebuiltFeeDays = { network: m.network, rebuild: RegistryState.feeRebuild(fresh, { counted, applied }) };
+      if (!this._walking) await this._adoptRebuiltFeeDays(m);
+    };
+    this._feeRebuild = run().catch((error) => {
+      this.deps.log("[KachatNames] counting fees from the genesis failed:", error?.message ?? error);
+      if (generation === this._feeRebuildGeneration) this._feeRebuild = null;
+    });
+  }
+
+  /** `{ kind: "adopted", state }` with a finished rebuild's totals on `state` (a clone), `{ kind:
+   *  "notYet" }` while the copy is behind the rebuild's tip, or `{ kind: "moot" }` when there's
+   *  nothing to do any more (another network or registry, or the copy has totals). */
+  _withRebuiltFeeDays(state, m) {
+    const rebuilt = this._rebuiltFeeDays;
+    if (!rebuilt || rebuilt.network !== state.network || state.feeDays != null || !state.matches(m)) return { kind: "moot" };
+    const filled = state.adoptingFeeDays(rebuilt.rebuild, m.params);
+    return filled ? { kind: "adopted", state: filled } : { kind: "notYet" };
+  }
+
+  async _adoptRebuiltFeeDays(m) {
+    const st = this.chainState;
+    if (!st) return;
+    const outcome = this._withRebuiltFeeDays(st, m);
+    if (outcome.kind === "adopted") {
+      this._rebuiltFeeDays = null;
+      this.chainState = outcome.state;
+      await this._saveCache(outcome.state);
+      this._bumpFeeTotals();
+    } else if (outcome.kind === "notYet") {
+      // the rebuild passed the copy while it ran: walk the copy on, and the walk puts the totals on
+      // once it's caught up (`_walk`)
+      try { await this._walkShared(m); } catch (error) {
+        this.deps.log("[KachatNames] walking the copy past the fee rebuild failed:", error?.message ?? error);
+      }
+    } else {
+      this._rebuiltFeeDays = null;
+    }
   }
 
   /** The registry prices `events` paid after `since` (ms BigInt, null = all time): a registration's

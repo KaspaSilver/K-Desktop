@@ -63,9 +63,9 @@ export const CATCH_UP_TX_COUNT = 3;
 
 /**
  * One catch-up look with the bell rule (K 01f71184, owner 2026-11-27): every receive to an own
- * address goes in Profile's bell, with notifications or Address Activity off too and whatever the
- * address's own switch; `rings` (Address Activity on and the address's switch on) decides only the
- * ping. Every address has a floor (audit R2): an address looked at for the first time (`storedFloor`
+ * address goes in Profile's bell, with notifications or Address Activity off too; `rings` (Address
+ * Activity on and the address's switch on) decides only the ping. Since K 46bde0ad an address whose
+ * own switch is off stays out of the bell (listsInBell), still looked at so its floor keeps up. Every address has a floor (audit R2): an address looked at for the first time (`storedFloor`
  * 0) only sets it, silently, when it is the chatting address or quiet - so turning quiet addresses'
  * receives into bell rows never files months-old ones. A ringing address's first look counts as it
  * always did (bounded by the balance increase). An empty answer on a first look sets the floor to
@@ -182,11 +182,83 @@ export function isMarkedOwnTransaction(txid, now = Date.now()) {
   return ownTxMarks.has(id);
 }
 
+/** How many of an address's coins an unexplained increase reads (K 46bde0ad
+ *  announceUnattributedCoins: a handful per address per catch-up; the rest are named by the
+ *  neutral fallback). */
+export const UNATTRIBUTED_COIN_READS = 5;
+
+/**
+ * An increase the address's newest history doesn't explain (its read failed, or none of the
+ * transactions it returned pays the address), checked against the coins the address holds now
+ * (K 46bde0ad, owner 2026-12-01: the same "Balance increased by 1.94454365 KAS" was filed twice,
+ * hours apart):
+ * - every coin's transaction handled before: nothing came (`nothingNew`), the balance only read low
+ *   once (a lagging node, a send in flight) and is back;
+ * - each new coin's transaction is read (`fetchTx(txid)`, at most `maxReads`): at or below `floor`
+ *   (already looked at, or from before the address was watched; the handled list keeps only the
+ *   newest 500, so it can't be what says "seen": audit 2026-12-01-3 N1) or your own (`isOwn(tx,
+ *   txid)` true: change, a move) is never news; anything else is a receipt `{ txid, amount,
+ *   blockTime }` (`readTo(tx)` -> BigInt sompi paid to the address, null when unreadable);
+ * - only a transaction that can't be read leaves the neutral fallback (`unread`), for what the
+ *   receipts didn't cover (`filed`, audit N2).
+ * `handled`: the txids already handled (lowercased Set). `handledNow`: what to add to it, read and
+ * unread alike. `switched()` true after an await: stop, nothing is filed (`abandoned`).
+ */
+export async function unattributedCoinReceipts({ coinTxIds = [], handled = new Set(), floor = 0, fetchTx, isOwn = async () => false, readTo, maxReads = UNATTRIBUTED_COIN_READS, switched = () => false } = {}) {
+  const fresh = [...new Set([...coinTxIds].map((id) => String(id || "").trim().toLowerCase()).filter(Boolean))]
+    .filter((id) => !handled.has(id)).sort();
+  const out = { nothingNew: fresh.length === 0, receipts: [], handledNow: [], unread: [], filed: 0n, abandoned: false };
+  const floorMs = Number(floor) > 0 ? Number(floor) : 0;
+  for (const [position, txid] of fresh.entries()) {
+    if (position >= maxReads) { out.unread.push(txid); continue; }
+    let tx = null;
+    try { tx = await fetchTx(txid); } catch { tx = null; }
+    if (switched()) { out.abandoned = true; return out; }
+    if (!tx) { out.unread.push(txid); continue; }
+    out.handledNow.push(txid);
+    const blockTime = txBlockTimeMs(tx);
+    if (floorMs > 0 && blockTime > 0 && blockTime <= floorMs) continue;
+    let own = false;
+    try { own = (await isOwn(tx, txid)) === true; } catch { own = false; }
+    if (switched()) { out.abandoned = true; return out; }
+    if (own) continue;
+    let amount = null;
+    try { amount = readTo(tx); } catch { amount = null; }
+    if (amount == null || amount <= 0n) continue;
+    out.filed += amount;
+    out.receipts.push({ txid, amount, blockTime });
+  }
+  out.handledNow.push(...out.unread);
+  return out;
+}
+
+/** A short, stable hash (FNV-1a, 64-bit, hex) for notification ids (K 46bde0ad stableHash): the
+ *  same coins always give the same id. */
+export function stableNotificationHash(text) {
+  let hash = 0xcbf29ce484222325n;
+  for (const byte of new TextEncoder().encode(String(text ?? ""))) {
+    hash ^= BigInt(byte);
+    hash = (hash * 0x100000001b3n) & 0xffffffffffffffffn;
+  }
+  return hash.toString(16);
+}
+
+/** Whether a receive on this address goes in Profile's bell at all (K 46bde0ad listsInBell, owner
+ *  2026-12-01: "If you have notifications off for an address it should stay out entirely of the
+ *  bell"): its own switch, and for a Cold Storage address its account's Alerts (off or the slot
+ *  hidden: `coldQuiet`) unless it is also a spending address or the Chatting Address. The app-wide
+ *  switches (Address Activity, the spending switch) still decide only the ping. */
+export function listsInBell({ switchOn = true, cold = false, coldQuiet = false, spending = false, chatting = false } = {}) {
+  if (!switchOn) return false;
+  if (cold && coldQuiet && !spending && !chatting) return false;
+  return true;
+}
+
 // --- Each address's own Received switch (K b2d6775c AddressActivityNotifier.setAddressSwitch) ---
 // Manage Addresses' ⋮ turns one address's Received KAS notification off or on, per wallet, stored
-// lowercased (K kachat_receive_notify_muted_<wallet>). Like every switch here it only stops the
-// ping: the receive still goes in the bell. A silenced address leaves the push registration's
-// watched set too (app.js addressActivityWatchedMap).
+// lowercased (K kachat_receive_notify_muted_<wallet>). Off, the address stays out of Profile's bell
+// too, not only the ping (K 46bde0ad, owner 2026-12-01: listsInBell above). A silenced address
+// leaves the push registration's watched set too (app.js addressActivityWatchedMap).
 
 /** The stored list of silenced addresses as a lowercased set (anything unreadable: none). */
 export function parseMutedAddresses(raw) {

@@ -63,8 +63,9 @@ import {
   deleteSwapsTitle, DELETE_SWAPS_MESSAGE,
 } from "./swap-start.js";
 import {
-  SWAP_PORTFOLIO_TEXT, swapPortfolioCandidate, swapInPortfolio, swapPortfolioDetails, swapPortfolioRecord,
+  SWAP_PORTFOLIO_TEXT, swapPortfolioCandidate, swapPortfolioDetails, swapPortfolioRecord,
   swapPortfolioSummary, alreadyInPortfolioText, trimmedDecimal,
+  swapHeldUnderAnyKey, swapPortfolioIdsHolding,
 } from "./swap-portfolio.js";
 import { confirmDialog } from "./dialogs.js";
 import { proxiedUrl } from "../engine/endpoints.js";
@@ -74,6 +75,7 @@ import {
   sameCoin, isTrestlyCoin, coinByKey, needsMemo, isValidMemo, payoutExtraIdFor, cleanSwapAmount, answerMatches,
   swapStatusName, formatQuotedAmount, createChangeNowClient, createSwapQuoter, rateLine, portfolioPrefill,
   swapSourceTxId, displayTicker, kusdtSwapHistoryEntry, changeNowFromAmountText, recordDepositSend,
+  swapAmountText, changeNowFinalAmount,
 } from "./swap-quote.js";
 import { getEndpoint } from "../engine/endpoints.js";
 import {
@@ -84,7 +86,7 @@ import { formatKusdt, typedKusdt, KUSDT_TOKEN } from "../engine/kusdt.js";
 import { kasTextFromSompi, sompiFromUserText } from "../engine/amounts.js";
 import { approvalSheetHtml, approvalBlocked, APPROVE_ARM_MS } from "./swap-approval.js";
 import {
-  SELL_FROM_TEXT, sellFromChoices, hasValidSellPick, defaultSellPick, sellOffersKusdt,
+  SELL_FROM_TEXT, sellFromChoices, hasValidSellPick, defaultSellPick, sellOffersKusdt, isShortForSale, saleShortText,
   saleRefundAddress, sellShortfallText, sellSendSource, needsMoreToBuyText,
   NO_KUSDT_TEXT, lacksKusdtToPay, noKusdtNoteText, kusdtHoldingPick,
   BUY_KUSDT_HOW_TEXT, buyKusdtFirstStep, cardBuyTitle,
@@ -258,6 +260,11 @@ let approval = null;               // { request, resolve, timer }
 // M4): its run declines once this no longer matches, because Swap closed, the account changed or a
 // newer trade started. Never shown: an old trade's Approve on a reopened Swap.
 let kusdtSession = null;
+// The ChangeNOW exchange the screen is creating, as `kusdtSession` is for kUSDT (K 46bde0ad
+// SwapService.changeNowSession, audit 2026-12-01-3 W1): a create still in flight when Buy/Sell closes,
+// the account changes or a newer swap starts only files its exchange into Buy/Sell History. It never
+// touches the next swap's state, amounts, picked address or steps.
+let changeNowSession = null;
 // Which Swap this is (K 5d9bb760 SwapMode): "kusdt" (Trestly, on one address), "other" (ChangeNOW,
 // a coin on either side), or null (the Buy Kaspa with Crypto flow, a chat's funding card).
 let swapMode = null;
@@ -418,11 +425,6 @@ function acceptAgreement(kind) {
 // ---------------------------------------------------------------------------
 // Formatting
 // ---------------------------------------------------------------------------
-function fmt8(text) {
-  if (text === "" || text == null) return String(text ?? "");
-  const n = Number(text);
-  return Number.isFinite(n) ? n.toFixed(8) : String(text);
-}
 /** iOS statusColor: finished green, failed/refunded red, everything in between orange. */
 function statusClass(status) {
   if (status === "finished") return "ok";
@@ -557,9 +559,14 @@ export function kusdtSendingSummary({ amountText: paid, receiveText, buying }) {
   return back ? `${paying} → ${back} ${buying ? "kUSDT" : "KAS"}` : paying;
 }
 /** The step's page: back goes one step up (a deposit, a completion and Order Sent have none: Done). */
+let renderedStepKey = "";
 function render() {
   if (!rootEl || !deps) return;
   const step = currentStep();
+  // a step that shows (again) starts without an earlier attempt's failure (K 46bde0ad onAppear
+  // clearSwapFailure, M1); a failure made on the step on screen stays until something changes
+  const stepKey = `${flowStart}:${flowPath.length}:${step.kind}`;
+  if (stepKey !== renderedStepKey) { renderedStepKey = stepKey; clearSwapFailure(); }
   const finished = step.kind === "deposit" || step.kind === "complete" || step.kind === "kusdtDone";
   // Done at the top right on the Wallet's Swap and on Buy/Sell History, whose Select is at the top
   // left (K 5d9bb760); their first screens have no back arrow: Done is the way out
@@ -807,38 +814,54 @@ const SELL_FROM_STEPS = new Set(["sell", "buyKusdt", "swapKusdt", "sellFrom"]);
 function sellFromIsAnyCoin(kind) { return kind === "sell" || kind === "sellFrom"; }
 /** `kusdtSwap`: Swap > kUSDT's wording. `executes`: the button is Swap, making the exchange, with a
  *  spinner while it's being made (K 5d9bb760). */
+/** The Kaspa a ChangeNOW sale made on this step sends (Swap > Other Cryptos selling Kaspa: the
+ *  order's amount, typed on the step before), or null anywhere else (K 46bde0ad saleSompi, L6). */
+function sellFromSaleSompi(anyCoin, executes) {
+  if (!anyCoin || !executes || !kasIsSendSide || isKusdt()) return null;
+  const sompi = sompiFromUserText(cleanSwapAmount(amountText));
+  return sompi != null && sompi > 0n ? sompi : null;
+}
 function renderSellFrom(anyCoin, { kusdtSwap = false, executes = false } = {}) {
   const { st, choices } = sellFromRows(anyCoin);
+  // the exchange is being made: the address it goes from stays as it was asked, and can't be changed
+  // under it (K 46bde0ad isCreating, audit 2026-12-01-2 L8)
+  const busy = executes && createState.status === "creating";
+  const saleSompi = sellFromSaleSompi(anyCoin, executes);
   // nothing picked yet, or a pick no longer listed: the first address that can (K pickDefaultIfNeeded).
   // `picked` is the person's tap only: a default set earlier (the saved list's, or Sell's) never
   // holds once the node's list offers an address that can pay (audit 2026-11-29 #1)
-  const pick = defaultSellPick({ anyCoin, target: kusdtTarget(), picked: kusdtFromPickedByPerson, choices, kept: KUSDT_BUY_KEEP_SOMPI });
-  if (pick) setKusdtFrom(pick);
+  if (!busy) {
+    const pick = defaultSellPick({ anyCoin, target: kusdtTarget(), picked: kusdtFromPickedByPerson, choices, kept: KUSDT_BUY_KEEP_SOMPI, saleSompi });
+    if (pick) setKusdtFrom(pick);
+  }
   const current = kusdtTarget()?.address;
-  const canContinue = hasValidSellPick({ target: kusdtTarget(), choices });
+  const canContinue = hasValidSellPick({ target: kusdtTarget(), choices, saleSompi });
   const rows = choices.map((c, i) => {
     const on = !c.blocked && c.target.address === current;
     const short = c.target.address.length > 20 ? `${c.target.address.slice(0, 10)}...${c.target.address.slice(-6)}` : c.target.address;
     const tag = c.quantum ? ownAddressQuantumTagHtml({ quantum: true, spent: c.quantum === "revealedWithFunds", funded: true }) : "";
     const tooLittle = !anyCoin && !c.blocked && c.kasSompi <= KUSDT_BUY_KEEP_SOMPI;
-    return `<button type="button" class="profile-card swap-dest-row swap-sell-from-row${on ? " picked" : ""}${c.blocked ? " blocked" : ""}" data-swap-sell-from="${i}" aria-pressed="${on}"${c.blocked ? ' aria-disabled="true"' : ""}>
+    // less Kaspa here than the sale: said before it's picked, and the exchange isn't made from it (L6)
+    const shortOfSale = !c.blocked && isShortForSale(c, saleSompi);
+    return `<button type="button" class="profile-card swap-dest-row swap-sell-from-row${on ? " picked" : ""}${c.blocked ? " blocked" : ""}" data-swap-sell-from="${i}" aria-pressed="${on}"${c.blocked ? ' aria-disabled="true"' : ""}${busy ? " disabled" : ""}>
       <span class="swap-sell-from-main">
         <span class="swap-kusdt-from-mark${on ? " on" : ""}">${c.blocked ? ICONS.lock : (on ? ICONS.checkCircle : ICONS.circle)}</span>
         <span class="swap-address-copy"><strong>${esc(c.target.label)}</strong>${tag}<small class="mono">${esc(short)}</small></span>
         <span class="swap-sell-from-balances"><strong class="${c.kasSompi > 0n ? "" : "empty"}">${esc(kasAmountLabel(c.kasSompi))}</strong>${c.quantum ? "" : `<small>${esc(formatKusdt(c.target.units ?? 0n))}</small>`}</span>
       </span>
       ${c.blocked ? blockedAddressNoteHtml(SELL_FROM_TEXT.quantumBlocked) : ""}
+      ${shortOfSale ? `<span class="swap-sell-from-short">${esc(saleShortText(c.target.label, c.kasSompi))}</span>` : ""}
       ${tooLittle ? `<span class="swap-sell-from-short">${esc(needsMoreToBuyText(KUSDT_BUY_KEEP_SOMPI))}</span>` : ""}
     </button>`;
   }).join("");
   const question = anyCoin ? SELL_FROM_TEXT.sellQuestion : kusdtSwap ? SELL_FROM_TEXT.kusdtSwapQuestion : SELL_FROM_TEXT.buyKusdtQuestion;
   const note = anyCoin ? SELL_FROM_TEXT.sellNote : kusdtSwap ? SELL_FROM_TEXT.kusdtSwapNote : SELL_FROM_TEXT.buyKusdtNote;
-  const busy = executes && createState.status === "creating";
   return `<div class="swap-dest swap-sell-from">
     <h2 class="swap-step-question">${esc(question)}</h2>
     <p class="swap-step-note">${esc(note)}</p>
     ${rows}
     ${st.loading ? `<div class="swap-checking"><span class="kaposts-spinner" aria-hidden="true"></span></div>` : ""}
+    ${executes ? swapFailureNoteHtml() : ""}
     <button type="button" class="primary-button swap-continue" data-swap-sell-continue ${canContinue && !busy ? "" : "disabled"}>${busy ? `<span class="kaposts-spinner small" aria-hidden="true"></span>` : esc(executes ? SELL_FROM_TEXT.swap : SELL_FROM_TEXT.continue)}</button>
   </div>`;
 }
@@ -872,6 +895,10 @@ function renderDestination() {
       <button type="button" class="primary-button swap-continue" data-swap-continue>Continue</button>
     </div>`;
   }
+  // The pick as it will be paid (K 46bde0ad, audit 2026-12-01-2 L4): an address chosen before (the
+  // Chatting Address too) is Choose an Address with it picked, never Fresh Address shown while the
+  // swap pays another
+  if (payoutToChatting || toAddressOverrideIndex != null) destinationChoosing = true;
   const picked = destinationPickedAddress();
   const canContinue = !destinationChoosing || Boolean(picked);
   // Swap > Other Cryptos: its button is Swap, making the exchange (K 5d9bb760 executes:)
@@ -906,13 +933,15 @@ function renderDestination() {
         ${toAddress ? `<code>${esc(toAddress)}</code>` : ""}
       </div>`;
   }
-  return `<div class="swap-dest">
+  // where it lands stays as asked while the exchange is being made (K 46bde0ad, L8)
+  return `<div class="swap-dest${busy ? " busy" : ""}">
     <h2 class="swap-step-question">Where should your Kaspa land?</h2>
     <div class="swap-dest-pills">
-      <button type="button" class="swap-pill${destinationChoosing ? "" : " selected"}" data-swap-dest-fresh>Fresh Address</button>
-      <button type="button" class="swap-pill${destinationChoosing ? " selected" : ""}" data-swap-dest-choose>Choose an Address</button>
+      <button type="button" class="swap-pill${destinationChoosing ? "" : " selected"}" data-swap-dest-fresh${busy ? " disabled" : ""}>Fresh Address</button>
+      <button type="button" class="swap-pill${destinationChoosing ? " selected" : ""}" data-swap-dest-choose${busy ? " disabled" : ""}>Choose an Address</button>
     </div>
     ${body}
+    ${executes ? swapFailureNoteHtml() : ""}
     <button type="button" class="primary-button swap-continue" data-swap-continue ${canContinue && !busy ? "" : "disabled"}>${busy ? `<span class="kaposts-spinner small" aria-hidden="true"></span>` : (executes ? WALLET_SWAP_TEXT.title : "Continue")}</button>
   </div>`;
 }
@@ -930,6 +959,12 @@ function mountDestinationList(root) {
   const control = deps.mountOwnAddressList(list, {
     selectedAddress: destinationPickedAddress(),
     onPick: (source) => {
+      // the exchange being made pays the address it was asked with (K 46bde0ad, L8)
+      if (swapMode === "other" && createState.status === "creating") {
+        control?.setSelected?.(destinationPickedAddress());
+        return;
+      }
+      clearSwapFailure();
       if (source?.kind === "chatting") {
         payoutToChatting = true;
         toAddressOverrideIndex = null;
@@ -1237,9 +1272,12 @@ function renderSwapForm() {
   const kusdt = isKusdt();
   // no kUSDT to pay with, once that's known: Buy Kaspa stays off, Buy kUSDT offered (K 4ada9c85)
   const lacksKusdt = lacksKusdtNow();
-  const canSwap = estimateState.status === "success" && !busy && (!kusdt || kusdtQuote != null) && !lacksKusdt;
-  const loading = estimateState.status === "loading";
   const needsPayout = toCoin().ticker !== "kas" && !kusdt;
+  // a sale for another coin needs where that coin goes before anything moves on (K 46bde0ad
+  // hasPayoutAddress, audit 2026-12-01-2 M1: the next step showed an empty "Receive … at")
+  const hasPayout = !needsPayout || Boolean(payoutAddressText.trim());
+  const canSwap = estimateState.status === "success" && !busy && (!kusdt || kusdtQuote != null) && !lacksKusdt && hasPayout;
+  const loading = estimateState.status === "loading";
   // the address picked first: a kUSDT trade's, or the one a Kaspa sale goes from (K 09c9e601)
   const target = kusdt || kasIsSendSide ? kusdtTarget() : null;
   // kUSDT swaps spend what K holds: the balance beside "You Send", and Max (K 6b99c6dd). A
@@ -1284,6 +1322,7 @@ function renderSwapForm() {
       <small>${esc(SWAP_TEXT.tagHint)}</small>
     </div>` : ""}
     <div class="profile-card swap-rate-card"><small>Rate</small><span class="${estimateState.status === "failed" ? "bad" : ""}">${esc(rateText())}</span></div>
+    ${other ? "" : swapFailureNoteHtml()}
     <button type="button" class="primary-button swap-go-wide${canSwap ? "" : " disabled"}" data-swap-create ${canSwap ? "" : "disabled"}>${goLabel}</button>
     ${kusdt
       ? `<a class="swap-powered" href="${esc(trestlyTermsUrl())}" target="_blank" rel="noopener noreferrer">Powered by Trestly</a>`
@@ -1302,9 +1341,10 @@ function depositTagBox(tag) {
   </div>`;
 }
 
+/** "25 USDT → 1,250.5 KAS": both amounts trimmed and grouped, never eight places of zeros (K
+ *  46bde0ad swapAmountText, audit 2026-12-01-2 L39). */
 function historyLine(swap) {
-  const trestly = swap.provider === "trestly";
-  return `${esc(swap.fromAmount)} ${esc(displayTicker(swap.fromTicker))} → ${esc(trestly ? swap.toAmount : fmt8(swap.toAmount))} ${esc(displayTicker(swap.toTicker))}`;
+  return `${esc(swapAmountText(swap.fromAmount))} ${esc(displayTicker(swap.fromTicker))} → ${esc(swapAmountText(swap.toAmount))} ${esc(displayTicker(swap.toTicker))}`;
 }
 /** Which service ran it (K b49a021d): kUSDT swaps go through Trestly's pool on Kaspa. */
 function providerName(swap) { return swap.provider === "trestly" ? "Trestly" : "ChangeNOW"; }
@@ -1445,6 +1485,19 @@ function clearCreatedSwap() {
   if (createState.status === "creating") return;
   createState = { status: "idle", result: null, errorMessage: null };
 }
+/** The last attempt's failure, said on the step that made it (swapFailureNoteHtml), goes once
+ *  something is changed or the step shows again: it was about that attempt (K 46bde0ad
+ *  SwapService.clearSwapFailure, audit 2026-12-01-2 M1). */
+function clearSwapFailure() {
+  if (createState.status !== "failed") return;
+  createState = { status: "idle", result: null, errorMessage: null };
+}
+/** Why the swap or exchange asked for on this step didn't go: in red, over the step's own button (K
+ *  46bde0ad SwapFailureNote, M1). Nothing when the last attempt didn't fail. */
+function swapFailureNoteHtml() {
+  if (createState.status !== "failed") return "";
+  return `<p class="swap-failure-note" role="alert">${ICONS.warning}<span>${esc(createState.errorMessage || SWAP_TEXT.swapFailed)}</span></p>`;
+}
 
 function flipDirection() {
   kasIsSendSide = !kasIsSendSide;
@@ -1460,6 +1513,9 @@ function setOtherCoin(coin) {
   if (!sameCoin(coin, otherCoin)) {
     clearCreatedSwap();
     payoutExtraIdText = "";
+    // an address typed for another network isn't one for this coin (K 46bde0ad, audit 2026-12-01-2
+    // L5: an Ethereum address stayed for USDT on BNB Smart Chain)
+    if (coin.network !== otherCoin.network) payoutAddressText = "";
     // Trestly's agreement put off goes back to the ChangeNOW coin picked before
     if (isTrestlyCoin(coin) && !isTrestlyCoin(otherCoin)) coinBeforeTrestly = otherCoin;
     agreementChecked = false;
@@ -1576,8 +1632,8 @@ async function executeSwap() {
   // the payout's tag, for a coin that may need one (K audit 2026-11-24 #1)
   const extraId = payoutExtraIdFor(to, payoutExtraIdText);
   if (extraId && !isValidMemo(to, extraId)) {
+    // said on the step that made it (K 46bde0ad SwapFailureNote, audit 2026-12-01-2 M1)
     createState = { status: "failed", result: null, errorMessage: SWAP_TEXT.badTag };
-    deps.showToast?.(SWAP_TEXT.badTag);
     render();
     return;
   }
@@ -1586,11 +1642,16 @@ async function executeSwap() {
   const startedOn = account();
   if (!startedOn) return;
   // a sale: its Kaspa goes from the address picked first (Send KAS from K), and ChangeNOW refunds to
-  // it when it's a regular one, else to the Chatting Address (audit 2026-11-28 L6)
+  // it when it's a regular one, else to the Chatting Address (audit 2026-11-28 L6). Taken now, as the
+  // exchange is asked for: a pick made while ChangeNOW answers changes neither (audit 2026-12-01-2 L8)
   const soldFrom = from.ticker === "kas" ? kusdtTarget() : null;
   const refundAddress = saleRefundAddress({ fromIsKas: from.ticker === "kas", target: soldFrom, chatting: startedOn, addressAt: (index) => deps.spendingAddressAt(index) });
   const historyKey = deps.accountScopedKey(HISTORY_KEY);
   const sameAccount = () => account() === startedOn;
+  // this create's session: Buy/Sell closing, an account switch or a newer swap ends it (W1)
+  const session = {};
+  changeNowSession = session;
+  const mine = () => changeNowSession === session;
   createState = { status: "creating", result: null, errorMessage: null };
   render();
   try {
@@ -1608,7 +1669,7 @@ async function executeSwap() {
         const previewed = String(toAddress || "").trim();
         if (!previewed) throw new Error(SWAP_TEXT.payoutUnset);
         const freshIndex = await deps.revealNextSwapAddress({ expectedAddress: previewed });
-        if (!sameAccount()) return;
+        if (!sameAccount()) { if (mine()) changeNowSession = null; return; }
         const revealed = freshIndex != null ? (deps.spendingAddressAt(freshIndex) || "") : "";
         if (!revealed || revealed.toLowerCase() !== previewed.toLowerCase()) throw new Error(SWAP_TEXT.payoutUnset);
         payoutAddress = revealed;
@@ -1616,9 +1677,12 @@ async function executeSwap() {
     } else {
       payoutAddress = payoutAddressText.trim();
     }
+    // Buy/Sell closed (or a newer swap started) while the address was revealed: ChangeNOW isn't
+    // asked, and the state now on screen belongs to whatever swap is open (W1)
+    if (!mine()) return;
     if (!payoutAddress) {
+      changeNowSession = null;
       createState = { status: "failed", result: null, errorMessage: `Enter an address to receive the ${to.displayName}.` };
-      deps.showToast?.(createState.errorMessage);
       render();
       return;
     }
@@ -1628,6 +1692,7 @@ async function executeSwap() {
     // amount. Otherwise its deposit address isn't shown, nor kept (K audit 2026-11-24 #6).
     const matches = Boolean(payin) && answerMatches(response, { from, to, amountText: amountStr, payoutAddress, extraId });
     if (!sameAccount()) {
+      if (mine()) changeNowSession = null;
       // Created for the account that was open: it goes into that account's history, and the screen
       // (already the other account's) is left alone.
       if (matches) {
@@ -1641,15 +1706,26 @@ async function executeSwap() {
       return;
     }
     if (!payin || !matches) {
+      // a closed session's failure is said on no screen: there's no exchange to pay (W1)
+      if (!mine()) return;
+      changeNowSession = null;
       createState = { status: "failed", result: null, errorMessage: payin ? SWAP_TEXT.answerMismatch : SWAP_TEXT.noDeposit };
-      deps.showToast?.(createState.errorMessage);
       render();
       return;
     }
     const transaction = swapRecord(response, from, to, amountStr, payoutAddress, extraId);
     history.unshift(transaction);
     saveHistory();
+    // a sale: its Kaspa goes from the address it was asked from (Send KAS from K)
     if (soldFrom?.address) sellSourceBySwapId.set(transaction.id, { ...soldFrom });
+    // Buy/Sell closed (or a newer swap started) while ChangeNOW answered: the exchange is in Buy/Sell
+    // History, where its deposit can still be paid, and the screen now open keeps its own amounts,
+    // picked address and steps (W1)
+    if (!mine()) {
+      if (currentStep().kind === "history") render();
+      return;
+    }
+    changeNowSession = null;
     createState = { status: "success", result: { transaction, fromCoin: from, toCoin: to }, errorMessage: null };
     amountText = "";
     receiveAmountText = "";
@@ -1657,14 +1733,18 @@ async function executeSwap() {
     estimateState = IDLE_ESTIMATE;
     toAddressOverrideIndex = null;
     payoutToChatting = false;
+    // the next "where" step starts on Fresh Address, as a new one does in K (its own `choosing`)
+    destinationChoosing = false;
     refreshToAddress();
     // its deposit screen (K: a ChangeNOW exchange made goes on to SwapDepositScreen)
     flowPath.push({ kind: "deposit", id: transaction.id });
   } catch (error) {
+    if (!mine()) return;
+    changeNowSession = null;
     if (!sameAccount()) return; // the other account's screen has nothing to do with it
     if (noteUnavailable(error)) { createState = { status: "idle", result: null, errorMessage: null }; return; }
+    // said in red on the step that made it (M1)
     createState = { status: "failed", result: null, errorMessage: swapErrorText(error, SWAP_TEXT.swapFailed) };
-    deps.showToast?.(createState.errorMessage);
     // a payout that wasn't the one shown: the preview is worked out again (K refreshToAddress)
     if (error?.message === SWAP_TEXT.payoutUnset) { freshPreview = null; refreshToAddress(); }
   }
@@ -1708,6 +1788,7 @@ async function executeKusdtSwap() {
   const mine = () => kusdtSession === session;
   createState = { status: "creating", result: null, errorMessage: null };
   kusdtExecutingSummary = kusdtSendingSummary({ amountText, receiveText: receiveAmountText, buying });
+  const summary = kusdtExecutingSummary;
   render();
   try {
     const done = await trade.run({
@@ -1752,13 +1833,19 @@ async function executeKusdtSwap() {
   } catch (error) {
     const current = mine();
     if (current) kusdtSession = null;
+    // A trade that may have gone out goes in the bell, whether or not Buy/Sell is still open, and in
+    // the bell of the account it started on, even after a switch (K 46bde0ad
+    // TrestlyTrade.recordMaybeSent, audit 2026-12-01-2 M3 and 2026-12-01-3 W4)
+    if (error?.maybeSent === true) {
+      try { deps.kusdt?.noteMaybeSentSwap?.({ owner: startedOn, summary, message: String(error?.message || "") }); } catch { /* the bell's own problem */ }
+    }
     if (error?.code === TRADE_CODE.rejected) {
       if (current || !kusdtSession) createState = { status: "idle", result: null, errorMessage: null };
     } else {
       const message = String(error?.message || SWAP_TEXT.swapFailed);
+      // said in red on the order, under its Swap (K 46bde0ad SwapFailureNote, audit 2026-12-01-2 M1)
       const shown = account() === startedOn && current;
       if (current || !kusdtSession) createState = { status: shown ? "failed" : "idle", result: null, errorMessage: message };
-      if (shown) deps.showToast?.(message);
     }
   }
   // a newer trade's "Sending…" cover is that trade's to lift
@@ -1801,6 +1888,8 @@ function endKusdtSession() {
 export function swapScreenClosed() {
   if (!started) return;
   endKusdtSession();
+  // a ChangeNOW create still in flight only files its exchange (K 46bde0ad, audit 2026-12-01-3 W1)
+  changeNowSession = null;
   if (createState.status === "creating") createState = { status: "idle", result: null, errorMessage: null };
 }
 /** Answers the open approval once; later calls do nothing. */
@@ -1829,8 +1918,20 @@ async function refreshSwapStatus(id) {
     const status = response?.status || null;
     if (!status) return null;
     const swap = history.find((s) => s.id === id);
-    // saved only when it moved (K d88891ea L18)
-    if (swap && swap.status !== status) { swap.status = status; saveHistory(); }
+    if (swap) {
+      // saved only when it moved (K d88891ea L18)
+      let moved = swap.status !== status;
+      swap.status = status;
+      // a finished swap keeps what really moved, not the quote: Add to Portfolio records it (K
+      // 46bde0ad, audit 2026-12-01-3 W5)
+      if (String(status).toLowerCase() === "finished") {
+        const from = changeNowFinalAmount(response?.amountFrom);
+        const to = changeNowFinalAmount(response?.amountTo);
+        if (from && from !== swap.fromAmount) { swap.fromAmount = from; moved = true; }
+        if (to && to !== swap.toAmount) { swap.toAmount = to; moved = true; }
+      }
+      if (moved) saveHistory();
+    }
     return status;
   } catch (error) {
     noteUnavailable(error);
@@ -2236,8 +2337,11 @@ function renderSwapDetails(id) {
 /** Whether a portfolio of this account holds the swap now: Add to Portfolio turns back on once its
  *  entry is deleted in Portfolio (K 5d9bb760 SwapService.swapKeysInPortfolios). */
 function swapHeldInPortfolio(swapId) {
-  return swapInPortfolio(swapId, portfolioIdsContainingTx);
+  // under its swap key or one of its Kaspa transactions, added from that address's history (K
+  // 46bde0ad SwapService.isInPortfolio, audit 2026-12-01-2 M11)
+  return swapHeldUnderAnyKey(history.find((s) => s.id === swapId), portfolioIdsContainingTx);
 }
+
 function openAddToPortfolio(swap) {
   let currency = "usd";
   try { currency = portfolioModule.portfolioCurrencyCode?.() || "usd"; } catch { currency = "usd"; }
@@ -2246,7 +2350,10 @@ function openAddToPortfolio(swap) {
   sheetState.portfolio = {
     swapId: swap.id, candidate, step: "pick", details: null,
     portfolios: listPortfolios(),
-    duplicates: portfolioIdsContainingTx(candidate.sourceTxId),
+    // with no portfolio, step 1 makes one first (K 5213b7a2): its name to start with
+    newName: "Portfolio 1",
+    // under the swap's key or its Kaspa transactions' (M11)
+    duplicates: swapPortfolioIdsHolding(swap, portfolioIdsContainingTx),
   };
   renderPortfolioSheet();
 }
@@ -2273,6 +2380,23 @@ function renderPortfolioSheet() {
   const st = sheetState.portfolio;
   if (!st) return;
   const close = `<button type="button" class="modal-close swap-actions-close" data-swap-sheet-close data-close aria-label="Close">×</button>`;
+  if (st.step === "pick" && !st.portfolios.length) {
+    // no portfolio (every one deleted, K 5213b7a2 AddToPortfolioSheet createFirstPortfolio): name
+    // one, and the details step opens on it
+    const text = portfolioEmptyText();
+    const name = String(st.newName ?? "");
+    openSheet("portfolio", `<div class="swap-actions-head">
+        <strong>${esc(SWAP_PORTFOLIO_TEXT.title)}</strong>
+        ${close}
+      </div>
+      <p class="swap-details-label">${esc(text.createTitle)}</p>
+      <div class="portfolio-editor-body swap-portfolio-form">
+        <input class="field-input" type="text" maxlength="40" placeholder="${esc(text.nameField)}" aria-label="${esc(text.nameField)}" data-swap-pf-new-name value="${esc(name)}" />
+        <p class="field-hint">${esc(text.footer)}</p>
+      </div>
+      <button type="button" class="primary-button swap-finish-button" data-swap-pf-create ${name.trim() ? "" : "disabled"}>${esc(text.createButton)}</button>`, "swap-sheet-tall");
+    return;
+  }
   if (st.step === "pick") {
     openSheet("portfolio", `<div class="swap-actions-head">
         <strong>${esc(SWAP_PORTFOLIO_TEXT.title)}</strong>
@@ -2334,6 +2458,29 @@ function renderPortfolioSheet() {
     </div>`, "swap-sheet-tall");
 }
 /** Step 2, everything prefilled; the day's price looked up when the swap brought none. */
+/** K 5213b7a2's words for the first step with no portfolio (ui/portfolio.js PORTFOLIO_EMPTY_TEXT). */
+function portfolioEmptyText() {
+  return portfolioModule.PORTFOLIO_EMPTY_TEXT || {
+    createTitle: "Create a Portfolio",
+    createButton: "Create Portfolio",
+    nameField: "Portfolio Name",
+    footer: "You don't have a portfolio yet. Create one to add transactions to it.",
+  };
+}
+/** Create Portfolio on that first step: made, then the details step on it (K 5213b7a2). */
+function createFirstPortfolio() {
+  const st = sheetState.portfolio;
+  if (!st || st.step !== "pick" || st.portfolios.length) return;
+  const name = String(st.newName || "").trim();
+  if (!name) return;
+  let made = null;
+  try { made = portfolioModule.createPortfolio?.(name) || null; } catch { made = null; }
+  if (!made) return;
+  st.portfolios = listPortfolios();
+  const swap = history.find((x) => x.id === st.swapId);
+  st.duplicates = swap ? swapPortfolioIdsHolding(swap, portfolioIdsContainingTx) : new Set();
+  openPortfolioDetails(made.id);
+}
 function openPortfolioDetails(portfolioId) {
   const st = sheetState.portfolio;
   const portfolio = st?.portfolios.find((p) => p.id === portfolioId);
@@ -2488,6 +2635,8 @@ export function resetSwapsForAccount() {
   closeAllSheets();
   // a kUSDT approval of the last account's is declined, never shown to this one (K 5d9bb760, M4)
   endKusdtSession();
+  // and a ChangeNOW create of the last account's only files its exchange there (K 46bde0ad W1)
+  changeNowSession = null;
   swapMode = null;
   endHistorySelect();
   // another account's trade isn't this one's to cover (K 9e6d97bf)
@@ -2595,6 +2744,8 @@ export function initSwaps(dependencies) {
       const coin = field.dataset.swapField === "send" ? fromCoin() : toCoin();
       const value = cleanSwapAmount(field.value, decimalsFor(coin));
       if (field.value !== value) field.value = value;
+      // an amount changed: the last attempt's failure was about the old one (K 46bde0ad M1)
+      clearSwapFailure();
       if (field.dataset.swapField === "send") {
         // "You Send" typed: the You Get figure is stale until the quote lands.
         amountText = value;
@@ -2610,7 +2761,13 @@ export function initSwaps(dependencies) {
       return;
     }
     const payout = event.target.closest("[data-swap-payout]");
-    if (payout) { payoutAddressText = payout.value; return; }
+    if (payout) {
+      const had = Boolean(payoutAddressText.trim());
+      payoutAddressText = payout.value;
+      // Swap wakes once there's somewhere for the coin to go (K 46bde0ad hasPayoutAddress, M1)
+      if (had !== Boolean(payoutAddressText.trim())) renderFormLight();
+      return;
+    }
     const tag = event.target.closest("[data-swap-payout-tag]");
     if (tag) payoutExtraIdText = tag.value;
   });
@@ -2690,8 +2847,12 @@ export function initSwaps(dependencies) {
     }
     const sellFrom = event.target.closest("[data-swap-sell-from]");
     if (sellFrom) {
+      // the exchange being made keeps the address it was asked from (K 46bde0ad, L8)
+      if (currentStep().kind === "sellFrom" && createState.status === "creating") return;
       const c = sellFromChoiceAt(Number(sellFrom.dataset.swapSellFrom));
       if (!c || c.blocked) return;
+      // another address: the last attempt's failure was about the one before (K 46bde0ad setKusdtFrom)
+      if (c.target.address !== kusdtTarget()?.address) clearSwapFailure();
       setKusdtFrom(c.target);
       kusdtFromPickedByPerson = true; // the only place a pick is the person's (audit 2026-11-29 #1)
       render();
@@ -2721,7 +2882,8 @@ export function initSwaps(dependencies) {
       const kind = currentStep().kind;
       if (!SELL_FROM_STEPS.has(kind)) return;
       const anyCoin = sellFromIsAnyCoin(kind);
-      if (!hasValidSellPick({ target: kusdtTarget(), choices: sellFromRows(anyCoin).choices })) return;
+      const saleSompi = sellFromSaleSompi(anyCoin, kind === "sellFrom");
+      if (!hasValidSellPick({ target: kusdtTarget(), choices: sellFromRows(anyCoin).choices, saleSompi })) return;
       // Swap > Other Cryptos selling Kaspa: its Swap makes the exchange from this address (K 5d9bb760)
       if (kind === "sellFrom") { executeSwap(); return; }
       if (kind === "swapKusdt") {
@@ -2743,7 +2905,11 @@ export function initSwaps(dependencies) {
       render();
       return;
     }
+    // the exchange being made pays the address it was asked with (K 46bde0ad, L8)
+    const destBusy = swapMode === "other" && currentStep().kind === "destination" && createState.status === "creating";
+    if (destBusy && event.target.closest("[data-swap-dest-fresh], [data-swap-dest-choose], [data-swap-dest-chatting], [data-swap-dest-index]")) return;
     if (event.target.closest("[data-swap-dest-fresh]")) {
+      clearSwapFailure();
       destinationChoosing = false;
       payoutToChatting = false;
       toAddressOverrideIndex = null;
@@ -3094,6 +3260,7 @@ export function initSwaps(dependencies) {
       const type = event.target.closest("[data-swap-pf-type]");
       if (type && st.details) { st.details.type = type.dataset.swapPfType; renderPortfolioSheet(); return; }
       if (event.target.closest("[data-swap-pf-back]")) { st.step = "pick"; st.details = null; renderPortfolioSheet(); return; }
+      if (event.target.closest("[data-swap-pf-create]")) { createFirstPortfolio(); return; }
       if (event.target.closest("[data-swap-pf-confirm]")) confirmAddToPortfolio();
     }
   });
@@ -3103,6 +3270,13 @@ export function initSwaps(dependencies) {
     const sideSearch = event.target.closest?.("[data-swap-side-search]");
     if (sideSearch && sheetState["side-coin"]) { sheetState["side-coin"].query = sideSearch.value; renderSideCoinPicker({ keepSearchFocus: true }); }
     // Add to Portfolio's details, as typed: the total and Confirm follow, the fields stay
+    // the first portfolio's name, as typed: Create Portfolio wakes once there is one (K 5213b7a2)
+    if (sheetState.portfolio && !sheetState.portfolio.details && event.target.matches?.("[data-swap-pf-new-name]")) {
+      sheetState.portfolio.newName = event.target.value;
+      const create = sheetEls.get("portfolio")?.querySelector?.("[data-swap-pf-create]");
+      if (create) create.disabled = !String(event.target.value || "").trim();
+      return;
+    }
     const details = sheetState.portfolio?.details;
     if (!details || !event.target.closest?.("[data-swap-sheet=\"portfolio\"]")) return;
     if (event.target.matches?.("[data-swap-pf-amount]")) details.amount = event.target.value;

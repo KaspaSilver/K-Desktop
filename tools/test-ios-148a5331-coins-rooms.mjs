@@ -30,7 +30,8 @@ test("the build and the preview lead with it; a coin-control pick is left alone"
   assert.match(kspt, /if \(leadAt > 0\) sorted\.unshift\(\.\.\.sorted\.splice\(leadAt, 1\)\);/);
   assert.match(kspt, /const previewMissesLead = previewed && lead != null && !\(manualUtxoKeys \|\| \[\]\)\.includes\(lead\);/);
   assert.match(kspt, /selectUtxos\(spendable, amountSompi, feeRateSompiPerGram, 34, 34, conflictingOutpointKey\(spendable\)\)/);
-  assert.match(kspt, /if \(error\?\.code === SEND_OUTCOME_UNKNOWN\) markColdUnknownOutcome\(spends\);/);
+  // only a send that moves money out marks its coins since K 46bde0ad (L3)
+  assert.match(kspt, /if \(error\?\.code === SEND_OUTCOME_UNKNOWN && unsigned\.movesMoneyOut !== false\) markColdUnknownOutcome\(spends\);/);
   assert.match(coldstorage, /previewed: !flow\.manualUtxoKeys && Boolean\(flow\.preview\?\.utxoKeys\),/);
 });
 test("a room's page-back resumes where it failed, three tries at most", () => {

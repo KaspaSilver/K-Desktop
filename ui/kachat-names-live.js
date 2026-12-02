@@ -41,7 +41,7 @@ import { KachatOwnedNamesCache } from "../engine/kachat-names/owned-names-cache.
 import { unnamedSweepDue, nextUnnamedAnswers, unnamedSweepPass, identityBatchFlush, IDENTITY_BATCH_DELAY_MS } from "./kachat-unnamed-sweep.js";
 import { onForegroundBeat } from "./foreground-beat.js";
 import { isProxyAvailable, proxiedUrl } from "../engine/endpoints.js";
-import { normalize, p2pkScript, bytesEqual, hex, utf8, unhex32, yearMs, tier } from "../engine/kachat-names/codec.js";
+import { normalize, p2pkScript, bytesEqual, hex, utf8, unhex32, yearMs, tier, Failure } from "../engine/kachat-names/codec.js";
 import { isRegistryUpgrading, registryUpgradingMessage } from "../engine/kachat-names/service.js";
 import {
   feeControlsHtml, feeControls, infoPillHtml, recipientCardHtml, recipientStatusHtml, refreshRecipientAddressBook,
@@ -66,7 +66,8 @@ export function initKachatLive(k) {
 
 const deps = () => kit?.getDeps?.() || {};
 const esc = (v) => kit.esc(v);
-const errorText = (e) => userFacingError(e);
+// A Failure shows one of a few sentences, never its detail (K 46bde0ad, audit 2026-12-01 L28).
+const errorText = (e) => (e instanceof Failure ? e.shown : userFacingError(e));
 
 /** What the device lock prompt says before any .kachat transaction is signed. */
 const AUTH_REASON = "Confirm this .kachat transaction";
@@ -4083,6 +4084,17 @@ export async function kachatOwnersOfNames(addresses) {
   const rt = kachatNames();
   if (!rt || !Array.isArray(addresses) || addresses.length === 0) return new Set();
   try { return await rt.registry.ownersOfNames(addresses); } catch { return new Set(); }
+}
+
+/** `kachatOwnersOfNames`, saying whether every lookup answered (K 46bde0ad readOwnersOfNames, audit
+ *  2026-12-01-3 S2): `{ owners: Set, complete }`. Anything that acts on the absence of a name (a
+ *  tidy hiding addresses that hold none) must check `complete` first; no registry here (mainnet) is
+ *  a complete "none". */
+export async function kachatReadOwnersOfNames(addresses) {
+  const rt = kachatNames();
+  if (!Array.isArray(addresses) || addresses.length === 0) return { owners: new Set(), complete: true };
+  if (!rt) return { owners: new Set(), complete: !kachatNamesLaunched() };
+  try { return await rt.registry.readOwnersOfNames(addresses); } catch { return { owners: new Set(), complete: false }; }
 }
 
 // ---------------------------------------------------------------------------------------------

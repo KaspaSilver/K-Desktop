@@ -161,7 +161,7 @@ await test("M1: Max over more coins than one transaction keeps the unknown-outco
 });
 
 await test("M1: the pick reads the engine's own marks (source)", () => {
-  assert.match(engineTx, /if \(error\?\.code === SEND_OUTCOME_UNKNOWN\) \{ releaseHeld\(held\); markUnknownOutcome\(spends\); \}/);
+  assert.match(engineTx, /if \(error\?\.code === SEND_OUTCOME_UNKNOWN\) \{ releaseHeld\(held\); if \(marksUnknownOutcome\) markUnknownOutcome\(spends\); \}/);
   assert.match(engineTx, /entries = ledByUnknownOutcome\(entries\.sort\(bySompiAsc\)\);/);
   assert.match(engineTx, /const sorted = ledByUnknownOutcome\(\[\.\.\.entries\]\.sort\(bySompiDesc\)\);/);
 });
@@ -290,7 +290,9 @@ await test("M2: the app sends a quantum Compound and a send to itself to a fresh
   assert.match(app, /async function compoundQuantumSpending\(\{ index, totalFeeKas = null, feeMultiplier = 1, expectedAddress = null \}\) \{\n\s+const account = spendingSendAccount\(\);\n\s+const fresh = await verifiedFreshQuantumSlot\(account\);\n\s+if \(!fresh\?\.address\) throw new Error\(QUANTUM_CHANGE_UNAVAILABLE\);/);
   assert.match(app, /destinationAddress: fresh\.address, expectedAddress,/);
   assert.match(app, /if \(selfSend && isQuantumIndex\(index\)\) \{\n\s+const slot = await verifiedFreshQuantumSlot\(account\);\n\s+if \(!slot\) throw new Error\(QUANTUM_CHANGE_UNAVAILABLE\);\n\s+return \{ \.\.\.slot, selfSend: true \};/);
-  assert.match(app, /destinationAddress: fresh\?\.selfSend \? fresh\.address : destination,/);
+  // since K 46bde0ad through the send's change plan (spendingChangePlan selfSendTo)
+  assert.match(app, /selfSendTo = slot\?\.selfSend \? slot\.address : null;/);
+  assert.match(app, /destinationAddress: plan\.selfSendTo \|\| destination,/);
 });
 
 await test("M2: Coin Control is hidden and the Review names coins left behind (source)", () => {

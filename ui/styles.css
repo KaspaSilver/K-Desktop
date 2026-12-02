@@ -14211,3 +14211,16 @@ body.guest-explorer .app-detail > :not([data-app-tab-screen="explorer"]) { displ
 .kusdt-holding-list { position: relative; }
 .kusdt-holding-list > .spending-address-row[data-kusdt-swipe-row] { touch-action: pan-y pinch-zoom; }
 .kusdt-holding-list > .chat-row-actions { border-radius: 18px; }
+
+/* K 46bde0ad (audit 2026-12-01-2 M10): Receive scrolls once its QR is at the 160 floor and still doesn't fit. */
+.chatting-address-screen.receive-switcher .chatting-address-body.receive-scrolls { overflow-y: auto; overscroll-behavior: contain; }
+
+/* K 46bde0ad: Manage kUSDT's Total Balance card has two pills side by side, "Bridged by Trestly" and
+   Open Trestly, stacked when they don't fit on one line. Send kUSDT's Review has To and From as party
+   rows (picture, name, full address), with the heavier line under From, not under To. */
+.kusdt-balance-pills { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 4px; }
+.kusdt-balance-pills .kusdt-bridged-pill { margin-top: 0; }
+.kusdt-open-trestly-pill { color: var(--kaspa-ink); font-weight: 600; text-decoration: none; }
+.kusdt-open-trestly-pill svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.kusdt-review-box.has-parties .ss-review-row:nth-child(2) { border-top-width: 1px; }
+.kusdt-review-box.has-parties .ss-review-party + .ss-review-row:not(.ss-review-party) { border-top-width: 1.5px; }

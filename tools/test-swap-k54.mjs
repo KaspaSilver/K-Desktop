@@ -271,7 +271,8 @@ await check("KAS -> XRP: a payout tag field; a bad tag is refused before ChangeN
   const before = posts().length;
   await click("data-swap-create");
   assert.equal(posts().length, before, "nothing asked of ChangeNOW for a bad tag");
-  assert.ok(toasts.includes(swaps.SWAP_TEXT.badTag));
+  // said in red over the Swap button since K 46bde0ad (SwapFailureNote, audit 2026-12-01-2 M1)
+  assert.match(root.innerHTML, /class="swap-failure-note" role="alert">[\s\S]*?This destination tag isn&#39;t valid\./);
   typeTag("4242");
   createAnswer = (body) => ({ id: "ex-kas-xrp", payinAddress: "kaspa:qdeposit", payoutAddress: body.address, payoutExtraId: body.extraId, fromAmount: 10, toAmount: 5, status: "new" });
   await typeInto("send", "10");
@@ -287,13 +288,21 @@ await check("KAS -> XRP: a payout tag field; a bad tag is refused before ChangeN
 });
 
 await check("an answer that doesn't match is refused: no deposit address shows, nothing is filed", async () => {
+  // a new order (the last one ended on its deposit screen)
+  swaps.openSwapFlow("sell");
+  await click("data-swap-sell-continue");
+  handlers.click({ target: el({ "data-swap-choice": { dataset: { swapChoice: "xrp:xrp" } } }) });
+  await settle();
+  typePayout("rMyExchange");
   createAnswer = () => ({ id: "ex-bad", payinAddress: "kaspa:qbaddeposit", payoutAddress: "rSomeoneElse", fromAmount: 10, toAmount: 5, status: "new" });
   await typeInto("send", "10");
   await click("data-swap-create");
   await settle();
   assert.doesNotMatch(root.innerHTML, /qbaddeposit/);
   assert.ok(!historyOf("kaspa:qalice").some((s) => s.id === "ex-bad"));
-  assert.ok(toasts.includes(swaps.SWAP_TEXT.answerMismatch));
+  // on the order, in red (K 46bde0ad SwapFailureNote, M1)
+  assert.ok(root.innerHTML.includes(swaps.SWAP_TEXT.answerMismatch.replace(/'/g, "&#39;")));
+  assert.match(root.innerHTML, /class="swap-failure-note"/);
 });
 
 // ---------------------------------------------------------------------------------------------------

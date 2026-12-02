@@ -31,7 +31,8 @@ test("M1: the deposit is sent from K once, and the send is recorded on the swap"
 });
 test("L18: polling stops at any end, and saves only a change", () => {
   assert.match(swaps, /const SWAP_END_STATES = new Set\(\["finished", "failed", "refunded", "expired"\]\);/);
-  assert.match(swaps, /if \(swap && swap\.status !== status\) \{ swap\.status = status; saveHistory\(\); \}/);
+  // saved only when it moved (since K 46bde0ad W5 the status or ChangeNOW's final amounts)
+  assert.match(swaps, /let moved = swap\.status !== status;[\s\S]*?if \(moved\) saveHistory\(\);/);
 });
 test("M6/L20: a rename saves once as it ends; Escape keeps the name", () => {
   assert.doesNotMatch(inline, /addEventListener\("input"/);

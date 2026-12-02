@@ -23,7 +23,7 @@ import kLogoUrl from "./assets/k-logo.png";
 import kaspaLogoUrl from "./assets/kaspa-logo.png";
 import { NETWORK_ID, KAS_UNIT, isValidKaspaAddress } from "../engine/network.js";
 import { isProxyAvailable, proxiedUrl } from "../engine/endpoints.js";
-import { fetchKasPriceHistory } from "../engine/prices.js";
+import { fetchKasPriceHistory, fetchKasPrice, peekKasPrice } from "../engine/prices.js";
 import { parseChainPayload } from "../engine/kaposts.js";
 import { kusdtDollars } from "../engine/kusdt.js";
 import {
@@ -35,7 +35,7 @@ import {
   hashratePoints, pricePoints, priceDays, METRICS, metricPeriods, metricFormat, metricAxisLabel, chartSummary,
   chartChange, nearestPoint, KASPALYTICS_FEES, kaspalyticsPoints, feeSeries, K_ACTIVITY_PERIODS,
   activityFromStats, activityFromRich, RICH_PERIOD_NAMES, K_PERIOD_TEXT, HASHRATE_UNITS, dailyKasEstimate,
-  typedNumber, groupTyped, keyExposure, keyExposureTag,
+  typedNumber, groupTyped, keyExposure, keyExposureTag, explorerUsdPrice, usdWorth,
 } from "../engine/explorer.js";
 
 const API_TIMEOUT_MS = 15_000;
@@ -479,10 +479,34 @@ function publishStats() {
     rewardKas: slow.rewardKas,
     nextRewardDrop: slow.nextDrop,
   };
+  priceLanded();
 }
 
-const priceUsd = () => live.stats?.priceUSD || live.slow?.price || 0;
-const usdOf = (sompi) => usdText((Number(sompi) || 0) / 1e8 * priceUsd());
+/** The Explorer's own price once its network numbers have loaded, else the app's saved USD price
+ *  under a day old (K 46bde0ad, audit 2026-12-01-3 R6), else 0: the worth lines then read "–". With
+ *  neither, the app's price is asked for at most once a minute, and the page redraws when one lands. */
+let savedPriceAskedAt = 0;
+function priceUsd() {
+  const own = live.stats?.priceUSD || live.slow?.price || 0;
+  const price = explorerUsdPrice(own, peekKasPrice("usd"));
+  if (price > 0 || Date.now() - savedPriceAskedAt < 60_000) return price;
+  savedPriceAskedAt = Date.now();
+  fetchKasPrice({ currency: "usd" }).then((fresh) => { if (Number(fresh?.price) > 0) priceLanded(); }).catch(() => {});
+  return 0;
+}
+const usdOf = (sompi) => usdWorth(sompi, priceUsd());
+
+/** A price came (the Explorer's own or the app's): a transaction or address page on screen redraws,
+ *  so its "–" becomes the worth (K 46bde0ad ExplorerPriceRedraw). A new block doesn't redraw it. */
+let shownPriceUsd = 0;
+function priceLanded() {
+  const price = priceUsd();
+  if (price === shownPriceUsd) return;
+  shownPriceUsd = price;
+  const entry = routes.at(-1);
+  if (!entry || !pageEl || pageEl.hidden || entry.failure || !entry.value) return;
+  if (entry.type === "tx" || entry.type === "address") renderPage();
+}
 
 // ---------------------------------------------------------------------------------------------
 // K's own numbers (K ExplorerKStats): K Activity from K's indexer, network fees from Kaspalytics

@@ -96,13 +96,15 @@ await test("KaPost activity rings only within ten minutes; the bell lists it dat
 await test("Received KAS from the catch-up rings within three minutes of its block time; older is the bell's, dated then", () => {
   const body = between(app, "async function attributeAndNotifyAddressActivity(", "// Where a tapped address-activity notification goes");
   // a quiet address (Address Activity or its switch off) never rings (K 01f71184)
-  assert.match(body, /const happenedAt = txBlockTimeMs\(tx\);\n\s*if \(rings && isRecentForBanner\(happenedAt\)\) postDesktopNotification\(\{/);
+  // (an address whose notifications are off is neither rung nor listed: K 46bde0ad)
+  assert.match(body, /const happenedAt = txBlockTimeMs\(tx\);\n(\s*\/\/.*\n)?\s*if \(!listed\) continue;\n\s*if \(rings && isRecentForBanner\(happenedAt\)\) postDesktopNotification\(\{/);
   assert.match(body, /timestamp: bellTimestamp\(happenedAt\),/);
   // "Balance increased": the bell only, never a banner
-  const fallback = body.slice(body.indexOf("if (!attributed && mayFallBack) {"));
+  // (since K 46bde0ad it's what's left once the coins were read: announceUnattributedCoins)
+  const fallback = body.slice(body.indexOf("// only what the rows above didn't already cover"));
   assert.ok(!fallback.includes("postDesktopNotification("), "Balance increased never rings");
   assert.match(fallback, /recordGlobalNotification\(\{\n\s*id: `wallet-bal-/);
-  assert.match(body, /catchUpLook\(recentTxs, loadActivityFloor\(address\), \{ chatting: isChatting, rings, belongsInHistory: transactionBelongsInHistory \}\)/);
+  assert.match(body, /const storedFloor = loadActivityFloor\(address\);\n\s*const \{ floorToSave, candidates, firstLookOnly \} = catchUpLook\(recentTxs, storedFloor, \{ chatting: isChatting, rings, belongsInHistory: transactionBelongsInHistory \}\)/);
 });
 
 await test("the catch-up skips block rewards the network didn't accept, and its floor waits below a recent one (audit C1)", () => {
@@ -147,8 +149,11 @@ await test("Received kUSDT rings when a coin came within six minutes by its bloc
   assert.equal(store.activity()[0].date, came, "the history row is dated when it came, not when it was found");
   assert.deepEqual(B.transactionLookup([{ hash: "a" }]), { inputs: [{ hash: "a" }], at: null }, "a plain inputs list still reads");
   // the wallet hands ring and the date to the app, which rings only then and dates the bell
-  assert.match(wallet, /const \{ ring, happenedAtMs \} = receivedRing\(announced, \{ windowMs: deps\.ringWindowMs \?\? KUSDT_RING_WINDOW_MS, now: now\(\) \}\);/);
-  const notify = between(app, "notify: ({ title, body, ring = true, happenedAtMs = null }) => {", "ringWindowMs: KUSDT_RING_WINDOW_MS,");
+  // (since K 46bde0ad N6 the ring comes from the holdings whose addresses ring, the date from all)
+  assert.match(wallet, /const windowMs = deps\.ringWindowMs \?\? KUSDT_RING_WINDOW_MS;/);
+  assert.match(wallet, /const \{ happenedAtMs \} = receivedRing\(announced, \{ windowMs, now: now\(\) \}\);/);
+  assert.match(wallet, /const \{ ring \} = ringable\.length \? receivedRing\(ringable, \{ windowMs, now: now\(\) \}\) : \{ ring: false \};/);
+  const notify = between(app, "notify: ({ title, body, ring = true, happenedAtMs = null, outpoints = null }) => {", "ringWindowMs: KUSDT_RING_WINDOW_MS,");
   assert.match(notify, /if \(ring\) postDesktopNotification\(\{/);
   assert.match(notify, /timestamp: bellTimestamp\(happenedAtMs, stamp\)/);
   assert.match(between(app, "async function kusdtTransactionInputs(txid) {", "\n}\n"), /const blockTimeMs = txBlockTimeMs\(tx\) \|\| null;/);

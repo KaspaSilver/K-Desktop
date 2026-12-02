@@ -30,9 +30,10 @@ import { KusdtCoreError } from "../engine/kusdt-core.js";
 import { KusdtBalanceError } from "../engine/kusdt-balances.js";
 import { sendFeeChangedError, SEND_OUTCOME_UNKNOWN } from "../engine/transactions.js";
 import { addressNumber } from "../engine/quantum.js";
+import { reviewPartyHtml } from "./send-steps.js";
 import {
   escapeSendHtml as esc, recipientCardHtml, createSwipeUpScreen, SWIPE_UP_LABELS, selectablePillHtml, setSelectedPill,
-  shortSendAddress, SEND_ICONS, formatSompiPlain,
+  shortSendAddress, SEND_ICONS,
 } from "./send-kaspa-components.js";
 import {
   createStepFlow, keypadHtml, wireKeypad, applyKeypadKey, keypadAmountTextHtml, paintKeypadAmount, stepChipHtml,
@@ -530,6 +531,13 @@ function reviewStatusHtml() {
   return "";
 }
 
+/** One side of the Review: its picture, name and full address, as every send's Review (K 46bde0ad
+ *  SendReviewParty, owner 2026-12-01). ui/app.js's sendReviewPartyHtml (picture, username, a name
+ *  arriving later) when given, else ui/send-steps.js's row with the name known now. */
+function reviewParty({ label, address, name = null, fallbackName = null, isRecipient = false }) {
+  if (deps.reviewPartyHtml) return deps.reviewPartyHtml({ label, address, name, fallbackName, isRecipient });
+  return reviewPartyHtml({ label, address, name: name || fallbackName || null });
+}
 function paintReview() {
   if (!send) return;
   const units = sendUnits();
@@ -542,12 +550,9 @@ function paintReview() {
       ${units != null ? `<span class="kusdt-review-big">${kusdtCoinIconHtml(34)}<span class="ss-review-big">${esc(formatKusdt(units))}</span></span>
       <span class="ss-review-fiat">${esc(kusdtDollars(units))}</span>` : ""}
     </div>
-    <div class="kusdt-review-to">
-      <span class="kusdt-section-label">To</span>
-      <div data-kusdt-review-card>${S.recipient ? deps.addressCardHtml(S.recipient, { domain: S.recipientName }) : ""}</div>
-    </div>
-    <div class="sk-card ss-review-card kusdt-review-box">
-      ${reviewRowHtml("From", `<strong>${esc(from ? holdingLabel(from) : "--")}</strong>`)}
+    <div class="sk-card ss-review-card kusdt-review-box has-parties">
+      ${S.recipient ? reviewParty({ label: "To", address: S.recipient, name: S.recipientName || null, isRecipient: true }) : ""}
+      ${from ? reviewParty({ label: "From", address: from.address, fallbackName: holdingLabel(from) }) : reviewRowHtml("From", "<strong>--</strong>")}
       ${reviewRowHtml("Goes With It", `<strong>${esc(kas(p ? p.kasToRecipient : KAS_PER_COIN))}</strong>`)}
       ${reviewRowHtml("Network Fee", `<strong>${esc(fee)}</strong>`)}
       <div class="ss-review-row kusdt-review-total"><span class="ss-review-label">Total KAS</span><span class="ss-review-value"><strong>${esc(p ? kas(p.kasToRecipient + p.fee) : "--")}</strong></span></div>
@@ -1022,6 +1027,15 @@ function mountManage() {
   return manageEl;
 }
 
+/** Open Trestly, a pill on the Total Balance card beside "Bridged by Trestly" (K 46bde0ad, owner
+ *  2026-12-01): Trestly's site for its pool and everything else there. K opens it inside the app,
+ *  connected to an address; Desktop opens it in a new tab, as its card buy does (Build 361). */
+function openTrestlyPillHtml() {
+  let site = "";
+  try { site = String(deps.trestlySiteUrl?.() || "").trim().replace(/\/+$/, ""); } catch { site = ""; }
+  if (!/^https:\/\//.test(site)) site = "https://trestly.io";
+  return `<a class="sk-pill sk-pill-button kusdt-open-trestly-pill" href="${esc(site)}" target="_blank" rel="noopener noreferrer">${KUSDT_ICONS.safari}<span>Open Trestly</span></a>`;
+}
 function summaryHtml() {
   const units = wallet.balance();
   const error = wallet.error;
@@ -1029,7 +1043,10 @@ function summaryHtml() {
     <span>Total Balance</span>
     <strong>${esc(units == null ? "--" : formatKusdt(units))}</strong>
     ${units != null ? `<small class="kusdt-dollars">${esc(kusdtDollars(units))}</small>` : ""}
-    <button type="button" class="sk-pill sk-pill-button kusdt-bridged-pill" data-kusdt-about>Bridged by ${esc(KUSDT_TOKEN.issuer)}${KUSDT_ICONS.info}</button>
+    <div class="kusdt-balance-pills">
+      <button type="button" class="sk-pill sk-pill-button kusdt-bridged-pill" data-kusdt-about>Bridged by ${esc(KUSDT_TOKEN.issuer)}${KUSDT_ICONS.info}</button>
+      ${openTrestlyPillHtml()}
+    </div>
     ${error ? `<p class="kusdt-status warn">${KUSDT_ICONS.warning}<span>${esc(`Couldn't check ${SYMBOL} just now: ${error} Refresh to try again.`)}</span></p>` : ""}
     ${wallet.refreshing ? spinnerLine(`Checking your ${SYMBOL}...`) : ""}
   </div>`;
@@ -1203,7 +1220,7 @@ function mountVisibility() {
         <button type="button" class="spending-visibility-page-btn" data-kusdt-vis-next aria-label="Next page">${KUSDT_ICONS.chevronRight}</button>
       </div>
     </div>`);
-  visEl.querySelector("[data-kusdt-vis-done]").addEventListener("click", () => { visEl.hidden = true; renderManage(); });
+  visEl.querySelector("[data-kusdt-vis-done]").addEventListener("click", () => { visEl.hidden = true; visObserver?.disconnect(); visObserver = null; renderManage(); });
   visEl.querySelector("[data-kusdt-vis-prev]").addEventListener("click", () => { if (visPage > 0) { visPage -= 1; renderVisibility(); } });
   visEl.querySelector("[data-kusdt-vis-next]").addEventListener("click", () => { visPage += 1; renderVisibility(); });
   visEl.querySelector("[data-kusdt-vis-hide-all]").addEventListener("click", async () => {
@@ -1228,13 +1245,13 @@ function mountVisibility() {
   return visEl;
 }
 // Laid out as Kaspa's Address Visibility (K 5d9bb760, owner 2026-12-01): each row's name when it
-// has one, then on the right its kUSDT, its KAS and Used / Unused, with the same pager. KAS and Used
-// come first from what Manage Addresses already knows (deps.spendingKasInfo), then each row's own
-// read, five at a time as Kaspa's page fills in; a balance not known yet shows nothing, never 0.
+// has one, then on the right its kUSDT when it holds some, else Used / Unused as Kaspa's list says it
+// (K 46bde0ad, owner 2026-12-01: no KAS here), with the same pager. Used comes first from what
+// Manage Addresses already knows (deps.spendingKasInfo: its used flag, a KAS balance), then each
+// row's own read once the row is on screen, as Kaspa's page fills in; "…" until then.
 function visibilityTagsHtml(tags) {
   return tags.map((tag) => {
     if (tag.kind === "kusdt") return `<span class="spending-address-usage spending-visibility-usage kusdt-vis-amount">${esc(formatKusdt(tag.units))}</span>`;
-    if (tag.kind === "kas") return `<span class="spending-address-usage spending-visibility-usage kusdt-vis-kas">${esc(`${formatSompiPlain(tag.sompi)} ${deps.kasUnit || "KAS"}`)}</span>`;
     const text = tag.kind === "used" ? "Used" : tag.kind === "unused" ? "Unused" : "…";
     return `<span class="spending-address-usage spending-visibility-usage ${tag.kind}">${text}</span>`;
   }).join("");
@@ -1245,6 +1262,8 @@ const checkSvg = (on) => (on
 // Each row's own read while the screen is open (address -> { kasSompi, used }), so a repaint (a
 // toggle, a lookup landing) keeps what was learnt instead of going back to "…".
 let visProbed = new Map();
+// Watches the rows still to be read: only those scrolled into view ask (K 46bde0ad, L10).
+let visObserver = null;
 /** What's known of a row now: Manage Addresses' cache, then this screen's own read. */
 function visibilityRowState(h, { units, usedIndices, activity }) {
   const cached = deps.spendingKasInfo?.(h.address) || {};
@@ -1285,7 +1304,7 @@ async function renderVisibility() {
     <div class="spending-visibility-row spending-visibility-row-fixed">
       <span class="spending-visibility-toggle on locked" aria-hidden="true">${checkSvg(true)}</span>
       <div class="spending-visibility-info">
-        <div class="spending-visibility-head"><span class="spending-address-index">#0</span><span class="spending-visibility-label">Chatting Address</span><span class="kusdt-vis-tags">${visibilityTagsHtml(visibilityBalanceTags({ units: heldList == null ? null : (chatting?.units ?? 0n), kasSompi: deps.chattingKasSompi?.() ?? null, used: true }))}</span></div>
+        <div class="spending-visibility-head"><span class="spending-address-index">#0</span><span class="spending-visibility-label">Chatting Address</span><span class="kusdt-vis-tags">${visibilityTagsHtml(visibilityBalanceTags({ units: heldList == null ? null : (chatting?.units ?? 0n), used: true }))}</span></div>
         <span class="spending-address-value">${esc(visibilityShortAddress(owner))}</span>
       </div>
     </div>` : "";
@@ -1301,20 +1320,54 @@ async function renderVisibility() {
       </div>
     </div>`;
   }).join("");
-  // Fill in what isn't known yet, as Kaspa's page does: a row's KAS and its history, chunked so a
-  // page can't burst the REST rate limiter. A read that can't answer keeps "…", never a guess.
-  const pending = rows.filter((h) => { const st = states.get(h.spendingIndex); return st.used == null || st.kasSompi == null; });
-  for (let i = 0; i < pending.length; i += 5) {
-    await Promise.all(pending.slice(i, i + 5).map(async (h) => {
-      let usage = null;
-      try { usage = await deps.spendingUsage?.(h.address); } catch { usage = null; }
-      if (!usage || token !== visToken || deps.account() !== owner) return;
-      const kasSompi = usage.kasSompi != null && BigInt(usage.kasSompi) > 0n ? BigInt(usage.kasSompi) : null;
-      visProbed.set(h.address, { kasSompi, used: usage.used === true || usage.used === false ? usage.used : null });
-      const cell = list.querySelector(`[data-kusdt-vis-tags="${h.spendingIndex}"]`);
-      if (cell) cell.innerHTML = visibilityTagsHtml(visibilityBalanceTags(visibilityRowState(h, { ...known, units: heldList == null ? null : h.units })));
-    }));
-    if (token !== visToken) return;
+  // Fill in what isn't known yet, as Kaspa's page does: one read (KAS, then the history) for a row
+  // nothing else marks used. Only the rows on screen ask (K 46bde0ad, audit 2026-12-01-2 L10: the
+  // page's 50 all asked), five at a time, so a page can't burst the REST rate limiter; a slot not on
+  // Manage Addresses' list asks too (it may have been used from another wallet with the same words).
+  // A read that can't answer keeps "…", never a guess.
+  const pending = rows.filter((h) => states.get(h.spendingIndex).used == null && !visProbed.has(h.address));
+  const probe = async (h) => {
+    let usage = null;
+    try { usage = await deps.spendingUsage?.(h.address); } catch { usage = null; }
+    if (!usage || token !== visToken || deps.account() !== owner) return;
+    const kasSompi = usage.kasSompi != null && BigInt(usage.kasSompi) > 0n ? BigInt(usage.kasSompi) : null;
+    visProbed.set(h.address, { kasSompi, used: usage.used === true || usage.used === false ? usage.used : null });
+    const cell = list.querySelector(`[data-kusdt-vis-tags="${h.spendingIndex}"]`);
+    if (cell) cell.innerHTML = visibilityTagsHtml(visibilityBalanceTags(visibilityRowState(h, { ...known, units: heldList == null ? null : h.units })));
+  };
+  visObserver?.disconnect();
+  visObserver = null;
+  if (!pending.length) return;
+  if (typeof IntersectionObserver !== "function") {
+    for (let i = 0; i < pending.length; i += 5) {
+      await Promise.all(pending.slice(i, i + 5).map(probe));
+      if (token !== visToken) return;
+    }
+    return;
+  }
+  const byIndex = new Map(pending.map((h) => [String(h.spendingIndex), h]));
+  const queue = [];
+  let running = 0;
+  const pump = () => {
+    while (running < 5 && queue.length && token === visToken) {
+      const h = queue.shift();
+      running += 1;
+      probe(h).finally(() => { running -= 1; pump(); });
+    }
+  };
+  const observer = new IntersectionObserver((entries) => {
+    if (token !== visToken) { observer.disconnect(); return; }
+    for (const entry of entries) {
+      if (!entry.isIntersecting) continue;
+      observer.unobserve(entry.target);
+      const h = byIndex.get(entry.target.dataset.kusdtVisRow);
+      if (h) { byIndex.delete(entry.target.dataset.kusdtVisRow); queue.push(h); }
+    }
+    pump();
+  });
+  visObserver = observer;
+  for (const el of list.querySelectorAll("[data-kusdt-vis-row]")) {
+    if (byIndex.has(el.dataset.kusdtVisRow)) observer.observe(el);
   }
 }
 function openVisibility() {
@@ -1568,8 +1621,8 @@ export function openKusdtGuide() {
  *  openSendKaspa({ paymentRequest, onClosed }), openManageAddresses(), openSwap(coinKey), kaspaTotalSompi(),
  *  spendingAddressesInRange(start, end), revealSpendingSlot(index, owner, { waiting }), customLabel(index),
  *  renameSpending(index, label), usedSpendingIndices(), modalAnchor(), log(line); for kUSDT Address
- *  Visibility's KAS and Used (K 5d9bb760) spendingKasInfo(address), spendingUsage(address),
- *  resetSpendingUsage(), chattingKasSompi(). */
+ *  Visibility's Used (K 5d9bb760; no KAS shown since K 46bde0ad) spendingKasInfo(address),
+ *  spendingUsage(address), resetSpendingUsage(). */
 export function initKusdtScreens(dependencies) {
   deps = dependencies;
   wallet = deps.wallet;

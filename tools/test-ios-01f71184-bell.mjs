@@ -8,7 +8,7 @@
 //   node tools/test-ios-01f71184-bell.mjs
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { catchUpLook, CATCH_UP_TX_COUNT, outputsSompiTo } from "../ui/address-activity.js";
+import { catchUpLook, CATCH_UP_TX_COUNT, outputsSompiTo, unattributedCoinReceipts } from "../ui/address-activity.js";
 import { checkedSompiSum, MAX_U64 } from "../engine/amounts.js";
 import { createOwedSpendingNotices, OWED_NOTICE_KEEP_MS } from "../ui/owed-spending-notices.js";
 import { sompiPaidToAddress } from "../engine/payment-notice.js";
@@ -69,7 +69,7 @@ await test("B6: the catch-up reads 3 transactions per address", () => {
 await test("R1/R2: every increase is attributed; Address Activity and each address's switch decide only the ping", () => {
   const check = between("async function runAddressActivityCheck()", "function makeOutputAddressLookup()");
   assert.match(check, /const rings = addressActivityFeatureEnabled\(\) && watched\.has\(address\);/);
-  assert.match(check, /kind: watched\.get\(address\) \|\| addressActivityQuietKind\(address\), rings \}/);
+  assert.match(check, /kind: watched\.get\(address\) \|\| addressActivityQuietKind\(address\), rings, coinTxIds: coinTxIds\.get\(address\) \|\| new Set\(\) \}/);
   assert.doesNotMatch(check, /addressActivityFeatureEnabled\(\) && watched\.has\(address\)\) \{/, "no increase is left out for its switch");
 });
 
@@ -101,6 +101,9 @@ function activityRun({ rings, floor = 1000, txs }) {
     describeActivityAddress: () => "Spending address",
     addressActivityRoute: () => ({}), addressActivityCenterTarget: () => ({}), openAddressActivityTarget: () => {},
     shortAddress: (address) => address,
+    // K 46bde0ad: an address whose notifications are off stays out of the bell (tools/test-ios-46bde0ad-chats.mjs)
+    addressListsInBell: () => true,
+    unattributedCoinReceipts,
   };
   const source = between("async function attributeAndNotifyAddressActivity(", "// Where a tapped address-activity notification goes");
   const { attributeAndNotifyAddressActivity } = build(source, env, "{ attributeAndNotifyAddressActivity }");
@@ -144,11 +147,13 @@ await test("Received kUSDT: the bell always, the ping with Address Activity; the
   assert.equal(W.pollMaxAgeMs(true), W.KUSDT_POLL_MAX_AGE_MS);
   const src = read("ui/kusdt-wallet.js");
   assert.doesNotMatch(src, /if \(!deps\.notificationsEnabled\?\.\(\)\) return;/, "notifications off no longer skips the bell");
-  assert.match(src, /deps\.notify\?\.\(\{ \.\.\.note, ring: ring && ringing, happenedAtMs \}\)/);
+  // (since K 46bde0ad with the coins' outpoints, for a stable bell id)
+  assert.match(src, /deps\.notify\?\.\(\{ \.\.\.note, ring: ring && ringing, happenedAtMs(?:, outpoints)? \}\)/);
   // app.js: a ring posts the notification; the bell row is recorded either way
-  const notify = between("notify: ({ title, body, ring = true, happenedAtMs = null }) => {", "ringWindowMs: KUSDT_RING_WINDOW_MS,");
+  const notify = between("notify: ({ title, body, ring = true, happenedAtMs = null, outpoints = null }) => {", "ringWindowMs: KUSDT_RING_WINDOW_MS,");
   assert.match(notify, /if \(ring\) postDesktopNotification\(/);
-  assert.match(notify, /recordGlobalNotification\(\{ id: `kusdt-\$\{stamp\}`/);
+  // a stable id from the coins when they're given (K 46bde0ad N3), the time otherwise
+  assert.match(notify, /recordGlobalNotification\(\{ id: `kusdt-\$\{stable \|\| stamp\}`/);
 });
 
 await test("R4: a kept notice whose contact isn't loaded stays; only the sent ones leave, the list re-read", () => {

@@ -421,7 +421,9 @@ test("every way in settles the move first: backup, backup info, watcher, uploads
   for (const name of ["performBackup", "fetchBackupInfo", "runChangeWatcher", "uploadNextcloudMedia", "uploadToKaChatFolder", "loadPickerFolder"]) {
     assert.match(body(name), /await migrateLegacyFolderIfNeeded\(\)/, name);
   }
-  assert.match(body("performBackup"), /fetchBackupInfo\(\{ migrate: false \}\)/, "a backup runs it once, not twice");
+  // K 46bde0ad (R7): the read-merge-write is performBackupPass, run again when the file changed
+  assert.match(body("performBackupPass"), /fetchBackupInfo\(\{ migrate: false \}\)/, "a backup runs it once, not twice");
+  assert.doesNotMatch(body("performBackupPass"), /migrateLegacyFolderIfNeeded/, "not once per pass");
   assert.match(body("adoptExistingBackupFolder"), /migrateLegacyFolderIfNeeded\(\{ force: true \}\)/, "connect looks now");
 });
 

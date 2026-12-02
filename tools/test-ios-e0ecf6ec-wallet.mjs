@@ -81,7 +81,7 @@ await check("1: the reserved set takes the handed-out receive addresses and the 
   const set = fnOf(app, "reservedReceiveIndexSet");
   assert.match(set, /\[\.\.\.handedOutReceiveIndices\(owner\), \.\.\.freshSlotHolds\(\)\.indices\(owner, \{ except \}\)\]/);
   // handed out = noted whenever one starts waiting, and kept after (Hide All, a hide by hand)
-  assert.match(fnOf(app, "revealWaitingReceiveAddress"), /setWaitingReceiveIndices\(set, owner\);\n\s+noteHandedOutReceive\(index, owner\);/);
+  assert.match(fnOf(app, "revealWaitingReceiveAddress"), /setWaitingReceiveIndices\(set, owner\);\n[^\n]*\n\s+if \(!isQuantumIndex\(index\)\) noteHandedOutReceive\(index, owner\);/);
   assert.match(fnOf(app, "noteHandedOutReceive"), /accountScopedKey\(RECEIVE_HANDED_OUT_KEY, owner\)/, "account-scoped: removed with the account");
   assert.doesNotMatch(fnOf(app, "forgetWaitingReceive"), /RECEIVE_HANDED_OUT_KEY/, "a hide by hand forgets the waiting, not the handed-out");
 });

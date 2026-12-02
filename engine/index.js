@@ -823,7 +823,11 @@ export class KaspaEngine {
     }
   }
 
-  async handlePrimaryFailure(reason = "Primary RPC unavailable") {
+  /** `failing`: the connection whose failure this is (K 46bde0ad, audit 2026-12-01-2 M7: passed
+   *  down rather than read again). A failure seen on a primary a failover has replaced meanwhile
+   *  never fails the healthy new one over: the current primary is returned as it is. */
+  async handlePrimaryFailure(reason = "Primary RPC unavailable", { failing = null } = {}) {
+    if (failing && this.rpc && this.rpc !== failing) return this.rpc;
     if (this.failoverPromise) return this.failoverPromise;
     this.failoverPromise = (async () => {
       const failedPrimary = this.rpc;
@@ -999,14 +1003,17 @@ export class KaspaEngine {
       this.immediateFailoverTimer = null;
       if (!this.rpc || this.failoverPromise) return;
       // Confirm the primary is genuinely unreachable before switching.
+      const primary = this.rpc;
       let healthy = false;
-      try { healthy = await probeRpc(this.rpc); } catch { healthy = false; }
+      try { healthy = await probeRpc(primary); } catch { healthy = false; }
+      // replaced while the probe ran (another failover): its answer is the old node's (M7)
+      if (this.rpc !== primary) return;
       if (healthy) {
         this.setConnectionState({ primary: "ready", primaryEndpoint: this.rpc?.url || "", lastError: "" });
         return;
       }
       this.log(`Immediate failover: ${reason}`);
-      try { await this.handlePrimaryFailure(reason); }
+      try { await this.handlePrimaryFailure(reason, { failing: primary }); }
       catch (error) { this.log("Immediate failover failed:", error?.message || error); }
     }, 400);
   }
@@ -1105,14 +1112,20 @@ export class KaspaEngine {
       // The primary pushed something within the interval: it's alive, so the ask is spared
       // (K 961fc05a checkPrimaryHealth). A quiet connection is still asked every tick.
       const spoke = !keepaliveProbeDue({ now: Date.now(), lastNotificationAt: this.lastNodeNotificationAt, intervalMs: this.rpcHeartbeatIntervalMs() });
+      // The connections this tick asks: a failover (a dropped subscription's, a send's) can run
+      // during the probes, and a tick that carried on would fail the healthy new primary over or
+      // drop the standby it just picked (K 46bde0ad, audit 2026-12-01-2 M7). The next tick asks again.
+      const primary = this.rpc;
+      const standby = this.standbyRpc;
       const [primaryHealthy, standbyHealthy] = await Promise.all([
-        spoke ? Promise.resolve(true) : probeRpc(this.rpc),
-        this.standbyRpc && !hiddenTab ? probeRpc(this.standbyRpc) : Promise.resolve(false),
+        spoke ? Promise.resolve(true) : probeRpc(primary),
+        standby && !hiddenTab ? probeRpc(standby) : Promise.resolve(false),
       ]);
+      if (this.rpc !== primary || this.standbyRpc !== standby || this.failoverPromise) return;
 
       if (!primaryHealthy) {
         this.log("RPC heartbeat detected a stale primary; starting failover...");
-        try { await this.handlePrimaryFailure("Primary RPC heartbeat failed"); }
+        try { await this.handlePrimaryFailure("Primary RPC heartbeat failed", { failing: primary }); }
         catch (error) { this.log("RPC failover failed:", error?.message || error); }
         return;
       }
@@ -1140,8 +1153,10 @@ export class KaspaEngine {
   async withRpc(operation, { retries = 1, label = "RPC operation" } = {}) {
     let lastError;
     for (let attempt = 0; attempt <= retries; attempt += 1) {
+      // the connection this attempt used: its failure fails over only that one (M7)
+      let rpc = null;
       try {
-        const rpc = await this.connect();
+        rpc = await this.connect();
         return await operation(rpc);
       } catch (error) {
         lastError = error;
@@ -1149,7 +1164,8 @@ export class KaspaEngine {
         if (attempt >= retries || !(badNode || isRpcConnectionError(error))) throw error;
         if (badNode) {
           // Up but answering the impossible (DSK-046): Automatic mode must not pick it again.
-          const endpoint = this.rpc?.url || this.connectionState.primaryEndpoint || "";
+          // the node that answered, not whichever is primary by now (M7)
+          const endpoint = rpc?.url || this.rpc?.url || this.connectionState.primaryEndpoint || "";
           this.log(`${label}: ${error.message} from ${endpoint || "the node"}; switching nodes...`);
           // Out of the registry AND of Automatic's races for this session (DSK-046 run 7): the
           // registry alone is not what Automatic picks from, so the retry could land on it again.
@@ -1157,7 +1173,7 @@ export class KaspaEngine {
         } else {
           this.log(`${label} lost RPC connection; attempting standby failover...`);
         }
-        await this.handlePrimaryFailure(error?.message || `${label} connection failed`);
+        await this.handlePrimaryFailure(error?.message || `${label} connection failed`, { failing: rpc });
       }
     }
     throw lastError;
@@ -1582,7 +1598,9 @@ export class KaspaEngine {
   // sendFromSpendingAddress(expectedAddress:), audit 2026-12-01 L1): the address the screen shows
   // for `index`. The send is acted on by index, so it refuses when that index is now another
   // address. Null skips the check.
-  async sendFromSpending({ mnemonic, index, passphrase = "", passphraseForm = "nfkd", destinationAddress, amountKas, feeKas = "0", selectedOutpoints = null, manualUtxos = null, extraFeeSompi = 0, changeAddress = null, payload = null, exactAmount = false, expectedFeeSompi = null, owner = this.address, expectedAddress = null }) {
+  // `changeIfEmptied` (K 46bde0ad): change back on the source unless the send empties it, then on the
+  // fresh slot this returns (transactions.js sendKaspa).
+  async sendFromSpending({ mnemonic, index, passphrase = "", passphraseForm = "nfkd", destinationAddress, amountKas, feeKas = "0", selectedOutpoints = null, manualUtxos = null, extraFeeSompi = 0, changeAddress = null, changeIfEmptied = null, payload = null, exactAmount = false, expectedFeeSompi = null, owner = this.address, expectedAddress = null }) {
     this.requireSdk();
     await this.connect();
     const spending = deriveSpendingWallet(this.kaspa, mnemonic, index, passphrase, { passphraseForm });
@@ -1600,6 +1618,7 @@ export class KaspaEngine {
       manualUtxos,
       extraFeeSompi,
       changeAddress,
+      changeIfEmptied: typeof changeIfEmptied === "function" ? changeIfEmptied : null,
       payload,
       exactAmount: Boolean(exactAmount),
       redeemScript: spending.redeemScript || null,

@@ -562,6 +562,29 @@ export function usdText(dollars) {
   return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(Number(dollars) || 0);
 }
 
+/** How old the app's saved USD price may be and still stand in for the Explorer's own (K 46bde0ad
+ *  ExplorerFormat.savedPriceMaxAge, audit 2026-12-01-3 R6): older, a page shows "–". */
+export const EXPLORER_SAVED_PRICE_MAX_AGE_MS = 24 * 3600 * 1000;
+
+/** The USD price the Explorer's worth lines use (K 46bde0ad ExplorerFormat.usd): its own once its
+ *  network numbers have loaded, else the app's saved USD price (`saved`: { price, fetchedAt }) when
+ *  it's under a day old, else 0 - unknown. An address or transaction opened straight from a link,
+ *  before the Explorer's numbers came, read "$0.00" for a funded address. */
+export function explorerUsdPrice(explorerPrice, saved, now = Date.now()) {
+  const own = Number(explorerPrice) || 0;
+  if (own > 0) return own;
+  const price = Number(saved?.price) || 0;
+  const at = Number(saved?.fetchedAt) || 0;
+  return price > 0 && at > 0 && now - at < EXPLORER_SAVED_PRICE_MAX_AGE_MS ? price : 0;
+}
+
+/** What `sompi` is worth at `priceUsd` ("$12.34"), or "–" when no price is known: an unknown value
+ *  is never shown as 0 (K 46bde0ad). */
+export function usdWorth(sompi, priceUsd) {
+  const price = Number(priceUsd) || 0;
+  return price > 0 ? usdText((Number(sompi) || 0) / 1e8 * price) : "–";
+}
+
 /** "6 days", "1 day" or "hours" until `date`. */
 export function daysUntil(date, now = Date.now()) {
   const days = Math.floor(Math.max(0, Number(date) - now) / 86_400_000);

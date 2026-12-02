@@ -99,9 +99,10 @@ await check("Held On, KAS Held With It and Used read as iOS", () => {
 });
 
 await check("amount and address texts", () => {
-  assert.equal(W.kusdtFeeText(120_000n), "0.0012 KAS", "four decimals");
-  assert.equal(W.kusdtFeeText(5_432n), "0.00005432 KAS", "eight under 0.001");
-  assert.equal(W.kusdtFeeText(2_345_678n), "0.0235 KAS");
+  // the fee exactly, trailing zeros trimmed (K 46bde0ad, audit 2026-12-01-2 L39: four places hid part of it)
+  assert.equal(W.kusdtFeeText(120_000n), "0.0012 KAS");
+  assert.equal(W.kusdtFeeText(5_432n), "0.00005432 KAS");
+  assert.equal(W.kusdtFeeText(2_345_678n), "0.02345678 KAS");
   assert.equal(W.kasAmountText(150_000_000n), "1.5 KAS");
   assert.equal(W.kasAmountText(450_000_000n), "4.5 KAS");
   assert.equal(W.kasAmountText(123_456_700_000_000n), "1,234,567 KAS");
@@ -277,7 +278,8 @@ await check("Discover looks at every regular address to 20 past the last, four a
   assert.deepEqual(JSON.parse(store.getItem(S.kusdtStorageKeys(chatting).indices)), [14], "remembered for the next refresh");
   assert.equal(wallet.listedSpendingIndices().has(14), true);
   const seen = JSON.parse(store.getItem(S.kusdtStorageKeys(chatting).seen));
-  assert.deepEqual(seen, [`${txid(2)}:1`], "what Discover finds is known, never announced");
+  // outpoint -> last seen since K 46bde0ad (N3)
+  assert.deepEqual(Object.keys(seen), [`${txid(2)}:1`], "what Discover finds is known, never announced");
 });
 
 await check("an answer that comes back after an account switch is dropped", async () => {
@@ -325,7 +327,8 @@ await check("Received: never on the first look; a payment from someone else afte
   clock += W.KUSDT_NOTICE_WAIT_MS + 1000;
   await wallet.refresh();
   // no block time known: it counts as now, so it rings (K 961fc05a)
-  assert.deepEqual(notes, [{ title: "Received 12.50 kUSDT", body: "", ring: true, happenedAtMs: null }], "no notice came: the wallet says it, amount only");
+  assert.deepEqual(notes.map(({ outpoints, ...rest }) => rest), [{ title: "Received 12.50 kUSDT", body: "", ring: true, happenedAtMs: null }], "no notice came: the wallet says it, amount only");
+  assert.equal(notes[0].outpoints.length, 1, "its coin's outpoint, for a stable bell id (K 46bde0ad N3)");
   assert.equal(wallet.activity()[0].kind, "received");
   const quiet = makeWallet(w, { notificationsEnabled: () => false, now: () => clock });
   await quiet.wallet.refresh();
@@ -335,7 +338,7 @@ await check("Received: never on the first look; a payment from someone else afte
   clock += W.KUSDT_NOTICE_WAIT_MS + 1000;
   await quiet.wallet.refresh();
   // K 01f71184: the bell always gets it; Address Activity off only stops the ping
-  assert.deepEqual(quiet.notes, [{ title: "Received 1.00 kUSDT", body: "", ring: false, happenedAtMs: null }], "Address Activity off: the bell only");
+  assert.deepEqual(quiet.notes.map(({ outpoints, ...rest }) => rest), [{ title: "Received 1.00 kUSDT", body: "", ring: false, happenedAtMs: null }], "Address Activity off: the bell only");
   assert.equal(quiet.wallet.activity().some((r) => r.kind === "received"), true, "still in the history");
 });
 

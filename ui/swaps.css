@@ -463,3 +463,11 @@ button.swap-coin-badge.pickable { cursor: pointer; }
 .swap-portfolio-form { display: flex; flex-direction: column; gap: 12px; }
 .swap-portfolio-total > span:last-child { color: var(--muted); }
 .swap-portfolio-id { margin: 0 4px; font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* K 46bde0ad SwapFailureNote (audit 2026-12-01-2 M1): why the swap or exchange asked for on this
+   step didn't go, in red over the step's own button. */
+.swap-failure-note { display: flex; align-items: flex-start; gap: 8px; margin: 4px 4px 0; color: var(--ios-red); font-size: 14px; font-weight: 600; line-height: 1.4; }
+.swap-failure-note svg { flex: 0 0 auto; width: 16px; height: 16px; margin-top: 1px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+/* the exchange being made keeps its source and payout (L8) */
+.swap-sell-from-row:disabled { cursor: default; }
+.swap-dest.busy .swap-dest-list, .swap-dest.busy .swap-dest-row { pointer-events: none; opacity: 0.6; }

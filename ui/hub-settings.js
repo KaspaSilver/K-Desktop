@@ -15,7 +15,9 @@ const HANDLE_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 8h
 function listEl() { return document.querySelector("[data-hub-settings-list]"); }
 
 /** `dependencies`: saved() -> {hidden, order}; nameOf(tab); iconOf(tab) (markup); escapeHtml;
- *  save({hidden, order}) applies them; close() leaves the screen; wide() -> a computer's dock. */
+ *  save({hidden, order}) applies them; close() leaves the screen; wide() -> a computer's dock;
+ *  confirmSave({hidden, order}) -> Promise<boolean>, optional: asked first (turning Posts off with
+ *  posts scheduled, K 46bde0ad audit 2026-12-01-2 M6), false leaves the screen as it is. */
 export function initHubSettings(dependencies) {
   deps = dependencies;
   const list = listEl();
@@ -36,10 +38,17 @@ export function initHubSettings(dependencies) {
     listEl()?.querySelector(`[data-hub-settings-handle="${CSS.escape(tab)}"]`)?.focus();
   });
   list.addEventListener("pointerdown", startDrag);
-  document.querySelector("[data-hub-settings-save]")?.addEventListener("click", () => {
+  document.querySelector("[data-hub-settings-save]")?.addEventListener("click", async () => {
     if (!draft) return;
     const saved = deps.saved();
     const result = { hidden: [...draft.hidden], order: hubOrderToSave(draft.order, saved.order, deps.nameOf, { wide: draft.wide }) };
+    if (deps.confirmSave) {
+      const asked = draft;
+      let go = true;
+      try { go = await deps.confirmSave(result); } catch { go = true; }
+      // Cancel, or the screen was left (Back) or opened again meanwhile: nothing is saved.
+      if (!go || draft !== asked) return;
+    }
     draft = null;
     deps.save(result);
     deps.close();

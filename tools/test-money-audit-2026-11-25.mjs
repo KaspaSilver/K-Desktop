@@ -253,7 +253,7 @@ async function main() {
   const tipEnd = app.indexOf("tipModal?.querySelectorAll(\"[data-close-tip]\")", tipStart);
   const tipSend = app.slice(tipStart, tipEnd);
   r.check(/const expectedFeeSompi = max \? null : tipTotalFeeSompi\(\);/.test(tipSend), "#32 the shown total fee is taken, none at Max");
-  r.check(/changeAddress: tipFresh\?\.address \|\| null,\s*expectedFeeSompi,/.test(tipSend), "#32 from a spending address the fee is held");
+  r.check(/changeIfEmptied: tipChange\.changeIfEmptied,\s*expectedFeeSompi,/.test(tipSend), "#32 from a spending address the fee is held");
   r.check(/payload, exactAmount: true, extraFeeSompi, manualUtxos: manualKeys, expectedFeeSompi \}/.test(tipSend), "#32 a tip with a payload holds the fee");
   r.check(/\{ extraFeeSompi, manualUtxos: manualKeys, expectedFeeSompi \}\);/.test(tipSend), "#32 a plain tip holds the fee");
   const feeChanged = tipSend.slice(tipSend.indexOf("error?.code === SEND_FEE_CHANGED"));

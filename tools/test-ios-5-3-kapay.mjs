@@ -41,7 +41,7 @@ await test("Portfolio amounts are capped at the supply, in the editor, adds and 
   assert.equal(PORTFOLIO_MAX_KAS, 29_000_000_000);
   const pf = read("ui/portfolio.js");
   assert.match(pf, /quantity <= PORTFOLIO_MAX_KAS/);
-  assert.match(pf, /if \(!\(Math\.abs\(Number\(amountKas\) \|\| 0\) <= PORTFOLIO_MAX_KAS\)\) return;/);
+  assert.match(pf, /if \(!\(Math\.abs\(Number\(amountKas\) \|\| 0\) <= PORTFOLIO_MAX_KAS\)\) return( false)?;/);
   assert.match(read("ui/portfolio-sync.js"), /if \(kas !== null && Math\.abs\(kas\) > PORTFOLIO_MAX_KAS\) continue;/);
 });
 await test("a KasSigner send never waits in an orphan pool, and shows the amount it builds", () => {

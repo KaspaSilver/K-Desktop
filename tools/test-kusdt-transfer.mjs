@@ -336,6 +336,8 @@ await check("after 'Not confirmed', the next send and combine spend that send's 
 await check("submit: held coins, the id checked, history and expected coins noted, outputs seen", async () => {
   clearJustSpentOutpoints();
   const store = S.createKusdtStore({ storage: memoryStorage(), account: "kaspa:acct" });
+  // the account's first look happened (before it, outputs aren't marked: K 46bde0ad)
+  store.rememberSeen([]);
   const p = await T.prepareTransfer(base({ coins: [coin(1, 5_000_000n)], recipient: addrB, amount: 2_000_000n, getUtxos: async () => [kasUtxo(20, 500_000_000n)], store }));
   const engine = fakeEngine();
   const marked = [];

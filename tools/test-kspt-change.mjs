@@ -148,7 +148,7 @@ async function main() {
     for (const [type, name] of [[0x02, "SIGHASH_NONE"], [0x03, "SIGHASH_SINGLE"], [0x81, "ALL|ANYONECANPAY"], [0x00, "0x00"]]) {
       await r.throws(
         () => broadcastSigned({ engine, unsigned, decoded: signedWith(type) }),
-        (e) => e.message === "Input 0 was signed with a signature type that doesn't cover the whole transaction, so it won't be broadcast",
+        (e) => e.message === "Input 0 was signed with a signature type that doesn't cover the whole transaction, so it won't be broadcast.",
         `sighash ${name}: refused`
       );
     }

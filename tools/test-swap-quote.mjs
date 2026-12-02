@@ -65,7 +65,7 @@ await test("formatQuotedAmount: 8 places, trailing zeros and dot trimmed, never 
 });
 
 await test("rate line: 1 X ≈ y Y from the quote's own figures", () => {
-  assert.equal(rateLine({ fromAmount: 10, toAmount: 71.5, fromLabel: "USDC Coin (Polygon)", toLabel: "KAS" }), "1 USDC Coin (Polygon) ≈ 7.15000000 KAS");
+  assert.equal(rateLine({ fromAmount: 10, toAmount: 71.5, fromLabel: "USDC Coin (Polygon)", toLabel: "KAS" }), "1 USDC Coin (Polygon) ≈ 7.15 KAS");
   assert.equal(rateLine({ fromAmount: 0, toAmount: 5, fromLabel: "KAS", toLabel: "Bitcoin" }), "N/A");
 });
 

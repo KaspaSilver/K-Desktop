@@ -362,7 +362,8 @@ await check("Other Cryptos' Swap asks where the Kaspa lands, or where a sale goe
   await settle();
   await click("data-swap-pick-side", { swapPickSide: "pay" });
   await sheetClick("side-coin", "data-swap-side-coin", { swapSideCoin: "kas" });
-  await type("100");
+  // within what an address holds (K 46bde0ad L6: an address short of the sale can't make it)
+  await type("3");
   await click("data-swap-create");
   assert.match(root.innerHTML, /data-swap-pick-side="pay"/, "a coin paid out elsewhere needs its address first");
   await handlers.input({ target: el({ "data-swap-payout": { dataset: {}, value: "0x52908400098527886E0F7030069857D2E4169EE7" } }) });
@@ -471,7 +472,8 @@ await check("Add to Portfolio for an unpriced swap: the day's price is looked up
 await check("M4: closing Swap declines its kUSDT approval and lets a 'creating' state go", () => {
   const src = read("ui", "swaps.js");
   assert.equal(typeof swaps.swapScreenClosed, "function");
-  assert.match(src, /export function swapScreenClosed\(\) \{\n\s+if \(!started\) return;\n\s+endKusdtSession\(\);\n\s+if \(createState\.status === "creating"\) createState = \{ status: "idle", result: null, errorMessage: null \};\n\}/);
+  // (and, since K 46bde0ad W1, a ChangeNOW create still in flight only files its exchange)
+  assert.match(src, /export function swapScreenClosed\(\) \{\n\s+if \(!started\) return;\n\s+endKusdtSession\(\);\n(?:\s+\/\/[^\n]*\n)*\s+changeNowSession = null;\n\s+if \(createState\.status === "creating"\) createState = \{ status: "idle", result: null, errorMessage: null \};\n\}/);
   assert.match(src, /function endKusdtSession\(\) \{\n\s+kusdtSession = null;\n\s+answerApproval\(false\);\n\}/);
   // the trade's own session: a closed Swap is never shown the approval, and the run stops
   assert.match(src, /if \(session !== kusdtSession\) return Promise\.resolve\(false\);/);

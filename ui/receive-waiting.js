@@ -163,11 +163,13 @@ export function receiveSwitcherPages(hasWords) {
   return hasWords ? RECEIVE_SWITCHER.pages : RECEIVE_SWITCHER.pages.filter((p) => p.id !== "fresh");
 }
 
-/** Receive is one screen that never scrolls (K 5d9bb760 receiveFitsScreen): the QR takes the space
- *  left, up to the usual 240. `overflow` is how far the screen ran past its height with the QR at
- *  240; the QR gives that back, down to a floor that still scans. */
+/** Receive is one screen (K 5d9bb760 receiveFitsScreen): the QR takes the space left, up to the
+ *  usual 240. `overflow` is how far the screen ran past its height with the QR at 240; the QR gives
+ *  that back, down to 160 - below that phones struggle to scan it (K 46bde0ad, audit 2026-12-01-2
+ *  M10). Past that the screen scrolls instead (ui/app.js fitReceiveSwitcherQr), so the notes never
+ *  run under Done. */
 export const RECEIVE_QR_MAX = 240;
-export const RECEIVE_QR_MIN = 96;
+export const RECEIVE_QR_MIN = 160;
 export function receiveQrFitSize(overflow, { max = RECEIVE_QR_MAX, min = RECEIVE_QR_MIN } = {}) {
   const over = Number(overflow);
   if (!Number.isFinite(over) || over <= 0) return max;

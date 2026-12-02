@@ -141,6 +141,9 @@
 .kaposts-under-counts > .kaposts-follow.following { background: rgba(142, 142, 147, .35); color: var(--text); }
 .kaposts-under-counts > .kaposts-profile-chat { padding: 8px 16px; font-size: 14px; line-height: 1.2; }
 .kaposts-under-counts > .kaposts-profile-chat svg { width: 16px; height: 16px; }
+/* Tip beside Chat on someone's Posts profile (K 46bde0ad): the Kaspa logo, as the post's own Tip. */
+.kaposts-under-counts > .kaposts-profile-tip { font-weight: 700; }
+.kaposts-under-counts > .kaposts-profile-tip img { width: 16px; height: 16px; object-fit: contain; }
 
 @media (prefers-reduced-motion: reduce) {
   .kaposts-drawer-card, .kaposts-drawer-dim { transition-duration: 1ms; }
@@ -343,3 +346,22 @@
 @media (prefers-reduced-motion: reduce) {
   .kaposts-notification-row.row-swipe-settling { transition-duration: .01s; }
 }
+
+/* Someone's Posts profile (K 46bde0ad, owner 2026-12-01): the picture and banner open full screen,
+   and the top-right QR shows their Chatting Address on the app's receive card. */
+.kaposts-profile-photo-open {
+  display: inline-flex; flex: 0 0 auto; padding: 0; border: 0; background: none; color: inherit;
+  border-radius: 50%; cursor: zoom-in;
+}
+.kaposts-profile-photo-open:focus-visible, img[data-kaposts-profile-photo]:focus-visible { outline: 2px solid var(--kaspa, #70c7ba); outline-offset: 2px; }
+img[data-kaposts-profile-photo] { cursor: zoom-in; }
+[data-kaposts-panel] > .kaposts-thread-header > .kaposts-profile-qr { margin-left: 0; }
+.kaposts-poster-qr-title { font-size: 15px; }
+.kaposts-poster-qr-label { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 700; color: #06110f; }
+.kaposts-poster-qr-label .kaposts-avatar { width: 30px; height: 30px; flex: 0 0 auto; }
+.kaposts-poster-qr-explorer {
+  display: block; width: 100%; max-width: 340px; padding: 13px 16px; border-radius: 999px;
+  border: 1px solid rgba(10, 143, 112, .35); color: #0a8f70; font-weight: 700; text-decoration: none; text-align: center;
+}
+.kaposts-poster-qr-explorer:hover { background: rgba(10, 143, 112, .08); }
+.kaposts-poster-qr-screen .chatting-address-back { width: auto; padding: 0 4px; font-weight: 700; }

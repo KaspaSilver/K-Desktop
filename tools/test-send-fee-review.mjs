@@ -30,13 +30,14 @@ assert.match(between(app, "function sendKaspaEstimateFee", "\n}\n"), /engine\.es
 // A request to a chatting address is priced as the chat payment it becomes (payload, memo
 // included), and a spending source's quantum-safe change is priced in (audit 2026-11-13).
 assert.match(between(app, "function sendKaspaEstimateFee", "\n}\n"), /estimatePaymentPayloadBytes\(String\(request\.memo \|\| ""\)/);
-assert.match(between(app, "function spendingSendRotatesChange", "\n}\n"), /if \(purpose === "payment"\) return true;[\s\S]*spendingChangeIndex\(/);
+// K 46bde0ad: a quantum source always rotates, a regular one only when the send empties it
+assert.match(between(app, "function spendingSendRotatesChange", "\n}\n"), /const mode = spendingChangeMode\(\{ purpose, sourceIndex: index, primaryIndex: st\.activeIndex, selfSend \}\);\n\s+if \(mode === CHANGE_MODE\.fresh\) return true;\n\s+return mode === CHANGE_MODE\.ifEmptied \? "ifEmptied" : false;/);
 
 // --- Send Kaspa: the swipe-time fee check ----------------------------------------------------
 const sendFn = between(app, "sendFn: ({ destination, amountKas, feeKas, selectedOutpoints }) => {", "onSent: ({ txid, destination, amountKas }) => {");
 assert.match(sendFn, /const expectedFeeSompi = kasToSompi\(trimKas8\(sendKaspaTotalFeeKas\(\)\)\);/);
 assert.match(sendFn, /if \(error\?\.code === SEND_FEE_CHANGED\) scheduleSendKaspaFeeEstimate\(\);\s*throw error;/, "nothing sent: the Review works its fee out again");
-assert.match(sendFn, /changeAddress: fresh\?\.address \|\| null,\s*expectedFeeSompi,/, "from a spending address too");
+assert.match(sendFn, /changeIfEmptied: plan\.changeIfEmptied,\s*expectedFeeSompi,/, "from a spending address too");
 assert.match(sendFn, /engine\.send\(destination, amountKas, feeKas, \{ \.\.\.\(outpoints \? \{ selectedOutpoints: outpoints \} : \{\}\), expectedFeeSompi \}\)\s*\.catch\(refreshFeeIfChanged\)/);
 assert.ok(sendFn.indexOf("expectedFeeSompi") > sendFn.indexOf("if (sendKaspaMaxMode) return sendKaspaPinnedMax"), "a Max has its own pin; Compound its own fee");
 const engineSrc = read("../engine/index.js");

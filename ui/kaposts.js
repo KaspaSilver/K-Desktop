@@ -6,7 +6,8 @@
 // behind a 5-second undo countdown — cancel and nothing ever touches the network.
 
 import { guessLanguage, OTHER_LANGUAGE } from "./language-guess.js";
-import { userFacingError, ACTION_TILE_ICONS } from "./dialogs.js";
+import { userFacingError, ACTION_TILE_ICONS, confirmDialog } from "./dialogs.js";
+import { receiveNotesHtml } from "./kusdt-screens.js";
 import { attachRowSwipes } from "./row-swipe.js";
 import {
   loadKaPostBellRemoval, isKaPostNotificationRemoved, oldestNotificationTime, reachedClearedThrough,
@@ -86,6 +87,16 @@ import {
   scheduledPostHasGoneOut,
   cancelScheduledEntryForEdit,
   purgeScheduledForPostsOff,
+  owedScheduledCancelsAfterFlush,
+  scheduledListedCancelled,
+  kaPostIndexerAwareNow,
+  KAPOSTS_SCHEDULED_ALREADY_SENT,
+  KAPOSTS_SCHEDULED_CANCELLED_ON_SERVER,
+  KAPOSTS_SCHEDULED_EDIT_KEPT,
+  KAPOSTS_SCHEDULED_EDIT_KEPT_ELSEWHERE,
+  KAPOSTS_TURN_OFF_TITLE,
+  KAPOSTS_TURN_OFF_CONFIRM,
+  kaPostsTurnOffMessage,
   draftSourceNotice,
   draftSourceIds,
   threadRemainderDraft,
@@ -179,6 +190,7 @@ let composerEl, composerInput, composerMeter, composerSubmit, composerTitle, com
 let activeFeedTab = "feed";
 let panelEl, panelTitleEl, panelBodyEl, popoverEl;
 let panelRefreshEl = null; // the panel header's refresh button (built on first render)
+let panelProfileQrEl = null; // someone's profile: their Chatting Address QR, top right (K 46bde0ad)
 // activePanel: null | {type:"profile", address, pubkey, tab, posts, replies, details, loading}
 //            | {type:"notifications", items, loading}
 //            | {type:"engagement", postId, postTxId, tab, lists, loading}
@@ -2941,7 +2953,7 @@ function schedulePost(text) {
     renderToasts();
     const owner = accountGuard(() => deps?.engine?.address);
     try {
-      const txid = await submitKaPost({ engine: deps.engine, text, mentionedPubkeys: await mentionsForOwner(text, owner) });
+      const txid = await submitKaPost({ engine: deps.engine, text, mentionedPubkeys: await mentionsForOwner(text, owner), postsOn: postsFeatureOn() });
       mutatePost(post.id, (p) => { p.remoteId = txid; p.delivery = "sent"; });
     } catch (error) {
       // The red Retry on the card is the whole report (iOS schedulePost): no toast.
@@ -2971,7 +2983,7 @@ function schedulePoll(question, options, lengthMs) {
     renderToasts();
     const owner = accountGuard(() => deps?.engine?.address);
     try {
-      const txid = await submitKaPoll({ engine: deps.engine, question, options, closesAtMs: closesAt, mentionedPubkeys: await mentionsForOwner(question, owner) });
+      const txid = await submitKaPoll({ engine: deps.engine, question, options, closesAtMs: closesAt, mentionedPubkeys: await mentionsForOwner(question, owner), postsOn: postsFeatureOn() });
       mutatePost(post.id, (p) => { p.remoteId = txid; p.delivery = "sent"; });
     } catch (error) {
       mutatePost(post.id, (p) => { p.delivery = kapostsFailureDelivery(error); p.failureReason = error?.message || String(error); });
@@ -3198,7 +3210,7 @@ async function continueThread(localId) {
       const txid = await submitWithUtxoRetry(async () => {
         const mentionedPubkeys = await mentionedPubkeysFor(rootText);
         if (!stillOurs()) throw kapostsAccountChangedError();
-        return submitKaPost({ engine: deps.engine, text: rootText, mentionedPubkeys });
+        return submitKaPost({ engine: deps.engine, text: rootText, mentionedPubkeys, postsOn: postsFeatureOn() });
       });
       mutatePost(localId, (p) => { p.remoteId = txid; });
       state.rootText = null;
@@ -3657,9 +3669,9 @@ function retryPost(post) {
         const length = Math.max(Number.isFinite(chosen) && chosen > 0 ? chosen : (Number(post.poll.closesAt) || 0) - (Number(post.timestamp) || 0), 60 * 1000);
         const closesAt = Date.now() + length;
         mutatePost(post.id, (p) => { if (p.poll) p.poll.closesAt = closesAt; });
-        txid = await submitKaPoll({ engine: deps.engine, question: post.text, options: post.poll.options, closesAtMs: closesAt, mentionedPubkeys: await mentionsForOwner(post.text, owner) });
+        txid = await submitKaPoll({ engine: deps.engine, question: post.text, options: post.poll.options, closesAtMs: closesAt, mentionedPubkeys: await mentionsForOwner(post.text, owner), postsOn: postsFeatureOn() });
       } else {
-        txid = await submitKaPost({ engine: deps.engine, text: post.text, mentionedPubkeys: await mentionsForOwner(post.text, owner) });
+        txid = await submitKaPost({ engine: deps.engine, text: post.text, mentionedPubkeys: await mentionsForOwner(post.text, owner), postsOn: postsFeatureOn() });
       }
       mutatePost(post.id, (p) => { p.remoteId = txid; p.delivery = "sent"; });
     } catch (error) {
@@ -3995,7 +4007,7 @@ function submitQuickComposer() {
   const owner = accountGuard(() => deps?.engine?.address);
   (async () => {
     try {
-      const txid = await submitKaPost({ engine: deps.engine, text, mentionedPubkeys: await mentionsForOwner(text, owner) });
+      const txid = await submitKaPost({ engine: deps.engine, text, mentionedPubkeys: await mentionsForOwner(text, owner), postsOn: postsFeatureOn() });
       const post = makeLocalPost(text);
       post.remoteId = txid;
       post.delivery = "sent";
@@ -4545,6 +4557,114 @@ function ensurePanelRefreshButton() {
   return panelRefreshEl;
 }
 
+/** Someone's Posts profile, top right (K 46bde0ad, owner 2026-12-01): their Chatting Address as a
+ *  QR. Built once, shown only on another person's profile. */
+const PROFILE_QR_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.75 4.875c0-.621.504-1.125 1.125-1.125h4.5c.621 0 1.125.504 1.125 1.125v4.5c0 .621-.504 1.125-1.125 1.125h-4.5A1.125 1.125 0 0 1 3.75 9.375v-4.5ZM3.75 14.625c0-.621.504-1.125 1.125-1.125h4.5c.621 0 1.125.504 1.125 1.125v4.5c0 .621-.504 1.125-1.125 1.125h-4.5a1.125 1.125 0 0 1-1.125-1.125v-4.5ZM13.5 4.875c0-.621.504-1.125 1.125-1.125h4.5c.621 0 1.125.504 1.125 1.125v4.5c0 .621-.504 1.125-1.125 1.125h-4.5A1.125 1.125 0 0 1 13.5 9.375v-4.5Z"/><path d="M6.75 6.75h.75v.75h-.75v-.75ZM6.75 16.5h.75v.75h-.75v-.75ZM16.5 6.75h.75v.75h-.75v-.75ZM13.5 13.5h.75v.75h-.75v-.75ZM13.5 19.5h.75v.75h-.75v-.75ZM19.5 13.5h.75v.75h-.75v-.75ZM19.5 19.5h.75v.75h-.75v-.75ZM16.5 16.5h.75v.75h-.75v-.75Z"/></svg>';
+function ensureProfileQrButton() {
+  if (panelProfileQrEl || !panelEl) return panelProfileQrEl;
+  const header = panelEl.querySelector(".kaposts-thread-header");
+  if (!header) return null;
+  panelProfileQrEl = document.createElement("button");
+  panelProfileQrEl.type = "button";
+  panelProfileQrEl.className = "kaposts-feed-refresh kaposts-panel-refresh kaposts-profile-qr";
+  panelProfileQrEl.setAttribute("aria-label", "Chatting Address");
+  panelProfileQrEl.title = "Chatting Address";
+  panelProfileQrEl.dataset.kapostsProfileQr = "";
+  panelProfileQrEl.hidden = true;
+  panelProfileQrEl.innerHTML = PROFILE_QR_SVG;
+  panelProfileQrEl.addEventListener("click", () => {
+    if (activePanel?.type === "profile" && activePanel.address) openPosterAddressQr(activePanel.address);
+  });
+  header.appendChild(panelProfileQrEl);
+  return panelProfileQrEl;
+}
+/** Whether a profile page is someone else's: the QR, the Tip and the full-screen pictures are theirs. */
+function isOthersProfilePanel(panel) {
+  return panel?.type === "profile" && Boolean(panel.address) && !sameAddress(panel.address, deps?.engine?.address);
+}
+
+// Someone's Chatting Address from their Posts profile (K 46bde0ad posterAddressQRSheet, owner
+// 2026-12-01): their name and picture, the QR, the full address (tap anywhere to copy), the Kaspa and
+// kUSDT note, View in Explorer, Done. The card is the app's receive card (styles.css
+// .chatting-address-card), built here once.
+let posterQrEl = null;
+let posterQrAddress = null;
+function ensurePosterQrScreen() {
+  if (posterQrEl) return posterQrEl;
+  posterQrEl = document.createElement("div");
+  posterQrEl.className = "chatting-address-screen kaposts-poster-qr-screen";
+  posterQrEl.hidden = true;
+  posterQrEl.setAttribute("role", "dialog");
+  posterQrEl.setAttribute("aria-modal", "true");
+  posterQrEl.setAttribute("aria-label", "Chatting Address");
+  posterQrEl.dataset.kapostsPosterQr = "";
+  posterQrEl.innerHTML = `
+    <div class="chatting-address-card">
+      <header class="chatting-address-header">
+        <span class="chatting-address-header-spacer" aria-hidden="true"></span>
+        <span class="chatting-address-balance kaposts-poster-qr-title" data-kaposts-poster-qr-title></span>
+        <button class="chatting-address-back spending-visibility-done" type="button" data-kaposts-poster-qr-done>Done</button>
+      </header>
+      <div class="chatting-address-body">
+        <span class="kaposts-poster-qr-label" data-kaposts-poster-qr-label></span>
+        <div class="chatting-address-qr-frame"><canvas width="512" height="512" data-kaposts-poster-qr-canvas></canvas></div>
+        <p class="chatting-address-value" data-kaposts-poster-qr-address></p>
+        <p class="qr-tap-hint dark">Tap anywhere to copy</p>
+        <div class="receive-notes" data-kaposts-poster-qr-notes></div>
+        <a class="kaposts-poster-qr-explorer" data-kaposts-poster-qr-explorer target="_blank" rel="noopener noreferrer">View in Explorer</a>
+      </div>
+    </div>`;
+  document.body.appendChild(posterQrEl);
+  posterQrEl.addEventListener("mousedown", (event) => { if (event.target === posterQrEl) closePosterAddressQr(); });
+  posterQrEl.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); closePosterAddressQr(); }
+  });
+  posterQrEl.addEventListener("click", async (event) => {
+    if (event.target.closest("[data-kaposts-poster-qr-done]")) { closePosterAddressQr(); return; }
+    // View in Explorer opens the link and closes the sheet; anywhere else on the card copies
+    if (event.target.closest("[data-kaposts-poster-qr-explorer]")) { window.setTimeout(closePosterAddressQr, 0); return; }
+    if (!event.target.closest(".chatting-address-card") || !posterQrAddress) return;
+    const address = posterQrAddress;
+    try {
+      await deps.copyText?.(address);
+      deps.showToast?.(deps.addressCopiedToastText ? deps.addressCopiedToastText(address) : "Address copied");
+    } catch (error) { deps.appendEngineLog?.(error?.message || String(error)); }
+  });
+  return posterQrEl;
+}
+async function openPosterAddressQr(address) {
+  const el = ensurePosterQrScreen();
+  if (!el || !address) return;
+  posterQrAddress = address;
+  el.querySelector("[data-kaposts-poster-qr-title]").textContent = posterName(address);
+  el.querySelector("[data-kaposts-poster-qr-label]").innerHTML = `${posterAvatarHtml(address)}<span>Chatting Address</span>`;
+  el.querySelector("[data-kaposts-poster-qr-address]").textContent = address;
+  // A Chatting Address takes Kaspa and kUSDT (K ReceiveNotes.kaspaAndKusdt).
+  el.querySelector("[data-kaposts-poster-qr-notes]").innerHTML = receiveNotesHtml("spending").notesHtml;
+  const explorer = el.querySelector("[data-kaposts-poster-qr-explorer]");
+  const url = deps.explorerAddressUrl?.(address);
+  explorer.hidden = !url;
+  if (url) explorer.href = url;
+  el.hidden = false;
+  el.querySelector("[data-kaposts-poster-qr-done]")?.focus();
+  const canvas = el.querySelector("[data-kaposts-poster-qr-canvas]");
+  canvas.getContext("2d")?.clearRect(0, 0, canvas.width, canvas.height);
+  try { await deps.engine?.drawQrFor?.(canvas, address, { dark: "#06110f", light: "#ffffff" }); }
+  catch (error) { deps.appendEngineLog?.(`QR failed: ${error?.message || error}`); }
+}
+function closePosterAddressQr() {
+  if (posterQrEl) posterQrEl.hidden = true;
+  posterQrAddress = null;
+}
+
+/** Someone's Posts profile picture or banner, tapped: full screen in the app's photo viewer (K
+ *  46bde0ad ProfilePhotoPreview, owner 2026-12-01). Nothing when there's no picture. */
+function openProfilePhoto(address, which) {
+  const url = which === "banner" ? posterProfilePieces(address).bannerUrl : kachatCachedAvatarUrl(address);
+  if (!url) return;
+  deps.openPhotoPreview?.(url, posterName(address));
+}
+
 function refreshActivePanel() {
   const panel = activePanel;
   if (!panelHasRefresh(panel)) return;
@@ -4563,6 +4683,8 @@ function renderPanel() {
   if (!show) clearPanelPagerSentinels();
   const refreshButton = ensurePanelRefreshButton();
   if (refreshButton) refreshButton.hidden = !show || !panelHasRefresh(activePanel);
+  const qrButton = ensureProfileQrButton();
+  if (qrButton) qrButton.hidden = !show || !isOthersProfilePanel(activePanel);
   // No cog on the notifications list any more (KaChat iOS 148a5331: one list, no settings gear;
   // KaPost's switches are in Settings > KaPost).
   const cog = ensureNotificationSettingsButton();
@@ -4604,10 +4726,14 @@ function renderPanel() {
     // Both profile pages - yours and a tapped poster's - show the .kachat banner and bio (iOS 3d6fb7c).
     const profile = posterProfilePieces(address);
     // The .kachat banner is an <img> (no referrer, one relay retry).
-    const kachatBanner = profile.bannerUrl
-      ? `<img class="kaposts-profile-banner-img" alt="" decoding="async" referrerpolicy="no-referrer" data-banner-fit data-kaposts-kachat-img="banner" src="${deps.escapeHtml(profile.bannerUrl)}" />`
-      : "";
     const isMine = sameAddress(address, deps.engine.address);
+    // Someone else's banner and picture open full screen when tapped (K 46bde0ad, owner 2026-12-01).
+    const kachatBanner = profile.bannerUrl
+      ? `<img class="kaposts-profile-banner-img" alt="" decoding="async" referrerpolicy="no-referrer" data-banner-fit data-kaposts-kachat-img="banner" src="${deps.escapeHtml(profile.bannerUrl)}"${isMine ? "" : ` data-kaposts-profile-photo="banner" role="button" tabindex="0" aria-label="Banner"`} />`
+      : "";
+    const avatarHtml = !isMine && kachatCachedAvatarUrl(address)
+      ? `<button class="kaposts-profile-photo-open" type="button" data-kaposts-profile-photo="avatar" aria-label="Avatar">${posterAvatarHtml(address)}</button>`
+      : posterAvatarHtml(address);
     // Posts switched off (K 09c9e601): Profile keeps only who you are - no follow counts, See All
     // Posts, Posts / Replies or their rows.
     const bare = isRootProfilePanel(panel) && !postsFeatureOn();
@@ -4627,7 +4753,7 @@ function renderPanel() {
              and Chat under the follow counts (K 518fdc8c; owner, 2026-11-23), so a long name never
              squeezes them. */ ""}
         <div class="kaposts-profile-row${isMine && !isRootProfilePanel(panel) ? "" : " other"}">
-          ${posterAvatarHtml(address)}
+          ${avatarHtml}
           <div class="kaposts-profile-meta">
             ${/* iOS myProfileSheet / posterProfileSheet order: name, counts, bio, then (own
                  profile only) the Edit KaChat Profile capsule. Counts read 0 until they load. */ ""}
@@ -4644,6 +4770,8 @@ function renderPanel() {
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.25 8.511c.884.284 1.5 1.128 1.5 2.097v4.286c0 1.136-.847 2.1-1.98 2.193-.34.027-.68.052-1.02.072v3.091l-3-3c-1.354 0-2.694-.055-4.02-.163a2.115 2.115 0 0 1-.825-.242m9.345-8.334a2.126 2.126 0 0 0-.476-.095 48.64 48.64 0 0 0-8.048 0c-1.131.094-1.976 1.057-1.976 2.192v4.286c0 .837.46 1.58 1.155 1.951m9.345-8.334V6.637c0-1.621-1.152-3.026-2.76-3.235A48.455 48.455 0 0 0 11.25 3c-2.115 0-4.198.137-6.24.402-1.608.209-2.76 1.614-2.76 3.235v6.226c0 1.621 1.152 3.026 2.76 3.235.577.075 1.157.14 1.74.194V21l4.155-4.155"/></svg>
                 Chat
               </button>
+              ${/* Tip beside Chat (K 46bde0ad, owner 2026-12-01): the tip sheet, as Tip In sets. */ ""}
+              <button class="kaposts-profile-chat kaposts-profile-tip" type="button" data-kaposts-profile-tip title="Tip ${deps.escapeHtml(posterName(address))}"><img src="${kaspaLogoUrl}" alt="" aria-hidden="true" />Tip</button>
             </span>` : ""}
             ${profile.bio ? `<span class="kaposts-profile-bio" data-kaposts-profile-bio>${deps.escapeHtml(profile.bio)}</span><button type="button" class="kaposts-bio-more" data-kaposts-bio-more hidden>More</button>` : ""}
             ${isMine && isRootProfilePanel(panel) ? rootProfileButtonsHtml() : ""}
@@ -5525,6 +5653,17 @@ export function kaPostsUnseenCount() {
 function postsFeatureOn() {
   try { return deps?.postsEnabled ? deps.postsEnabled() !== false : true; } catch { return true; }
 }
+/** Settings > Customization > Kaspa Hub's Save, about to turn Posts off (K 46bde0ad
+ *  KaspaHubSettingsView, audit 2026-12-01-2 M6): with posts of the open account still scheduled,
+ *  asked first - they're cancelled and their text kept in Drafts. Other accounts' are cancelled when
+ *  they next sign in. Resolves true to go on with the Save. */
+export async function confirmTurnOffPosts() {
+  if (!deps?.engine?.address) return true;
+  const count = scheduledPosts.filter((entry) => entry.status === "scheduled").length;
+  if (count === 0) return true;
+  return confirmDialog({ title: KAPOSTS_TURN_OFF_TITLE, message: kaPostsTurnOffMessage(count), confirmLabel: KAPOSTS_TURN_OFF_CONFIRM, destructive: true });
+}
+
 /** Posts switched on or off (K KaPostsFeature.didChange): off, the polls stop and whatever waited
  *  to open or was kept goes (audit 2026-11-28 M1/M2); either way Profile is drawn afresh by the
  *  next setKaPostsRootMode("myProfile"). */
@@ -6608,7 +6747,7 @@ async function scheduleForLater(text, notBefore) {
       deps.appendEngineLog?.("KaPost schedule dropped: the account changed during the mention lookup");
       return;
     }
-    built = await buildScheduledPost({ engine: deps.engine, text, mentionedPubkeys, reservedOutpoints });
+    built = await buildScheduledPost({ engine: deps.engine, text, mentionedPubkeys, reservedOutpoints, postsOn: postsFeatureOn });
   } catch (error) {
     if (!owner.still()) return; // the composer it would reopen in belongs to someone else now
     deps.appendEngineLog?.(`KaPost schedule build failed: ${error.message}`);
@@ -6695,15 +6834,114 @@ async function flushScheduledCancels() {
   const ids = pendingScheduledCancels();
   if (!ids.length) return;
   const generation = scheduledGeneration;
-  const left = await flushPendingScheduledCancels({ ids, cancel: (txId) => cancelScheduledOnServer({ engine: deps.engine, txId }) });
-  if (generation === scheduledGeneration) savePendingScheduledCancels(left);
+  const owner = deps?.engine?.address || "";
+  const left = await flushPendingScheduledCancels({
+    ids,
+    cancel: (txId) => cancelScheduledOnServer({ engine: deps.engine, txId }),
+    stillOurs: () => generation === scheduledGeneration,
+  });
+  // Read again before writing: a cancel recorded during the waits stays owed (K 46bde0ad, audit
+  // 2026-12-01-2 L11). Written to the account that flushed, even after a switch; not written back
+  // when removing the account took its list meanwhile.
+  if (!owner) return;
+  let current;
+  try {
+    const raw = localStorage.getItem(deps.accountScopedKey(KAPOSTS_PENDING_CANCELS_KEY, owner));
+    if (raw == null) return;
+    current = JSON.parse(raw);
+  } catch { return; }
+  if (!Array.isArray(current)) return;
+  savePendingScheduledCancels(owedScheduledCancelsAfterFlush(current, ids, left), owner);
 }
+
+// Posts the indexer held whose edit's cancel got no answer, while the person was told they're still
+// scheduled (K 46bde0ad lostCancels, audit 2026-12-01-2 M5), per account. If the indexer turns out
+// to have cancelled one after all, the next look at it signs it again and reschedules it.
+const KAPOSTS_LOST_CANCELS_KEY = "kachat-kaposts-lost-cancels-v1";
+function lostScheduledCancels(address = undefined) {
+  try {
+    const list = JSON.parse(localStorage.getItem(deps.accountScopedKey(KAPOSTS_LOST_CANCELS_KEY, address)) || "[]");
+    return Array.isArray(list) ? list.map(String) : [];
+  } catch { return []; }
+}
+function saveLostScheduledCancels(ids, address = undefined) {
+  try {
+    const key = deps.accountScopedKey(KAPOSTS_LOST_CANCELS_KEY, address);
+    if (ids.length) localStorage.setItem(key, JSON.stringify([...new Set(ids)]));
+    else localStorage.removeItem(key);
+  } catch { /* kept as it was */ }
+}
+function rememberLostScheduledCancel(id, address = undefined) {
+  const ids = lostScheduledCancels(address);
+  if (!ids.includes(id)) saveLostScheduledCancels([...ids, id], address);
+}
+function forgetLostScheduledCancel(id, address = undefined) {
+  const ids = lostScheduledCancels(address);
+  if (ids.includes(id)) saveLostScheduledCancels(ids.filter((x) => x !== id), address);
+}
+/** Whether the indexer lists `id` as cancelled: true or false from its answer, null when it couldn't
+ *  be asked for the account that started (K 46bde0ad isCancelledOnServer). */
+async function scheduledCancelledOnServer(id, stillOurs) {
+  if (!stillOurs()) return null;
+  let remote;
+  try { remote = await fetchScheduledPosts({ engine: deps.engine, postsOn: postsFeatureOn() }); } catch { return null; }
+  if (!stillOurs()) return null;
+  return scheduledListedCancelled(remote, id);
+}
+
+/** Signs a post the indexer cancelled after a lost answer again, on the same coins with an id no
+ *  version had, and schedules it as it was: the person was told it's still going out (K 46bde0ad
+ *  rescheduleAfterLostCancel). */
+async function rescheduleAfterLostCancel(id) {
+  if (!postsFeatureOn() || scheduledInFlight.has(id) || scheduledEditing.has(id)) return;
+  const entry = scheduledPosts.find((e) => e.id === id);
+  if (!entry || entry.status !== "scheduled") return;
+  const owner = accountGuard(() => deps?.engine?.address);
+  const generation = scheduledGeneration;
+  const stillOurs = () => owner.still() && generation === scheduledGeneration;
+  scheduledInFlight.add(id);
+  try {
+    let built;
+    try {
+      const mentionedPubkeys = await mentionedPubkeysFor(entry.text);
+      if (!stillOurs()) return;
+      built = await buildScheduledPost({
+        engine: deps.engine, text: entry.text, mentionedPubkeys, postsOn: postsFeatureOn,
+        reusing: entry.spentOutpoints || [], avoidingIds: scheduledEntryAllIds(entry),
+      });
+    } catch (error) {
+      if (!stillOurs()) return;
+      if (error?.code === KAPOSTS_SCHEDULED_ALREADY_SENT) {
+        // A version is in a mempool or on chain: nothing to reschedule.
+        const row = scheduledPosts.find((e) => e.id === id);
+        if (row) { row.status = "cancelled"; row.error = KAPOSTS_SCHEDULED_CANCELLED_ON_SERVER; saveScheduled(); }
+        forgetLostScheduledCancel(id, owner.account);
+        return;
+      }
+      // tried again on the next look at the indexer
+      deps.appendEngineLog?.(`Rescheduling after a lost cancel failed: ${error?.message || error}`);
+      return;
+    }
+    if (!postsFeatureOn() || !stillOurs() || !scheduledPosts.some((e) => e.id === id && e.status === "scheduled")) return;
+    scheduledPosts = scheduledPosts.filter((e) => e.id !== id);
+    saveScheduled();
+    forgetLostScheduledCancel(id, owner.account);
+    deps.appendEngineLog?.(`Rescheduling a post the indexer cancelled after a lost answer: ${String(id).slice(0, 12)}`);
+    scheduledInFlight.delete(id);
+    const added = await addScheduledEntry(built, entry.text, entry.notBefore, { owner, previousIds: scheduledEditPreviousIds(entry) });
+    // Posts went off meanwhile: the words go to Drafts, as the purge's do.
+    if (!added) saveRescuedScheduledDraft(entry.text, owner.account);
+  } finally {
+    scheduledInFlight.delete(id);
+  }
+}
+
 async function sendDueScheduledNow() {
   // Posts off: nothing is sent or scheduled, only owed cancels told (K 5d9bb760, audit L13) - here,
   // every minute while K shows, they're retried until the indexer has them.
   if (!postsFeatureOn()) { await purgeScheduledPostsForPostsOff(); return; }
   try { await flushScheduledCancels(); } catch { /* the next pass */ }
-  if (scheduledPostsAwaitIndexer(scheduledPosts)) await refreshScheduledFromServer();
+  if (scheduledPostsAwaitIndexer(scheduledPosts, Date.now(), lostScheduledCancels())) await refreshScheduledFromServer();
   const generation = scheduledGeneration;
   const changed = await submitDueScheduledPosts({
     readEntries: () => scheduledPosts,
@@ -6729,7 +6967,16 @@ async function refreshScheduledFromServer() {
   let remote;
   try { remote = await fetchScheduledPosts({ engine: deps.engine, postsOn: postsFeatureOn() }); } catch { return; }
   if (generation !== scheduledGeneration) return;
-  if (applyScheduledOutcomes(scheduledPosts, remote, scheduledInFlight)) saveScheduled();
+  const toReschedule = [];
+  const changed = applyScheduledOutcomes(scheduledPosts, remote, scheduledInFlight, Date.now(), {
+    lost: lostScheduledCancels(), owed: pendingScheduledCancels(), editing: scheduledEditing, toReschedule,
+  });
+  if (changed) saveScheduled();
+  for (const id of toReschedule) {
+    if (generation !== scheduledGeneration) return;
+    await rescheduleAfterLostCancel(id);
+  }
+  if (toReschedule.length && generation === scheduledGeneration) renderScheduledPanelIfOpen();
 }
 
 // iOS KaPostsScheduledStore.cancel / remove: straight from the row's button, no confirmation. A
@@ -6750,6 +6997,9 @@ async function cancelScheduledPost(id) {
     remove: (entry) => removeScheduledEntry(entry.id, { owner, generation }),
     // owed to the indexer by the account that cancelled it
     rememberCancel: (txId) => savePendingScheduledCancels([...pendingScheduledCancels(owner || undefined), txId], owner || undefined),
+    // a cancel whose answer was lost: carried on when the indexer lists it cancelled (M5)
+    isCancelledOnServer: (entry) => scheduledCancelledOnServer(entry.id, () => generation === scheduledGeneration),
+    forgetLostCancel: (txId) => forgetLostScheduledCancel(txId, owner || undefined),
     log: (line) => deps.appendEngineLog?.(line),
   });
   if (problem) deps.alertDialog?.({ title: "Posts", message: problem, confirmLabel: "OK" });
@@ -6785,6 +7035,9 @@ async function purgeScheduledPostsForPostsOff() {
   if (scheduledPosts.length) {
     const purged = purgeScheduledForPostsOff(scheduledPosts, pendingScheduledCancels());
     savePendingScheduledCancels(purged.pending);
+    // their words are kept in this account's Drafts (K 46bde0ad, audit 2026-12-01-2 M6, D4)
+    for (const text of purged.rescued) saveRescuedScheduledDraft(text, deps.engine.address);
+    saveLostScheduledCancels([]);
     scheduledPosts = purged.entries;
     saveScheduled();
     if (activePanel?.type === "list" && activePanel.kind === "scheduled") renderPanel();
@@ -6863,7 +7116,13 @@ async function saveScheduledEdit(edit, text, notBefore) {
   const id = edit.id;
   const owner = accountGuard(() => deps?.engine?.address);
   const say = (message) => deps.alertDialog?.({ title: "Posts", message, confirmLabel: "OK" });
-  if (!beginScheduledEdit(id)) { say(KAPOSTS_SCHEDULED_EDIT_BUSY); return; }
+  // Every refusal keeps the edited words in the owner's Drafts and says so (K 46bde0ad, audit
+  // 2026-12-01-2 L12): the composer has closed, so they'd be gone otherwise.
+  const refuse = (message) => {
+    if (text === edit.text || !saveRescuedScheduledDraft(text, owner.account)) { say(message); return; }
+    say(`${message} ${owner.still() ? KAPOSTS_SCHEDULED_EDIT_KEPT : KAPOSTS_SCHEDULED_EDIT_KEPT_ELSEWHERE}`);
+  };
+  if (!beginScheduledEdit(id)) { refuse(KAPOSTS_SCHEDULED_EDIT_BUSY); return; }
   renderScheduledPanelIfOpen();
   let cancelled = false;
   try {
@@ -6871,13 +7130,14 @@ async function saveScheduledEdit(edit, text, notBefore) {
     if (!postsFeatureOn()) throw new Error(KAPOSTS_POSTS_OFF);
     // The stored copy: it carries every earlier version's id.
     const current = scheduledPosts.find((e) => e.id === id);
-    if (!current || current.status !== "scheduled") { say(KAPOSTS_SCHEDULED_EDIT_CHANGED); return; }
-    if (current.notBefore - Date.now() <= KAPOSTS_SCHEDULED_EDIT_MARGIN_MS) { say(KAPOSTS_SCHEDULED_EDIT_ABOUT_TO_GO); return; }
+    if (!current || current.status !== "scheduled") { refuse(KAPOSTS_SCHEDULED_EDIT_CHANGED); return; }
+    // On the indexer's clock when it runs ahead of this computer's (K 46bde0ad, audit L15).
+    if (current.notBefore - kaPostIndexerAwareNow() <= KAPOSTS_SCHEDULED_EDIT_MARGIN_MS) { refuse(KAPOSTS_SCHEDULED_EDIT_ABOUT_TO_GO); return; }
     const mentionedPubkeys = await mentionedPubkeysFor(text);
     if (!owner.still()) throw new Error(KAPOSTS_SCHEDULED_ACCOUNT_CHANGED);
     // Built (and its mass checked) before anything is cancelled.
     const built = await buildScheduledPost({
-      engine: deps.engine, text, mentionedPubkeys,
+      engine: deps.engine, text, mentionedPubkeys, postsOn: postsFeatureOn,
       reusing: current.spentOutpoints || [], avoidingIds: scheduledEntryAllIds(current),
     });
     if (!owner.still()) throw new Error(KAPOSTS_SCHEDULED_ACCOUNT_CHANGED);
@@ -6899,9 +7159,14 @@ async function saveScheduledEdit(edit, text, notBefore) {
       },
       remove: (entry) => removeScheduledEntry(entry.id, { owner: owner.account, generation }),
       rememberCancel: (txId) => savePendingScheduledCancels([...pendingScheduledCancels(owner.account), txId], owner.account),
+      // a cancel whose answer was lost: carried on when the indexer lists it cancelled, else
+      // remembered, and rescheduled if the indexer did cancel it after all (M5)
+      isCancelledOnServer: (entry) => scheduledCancelledOnServer(entry.id, () => owner.still() && generation === scheduledGeneration),
+      rememberLostCancel: (txId) => rememberLostScheduledCancel(txId, owner.account),
+      forgetLostCancel: (txId) => forgetLostScheduledCancel(txId, owner.account),
       log: (line) => deps.appendEngineLog?.(line),
     });
-    if (outcome.refused) { say(outcome.refused); return; }
+    if (outcome.refused) { refuse(outcome.refused); return; }
     const previousIds = scheduledEditPreviousIds(outcome.cancelled);
     cancelled = true;
     if (!owner.still()) throw new Error(KAPOSTS_SCHEDULED_ACCOUNT_CHANGED);
@@ -6914,8 +7179,11 @@ async function saveScheduledEdit(edit, text, notBefore) {
       // The original is gone and the new version isn't scheduled: the words are kept, under the
       // account the post belonged to.
       say(owner.still() ? KAPOSTS_SCHEDULED_EDIT_RESCUED : KAPOSTS_SCHEDULED_EDIT_RESCUED_ELSEWHERE);
-    } else {
+    } else if (cancelled) {
       say(`${KAPOSTS_SCHEDULED_EDIT_FAILED}: ${userFacingError(error)}`);
+    } else {
+      // nothing was changed: the edited words go to Drafts (L12)
+      refuse(`${KAPOSTS_SCHEDULED_EDIT_FAILED}: ${userFacingError(error)}`);
     }
   } finally {
     endScheduledEdit(id);
@@ -6994,7 +7262,7 @@ function scheduledPanelHtml() {
     const body = `
           <span class="kaposts-draft-preview">${deps.escapeHtml(entry.text)}</span>
           <span class="kaposts-draft-meta kaposts-scheduled-line"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${PANEL_ICONS[icon]}"/></svg>${deps.escapeHtml(meta)}${mark}</span>
-          ${entry.status === "failed" && entry.error ? `<span class="kaposts-scheduled-error">${deps.escapeHtml(entry.error)}</span>` : ""}`;
+          ${(entry.status === "failed" || entry.status === "cancelled") && entry.error ? `<span class="kaposts-scheduled-error">${deps.escapeHtml(entry.error)}</span>` : ""}`;
     const open = editable
       ? `<button class="kaposts-draft-open editable" type="button" data-kaposts-edit-scheduled="${id}" aria-label="Edit scheduled post">${body}</button>`
       : `<div class="kaposts-draft-open">${body}</div>`;
@@ -8537,6 +8805,15 @@ export function initKaPosts(dependencies) {
     openPopover(botCard || arcadeCard, `<button type="button" class="kaposts-pop-row" data-kaposts-link-copy="${deps.escapeHtml(found.challenge.url)}"><strong>Copy Link</strong><small>Copies the address to your clipboard.</small></button>`);
     setKaPostsScrollLock(true);
   });
+  // The banner is an <img> with role="button" (a wrapper would change how it sizes itself): Enter or
+  // Space opens it, as a click does (K 46bde0ad).
+  screen?.addEventListener("keydown", (event) => {
+    if (event.key !== "Enter" && event.key !== " ") return;
+    const photo = event.target.closest?.("img[data-kaposts-profile-photo]");
+    if (!photo || !isOthersProfilePanel(activePanel)) return;
+    event.preventDefault();
+    openProfilePhoto(activePanel.address, photo.dataset.kapostsProfilePhoto);
+  });
   screen?.addEventListener("click", (event) => {
     const vote = event.target.closest("[data-kaposts-poll-vote]");
     if (vote) {
@@ -8689,6 +8966,18 @@ export function initKaPosts(dependencies) {
     const profileChat = event.target.closest("[data-kaposts-profile-chat]");
     if (profileChat && activePanel?.type === "profile") {
       deps.startChat?.(activePanel.address, posterName(activePanel.address));
+      return;
+    }
+    // A Posts profile's banner or picture, tapped: full screen (K 46bde0ad, owner 2026-12-01).
+    const profilePhoto = event.target.closest("[data-kaposts-profile-photo]");
+    if (profilePhoto && isOthersProfilePanel(activePanel)) {
+      openProfilePhoto(activePanel.address, profilePhoto.dataset.kapostsProfilePhoto);
+      return;
+    }
+    // A Posts profile's Tip (K 46bde0ad, owner 2026-12-01): a tip to the person, from the sheet.
+    if (event.target.closest("[data-kaposts-profile-tip]") && activePanel?.type === "profile") {
+      const address = activePanel.address;
+      if (address && !sameAddress(address, deps.engine.address)) deps.tipUser?.(address, posterName(address), null, null, { sheet: true });
       return;
     }
     if (event.target.closest("[data-kaposts-edit-profile]")) { deps.editProfile?.(); return; }

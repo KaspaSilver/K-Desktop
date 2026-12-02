@@ -264,7 +264,7 @@ await test("change: the engine says whether change landed, on the result and on 
   const send = fnOf(engineTx, "sendKaspaNow");
   assert.match(send, /const changeLanded = changeTo !== sourceAddress\n\s+\? transactionsPayAddress\(kaspa, result\.transactions\.map\(\(pending\) => pending\?\.transaction\), changeTo\)\n\s+: null;/);
   assert.equal((send.match(/if \(error && typeof error === "object" && error\.changeLanded === undefined\) error\.changeLanded = changeLanded;/g) || []).length, 2, "signing and submitting");
-  assert.match(send, /return \{ result, txids, changeLanded \};\n\}$/);
+  assert.match(send, /return \{ result, txids, changeLanded, sourceEmptied, changeAddress: changeElsewhere, spentOutpoints: spentBy\(result\) \};\n\}$/);
   // built after the chain check, before anything is signed
   assert.ok(send.indexOf("const changeLanded") > send.indexOf("chainNeedsCompoundError()"));
   assert.ok(send.indexOf("const changeLanded") < send.indexOf("pending.sign("));
@@ -297,14 +297,16 @@ await test("change: only a known no-change send holds the reveal back; an unknow
 
 await test("change: every spending send with a fresh slot reveals (or moves the primary) only when change landed", () => {
   // Send KAS from a spending address: rotate the primary or reveal, only with change on the slot
-  assert.match(app, /\.then\(\(result\) => \{ if \(fresh && freshChangeLanded\(result\)\) runPostSubmitStep\("Change-address rotation", \(\) => noteFreshChange\(fresh, account\.owner\)\); return result; \}\)\)/);
+  // Since K 46bde0ad every one goes through its change plan, whose settle() reveals (or replaces
+  // the source, or moves the primary) only when change landed on the slot.
+  assert.match(app, /\.then\(\(result\) => \{ runPostSubmitStep\("Change-address rotation", \(\) => plan\.settle\(result\)\); return result; \}\)\)/);
   // an instant tip, a KaPost tip and a chat payment from a spending address
-  assert.match(app, /if \(fresh && freshChangeLanded\(result\)\) runPostSubmitStep\("Change-address reveal", \(\) => revealSpendingChangeAddress\(fresh, sourceAccount\.owner\)\);/);
-  assert.match(app, /if \(tipFresh && freshChangeLanded\(result\)\) runPostSubmitStep\("Change-address reveal", \(\) => revealSpendingChangeAddress\(tipFresh, tipAccount\.owner\)\);/);
-  assert.match(app, /if \(payFresh && freshChangeLanded\(result\)\) \{/);
-  // no other reveal of a fresh change slot left ungated
+  assert.match(app, /if \(changePlan\) runPostSubmitStep\("Change-address reveal", \(\) => changePlan\.settle\(result\)\);/);
+  assert.match(app, /if \(tipChange\) runPostSubmitStep\("Change-address reveal", \(\) => tipChange\.settle\(result\)\);/);
+  assert.match(app, /runPostSubmitStep\("Change-address reveal", \(\) => payChange\.settle\(result\)\);/);
+  const plan = app.slice(app.indexOf("async function spendingChangePlan("), app.indexOf("async function spendingChangePlan(") + 4000);
+  assert.match(plan, /if \(!slot \|\| !freshChangeLanded\(result\)\) return;/);
   assert.doesNotMatch(app, /if \((fresh|tipFresh|payFresh)\) runPostSubmitStep/);
-  assert.doesNotMatch(app, /if \(payFresh\) \{/);
 });
 
 console.log(`\nios 9e6d97bf wallet: ${passed} passed`);

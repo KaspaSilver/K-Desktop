@@ -7,6 +7,7 @@
 // Pure, so tools/test-ios-5d9bb760-swap.mjs runs it in plain node; ui/swaps.js draws the sheet.
 
 import { portfolioPrefill, swapSourceTxId } from "./swap-quote.js";
+import { swapKaspaTxIds } from "./portfolio-swap-keys.js";
 
 export const SWAP_PORTFOLIO_TEXT = Object.freeze({
   title: "Add to Portfolio",
@@ -51,6 +52,31 @@ export function swapPortfolioCandidate(swap, { currency = "usd" } = {}) {
  *  portfolios holding that key, ui/portfolio.js portfolioIdsContainingTx). */
 export function swapInPortfolio(swapId, idsContaining) {
   try { return (idsContaining?.(swapSourceTxId(swapId))?.size || 0) > 0; } catch { return false; }
+}
+
+/** Every key a portfolio may hold this swap under: its swap key (`changenow:<id>`), then its Kaspa
+ *  transactions (K 46bde0ad SwapService.kaspaTxIds, audit 2026-12-01-2 M11: a Trestly trade's id is
+ *  its Kaspa txid, a ChangeNOW sale K paid has its deposit's; ui/portfolio-swap-keys.js). */
+export function swapPortfolioKeys(swap) {
+  return [swapSourceTxId(swap.id), ...swapKaspaTxIds(swap)];
+}
+
+/** The portfolios holding the swap under any of its keys (`idsContaining(key)`: ui/portfolio.js
+ *  portfolioIdsContainingTx): Add to Portfolio's duplicate flag (M11). */
+export function swapPortfolioIdsHolding(swap, idsContaining) {
+  const ids = new Set();
+  if (!swap) return ids;
+  for (const key of swapPortfolioKeys(swap)) {
+    try { for (const id of idsContaining?.(key) || []) ids.add(id); } catch { /* none under that key */ }
+  }
+  return ids;
+}
+
+/** Whether a portfolio holds the swap now, under its swap key or one of its Kaspa transactions
+ *  (K 46bde0ad SwapService.isInPortfolio, M11): Buy/Sell History's and Purchase Complete's Add to
+ *  Portfolio stay off either way. */
+export function swapHeldUnderAnyKey(swap, idsContaining) {
+  return swapPortfolioIdsHolding(swap, idsContaining).size > 0;
 }
 
 /** K AddToPortfolioSheet.trimmed: fixed decimals with trailing zeros dropped down to two. */

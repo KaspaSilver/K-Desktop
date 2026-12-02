@@ -10,7 +10,8 @@
 //
 // Keys (iOS's names, `<account>` the account's address as the UI keys per-account data):
 //   token_activity_kusdt_<account>   history rows, newest first, 300 at most
-//   token_seen_kusdt_<account>       "txid:index" of every coin already known (absent: first look)
+//   token_seen_kusdt_<account>       { "txid:index": last seen ms } of every coin already known
+//                                    (absent: first look; an older build's plain list reads as seen now)
 //   token_unknown_kusdt_<account>    { "txid:index": until-ms } coins of "Not confirmed" sends
 //   token_expected_kusdt_<account>   coins a send from here made, checked until Trestly lists them
 // and, cleared with them by `forgetAccount` (the UI's Address Visibility lists, iOS names):
@@ -29,6 +30,11 @@ export const EXPECTED_MAX_AGE_MS = 1_800_000;
 /** For 2 minutes an expected coin the node doesn't show yet still counts in the balance (not in
  *  what a send can spend), so the balance doesn't dip while the network catches up. */
 export const EXPECTED_LANDING_MS = 120_000;
+/** How long a known coin is remembered after it was last seen (K 46bde0ad TokenWallet.seenTTL, audit
+ *  2026-12-01-3 N3): a coin that drops out of one refresh (a lagging node, Trestly listing late) and
+ *  comes back isn't new. Kept only that long, and at most SEEN_CAP of them, so it never grows for good. */
+export const SEEN_TTL_MS = 4 * 24 * 60 * 60 * 1000;
+export const SEEN_CAP = 2000;
 /** History kinds (iOS `TokenActivity.Kind`). */
 export const ACTIVITY_KINDS = Object.freeze(["received", "sent", "swapped", "bridged", "combined"]);
 
@@ -145,26 +151,57 @@ export function createKusdtStore({ storage, account, now = () => Date.now() }) {
 
   // MARK: Seen coins (iOS `seenOutpoints`, `rememberSeen`)
 
+  /** Outpoint -> when it was last seen (ms), or null before the account's first look (K 46bde0ad
+   *  seenMap). A list saved by an older build (outpoints only) reads as all seen now. */
+  function seenMap() {
+    const raw = readJson(storage, keys.seen, null);
+    if (Array.isArray(raw)) {
+      const t = now();
+      return Object.fromEntries(raw.map((k) => [String(k), t]));
+    }
+    if (raw && typeof raw === "object") {
+      const map = {};
+      for (const [k, at] of Object.entries(raw)) map[k] = Number(at) || 0;
+      return map;
+    }
+    return null;
+  }
+
+  /** Drops what wasn't seen within SEEN_TTL_MS, keeps the newest SEEN_CAP, and saves. */
+  function saveSeenMap(map) {
+    const cutoff = now() - SEEN_TTL_MS;
+    let kept = Object.entries(map).filter(([, at]) => at >= cutoff);
+    if (kept.length > SEEN_CAP) kept = kept.sort((a, b) => b[1] - a[1]).slice(0, SEEN_CAP);
+    writeJson(storage, keys.seen, Object.fromEntries(kept));
+  }
+
   /** The coins known for the account, or null before its first look. */
   function seenOutpoints() {
-    const list = readJson(storage, keys.seen, null);
-    return Array.isArray(list) ? new Set(list.map(String)) : null;
+    const map = seenMap();
+    return map ? new Set(Object.keys(map)) : null;
   }
 
-  /** The coins there now (`current`, "txid:index" keys of every verified coin), plus `found`
-   *  (what Discover found): the list never outgrows the wallet. */
+  /** The coins there now (`current`, "txid:index" keys of every verified coin) are seen again, and
+   *  `found` (what this look or Discover found) is added. Known coins missing now are kept until
+   *  SEEN_TTL_MS (K 46bde0ad rememberSeen, audit 2026-12-01-3 N3: trimming to the coins present now
+   *  announced a coin again when it came back). */
   function rememberSeen(current, found = current) {
-    const present = new Set([...current].map(String));
-    const set = new Set([...(seenOutpoints() ?? [])].filter((k) => present.has(k)));
-    for (const k of found) set.add(String(k));
-    writeJson(storage, keys.seen, [...set]);
+    const map = seenMap() ?? {};
+    const t = now();
+    for (const k of current) { const key = String(k); if (map[key] != null) map[key] = t; }
+    for (const k of found) map[String(k)] = t;
+    saveSeenMap(map);
   }
 
-  /** Every output of a send from here: it can only be yours if it's change, or a send to yourself. */
+  /** Every output of a send from here: it can only be yours if it's change, or a send to yourself.
+   *  Only once the account has had its first look (K 46bde0ad): before it there's no known set, and
+   *  making one would turn that first look (which only learns) into one that announces. */
   function markOutputsSeen(txid, outputCount) {
-    const set = seenOutpoints() ?? new Set();
-    for (let i = 0; i < outputCount; i += 1) set.add(outpointKey(txid, i));
-    writeJson(storage, keys.seen, [...set]);
+    const map = seenMap();
+    if (!map) return;
+    const t = now();
+    for (let i = 0; i < outputCount; i += 1) map[outpointKey(txid, i)] = t;
+    saveSeenMap(map);
   }
 
   // MARK: "Not confirmed" (iOS `rememberUnknownOutcome`, `unknownOutcomeKeys`)

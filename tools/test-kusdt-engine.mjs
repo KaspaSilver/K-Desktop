@@ -313,7 +313,8 @@ await check("seen coins: none before the first look, then exactly what's there p
   store.markOutputsSeen("c".repeat(64), 2);
   assert.ok(store.seenOutpoints().has(`${"c".repeat(64)}:1`));
   store.rememberSeen(["b:1"], ["b:1", "d:0"]);
-  assert.deepEqual([...store.seenOutpoints()].sort(), ["b:1", "d:0"], "gone coins drop out");
+  // a coin missing from one look is kept for 4 days (K 46bde0ad, audit 2026-12-01-3 N3), not dropped
+  assert.deepEqual([...store.seenOutpoints()].sort(), ["a:0", "b:1", `${"c".repeat(64)}:0`, `${"c".repeat(64)}:1`, "d:0"]);
 });
 
 await check("'Not confirmed' coins are remembered for 10 minutes, then forgotten", () => {

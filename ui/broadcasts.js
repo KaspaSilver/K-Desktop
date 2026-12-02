@@ -3208,6 +3208,10 @@ function cancelVoiceRecordingIfActive() {
 
 function openRoom(channel) {
   if (normalizeBroadcastChannel(channel) !== activeChannel) {
+    // Room A open and room B asked for in place (its row, a link, a notification): A's typed text
+    // is A's draft, saved before B's is loaded into the same composer (as groups, K 46bde0ad audit
+    // 2026-12-01-3 C3: it was lost).
+    if (activeChannel && composerInput) deps.saveDraft?.(`room:${activeChannel}`, composerInput.value);
     releaseTypingFocus();
     // its first read removes a missing message on one miss (K d089011f)
     firstMissRemovesChannels.add(normalizeBroadcastChannel(channel));

@@ -154,7 +154,7 @@ test("1: a post past its time reads as on its way, whoever holds it", () => {
 
 test("1: wiring: outcomes are read first, and the panel sends what they turned local", () => {
   assert.doesNotMatch(kaposts, /NODE_REJECTION_RE/);
-  ordered(fnText(kaposts, "sendDueScheduledNow"), "scheduledPostsAwaitIndexer(scheduledPosts)", "submitDueScheduledPosts(", "statuses before sending");
+  ordered(fnText(kaposts, "sendDueScheduledNow"), "scheduledPostsAwaitIndexer(scheduledPosts, Date.now(), lostScheduledCancels())", "submitDueScheduledPosts(", "statuses before sending");
   const panel = fnText(kaposts, "refreshScheduledPanel");
   ordered(panel, "refreshScheduledFromServer()", "sendDueScheduled()", "a local send after the pull");
   assert.equal((panel.match(/sendDueScheduled\(\)/g) || []).length, 2);

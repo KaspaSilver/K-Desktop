@@ -215,6 +215,47 @@ function kapostBaseUrl() {
 const OUTAGE_ASK_TIMEOUT_MS = 6000;
 
 /** One request. The body is handed to `onAnswer` only when the indexer really gave one. */
+// ---------------------------------------------------------------------------
+// The indexer's clock (K 46bde0ad KaPostsAPIClient.indexerAwareNow, audit 2026-12-01-2 L15): the
+// indexer sends a scheduled post on its own clock, so when its answers' Date header says it runs
+// ahead of this computer, a scheduled post's edit cutoff counts from its time. A browser reads the
+// header only where the indexer (or the relay in front of it) exposes it; without it, this
+// computer's clock is used, as before.
+// ---------------------------------------------------------------------------
+const INDEXER_CLOCK_FRESH_MS = 30 * 60_000;
+let kapostIndexerClock = null; // { offsetMs, at }
+
+/** The clock reading to keep after an answer dated `serverMs` arrived at `at` (pure): a day or more
+ *  apart is a broken header, not a clock; a cached answer carries an old Date, so one at or behind
+ *  this computer never replaces a fresh reading that ran ahead. */
+export function nextKaPostIndexerClock(clock, serverMs, at = Date.now()) {
+  if (!Number.isFinite(serverMs)) return clock;
+  const offsetMs = serverMs - at;
+  if (Math.abs(offsetMs) >= 24 * 3_600_000) return clock;
+  if (offsetMs <= 0 && clock && clock.offsetMs > 0 && at - clock.at < INDEXER_CLOCK_FRESH_MS) return clock;
+  return { offsetMs, at };
+}
+
+/** "Now" for a scheduled post's edit cutoff (pure): never earlier than this computer's clock, and
+ *  only from an answer in the last 30 minutes. The header has whole seconds and left the indexer
+ *  before the trip back: a second more. */
+export function kaPostIndexerAwareNowFrom(clock, phoneNow = Date.now()) {
+  if (!clock || !(clock.offsetMs > 0) || phoneNow - clock.at >= INDEXER_CLOCK_FRESH_MS) return phoneNow;
+  return phoneNow + clock.offsetMs + 1000;
+}
+
+export function kaPostIndexerAwareNow(phoneNow = Date.now()) {
+  return kaPostIndexerAwareNowFrom(kapostIndexerClock, phoneNow);
+}
+
+function noteKaPostIndexerClock(response) {
+  try {
+    const header = response?.headers?.get?.("Date");
+    if (!header) return;
+    kapostIndexerClock = nextKaPostIndexerClock(kapostIndexerClock, Date.parse(header));
+  } catch { /* no clock reading */ }
+}
+
 async function kapostFetch(url, timeoutMs, onAnswer) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -224,6 +265,7 @@ async function kapostFetch(url, timeoutMs, onAnswer) {
       cache: "no-store",
       signal: controller.signal,
     });
+    noteKaPostIndexerClock(response);
     const text = await response.text();
     let json = null;
     try { json = text ? JSON.parse(text) : null; } catch { json = null; }
@@ -669,7 +711,9 @@ export function kaPostTipPayloadFor({ pubkey, sign, postId, authorPubkey, sealed
  * indexer turns each into a `contentType: "mention"` notification for that user (client-resolved
  * mentions — the server does not parse @text). Deduped; the author's own pubkey is dropped.
  */
-export async function submitKaPost({ engine, text, mentionedPubkeys = [] }) {
+export async function submitKaPost({ engine, text, mentionedPubkeys = [], postsOn = true }) {
+  // Posts off: nothing posts, whatever opened the composer (K 46bde0ad, audit 2026-12-01-2 L13).
+  refuseWhenPostsOff(postsOn);
   const b64 = utf8ToBase64(KACHAT_MARKER + String(text || ""));
   const me = requesterPubkeyFor(engine);
   const clean = [...new Set((Array.isArray(mentionedPubkeys) ? mentionedPubkeys : [])
@@ -721,7 +765,9 @@ function cleanMentions(engine, mentionedPubkeys) {
 /** A poll: the question is the post text; 2-4 options of up to 40 Unicode scalars each
  *  (pollOptionLength); closes at
  *  `closesAtMs` (at most seven days out). Returns txid = poll id. */
-export async function submitKaPoll({ engine, question, options, closesAtMs, mentionedPubkeys = [] }) {
+export async function submitKaPoll({ engine, question, options, closesAtMs, mentionedPubkeys = [], postsOn = true }) {
+  // Posts off: nothing posts (K 46bde0ad, audit 2026-12-01-2 L13).
+  refuseWhenPostsOff(postsOn);
   const b64 = utf8ToBase64(KACHAT_MARKER + String(question || ""));
   const csv = pollOptionsCsv(options);
   const me = requesterPubkeyFor(engine);
@@ -758,6 +804,7 @@ async function kapostPostJson(path, body) {
       body: JSON.stringify(body),
       signal: controller.signal,
     });
+    noteKaPostIndexerClock(response);
     const text = await response.text();
     let json = null;
     try { json = text ? JSON.parse(text) : null; } catch { json = null; }
@@ -816,6 +863,10 @@ export function scheduledTransactionRestJson(serialized) {
  *  carry it (else the coins together). Nothing is submitted. Returns
  *  { txId, payload, spentOutpoints, serialized, safeJson, restJson }. */
 export async function buildScheduledPost(args) {
+  // Posts off: nothing is scheduled (K 46bde0ad, audit 2026-12-01-2 L13). `postsOn` may be a getter,
+  // read again once the send queue lets the build start.
+  const postsOn = () => (typeof args?.postsOn === "function" ? args.postsOn() !== false : args?.postsOn !== false);
+  refuseWhenPostsOff(postsOn());
   const address = args?.engine?.address;
   if (!address) throw new Error("Load WASM and generate/import a wallet first.");
   // An edit (K 5d9bb760) spends exactly the original's coins: never a split, nothing else.
@@ -850,8 +901,10 @@ const SCHEDULE_SPLIT_ABOVE_SOMPI = 200_000_000n; // 2 KAS
 /** `reusing` (an edit of a scheduled post, K 5d9bb760) is the original's coins as "txid:index": the
  *  new version spends exactly those, so at most one of the two can ever go out. `avoidingIds` is the
  *  id of every version so far (scheduledEntryAllIds), none of which the new one may have. */
-async function buildScheduledPostNow({ engine, text, mentionedPubkeys = [], reservedOutpoints = [], noSplit = false, reusing = null, avoidingIds = [] }) {
+async function buildScheduledPostNow({ engine, text, mentionedPubkeys = [], reservedOutpoints = [], noSplit = false, reusing = null, avoidingIds = [], postsOn = true, isOnChain = undefined }) {
   if (!engine?.kaspa || !engine?.privateKey || !engine?.address) throw new Error("Load WASM and generate/import a wallet first.");
+  // The queue may have waited behind other sends: Posts may have gone off meanwhile (L13).
+  refuseWhenPostsOff(typeof postsOn === "function" ? postsOn() !== false : postsOn);
   const b64 = utf8ToBase64(KACHAT_MARKER + String(text || ""));
   const me = requesterPubkeyFor(engine);
   const mentions = cleanMentions(engine, mentionedPubkeys);
@@ -862,12 +915,15 @@ async function buildScheduledPostNow({ engine, text, mentionedPubkeys = [], rese
   const kaspa = engine.kaspa;
   const { entries } = await engine.withRpc(async (rpc) => checkedUtxoAnswer(await rpc.getUtxosByAddresses([engine.address])), { retries: 1, label: "Scheduled post UTXO fetch" });
   if (Array.isArray(reusing)) {
-    // An edit: exactly the original's coins, still reserved for it, so no reservation filter. One
-    // missing means the original was spent: it has gone out (K 5d9bb760 buildScheduledTransaction).
+    // An edit: exactly the original's coins, still reserved for it, so no reservation filter. A
+    // missing coin means it went out only when a version of the post is in a mempool or on chain;
+    // an unconfirmed split coin or a lagging node leaves one out too, and that's "try again", not
+    // "already gone" (K 46bde0ad buildScheduledTransaction, audit 2026-12-01-2 L16).
     const ordered = scheduledEditCoins(reusing, sanitizeUtxoEntries(entries));
     if (!ordered) {
-      const error = new Error(KAPOSTS_SCHEDULED_EDIT_GONE_OUT);
-      error.code = KAPOSTS_SCHEDULED_ALREADY_SENT;
+      const wentOut = await scheduledVersionWentOut({ engine, ids: avoidingIds, ...(isOnChain ? { isOnChain } : {}) });
+      const error = new Error(wentOut ? KAPOSTS_SCHEDULED_EDIT_GONE_OUT : KAPOSTS_SCHEDULED_COINS_UNAVAILABLE);
+      error.code = wentOut ? KAPOSTS_SCHEDULED_ALREADY_SENT : KAPOSTS_SCHEDULED_COINS_UNAVAILABLE_CODE;
       throw error;
     }
     // Every coin goes in, so this can't stop early the way a fresh post does: past the input cap or
@@ -1020,6 +1076,9 @@ export async function submitScheduledLocally({ engine, serialized, safeJson = nu
     spends: (serialized?.inputs || []).map((i) => `${outpointOf(i)?.transactionId}:${num(outpointOf(i)?.index)}`),
     label: "Scheduled post submit",
     log: typeof engine.log === "function" ? engine.log : () => {},
+    // a post moves no money: only money sends remember their coins after an unknown outcome, so a
+    // post's lost answer doesn't steer the next payment (K 46bde0ad, audit 2026-12-01-2 L3)
+    marksUnknownOutcome: false,
   });
 }
 
@@ -1163,6 +1222,25 @@ export const KAPOSTS_SCHEDULED_EDIT_RESCUED_ELSEWHERE = "The account changed, so
 export const KAPOSTS_SCHEDULED_EDIT_FAILED = "Couldn't save the changes";
 export const KAPOSTS_SCHEDULED_ACCOUNT_CHANGED = "The account changed, so this wasn't sent.";
 export const KAPOSTS_POSTS_OFF = "Posts is turned off.";
+/** An edit whose original's coins aren't all listed right now, with no version of the post in a
+ *  mempool or on chain: nothing was changed (K 46bde0ad, audit 2026-12-01-2 L16). */
+export const KAPOSTS_SCHEDULED_COINS_UNAVAILABLE = "This post's coins aren't available right now, so your changes weren't saved. Try again in a moment.";
+export const KAPOSTS_SCHEDULED_COINS_UNAVAILABLE_CODE = "KAPOSTS_SCHEDULED_COINS_UNAVAILABLE";
+/** A post the indexer cancelled while this browser still held it as scheduled (K 46bde0ad, audit
+ *  2026-12-01-2 M5): another device's cancel or edit, say. */
+export const KAPOSTS_SCHEDULED_CANCELLED_ON_SERVER = "This post was cancelled on the server, so it won't go out.";
+/** Added to a refused edit's message once its words are kept in Drafts (audit 2026-12-01-2 L12). */
+export const KAPOSTS_SCHEDULED_EDIT_KEPT = "Your changes are saved in Drafts.";
+export const KAPOSTS_SCHEDULED_EDIT_KEPT_ELSEWHERE = "Your changes are saved in that account's Drafts.";
+/** Settings > Customization > Kaspa Hub's Save, turning Posts off with posts still scheduled
+ *  (K 46bde0ad KaspaHubSettingsView, audit 2026-12-01-2 M6). */
+export const KAPOSTS_TURN_OFF_TITLE = "Turn Off Posts?";
+export const KAPOSTS_TURN_OFF_CONFIRM = "Turn Off Posts";
+export function kaPostsTurnOffMessage(count) {
+  return count === 1
+    ? "1 scheduled post will be cancelled. Its text is kept in Drafts."
+    : `${count} scheduled posts will be cancelled. Their text is kept in Drafts.`;
+}
 export const KAPOSTS_POSTS_OFF_CODE = "KAPOSTS_POSTS_OFF";
 
 /** This version's id and every earlier one's (K 5d9bb760 KaPostScheduledEntry.allIds). */
@@ -1178,9 +1256,10 @@ export function scheduledEditPreviousIds(original) {
 
 /** Whether a row can still be edited: scheduled, more than 2 minutes out, and not being saved now.
  *  `now` is the list's minute tick, so the pencil goes at the cutoff (audit 2026-12-01 M5). */
-export function canEditScheduledEntry(entry, { editing = null, now = Date.now() } = {}) {
+export function canEditScheduledEntry(entry, { editing = null, now = Date.now(), awareNow = kaPostIndexerAwareNow } = {}) {
+  // On the indexer's clock when it runs ahead of this computer's (K 46bde0ad, audit 2026-12-01-2 L15).
   return Boolean(entry) && entry.status === "scheduled"
-    && Number(entry.notBefore) - now > KAPOSTS_SCHEDULED_EDIT_MARGIN_MS
+    && Number(entry.notBefore) - awareNow(now) > KAPOSTS_SCHEDULED_EDIT_MARGIN_MS
     && !editing?.has?.(entry.id);
 }
 
@@ -1190,16 +1269,41 @@ export function scheduledCoinsGone(entry, utxoEntries) {
   return !(entry?.spentOutpoints || []).every((key) => unspent.has(String(key)));
 }
 
-/** Whether `entry`'s transaction has left: in a node's mempool, or a coin it spends gone from the
- *  address. Null when the node couldn't be asked (K 5d9bb760 hasGoneOut). */
-export async function scheduledPostHasGoneOut({ engine, entry, address }) {
-  try { if (await engine?.getMempoolEntry?.(entry.id)) return true; } catch { /* asked below */ }
+/** Whether a version of a scheduled post (any of `ids`: they spend the same coins) is in a node's
+ *  mempool or on chain (K 46bde0ad). Mempool first for every id, then the chain. `isOnChain(id)` is
+ *  replaceable for tests; a lookup that fails counts as not found. */
+export async function scheduledVersionWentOut({ engine, ids = [], isOnChain = (id) => fetchChainPost(id) }) {
+  const list = [...new Set([...(ids || [])].map(String).filter(Boolean))];
+  for (const id of list) {
+    try { if (await engine?.getMempoolEntry?.(id)) return true; } catch { /* the next */ }
+  }
+  for (const id of list) {
+    try { if (await isOnChain(id)) return true; } catch { /* the next */ }
+  }
+  return false;
+}
+
+/** Whether `entry`'s transaction (this version or an earlier one: they spend the same coins) has
+ *  left: in a node's mempool, or on chain. False only when every coin it spends is still on the
+ *  address. Null when that can't be settled: the node couldn't be asked, or a coin is missing but no
+ *  version is found in the mempool or on chain. A coin missing from one read alone (a lagging node)
+ *  used to count as gone out, so the edit was refused, the post marked submitted, and it never
+ *  posted (K 46bde0ad hasGoneOut, audit 2026-12-01-3 P4). */
+export async function scheduledPostHasGoneOut({ engine, entry, address, isOnChain = undefined }) {
+  const ids = [...scheduledEntryAllIds(entry)];
+  for (const id of ids) {
+    try { if (await engine?.getMempoolEntry?.(id)) return true; } catch { /* asked below */ }
+  }
+  let entries;
   try {
     const answer = await engine.withRpc(async (rpc) => checkedUtxoAnswer(await rpc.getUtxosByAddresses([address])), { retries: 1, label: "Scheduled post edit check" });
-    return scheduledCoinsGone(entry, sanitizeUtxoEntries(answer?.entries || []));
+    entries = sanitizeUtxoEntries(answer?.entries || []);
   } catch {
     return null;
   }
+  if (!scheduledCoinsGone(entry, entries)) return false;
+  // A coin is missing: only a version seen in the mempool or on chain says it went out.
+  return (await scheduledVersionWentOut({ engine, ids, ...(isOnChain ? { isOnChain } : {}) })) ? true : null;
 }
 
 /** The cancel step of an edit, for an id held busy (K 5d9bb760 cancelForEdit). The original is read
@@ -1207,7 +1311,7 @@ export async function scheduledPostHasGoneOut({ engine, entry, address }) {
  *  a while to build. For an original the indexer held, NOT_FOUND may mean it just sent it: the node
  *  is asked (`hasGoneOut`: true, false or null), and if it has gone out the edit stops there.
  *  Returns { cancelled: entry } (gone from the list) or { refused: message } (left as it was). */
-export async function cancelScheduledEntryForEdit({ id, readEntries, inFlight, stillOurs = () => true, now = () => Date.now(), marginMs = KAPOSTS_SCHEDULED_EDIT_MARGIN_MS, pendingCancels = () => [], cancelOnServer, hasGoneOut, markSubmitted = () => {}, remove, rememberCancel = () => {}, log = () => {} }) {
+export async function cancelScheduledEntryForEdit({ id, readEntries, inFlight, stillOurs = () => true, now = () => kaPostIndexerAwareNow(), marginMs = KAPOSTS_SCHEDULED_EDIT_MARGIN_MS, pendingCancels = () => [], cancelOnServer, hasGoneOut, markSubmitted = () => {}, remove, rememberCancel = () => {}, isCancelledOnServer = async () => null, rememberLostCancel = () => {}, forgetLostCancel = () => {}, log = () => {} }) {
   if (!stillOurs()) return { refused: KAPOSTS_SCHEDULED_ACCOUNT_CHANGED };
   const current = readEntries().find((entry) => entry.id === id);
   if (!current) return { refused: KAPOSTS_SCHEDULED_EDIT_CHANGED };
@@ -1236,12 +1340,25 @@ export async function cancelScheduledEntryForEdit({ id, readEntries, inFlight, s
         }
       } else {
         log(`Cancelling a scheduled post for an edit failed: ${error?.message || error}`);
-        if (current.onServer) return { refused: KAPOSTS_SCHEDULED_CANCEL_UNREACHED };
-        // Only here, but the indexer may have it anyway (a lost answer): told again later, as a
-        // cancel does. The new version spends the same coins, so only one can go out.
-        rememberCancel(id);
+        if (current.onServer) {
+          // The cancel may have landed with only its answer lost: the indexer is asked once, and
+          // the edit carries on when it lists the original cancelled. Otherwise the original stays,
+          // remembered, and if the indexer did cancel it the next look at it reschedules it (K
+          // 46bde0ad cancelForEdit, audit 2026-12-01-2 M5).
+          let cancelled = null;
+          try { cancelled = await isCancelledOnServer(current); } catch { cancelled = null; }
+          if (cancelled !== true) {
+            rememberLostCancel(id);
+            return { refused: KAPOSTS_SCHEDULED_CANCEL_UNREACHED };
+          }
+        } else {
+          // Only here, but the indexer may have it anyway (a lost answer): told again later, as a
+          // cancel does. The new version spends the same coins, so only one can go out.
+          rememberCancel(id);
+        }
       }
     }
+    forgetLostCancel(id);
     remove(current);
     return { cancelled: current };
   } finally {
@@ -1253,8 +1370,12 @@ export async function cancelScheduledEntryForEdit({ id, readEntries, inFlight, s
  *  post is cancelled and deleted. Each still scheduled becomes an owed cancel and the list empties
  *  at once, so this browser never sends one. Returns { entries: [], pending }. Pure. */
 export function purgeScheduledForPostsOff(entries, pending = []) {
-  const owed = (entries || []).filter((entry) => entry?.status === "scheduled").map((entry) => String(entry.id));
-  return { entries: [], pending: [...new Set([...(pending || []).map(String), ...owed])] };
+  const scheduled = (entries || []).filter((entry) => entry?.status === "scheduled");
+  const owed = scheduled.map((entry) => String(entry.id));
+  // The words are kept in the account's Drafts (K 46bde0ad, audit 2026-12-01-2 M6, D4: an edit's
+  // new version still being scheduled is in the list too).
+  const rescued = scheduled.map((entry) => String(entry.text || "")).filter((text) => text.trim());
+  return { entries: [], pending: [...new Set([...(pending || []).map(String), ...owed])], rescued };
 }
 
 const SCHEDULED_REJECTION_RE = /reject|invalid|already|orphan|missing|spent|insufficient|signature|mass|dust|not found|utxo/i;
@@ -1273,18 +1394,29 @@ export function isScheduledPostRejection(error) {
 }
 
 /** Whether any post the indexer holds is past its time, so its outcome is worth asking for. */
-export function scheduledPostsAwaitIndexer(entries, now = Date.now()) {
-  return entries.some((entry) => entry.onServer && entry.status === "scheduled" && entry.notBefore <= now);
+export function scheduledPostsAwaitIndexer(entries, now = Date.now(), lostCancels = []) {
+  // Also while an edit's cancel got no answer: if the indexer did cancel it, it's rescheduled before
+  // its time (K 46bde0ad sendDueLocally, audit 2026-12-01-2 M5).
+  const lost = new Set((lostCancels || []).map(String));
+  return entries.some((entry) => entry.onServer && entry.status === "scheduled" && (entry.notBefore <= now || lost.has(String(entry.id))));
+}
+
+/** Whether the indexer's list (`remote`) has `id` as cancelled: true or false from it (K 46bde0ad
+ *  isCancelledOnServer). */
+export function scheduledListedCancelled(remote, id) {
+  return (remote || []).find((row) => row?.txId === id)?.status === "cancelled";
 }
 
 /** Applies the indexer's list. A post past its time that it no longer knows turns local, so the next
  *  pass settles it: on chain, or rejected and its coins freed (iOS ee5ec98 pullServerOutcomes).
  *  Returns whether anything changed. */
-export function applyScheduledOutcomes(entries, remote, inFlight = new Set(), now = Date.now()) {
+export function applyScheduledOutcomes(entries, remote, inFlight = new Set(), now = Date.now(), { lost = [], owed = [], editing = null, toReschedule = null } = {}) {
   const byId = new Map((remote || []).map((row) => [row.txId, row]));
+  const lostSet = new Set((lost || []).map(String));
+  const owedSet = new Set((owed || []).map(String));
   let changed = false;
   for (const entry of entries) {
-    if (!entry.onServer || inFlight.has(entry.id)) continue;
+    if (!entry.onServer || inFlight.has(entry.id) || editing?.has?.(entry.id)) continue;
     const server = byId.get(entry.id);
     if (!server) {
       if (entry.status === "scheduled" && entry.notBefore <= now) {
@@ -1294,6 +1426,21 @@ export function applyScheduledOutcomes(entries, remote, inFlight = new Set(), no
       continue;
     }
     const status = ["scheduled", "submitted", "failed", "cancelled"].includes(server.status) ? server.status : entry.status;
+    // Cancelled on the indexer while this browser still holds it as scheduled (K 46bde0ad
+    // pullServerOutcomes, audit 2026-12-01-2 M5). After a cancel whose answer was lost, the person
+    // was told it's still scheduled: it goes to `toReschedule`, to be signed again. Any other
+    // (another device's edit, say) is marked, and the row says so. A cancel this browser still owes
+    // the indexer is its own.
+    if (status === "cancelled" && entry.status === "scheduled" && !owedSet.has(String(entry.id))) {
+      if (lostSet.has(String(entry.id))) {
+        toReschedule?.push(entry.id);
+        continue;
+      }
+      entry.status = "cancelled";
+      entry.error = KAPOSTS_SCHEDULED_CANCELLED_ON_SERVER;
+      changed = true;
+      continue;
+    }
     // Sent by the indexer: the node lists its coins until the spend is in a block, so they stay
     // held from the next builds (KaPost 369794e).
     if (status === "submitted" && entry.status === "scheduled") noteSpentOutpoints(entry.spentOutpoints);
@@ -1378,7 +1525,7 @@ export async function submitDueScheduledPosts({ readEntries, inFlight, editing =
 /** Cancels a post that has not gone out: told to the indexer if it holds it, then removed. Returns
  *  what to tell the person when it couldn't be, with the post still scheduled: an indexer that didn't
  *  answer will still send it (iOS ee5ec98 cancel). */
-export async function cancelScheduledEntry({ id, readEntries, inFlight, editing = null, cancelOnServer, remove, rememberCancel = null, log = () => {} }) {
+export async function cancelScheduledEntry({ id, readEntries, inFlight, editing = null, cancelOnServer, remove, rememberCancel = null, isCancelledOnServer = async () => null, forgetLostCancel = () => {}, log = () => {} }) {
   if (inFlight.has(id)) return KAPOSTS_SCHEDULED_ON_ITS_WAY;
   // Not one whose edit is being saved: no cancel and no remove meanwhile (K 5d9bb760, M5).
   if (editing?.has?.(id)) return KAPOSTS_SCHEDULED_EDIT_SAVING;
@@ -1397,12 +1544,20 @@ export async function cancelScheduledEntry({ id, readEntries, inFlight, editing 
         // still send it (KaPost b78fdb0, which dropped the post on every answered error).
         if (error?.apiCode !== "NOT_FOUND") {
           log(`Scheduled post cancel on the indexer failed: ${error?.message || error}`);
-          if (current.onServer) return KAPOSTS_SCHEDULED_CANCEL_UNREACHED;
-          // cancelled here now, and told to the indexer whenever it can be reached
-          rememberCancel?.(current.id);
+          if (current.onServer) {
+            // The cancel may have landed with only its answer lost: asked once, and carried on
+            // when the indexer lists it cancelled (K 46bde0ad cancel, audit 2026-12-01-2 M5).
+            let cancelled = null;
+            try { cancelled = await isCancelledOnServer(current); } catch { cancelled = null; }
+            if (cancelled !== true) return KAPOSTS_SCHEDULED_CANCEL_UNREACHED;
+          } else {
+            // cancelled here now, and told to the indexer whenever it can be reached
+            rememberCancel?.(current.id);
+          }
         }
       }
     }
+    forgetLostCancel(current.id);
     remove(current);
     return null;
   } finally {
@@ -1412,13 +1567,26 @@ export async function cancelScheduledEntry({ id, readEntries, inFlight, editing 
 
 /** Tells the indexer about cancels it missed (KaPost 369794e flushPendingCancels). An id leaves the
  *  list once the cancel went through or the indexer said it doesn't hold it (NOT_FOUND, KaPost
- *  b78fdb0); every other failure keeps it, to try again. */
-export async function flushPendingScheduledCancels({ ids, cancel }) {
+ *  b78fdb0); every other failure keeps it, to try again. Returns the ids still owed of `ids`; the
+ *  caller writes back `owedScheduledCancelsAfterFlush` of the list as it stands then. */
+export async function flushPendingScheduledCancels({ ids, cancel, stillOurs = () => true }) {
   const left = [];
-  for (const id of ids || []) {
-    try { await cancel(id); } catch (error) { if (error?.apiCode !== "NOT_FOUND") left.push(id); }
+  const list = [...(ids || [])];
+  for (let i = 0; i < list.length; i += 1) {
+    // Signed by the current account: after a switch, the rest wait for their own account.
+    if (!stillOurs()) { left.push(...list.slice(i)); break; }
+    try { await cancel(list[i]); } catch (error) { if (error?.apiCode !== "NOT_FOUND") left.push(list[i]); }
   }
   return left;
+}
+
+/** The owed cancels to keep after a flush of `flushed` that left `left`, read from the list as it
+ *  stands now (`current`): a cancel recorded during the waits stays owed (K 46bde0ad, audit
+ *  2026-12-01-2 L11). Pure. */
+export function owedScheduledCancelsAfterFlush(current, flushed, left) {
+  const keep = new Set((left || []).map(String));
+  const answered = new Set((flushed || []).map(String).filter((id) => !keep.has(id)));
+  return (current || []).map(String).filter((id) => !answered.has(id));
 }
 
 /** The status line of a post still waiting: past its time, it's on its way (iOS scheduledLine). */

@@ -127,9 +127,11 @@ await test("buildScheduledPost(reusing, avoidingIds): the original's coins, a bu
   const again = await K.buildScheduledPost({ engine, text: "gm", reusing, avoidingIds: [first.txId] });
   assert.notEqual(again.txId, first.txId);
   assert.equal(signedFees.at(-1), 800_000_000n - 2_001n, "one sompi more fee");
-  // a coin gone: it went out
+  // a coin gone: it went out only when a version is in a mempool or on chain (K 46bde0ad L16,
+  // tools/test-ios-46bde0ad-posts.mjs); here one is in the mempool
   const gone = fakeEngine({ utxos: utxos.slice(0, 1) });
-  await assert.rejects(K.buildScheduledPost({ engine: gone.engine, text: "gm", reusing, avoidingIds: [] }), (error) => error.code === K.KAPOSTS_SCHEDULED_ALREADY_SENT && error.message === K.KAPOSTS_SCHEDULED_EDIT_GONE_OUT);
+  gone.engine.getMempoolEntry = async (id) => id === txid(42);
+  await assert.rejects(K.buildScheduledPost({ engine: gone.engine, text: "gm", reusing, avoidingIds: [txid(42)], isOnChain: async () => false }), (error) => error.code === K.KAPOSTS_SCHEDULED_ALREADY_SENT && error.message === K.KAPOSTS_SCHEDULED_EDIT_GONE_OUT);
   // over the standard mass (the SDK's fee is undefined): refused before anything is cancelled
   const three = [...utxos, { outpoint: { transactionId: txid(9), index: 0 }, amount: 100_000_000n, blockDaaScore: 5n }];
   const heavy = fakeEngine({ utxos: three });
@@ -276,9 +278,10 @@ await test("ui: Posts off purges, and owed cancels are the only call made then",
 await test("ui: saving an edit holds the row, builds on the original's coins, cancels, then schedules", () => {
   const save = fnSource(ui, "saveScheduledEdit");
   const order = [
-    "if (!beginScheduledEdit(id)) { say(KAPOSTS_SCHEDULED_EDIT_BUSY); return; }",
+    // K 46bde0ad (L12, L15): a refusal keeps the words in Drafts; the cutoff on the indexer's clock
+    "if (!beginScheduledEdit(id)) { refuse(KAPOSTS_SCHEDULED_EDIT_BUSY); return; }",
     "const current = scheduledPosts.find((e) => e.id === id);",
-    "current.notBefore - Date.now() <= KAPOSTS_SCHEDULED_EDIT_MARGIN_MS",
+    "current.notBefore - kaPostIndexerAwareNow() <= KAPOSTS_SCHEDULED_EDIT_MARGIN_MS",
     "await mentionedPubkeysFor(text)",
     "reusing: current.spentOutpoints || [], avoidingIds: scheduledEntryAllIds(current),",
     "await cancelScheduledEntryForEdit({",

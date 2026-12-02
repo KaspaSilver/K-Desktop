@@ -157,6 +157,18 @@ export function reviewRowHtml(label, valueHtml) {
   return `<div class="ss-review-row"><span class="ss-review-label">${esc(label)}</span><span class="ss-review-value">${valueHtml}</span></div>`;
 }
 
+/**
+ * One side of a send on its Review, To or From (K 46bde0ad SendReviewParty, owner 2026-12-01): inside
+ * the summary card, the picture (`avatarHtml`, trusted markup: the address's own, else the default
+ * avatar) on the left, then the "To" / "From" label, the name and the full address, all left-aligned.
+ * Every send's Review uses it for both rows, so they look alike. The address is always whole and
+ * wraps anywhere, never cut (the last check before money moves: every character must be there to
+ * compare). `nameAttrs`: attributes for the name line (the caller fills a username that lands late).
+ */
+export function reviewPartyHtml({ label, address = "", name = null, avatarHtml = "", nameAttrs = "" } = {}) {
+  return `<div class="ss-review-row ss-review-party">${avatarHtml}<span class="ss-review-party-text"><span class="ss-review-label">${esc(label)}</span><strong class="ss-review-party-name"${nameAttrs ? ` ${nameAttrs}` : ""}${name ? "" : " hidden"}>${esc(name || "")}</strong><code class="ss-review-party-address">${esc(address)}</code></span></div>`;
+}
+
 /** A review's address value: the name over the address, or the address alone. */
 export function reviewAddressHtml({ name = null, address = "" } = {}) {
   return `${name ? `<strong>${esc(name)}</strong>` : ""}<code class="ss-review-address" title="${esc(address)}">${esc(shortSendAddress(address))}</code>`;

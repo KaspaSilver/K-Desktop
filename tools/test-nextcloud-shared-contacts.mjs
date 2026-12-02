@@ -803,14 +803,45 @@ test("portfolio: with only the untouched seed left, the seed's file carries the 
   assert.deepEqual(dav.log.filter((r) => r.method !== "PROPFIND" && r.method !== "GET").map((r) => r.method), [], "no upload/delete loop");
 });
 
-test("portfolio: with nothing to carry a deletion, the deleted portfolio's file stays", async () => {
+test("portfolio: with no portfolio left, the deleted one's file is written over to carry the deletion (K 5213b7a2)", async () => {
   pfFake();
-  portfolios.local = pfState([pfRow(PF_LONG, "Long Term")]);
+  portfolios.local = pfState([pfRow(PF_LONG, "Long Term"), pfRow(PF_SHORT, "Short")]);
   await runPortfolioBackup();
-  portfolios.local = pfState([], [], [{ kind: "portfolio", id: PF_LONG, deletedAt: 1_790_000_000_000 }]);
+  // the last portfolios deleted: no portfolio's file can carry the deletions, so one file carries
+  // them alone, written over a deleted portfolio's own file; the other deleted one's file goes
+  const gone = [{ kind: "portfolio", id: PF_LONG, deletedAt: 1_790_000_000_000 }, { kind: "portfolio", id: PF_SHORT, deletedAt: 1_790_000_000_000 }];
+  portfolios.local = pfState([], [], gone);
   portfolios.backupOverride = () => portfolioSync.mergePortfolioSync([portfolios.local]);
   try { await runPortfolioBackup(); } finally { portfolios.backupOverride = null; }
-  assert.ok(dav.get("sam", "K/Long Term.json"), "kept until some file carries the deletion");
+  const carrier = await pfFile("Long Term.json");
+  assert.deepEqual(carrier.portfolios, [], "no portfolio in it");
+  assert.deepEqual(carrier.tombstones.map((t) => t.id).sort(), [PF_LONG, PF_SHORT].sort(), "every deletion");
+  assert.equal(dav.get("sam", "K/Short.json"), undefined, "the other deleted portfolio's file goes once the carrier is up");
+  // the next backup writes nothing, and the carrier stays while the list is empty
+  dav.log = [];
+  portfolios.backupOverride = () => portfolioSync.mergePortfolioSync([portfolios.local]);
+  try { await runPortfolioBackup(); } finally { portfolios.backupOverride = null; }
+  assert.deepEqual(pfPuts(), []);
+  assert.ok(dav.get("sam", "K/Long Term.json"));
+  // another device holding both reads the deletion
+  const other = portfolioSync.mergePortfolioSync([pfState([pfRow(PF_LONG, "Long Term"), pfRow(PF_SHORT, "Short")]), portfolioSync.parsePortfolioBackupFile(await openFor(WALLET_A, dav.get("sam", "K/Long Term.json"))).sync]);
+  assert.deepEqual(other.portfolios, [], "another device drops them");
+  // a new portfolio: its file carries the deletions, and the carrier goes
+  portfolios.local = pfState([pfRow("AAAAAAAA-0000-4000-8000-000000000003", "Fresh")], [], gone);
+  portfolios.backupOverride = () => portfolioSync.mergePortfolioSync([portfolios.local]);
+  try { await runPortfolioBackup(); } finally { portfolios.backupOverride = null; }
+  assert.equal(dav.get("sam", "K/Long Term.json"), undefined, "the carrier goes once a real portfolio carries the deletions");
+  assert.deepEqual((await pfFile("Fresh.json")).tombstones.map((t) => t.id).sort(), [PF_LONG, PF_SHORT].sort());
+});
+
+test("portfolio: the carrier's name, pure (K 5213b7a2)", () => {
+  const deleted = new Set([PF_LONG]);
+  const own = (name, rows, plain = false) => ({ file: { name }, plain, parsed: { sync: pfState(rows) } });
+  assert.equal(nextcloud.portfolioTombstoneCarrierName(pfState([pfRow(PF_SHORT, "Short")]), { own: [], taken: new Set() }, deleted), null, "a portfolio carries them");
+  assert.equal(nextcloud.portfolioTombstoneCarrierName(pfState([]), { own: [], taken: new Set() }, new Set()), null, "nothing to carry");
+  assert.equal(nextcloud.portfolioTombstoneCarrierName(pfState([]), { own: [own("Old.json", [pfRow(PF_LONG, "Old")])], taken: new Set() }, deleted), "Old.json");
+  assert.equal(nextcloud.portfolioTombstoneCarrierName(pfState([]), { own: [own("Old.json", [pfRow(PF_LONG, "Old")]), own("Carrier.json", [])], taken: new Set() }, deleted), "Carrier.json", "a carrier already there keeps its name");
+  assert.equal(nextcloud.portfolioTombstoneCarrierName(pfState([]), { own: [own("Old.json", [pfRow(PF_LONG, "Old")], true)], taken: new Set(["old.json", "portfolio.json"]) }, deleted), "Portfolio 2.json", "never a plain file's taken name");
 });
 
 test("portfolio: an edit made during the upload is still owed afterwards", async () => {

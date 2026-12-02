@@ -1087,6 +1087,53 @@ export class RegistryState {
     return sum;
   }
 
+  // MARK: Fee totals rebuilt from the genesis (K 46bde0ad, audit 2026-12-01 L25, -3 R1)
+
+  /** What a walk from the genesis on the side (`KachatNamesRegistry._rebuildFeeDaysIfNeeded`)
+   *  leaves for a copy whose day totals were lost: its totals, the txids of every event it counted,
+   *  every transaction it applied (never trimmed, the genesis included) and its live outpoints at its
+   *  tip, so the copy can tell whether it has caught up with it. Swift `FeeRebuild`. */
+  static feeRebuild(rebuilt, { counted = [], applied = [] } = {}) {
+    return {
+      days: new Map(rebuilt.feeDays ?? []),
+      counted: new Set([...counted].map(String)),
+      applied: new Set([...applied, ...(rebuilt.applied ?? [])].map((t) => String(t).toLowerCase())),
+      live: rebuilt.liveOutpoints(),
+    };
+  }
+
+  /** The registry outpoints this state tracks as live ("txid:index"). */
+  liveOutpoints() {
+    return new Set([...this.gaps, ...this.names, ...this.offers].map((r) => `${String(r.txid).toLowerCase()}:${Number(r.index)}`));
+  }
+
+  /** Whether this copy has walked at least as far as rebuild `r`: none of its live outpoints is one
+   *  the rebuild saw made and then spent. A copy behind still holds an outpoint the rebuild walked
+   *  past; a copy at or past it holds only the rebuild's live ones and ones made by transactions the
+   *  rebuild never saw. */
+  hasCaughtUp(r) {
+    for (const outpoint of this.liveOutpoints()) {
+      const txid = outpoint.slice(0, outpoint.indexOf(":"));
+      if (r.applied.has(txid) && !r.live.has(outpoint)) return false;
+    }
+    return true;
+  }
+
+  /** This copy (a clone) with `r`'s day totals, plus its own events the rebuild didn't count (applied
+   *  after its tip), each once. null while the copy is behind the rebuild: its next walks would add
+   *  the transactions between its tip and the rebuild's to totals that already hold them, so the
+   *  totals wait until a walk has taken it past (audit 2026-12-01-3 R1). null too when the copy
+   *  already has totals. */
+  adoptingFeeDays(r, params) {
+    if (this.feeDays != null || !this.hasCaughtUp(r)) return null;
+    const days = new Map(r.days);
+    const newer = this.events.filter((e) => !r.counted.has(String(e.txId)));
+    for (const [day, paid] of RegistryState.dayTotals(newer, params)) days.set(day, (days.get(day) ?? 0n) + paid);
+    const out = this.clone();
+    out.feeDays = days;
+    return out;
+  }
+
   // MARK: Reading
 
   /** The gap whose open interval holds `key` (bytes), or null (Swift `gap(containing:)`). */
@@ -1289,6 +1336,13 @@ export class RegistryState {
     const offerIns = insOf(this.offers);
     const newOffer = RegistryState.offerFromMarker(tx, m);
     if (regOuts.length === 0 && gapIns.length === 0 && nameIns.length === 0 && offerIns.length === 0 && newOffer == null) {
+      return [];
+    }
+    // An offer made, seen again once `applied` has forgotten it: it spends nothing the registry
+    // tracks, so nothing else stops it being added (and its event listed) twice (K 46bde0ad, audit
+    // 2026-12-01 D3). Every priced transaction spends a tracked gap or name, which applying it took
+    // out of the state, so seen again it waits or is refused before the day totals.
+    if (newOffer != null && gapIns.length === 0 && nameIns.length === 0 && offerIns.length === 0 && this.events.some((e) => e.txId === id)) {
       return [];
     }
     const short = id.slice(0, 12);

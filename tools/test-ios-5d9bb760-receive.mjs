@@ -5,7 +5,8 @@
 //   - kUSDT Address Visibility is laid out as Kaspa's: each row's name, its kUSDT, its KAS and Used /
 //     Unused; a balance not known shows nothing, never 0.
 //   - Manage kUSDT's rows swipe left to hide, as Manage Addresses' do; never the Chatting Address.
-// Desktop has no Open Trestly row in Manage kUSDT, so none is added. Plain node, from the repo root:
+// Desktop had no Open Trestly row in Manage kUSDT, so none was added then (K 46bde0ad's pill on the
+// Total Balance card came later: tools/test-ios-46bde0ad-swap.mjs). Plain node, from the repo root:
 //
 //   node tools/test-ios-5d9bb760-receive.mjs
 import assert from "node:assert/strict";
@@ -144,12 +145,13 @@ test("Used: anything known says so, else unknown (a probe answers); the Chatting
   assert.equal(visibilityKnownUsed(empty, { activity: [{ holdingId: "s9" }] }), null);
 });
 
-test("a row's right side: kUSDT, KAS, then Used / Unused / checking; unknown or zero amounts blank", () => {
-  assert.deepEqual(visibilityBalanceTags({ units: 1_500_000n, kasSompi: 150_000_000n, used: true }),
-    [{ kind: "kusdt", units: 1_500_000n }, { kind: "kas", sompi: 150_000_000n }, { kind: "used" }]);
-  assert.deepEqual(visibilityBalanceTags({ units: null, kasSompi: null, used: null }), [{ kind: "checking" }], "never a guessed 0");
-  assert.deepEqual(visibilityBalanceTags({ units: 0n, kasSompi: 0n, used: false }), [{ kind: "unused" }]);
-  assert.deepEqual(visibilityBalanceTags({ kasSompi: 5n }), [{ kind: "kas", sompi: 5n }, { kind: "checking" }]);
+// K 46bde0ad (owner 2026-12-01) changed the right side: kUSDT when it holds some, else Used / Unused
+// as Kaspa's list says it, no KAS (tools/test-ios-46bde0ad-swap.mjs covers it).
+test("a row's right side: kUSDT when held, else Used / Unused / checking; unknown or zero amounts blank", () => {
+  assert.deepEqual(visibilityBalanceTags({ units: 1_500_000n, used: true }), [{ kind: "kusdt", units: 1_500_000n }]);
+  assert.deepEqual(visibilityBalanceTags({ units: null, used: null }), [{ kind: "checking" }], "never a guessed 0");
+  assert.deepEqual(visibilityBalanceTags({ units: 0n, used: false }), [{ kind: "unused" }]);
+  assert.deepEqual(visibilityBalanceTags({ units: 0n, used: true }), [{ kind: "used" }]);
 });
 
 test("kusdt-screens.js: Visibility rows as Kaspa's - name, tags, the empty page first, probes kept", () => {
@@ -159,12 +161,13 @@ test("kusdt-screens.js: Visibility rows as Kaspa's - name, tags, the empty page 
   assert.match(render, /data-kusdt-vis-tags="\$\{h\.spendingIndex\}"/);
   // amounts stay blank until kUSDT has been looked up
   assert.match(render, /units: heldList == null \? null : h\.units/);
-  // the Chatting Address: its kUSDT and KAS, always Used
-  assert.match(render, /kasSompi: deps\.chattingKasSompi\?\.\(\) \?\? null, used: true/);
+  // the Chatting Address: its kUSDT, always Used (no KAS since K 46bde0ad)
+  assert.match(render, /units: heldList == null \? null : \(chatting\?\.units \?\? 0n\), used: true/);
   // the page that couldn't be derived says so first, then the Chatting Address
   assert.match(render, /list\.innerHTML = \(rows\.length \? "" : `<p class="spending-address-empty">\$\{esc\(KUSDT_TEXT\.visibilityEmptyPage\)\}<\/p>`\) \+ chattingRow \+ rows\.map/);
-  // filled in five at a time, kept for repaints, dropped after a switch
-  assert.match(render, /for \(let i = 0; i < pending\.length; i \+= 5\)/);
+  // filled in five at a time (only rows on screen since K 46bde0ad), kept for repaints, dropped
+  // after a switch
+  assert.match(render, /while \(running < 5 && queue\.length && token === visToken\)/);
   assert.match(render, /await deps\.spendingUsage\?\.\(h\.address\)/);
   assert.match(render, /if \(!usage \|\| token !== visToken \|\| deps\.account\(\) !== owner\) return;/);
   assert.match(render, /visProbed\.set\(h\.address,/);
@@ -203,8 +206,9 @@ test("kusdt-screens.js: Manage kUSDT rows swipe left to hide, never the Chatting
   assert.match(css, /\.kusdt-holding-list \{ position: relative; \}/);
 });
 
-test("no Open Trestly row: Desktop's Manage kUSDT never had one", () => {
-  assert.doesNotMatch(screens, /Open Trestly/);
+test("no Open Trestly row under the card: since K 46bde0ad it's a pill on the Total Balance card", () => {
+  assert.doesNotMatch(screens, /class="[^"]*open-trestly-row/);
+  assert.match(fnOf(screens, "summaryHtml"), /\$\{openTrestlyPillHtml\(\)\}/);
 });
 
 console.log(`\n${passed} passed`);

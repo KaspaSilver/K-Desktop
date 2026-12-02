@@ -312,7 +312,9 @@ await check("#4 a payout slot that can't be checked refuses the swap with why, n
   await click("data-swap-create");
   await settle();
   assert.equal(calls.filter((c) => c.method === "POST").length, before, "ChangeNOW wasn't asked");
-  assert.equal(toasts.at(-1), W.FRESH_SLOT_UNCHECKED_MESSAGE);
+  // why, in red over the order's button (K 46bde0ad SwapFailureNote, audit 2026-12-01-2 M1)
+  assert.ok(root.innerHTML.includes(W.FRESH_SLOT_UNCHECKED_MESSAGE.replace(/'/g, "&#39;")), "the note says why");
+  assert.match(root.innerHTML, /class="swap-failure-note"/);
   reveal = async () => 7;
 });
 

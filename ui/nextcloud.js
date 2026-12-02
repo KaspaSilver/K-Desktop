@@ -972,13 +972,29 @@ async function performPortfolioBackup() {
     await uploadToKaChatFolder(sealed, name, "application/json", { keepSpaces: true, stillCurrent });
   }
   const deletedIds = new Set(sync.tombstones.filter((t) => t.kind === "portfolio").map((t) => t.id));
+  // With no portfolio left (K 5213b7a2: the last one can be deleted) no portfolio's file carries the
+  // deletions, so the old files stayed and other devices heard of the deletion only once a portfolio
+  // existed again. A file with no portfolio and every deletion carries them instead, written over
+  // one of the deleted portfolios' own files (or a carrier already there), and stays while the list
+  // is empty; the first real portfolio's upload makes it go, as any file of no current portfolio.
+  const carrier = portfolioTombstoneCarrierName(sync, server, deletedIds);
+  if (carrier) {
+    const tombstonesOnly = { portfolios: [], transactions: [], fees: [], tombstones: sync.tombstones };
+    const upToDate = server.own.some((found) => String(found.file.name).toLowerCase() === carrier.toLowerCase() && !found.plain
+      && JSON.stringify(mergePortfolioSync([found.parsed.sync])) === JSON.stringify(mergePortfolioSync([tombstonesOnly])));
+    if (!upToDate) {
+      if (!stillCurrent()) return;
+      const sealed = await deps.sealBackupPayload(portfolioBackupFileJson(tombstonesOnly, wallet));
+      await uploadToKaChatFolder(sealed, carrier, "application/json", { keepSpaces: true, stillCurrent });
+    }
+  }
   // Real portfolios went up just now, each file carrying every deletion: an untouched "Portfolio 1"
   // uploaded earlier only to carry a deletion has no job left and goes too (KaPay 1652437 seedIds).
   const uploadedReal = sync.portfolios.length > 0
     && !sync.portfolios.some((p) => isPristinePortfolioSeed(p, sync.transactions, sync.fees));
   // A name just written is a current portfolio's, whatever the listing from before said: two
   // portfolios that swapped names must not lose the file written a moment ago (KaPay 2da5f4b).
-  const writtenNames = new Set([...names.values()].map((name) => String(name).toLowerCase()));
+  const writtenNames = new Set([...names.values(), ...(carrier ? [carrier] : [])].map((name) => String(name).toLowerCase()));
   for (const found of server.own) {
     const ids = found.parsed.sync.portfolios.map((p) => p.id);
     if (writtenNames.has(String(found.file.name).toLowerCase())) continue;
@@ -989,7 +1005,7 @@ async function performPortfolioBackup() {
     if (!seedCarrier && !ids.every((id) => names.has(id) || deletedIds.has(id))) continue;
     // A deleted portfolio's file stays until an uploaded file carries the deletion, or other
     // devices would never hear of it (and upload it again, and this device delete it again).
-    if (!sync.portfolios.length && ids.some((id) => deletedIds.has(id))) continue;
+    if (!sync.portfolios.length && !carrier && ids.some((id) => deletedIds.has(id))) continue;
     if (!stillCurrent()) return;
     await deleteBackupFile(found.file.path);
     portfolioFileCache.delete(found.file.path);
@@ -1000,6 +1016,19 @@ async function performPortfolioBackup() {
   // An edit made during the upload is still owed (its own debounced backup is on the way).
   if (stillCurrent() && portfolioChangeCount === changeCountAtStart) { account.portfolioBackupOwed = false; saveState(); }
   deps.appendEngineLog?.("[Nextcloud] Portfolio backed up");
+}
+
+/** The file name a tombstone-only Portfolio file goes under, or null when none is needed: only with
+ *  no portfolio left and a portfolio deletion to carry. A carrier already there keeps its name; else
+ *  a deleted portfolio's own encrypted file is written over; else the first free
+ *  "Portfolio.json". Pure: `server` is readServerPortfolios' answer. Exported for the tests. */
+export function portfolioTombstoneCarrierName(sync, server, deletedIds) {
+  if (sync?.portfolios?.length || !deletedIds?.size) return null;
+  // a plain file's name stays taken (readServerPortfolios): only encrypted ones are written over
+  const own = (server?.own || []).filter((found) => !found.plain);
+  const existing = own.find((found) => !found.parsed.sync.portfolios.length) || own.find((found) => found.parsed.sync.portfolios.some((p) => deletedIds.has(p.id)));
+  if (existing) return existing.file.name;
+  return portfolioFileNames([{ id: "tombstones", name: "Portfolio", createdAt: 0 }], server?.taken || [], (name) => kaChatFolderFileName(name, { keepSpaces: true })).get("tombstones");
 }
 
 /** Deletes a file from the user's Nextcloud. 404: nothing there, which is the state asked for. */
@@ -1280,11 +1309,41 @@ export function runBackup() {
 //   keeps its earlier contents.
 async function performBackup() {
   await migrateLegacyFolderIfNeeded();
+  // The write goes ahead only while the file is still the one this pass read (K 46bde0ad, audit
+  // 2026-12-01-3 R7): another device writing between the download and the upload used to be
+  // overwritten. When it was, the pass reads, merges and writes again, a few times.
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      return await performBackupPass();
+    } catch (error) {
+      if (!error?.backupChangedOnServer) throw error;
+      if (attempt >= BACKUP_CHANGED_RETRIES) throw new Error("Nextcloud returned HTTP 412.");
+      deps.appendEngineLog?.("[Nextcloud] The contacts file changed during the backup; merging again");
+    }
+  }
+}
+const BACKUP_CHANGED_RETRIES = 3;
+
+/** Whether the file still is the one a pass read: `readETag` from before its download (null: none
+ *  yet), `currentETag` right before its write (undefined: couldn't be read). Pure. An ETag that
+ *  couldn't be read either time says nothing, and the write goes ahead as before. */
+export function backupChangedSinceRead(readETag, currentETag) {
+  if (readETag === undefined || currentETag === undefined) return false;
+  return (readETag || null) !== (currentETag || null);
+}
+
+async function performBackupPass() {
   const account = nc;
   const wallet = addressBookWalletAddress();
   if (!account || !wallet) throw new Error("Open a wallet first.");
   const stillCurrent = () => nc === account && addressBookHoldsWallet(wallet);
   if (!stillCurrent()) throw new Error("The account changed during the backup.");
+  // The ETag before the download, from WebDAV's getetag (a compressing proxy can rewrite the GET's
+  // header). Read first, so a file replaced between the two makes the pass run again: the safe
+  // direction. Checked again just before the write: a browser can't send WebDAV's conditional
+  // headers through every server's CORS rules, so the check is a read, not an If-Match.
+  let readETag;
+  try { readETag = await fetchBackupETag(); } catch { readETag = undefined; }
   const raw = await downloadBackupFile(BACKUP_FILENAME);
   let serverCopy = null;
   let replaceUnreadable = false;
@@ -1309,6 +1368,16 @@ async function performBackup() {
   }
   const payload = await deps.sealBackupPayload(sharedContactsFileJson());
   if (!stillCurrent()) throw new Error("The account changed during the backup.");
+  if (readETag !== undefined) {
+    let currentETag;
+    try { currentETag = await fetchBackupETag(); } catch { currentETag = undefined; }
+    if (!stillCurrent()) throw new Error("The account changed during the backup.");
+    if (backupChangedSinceRead(readETag, currentETag)) {
+      const changed = new Error("The contacts file changed on the server during the backup.");
+      changed.backupChangedOnServer = true;
+      throw changed;
+    }
+  }
   let newETag = await uploadBackup(payload);
   if (!newETag) {
     // Some proxies strip the PUT response's ETag header; one follow-up Depth-0 PROPFIND

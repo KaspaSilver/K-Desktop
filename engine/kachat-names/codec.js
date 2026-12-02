@@ -38,6 +38,36 @@ export class Failure extends Error {
   get isOutdatedRegistry() { return this.message === outdatedRegistryMessage || this.message === newerRegistryMessage; }
   /** Whether this is `Failure.newerRegistry()`. */
   get isNewerRegistry() { return this.message === newerRegistryMessage; }
+
+  /** What people see for this failure (K 46bde0ad `errorDescription`, audit 2026-12-01 L28). The
+   *  message is the detail, in English, for logs and the code that matches on it; people see one of
+   *  a few sentences picked from it (`failureShownText`), or the message itself when it was already
+   *  written for them. */
+  get shown() { return failureShownText(this); }
+}
+
+/** A detail in this file's style starts lowercase ("the registry is still being read..."); a
+ *  sentence written for people starts with a capital and is shown as it is. These few capitalised
+ *  ones are details too. */
+const DETAIL_PREFIXES = ["BLAKE3 ", "REST transaction", "KachatNamesActions "];
+
+/** The sentence people see for a Failure (Swift `Failure.shownKey`, K 46bde0ad). */
+export function failureShownText(failure) {
+  const message = String(failure?.message ?? "");
+  if (/^[A-Z]/.test(message) && !DETAIL_PREFIXES.some((p) => message.startsWith(p))) return message;
+  const m = message.toLowerCase();
+  const has = (...parts) => parts.some((p) => m.includes(p));
+  if (message === newerRegistryMessage) return "Update K to use usernames.";
+  if (message === outdatedRegistryMessage) return "The .kachat registry is being upgraded. Names open here again once the new registry is live.";
+  if (has("insufficient funds")) return "Not enough KAS on your chatting address for this.";
+  if (has("a name is 1..32")) return "A name is 1 to 32 characters.";
+  if (has("a name is a-z")) return "Use a-z, 0-9 and hyphens only.";
+  if (has("cannot start or end with")) return "A name can't start or end with a hyphen.";
+  if (failure?.waiting === true || has("still being read", "yet - refresh", "no fee totals", "not on chain yet", "not tracked yet") || m.startsWith("no gap")) {
+    return "Usernames are still loading. Try again in a moment.";
+  }
+  if (has("indexer", "rest api", "not found")) return "The registry can't be checked right now. Try again in a moment.";
+  return "Something went wrong with usernames. Try again in a moment.";
 }
 
 /** The message of `Failure.outdatedRegistry()`. */

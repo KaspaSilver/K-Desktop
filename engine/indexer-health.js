@@ -152,9 +152,35 @@ export function indexerConnectionState(url, { health = indexerHealth } = {}) {
  *  never throws. */
 export async function checkIndexerNow(baseUrl, { fetchImpl = (...args) => globalThis.fetch(...args) } = {}) {
   if (!indexerKey(baseUrl)) return;
-  try {
-    await fetchImpl(`${String(baseUrl).replace(/\/+$/, "")}/metrics`, { headers: { Accept: "application/json" }, cache: "no-store" });
-  } catch { /* recorded as a failure by the watcher */ }
+  await probeIndexer(baseUrl, { fetchImpl });
+}
+
+/** What the liveness checks ask, in order (K 46bde0ad KasiaAPIClient.probeIndexer): `/metrics`
+ *  first; when the server answers it with an HTTP error, cheap endpoints every K indexer serves. */
+export const INDEXER_PROBE_PATHS = ["/metrics", "/stats", "/broadcast-channels"];
+
+/** Whether the indexer answers, for the liveness checks (Connection Status, the once-a-minute
+ *  recovery check). On 2026-12-01 the indexer's `/metrics` returned 502 while every real read
+ *  worked, so Connection Status read Degraded and an outage could never end (audit 2026-12-01-3 U1):
+ *  an HTTP error (or a proxy's HTML page) tries the next path; no answer at all stops at once,
+ *  since another path won't do better. The page's fetch watcher records each request, and the last
+ *  one decides, as on iOS. Never throws. */
+export async function probeIndexer(baseUrl, { fetchImpl = (...args) => globalThis.fetch(...args) } = {}) {
+  const base = String(baseUrl || "").replace(/\/+$/, "");
+  if (!indexerKey(base)) return false;
+  for (const path of INDEXER_PROBE_PATHS) {
+    let response;
+    try {
+      response = await fetchImpl(`${base}${path}`, { headers: { Accept: "application/json" }, cache: "no-store" });
+    } catch {
+      return false; // recorded as a failure by the watcher
+    }
+    const html = /text\/html/i.test(response?.headers?.get?.("content-type") || "");
+    const status = Number(response?.status) || 0;
+    const ok = typeof response?.ok === "boolean" ? response.ok : status >= 200 && status < 300;
+    if (ok && !html) return true;
+  }
+  return false;
 }
 
 const browserIsOffline =() => globalThis.navigator?.onLine === false;
@@ -226,7 +252,7 @@ export async function watchIndexerFetch(url, run, { isRelayLimit = async () => f
 export function shouldSkipIndexer(baseUrl, { health = indexerHealth, probe = null } = {}) {
   if (!health.isDown(baseUrl)) return false;
   if (health.claimRecoveryCheck(baseUrl)) {
-    const check = probe ?? (() => fetch(`${String(baseUrl).replace(/\/+$/, "")}/metrics`, { headers: { Accept: "application/json" }, cache: "no-store" }));
+    const check = probe ?? (() => probeIndexer(baseUrl));
     Promise.resolve().then(check).catch(() => {});
   }
   return true;

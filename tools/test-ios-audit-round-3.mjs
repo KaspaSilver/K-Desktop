@@ -75,7 +75,7 @@ test(".kachat: every send is confirmed live; a chain copy past its age answers n
 
 test("sends: an unknown outcome holds nothing; only the primary moves the primary", () => {
   assert.doesNotMatch(transactions, /SEND_OUTCOME_UNKNOWN\) noteSpentOutpoints/);
-  assert.match(app, /sourceIndex === getSpendingState\(account\.owner\)\.activeIndex \? rotatePrimarySpendingTo : revealSpendingChangeAddress/);
+  assert.match(app, /const primaryFollows = sourceIndex === getSpendingState\(account\.owner\)\.activeIndex;/);
   assert.match(app, /compoundSpending\(\{[^\n]*selectedOutpoints: outpoints \}/);
   assert.match(app, /expectedFeeSompi: max \? null : paymentTotalFeeSompi\(\)/);
 });

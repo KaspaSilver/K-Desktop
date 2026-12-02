@@ -560,6 +560,12 @@ function shareLineHtml(j) {
   return "";
 }
 
+/** Posts is on (Settings > Customization): with it off there's no Share to KaPost, while a failed
+ *  stamp still offers its retry (K 46bde0ad, audit 2026-12-01-2 L13). */
+function postsOn() {
+  try { return deps().postsOn?.() !== false; } catch { return true; }
+}
+
 function gameOverHtml() {
   const j = job;
   if (!j || !sheetOpen) return "";
@@ -572,7 +578,7 @@ function gameOverHtml() {
         ${best && best.gameId !== j.id ? `<small class="arcade-over-best">Your best: ${esc(formatArcadeScore(best.score))}</small>` : ""}
         <p class="arcade-status">${stampLineHtml(j)}</p>
         ${shareLineHtml(j)}
-        ${j.score > 0 ? `<button class="chess-bot-share arcade-share" type="button" data-arcade-share ${j.shareEnabled ? "" : "disabled"}>${ICON_SHARE}<span>${esc(j.shareTitle)}</span></button>` : ""}
+        ${j.score > 0 && (postsOn() || j.state === "failed") ? `<button class="chess-bot-share arcade-share" type="button" data-arcade-share ${j.shareEnabled ? "" : "disabled"}>${ICON_SHARE}<span>${esc(j.shareTitle)}</span></button>` : ""}
         <div class="chess-bot-end-actions">
           <button class="primary-button" type="button" data-arcade-again>Play Again</button>
           <button class="secondary-button chess-bot-done" type="button" data-arcade-done>Done</button>
@@ -747,7 +753,7 @@ function share() {
   const j = job;
   if (!j) return;
   if (j.state === "failed") { j.retry(); return; }
-  if (!j.shareEnabled) return;
+  if (!j.shareEnabled || !postsOn()) return;
   const by = me();
   if (!by) return;
   const text = arcadeSharePostText({ game: j.game, score: j.score, by, gameId: j.id });

@@ -1876,7 +1876,7 @@ function renderGame() {
   const promo = pendingPromotion ? `
     <div class="chess-promo">
       <div class="chess-promo-card"><p>Promote to</p><div class="chess-promo-options">
-        ${["queen", "rook", "bishop", "knight"].map((type) => `<button type="button" class="${myColor || "white"}" data-chess-t-promo="${type}">${Chess.PIECE_GLYPHS[type]}</button>`).join("")}
+        ${["queen", "rook", "bishop", "knight"].map((type) => `<button type="button" class="${myColor || "white"}" data-chess-t-promo="${type}" aria-label="${Chess.pieceName(type)}">${Chess.PIECE_GLYPHS[type]}</button>`).join("")}
       </div></div>
     </div>` : "";
 

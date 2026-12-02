@@ -10,6 +10,12 @@
 export const WHITE = "white";
 export const BLACK = "black";
 export const PIECE_GLYPHS = { king: "♚", queen: "♛", rook: "♜", bishop: "♝", knight: "♞", pawn: "♟︎" };
+/** A piece's name, for screen readers on the promotion choices (K 46bde0ad ChessText.pieceName,
+ *  audit 2026-12-01-2 L40). */
+const PIECE_NAMES = { king: "King", queen: "Queen", rook: "Rook", bishop: "Bishop", knight: "Knight", pawn: "Pawn" };
+export function pieceName(type) {
+  return PIECE_NAMES[type] || "";
+}
 
 export function opposite(color) { return color === WHITE ? BLACK : WHITE; }
 
