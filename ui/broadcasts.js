@@ -2199,8 +2199,10 @@ function buildMessageElement(m) {
   const loneCard = !internalCard && loneLink && deps.isPreviewableUrl?.(loneLink) ? previewCardFor(loneLink) : null;
 
   const partCluster = roomParts.clusters.get(m.txId) || null;
+  // What the reaction pill hangs off: the bubble itself, never the whole row (name, bubble, time).
+  let bubbleEl = null;
   if (partCluster && deps.buildVoicePlayer) {
-    el.append(VoiceNotes.buildPartsBody(partCluster, {
+    el.append(bubbleEl = VoiceNotes.buildPartsBody(partCluster, {
       contentOf: (row) => row.content,
       buildVoicePlayer: (src, options) => deps.buildVoicePlayer(src, { ...options, chatStyle: false }),
       outgoing: mine,
@@ -2208,7 +2210,7 @@ function buildMessageElement(m) {
     }));
   } else if (internalCard || loneCard) {
     el.classList.add("link-card-only");
-    el.append(internalCard || loneCard);
+    el.append(bubbleEl = internalCard || loneCard);
   } else if (audioEnvelope) {
     const audioWrap = document.createElement("div");
     audioWrap.className = "message-audio-bubble";
@@ -2222,7 +2224,7 @@ function buildMessageElement(m) {
       player.addEventListener("click", (event) => event.stopPropagation());
       audioWrap.append(player);
     }
-    el.append(audioWrap);
+    el.append(bubbleEl = audioWrap);
   } else {
     const body = document.createElement("div");
     body.className = "broadcast-message-body";
@@ -2258,7 +2260,7 @@ function buildMessageElement(m) {
       mark.textContent = "edited";
       body.append(mark);
     }
-    el.append(body);
+    el.append(bubbleEl = body);
     // The line under a bubble, the same words KaPosts uses: "Translate" under someone else's
     // message in another language (K 8cb4c88e: as KaPost's "Translate post", not only in the
     // menu; the same language guess, canOfferTextTranslation), then "Translating...", "Translated
@@ -2322,7 +2324,7 @@ function buildMessageElement(m) {
   el.append(timeLine);
   // Someone else's message that @'s you by your username stands out (K bdf29425).
   if (!mine && roomTextMentionsMe(originalText)) el.classList.add("mentions-me");
-  appendReactionUi(el, m);
+  appendReactionUi(el, m, bubbleEl);
   // 1:1 parity: right-click opens the reactions + Reply/Copy/Hide menu.
   onContextGesture(el, (event) => {
     event.preventDefault();
@@ -2665,7 +2667,7 @@ function humanizeBroadcastContent(content) {
   return String(content || "");
 }
 
-function appendReactionUi(el, m) {
+function appendReactionUi(el, m, bubbleEl = null) {
   if (m.status) return; // pending/failed rows have no on-chain txid to react to
   const perReactor = reactionsOn(activeChannel, m.txId);
 
@@ -2697,7 +2699,19 @@ function appendReactionUi(el, m) {
       }
       chips.append(chip);
     }
-    el.append(chips);
+    // Hung off the bubble's bottom corner - left of your own, right of others' - as in 1:1 and
+    // groups (iOS overlays it on the bubble, offset 10pt down). On the row it fell below the time.
+    // A text or voice bubble takes it as is; a card or a voice note's parts clip what hangs
+    // outside them, so they get a wrapper the pill hangs off instead.
+    let anchor = bubbleEl || el;
+    if (bubbleEl && !bubbleEl.matches(".broadcast-message-body, .message-audio-bubble")) {
+      anchor = document.createElement("div");
+      anchor.className = "broadcast-reaction-wrap";
+      bubbleEl.replaceWith(anchor);
+      anchor.append(bubbleEl);
+    }
+    anchor.classList.add("broadcast-reaction-anchor");
+    anchor.append(chips);
     el.classList.add("has-reactions");
   }
   // A reaction of yours that failed to send: a red "Retry" by the time line (iOS, under the
