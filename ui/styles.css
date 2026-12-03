@@ -10528,6 +10528,7 @@ body.chats-tab .app-detail { background: var(--bg-plain); }
 [data-chat-info-overlay] .account-overlay-title { font-size: 17px; font-weight: 600; letter-spacing: 0; }
 .chat-info-header-button { font-size: 16px; color: var(--kaspa-ink); font-weight: 400; }
 .chat-info-header-button.accent { font-weight: 600; }
+.chat-info-header-button.nothing-to-save { visibility: hidden; } /* Save: only after a change (K 948c57ec) */
 
 .chat-info-header-card { border: 0; border-radius: 10px; background: var(--grouped-cell-elevated); box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
 .chat-info-banner { border-radius: 10px 10px 0 0; height: 110px; }
@@ -14196,13 +14197,12 @@ body.guest-explorer .app-detail > :not([data-app-tab-screen="explorer"]) { displ
 .kusdt-review-box.has-parties .ss-review-party + .ss-review-row:not(.ss-review-party) { border-top-width: 1.5px; }
 
 /* K 709ab132: the bots have their own page in Chats (owner, 2026-12-02). A row per bot, its symbol on
-   the tinted circle; one nobody wrote to yet says what it does. Nothing to add or pick there: no +
-   and no Select. */
+   the tinted circle; one nobody wrote to yet says what it does. Nothing to add there: no +. */
+.chat-circle-glyph.chat-circle-bot svg { width: 24px; height: 24px; stroke-width: 1.8; } /* a pinned one (K 948c57ec) */
 .chat-row .bot-row-avatar { display: flex; align-items: center; justify-content: center; background: color-mix(in srgb, var(--kaspa-ink) 20%, transparent); color: var(--kaspa-ink); }
 .chat-row .bot-row-avatar svg { width: 22px; height: 22px; display: block; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
 .chat-row .chat-meta .bot-row-summary { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.app-sidebar[data-chat-list-page="bots"] .new-chat-fab,
-body:has(.app-sidebar[data-chat-list-page="bots"]) .topbar-select-cluster { display: none; }
+.app-sidebar[data-chat-list-page="bots"] .new-chat-fab { display: none; }
 
 /* K 709ab132: every full-screen QR has the same very dark green background in dark mode (owner,
    2026-12-02, QRScreenStyle.background). The QR stays on its white card, for scanners. Light mode

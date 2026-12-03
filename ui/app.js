@@ -4378,6 +4378,8 @@ const selectedChatConversationIds = new Set();
 // channel name. Declared up here because the boot-time renderChats draws them.
 const selectedGroupIds = new Set();
 const selectedRoomNames = new Set();
+// The bots picked on the Bots page (K 948c57ec), by lowercase address.
+const selectedBotAddresses = new Set();
 // The rooms as their rows last drew them, so a poll that changed nothing leaves the list alone.
 let chatRoomsLastSignature = "";
 // The KaChat list's three pages (K 961fc05a ListPage, owner 2026-11-25), switched by the cycle button
@@ -15354,10 +15356,10 @@ document.querySelector("[data-help-kusdt]")?.addEventListener("click", () => { o
 const APP_VERSION = "5.5";
 // The build shown: "5.5 (1)". Bumped by one on every push, so About says exactly which build is
 // running; it started over at 1 for the Beta-5.5 test site (after 5.5 (390) on desktop.kachat.app).
-const APP_DISPLAY_BUILD = 9;
+const APP_DISPLAY_BUILD = 10;
 // Never shown, never reset: bumped by one on every push too, so an open K compares builds in order
 // (ui/app-update.js reads version.json's build) - a reset count would leave everyone on 390 behind.
-const APP_BUILD = 399;
+const APP_BUILD = 400;
 // "5.2.2 (194)", as iOS AppVersion.display writes it.
 const APP_VERSION_LABEL = `${APP_VERSION} (${APP_DISPLAY_BUILD})`;
 // Stay on the newest build without a manual reload (ui/app-update.js): never while a message of
@@ -19551,7 +19553,7 @@ function conversationRowHtml(conversationEntry, { selecting = false, selected = 
   const silenced = getContactNotifyOverride(contact?.address) === "off";
   const unread = Number(conversationEntry.unreadCount || 0);
   return `
-        <button class="chat-row${selecting ? " selecting" : ""}${selected ? " selected" : ""}${active ? " active" : ""}" type="button" ${idAttr}="${escapeHtml(conversationEntry.id)}" data-swipe-id="${escapeHtml(conversationEntry.id)}">
+        <button class="chat-row${selecting ? " selecting" : ""}${selected ? " selected" : ""}${active ? " active" : ""}" type="button" ${idAttr}="${escapeHtml(conversationEntry.id)}"${bot ? ` data-bot-row="${escapeHtml(bot.address)}"` : ""} data-swipe-id="${escapeHtml(bot ? `bot:${bot.address}` : conversationEntry.id)}">
           ${selecting ? `<span class="chat-row-select" aria-hidden="true"><span class="chat-row-checkbox${selected ? " checked" : ""}"></span></span>` : ``}
           <span class="chat-row-time"><span class="chat-row-fetch-slot" data-chat-fetch-for="${escapeHtml(conversationEntry.id)}">${chatFetchIndicatorHtml(conversationEntry.id)}</span>${escapeHtml(time)}</span>
           ${bot ? botRowAvatarHtml(bot) : avatarHtmlFor(contact)}
@@ -19598,20 +19600,23 @@ function onPublicChatsPage() {
 
 // --- The Bots page (K 709ab132 botsPageContent, owner 2026-12-02) ---------------------------------
 // Every bot, always, as a row: its last message, or what it does when nothing was said yet. Latest
-// activity first; the ones never written to keep their order. They can't be deleted, pinned or
-// picked: only Silence and the read state, by swipe or right-click.
+// activity first; the ones never written to keep their order. One pinned is a circle above the rows
+// instead (K 948c57ec). Silence, Pin and the read state by swipe, right-click or Select; never Delete.
 /** The bots that can be messaged on this network, each with its chat when there is one. */
 function botEntries() {
   const deleted = loadDeletedContactAddresses();
   return KACHAT_BOTS.filter((bot) => isOnActiveNetwork(bot.address))
     .map((bot) => ({ bot, conversation: deleted.has(bot.address) ? null : kachatBotConversation(bot.address) }));
 }
-/** The Bots page's rows, the search applied. */
+/** A bot's id in the circle pins (K botPinId). */
+function botPinId(bot) { return `b:${bot.address.toLowerCase()}`; }
+/** The Bots page's rows: the ones not pinned up, or every match while searching. */
 function visibleBots() {
   if (chatListPage !== "bots") return [];
   const query = String(searchInput?.value || "").trim().toLowerCase();
+  const pins = chatCirclePins();
   return botEntries()
-    .filter((entry) => !query || entry.bot.name.toLowerCase().includes(query))
+    .filter((entry) => (query ? entry.bot.name.toLowerCase().includes(query) : !pins.includes(botPinId(entry.bot))))
     .map((entry, order) => ({ ...entry, order, last: entry.conversation ? lastMessageFor(entry.conversation) : null }))
     .sort((a, b) => Number(b.last?.createdAt || 0) - Number(a.last?.createdAt || 0) || a.order - b.order);
 }
@@ -19626,11 +19631,14 @@ function botRowAvatarHtml(bot) {
   return `<span class="chat-avatar bot-row-avatar" aria-hidden="true">${kachatBotIconHtml(bot)}</span>`;
 }
 function botRowHtml({ bot, conversation: chat, last }) {
+  const selecting = chatSelectionModeActive;
+  const selected = selecting && selectedBotAddresses.has(bot.address.toLowerCase());
   const active = Boolean(chat) && chat.id === activeConversationId;
-  if (chat && last) return conversationRowHtml(chat, { active, bot });
+  if (chat && last) return conversationRowHtml(chat, { selecting, selected, active, bot });
   const silenced = Boolean(chat) && getContactNotifyOverride(bot.address) === "off";
   return `
-        <button class="chat-row bot-row${active ? " active" : ""}" type="button" data-bot-row="${escapeHtml(bot.address)}"${chat ? ` data-conversation-id="${escapeHtml(chat.id)}" data-swipe-id="${escapeHtml(chat.id)}"` : ""}>
+        <button class="chat-row bot-row${selecting ? " selecting" : ""}${selected ? " selected" : ""}${active ? " active" : ""}" type="button" data-bot-row="${escapeHtml(bot.address)}" data-swipe-id="bot:${escapeHtml(bot.address)}"${chat ? ` data-conversation-id="${escapeHtml(chat.id)}"` : ""}>
+          ${selecting ? `<span class="chat-row-select" aria-hidden="true"><span class="chat-row-checkbox${selected ? " checked" : ""}"></span></span>` : ``}
           ${botRowAvatarHtml(bot)}
           <span class="chat-meta">
             <strong>${chatRowTitleHtml(escapeHtml(bot.name), silenced)}</strong>
@@ -19698,7 +19706,7 @@ function syncChatListPageControls() {
   const fabLabel = chatListPage === "publicChats" ? "New Public Chat" : "New";
   if (fab && fab.getAttribute("aria-label") !== fabLabel) { fab.title = fabLabel; fab.setAttribute("aria-label", fabLabel); }
   const strip = document.querySelector("[data-chat-circles]");
-  const stripLabel = chatListPage === "publicChats" ? "Pinned public chats" : "Pinned chats";
+  const stripLabel = chatListPage === "publicChats" ? "Pinned public chats" : chatListPage === "bots" ? "Pinned bots" : "Pinned chats";
   if (strip && strip.getAttribute("aria-label") !== stripLabel) strip.setAttribute("aria-label", stripLabel);
 }
 /** Which of a computer's Chats, Public Chats and Bots dock items is lit: the one for the page on
@@ -19838,7 +19846,7 @@ function renderChats() {
   if (emptyRoomsState) emptyRoomsState.hidden = !(showsEmpty && roomsPage);
   chatList.hidden = !requestsRowHtml && noRows;
   // Bots run on mainnet only: a testnet account's page says so.
-  if (botsPage && noRows && !searching) {
+  if (botsPage && noRows && !searching && !anyPinned) {
     chatList.hidden = false;
     lastChatListHtml = null;
     chatList.innerHTML = `<p class="chat-list-count">Bots run on mainnet only.</p>`;
@@ -20914,8 +20922,6 @@ function openChatInfoFor(contact, conversationEntry) {
   refreshChatInfoAddressBookRow();
   const cancelButton = document.querySelector("[data-chat-info-cancel]");
   if (cancelButton) cancelButton.textContent = isSelf ? "Done" : "Cancel";
-  const saveButton = document.querySelector("[data-chat-info-save]");
-  if (saveButton) saveButton.hidden = isSelf;
   const namePencil = document.querySelector("[data-chat-info-name-edit]");
   if (namePencil) namePencil.hidden = isSelf;
   if (chatInfoNameInput) chatInfoNameInput.readOnly = isSelf;
@@ -20935,6 +20941,7 @@ function openChatInfoFor(contact, conversationEntry) {
   }
   // the name as the screen opened: Save writes only when it changed (K 5d9bb760 M6)
   chatInfoShownName = String(chatInfoNameInput?.value || "").trim();
+  syncChatInfoSave();
   if (chatInfoAddressCaption) chatInfoAddressCaption.textContent = shortAddress(contact.address);
   // iOS Text(addedAt, style: .date): the long date, "October 16, 2026".
   if (chatInfoAdded) chatInfoAdded.textContent = contact.createdAt ? new Date(contact.createdAt).toLocaleDateString(undefined, { year: "numeric", month: "long", day: "numeric" }) : "--";
@@ -21107,6 +21114,14 @@ function paintChatInfoKachat(contact) {
   }
 }
 
+/** Save shows only with something to save (K 948c57ec hasChanges, owner 2026-12-02): the name, as the
+ *  Notifications choice is kept when it's picked. Never on your own card. It keeps its room, so the
+ *  title stays put. */
+function syncChatInfoSave() {
+  const changed = !chatInfoOverlay?.classList.contains("self") && String(chatInfoNameInput?.value || "").trim() !== chatInfoShownName;
+  document.querySelector("[data-chat-info-save]")?.classList.toggle("nothing-to-save", !changed);
+}
+
 function closeChatInfo() {
   if (chatInfoOverlay) chatInfoOverlay.hidden = true;
   chatInfoContactId = null;
@@ -21160,6 +21175,7 @@ async function saveChatInfo() {
 document.querySelector("[data-open-chat-info]")?.addEventListener("click", openChatInfo);
 document.querySelector("[data-chat-info-cancel]")?.addEventListener("click", closeChatInfo);
 document.querySelector("[data-chat-info-save]")?.addEventListener("click", saveChatInfo);
+chatInfoNameInput?.addEventListener("input", syncChatInfoSave);
 
 // --- Chat Info section sheets ---------------------------------------------------------------
 // iOS presents each section as a half sheet over Chat Info; this is the desktop equivalent.
@@ -21232,12 +21248,18 @@ document.addEventListener("visibilitychange", () => {
   else profileRescans.start();
 });
 if (document.visibilityState !== "hidden") profileRescans.start();
-document.querySelector("[data-chat-info-open-chat]")?.addEventListener("click", () => {
+document.querySelector("[data-chat-info-open-chat]")?.addEventListener("click", async () => {
   const address = chatInfoContactAddress;
   if (!address || address === engine.address) return;
   const viewed = state.contacts.find((entry) => entry.address === address);
   if (viewed?.viewedOnly) { delete viewed.viewedOnly; schedulePersistState(); }
   closeChatInfo();
+  // From the bell, Posts or the Arcade the chat opened behind the screen (found testing 5.5 (10)). A chess
+  // game on asks first, as it does for the dock.
+  if (currentAppTab !== "chats") {
+    if (!(await chessTournamentsMayLeave().catch(() => true))) return;
+    setActiveAppTab("chats");
+  }
   openOrCreateOneToOne(address);
 });
 // User Info's contact button under the bio (K 2251f15c): "Add as Contact", or "Edit Contact" once
@@ -21307,6 +21329,7 @@ document.querySelector("[data-chat-info-address-book]")?.addEventListener("click
     if (chatInfoNameInput) chatInfoNameInput.value = given || (kachatNamesUiEnabled() ? "" : (now?.name || ""));
     // saved there: nothing left for User Info's Save to write (K 5d9bb760 M6)
     chatInfoShownName = String(chatInfoNameInput?.value || "").trim();
+    syncChatInfoSave();
   }
   refreshChatInfoAddressBookRow();
 });
@@ -21382,6 +21405,7 @@ chatInfoOverlay?.addEventListener("click", async (event) => {
   if (setName) {
     // Into the field only; nothing is saved until Save (KaChat 413f6d6d).
     if (chatInfoNameInput) chatInfoNameInput.value = setName.dataset.chatInfoSetName;
+    syncChatInfoSave();
     closeChatInfoSheet();
     return;
   }
@@ -24063,8 +24087,16 @@ chatList.addEventListener("click", (event) => {
     openRoomFromRow(name);
     return;
   }
-  // A bot never written to has no chat yet: opening it starts one.
   const botRow = event.target.closest("[data-bot-row]");
+  if (botRow && chatSelectionModeActive) {
+    const address = botRow.dataset.botRow.toLowerCase();
+    if (selectedBotAddresses.has(address)) selectedBotAddresses.delete(address);
+    else selectedBotAddresses.add(address);
+    renderChats();
+    updateChatSelectionBar();
+    return;
+  }
+  // A bot never written to has no chat yet: opening it starts one.
   if (botRow && !botRow.dataset.conversationId) { openKachatBotChat(kachatBotFor(botRow.dataset.botRow)); return; }
   const row = event.target.closest("[data-conversation-id]");
   if (!row) return;
@@ -24085,7 +24117,19 @@ chatList.addEventListener("click", (event) => {
 function activeSelectionCount() {
   return selectedChatConversationIds.size + selectedGroupIds.size + selectedRoomNames.size;
 }
+/** The picked bots, with their chats (K botSelectionButtons). */
+function selectedBotsForBulk() {
+  return selectedBotAddresses.size ? botEntries().filter((entry) => selectedBotAddresses.has(entry.bot.address.toLowerCase())) : [];
+}
+/** The picked bots' chats holding a message: what Mark as Read and Unread act on. */
+function selectedBotChats() {
+  return selectedBotsForBulk().map((entry) => entry.conversation).filter((chat) => chat && lastMessageFor(chat));
+}
 function isEverythingSelected() {
+  if (chatListPage === "bots") {
+    const bots = visibleBots();
+    return bots.length > 0 && bots.every((entry) => selectedBotAddresses.has(entry.bot.address.toLowerCase()));
+  }
   const chats = visibleChatConversations();
   const groups = visibleChatGroups();
   const rooms = visibleChatRooms();
@@ -24102,10 +24146,14 @@ function updateChatSelectionBar() {
   const markRead = document.querySelector("[data-chat-mark-read]");
   const markUnread = document.querySelector("[data-chat-mark-unread]");
   const deleteButton = document.querySelector("[data-chat-delete-selected]");
-  const disabled = activeSelectionCount() === 0;
+  // The Bots page (K 948c57ec botSelectionButtons): read, unread, Silence and Pin, never Delete. A bot
+  // nobody has written to has only its pin.
+  const botsPage = chatListPage === "bots";
+  const bots = botsPage ? selectedBotsForBulk() : [];
+  const disabled = botsPage ? selectedBotChats().length === 0 : activeSelectionCount() === 0;
   if (markRead) markRead.disabled = disabled;
   if (markUnread) markUnread.disabled = disabled;
-  if (deleteButton) deleteButton.disabled = disabled;
+  if (deleteButton) { deleteButton.disabled = disabled; deleteButton.hidden = botsPage; }
   // Mute acts on the picked rooms (KaPosts-iPhone eec2e30): their bells off, or back on once every
   // picked room is already off. Rooms are picked on the Public Chats page only (K 961fc05a), so Mute
   // and Pin show there.
@@ -24113,10 +24161,13 @@ function updateChatSelectionBar() {
   const mute = document.querySelector("[data-chat-mute-rooms]");
   if (mute) {
     const rooms = selectedRoomsForBulk();
-    const allMuted = rooms.length > 0 && rooms.every((room) => !room.notify);
-    const label = allMuted ? "Unmute" : "Mute";
-    mute.hidden = !roomsPage;
-    mute.disabled = rooms.length === 0;
+    const botChats = bots.filter((entry) => entry.conversation);
+    const allMuted = botsPage
+      ? botChats.length > 0 && botChats.every((entry) => getContactNotifyOverride(entry.bot.address) === "off")
+      : rooms.length > 0 && rooms.every((room) => !room.notify);
+    const label = botsPage ? (allMuted ? "Unsilence" : "Silence") : allMuted ? "Unmute" : "Mute";
+    mute.hidden = !roomsPage && !botsPage;
+    mute.disabled = botsPage ? botChats.length === 0 : rooms.length === 0;
     if (mute.getAttribute("aria-label") !== label) {
       mute.setAttribute("aria-label", label);
       mute.title = label;
@@ -24127,11 +24178,11 @@ function updateChatSelectionBar() {
   // pinned, they're unpinned; otherwise the others are pinned.
   const pin = document.querySelector("[data-chat-pin-rooms]");
   if (pin) {
-    const names = selectedRoomsForBulk().map((room) => room.name);
-    const pins = chatRoomPins();
+    const names = botsPage ? bots.map((entry) => botPinId(entry.bot)) : selectedRoomsForBulk().map((room) => room.name);
+    const pins = botsPage ? chatCirclePins() : chatRoomPins();
     const allPinned = names.length > 0 && names.every((name) => pins.includes(name));
     const label = allPinned ? "Unpin" : "Pin";
-    pin.hidden = !roomsPage;
+    pin.hidden = !roomsPage && !botsPage;
     pin.disabled = names.length === 0;
     if (pin.getAttribute("aria-label") !== label) {
       pin.setAttribute("aria-label", label);
@@ -24141,7 +24192,7 @@ function updateChatSelectionBar() {
   }
   if (chatSelectAll) {
     chatSelectAll.textContent = isEverythingSelected() ? "Deselect All" : "Select All";
-    chatSelectAll.disabled = visibleChatConversations().length === 0 && visibleChatGroups().length === 0 && visibleChatRooms().length === 0 && visibleChatCircles().length === 0;
+    chatSelectAll.disabled = visibleChatConversations().length === 0 && visibleChatGroups().length === 0 && visibleChatRooms().length === 0 && (botsPage ? visibleBots().length === 0 : visibleChatCircles().length === 0);
   }
 }
 
@@ -24175,7 +24226,7 @@ function closeChatsForAccountSwitch() {
 
 function setChatSelectionMode(active) {
   chatSelectionModeActive = active;
-  if (!active) { selectedChatConversationIds.clear(); selectedGroupIds.clear(); selectedRoomNames.clear(); }
+  if (!active) { selectedChatConversationIds.clear(); selectedGroupIds.clear(); selectedRoomNames.clear(); selectedBotAddresses.clear(); }
   if (chatSelectToggle) chatSelectToggle.textContent = active ? "Cancel" : "Select";
   if (chatSelectAll) chatSelectAll.hidden = !active;
   if (appSidebar) appSidebar.classList.toggle("selecting-chats", active);
@@ -24192,7 +24243,9 @@ chatSelectAll?.addEventListener("click", () => {
     selectedChatConversationIds.clear();
     selectedGroupIds.clear();
     selectedRoomNames.clear();
+    selectedBotAddresses.clear();
   } else {
+    for (const entry of visibleBots()) selectedBotAddresses.add(entry.bot.address.toLowerCase());
     for (const entry of visibleChatConversations()) selectedChatConversationIds.add(entry.id);
     for (const g of visibleChatGroups()) selectedGroupIds.add(g.groupId);
     for (const room of visibleChatRooms()) selectedRoomNames.add(room.name);
@@ -24273,9 +24326,8 @@ function openPublicChatsTab() {
 // Anything pinned, as circles in a sideways row above the chats, each with a red count of messages
 // from others since it was last opened; no row with nothing pinned. Click opens it in the detail pane;
 // right-click (long-press on touch) opens its half sheet; in Select mode a click on a group selects
-// it. Newest pin first. The bots left the row for a page of their own (K 709ab132, owner 2026-12-02);
-// an old "b:<address>" among the pins is forgotten on the next save. Pins are saved per wallet as
-// "g:<groupId>", and a 1:1 chat pinned up into the row (Pin to Top Row, iOS 7abc06e8) as
+// it. Newest pin first. The bots have a page of their own (K 709ab132, owner 2026-12-02), where a
+// pinned one is a circle ("b:<address>", K 948c57ec). Pins are saved per wallet as "g:<groupId>", and a 1:1 chat pinned up into the row (Pin to Top Row, iOS 7abc06e8) as
 // "c:<address>". Public rooms are rows of the Public Chats page until pinned: since K 518fdc8c a pinned
 // room is a "#" circle (on that page alone since K 961fc05a), its pins kept apart per account (ui/room-pins.js), and its
 // circle id "r:<room>". An old "r:<room>" left among these pins from before is forgotten on the next
@@ -24287,7 +24339,7 @@ const CHAT_CIRCLE_PIN_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d
 function chatCirclePins() {
   try {
     const list = JSON.parse(localStorage.getItem(accountScopedKey("kachat-chat-circle-pins-v1")) || "[]");
-    return Array.isArray(list) ? list.filter((id) => typeof id === "string" && !id.startsWith("r:") && !id.startsWith("b:")) : [];
+    return Array.isArray(list) ? list.filter((id) => typeof id === "string" && !id.startsWith("r:")) : [];
   } catch { return []; }
 }
 function saveChatCirclePins(pins) {
@@ -24352,14 +24404,20 @@ function groupMatchesChatSearch(g, query) {
 
 /** The circles the row shows, in its order. Shared by the row, Select All and the select bar. Each
  *  page has its own (K 961fc05a): pinned chats and groups on Chats, the pinned rooms on Public Chats,
- *  none on Bots. */
+ *  the pinned bots on Bots (K 948c57ec). None while searching: the results list them with the rest. */
 function visibleChatCircles() {
   if (onPublicChatsPage()) {
     return pinnedChatRooms().map((room) => ({ id: `r:${room.name}`, kind: "room", key: room.name, title: `#${room.name}`, unread: Number(room.unread || 0), at: Number(room.lastMessageAt || 0), room }));
   }
   const items = [];
-  if (chatListPage !== "chats") return items;
   const query = String(searchInput?.value || "").trim().toLowerCase();
+  if (chatListPage === "bots") {
+    if (query) return items;
+    const byPin = new Map(botEntries().map((entry) => [botPinId(entry.bot), entry]));
+    return chatCirclePins().map((id) => byPin.get(id)).filter(Boolean).map(({ bot, conversation: chat }) => ({
+      id: botPinId(bot), kind: "bot", key: chat?.id || "", title: bot.name, unread: Number(chat?.unreadCount || 0), bot,
+    }));
+  }
   let mgr = null;
   try { mgr = getGroupManager(); } catch { mgr = null; }
   if (mgr) {
@@ -24476,7 +24534,7 @@ function renderChatCircles() {
 
 function chatCirclesHtml(items, pins, selecting) {
   return items.map((item) => {
-    const isChat = item.kind === "chat";
+    const isChat = item.kind === "chat" || item.kind === "bot";
     const selected = item.kind === "group" && selectedGroupIds.has(item.key);
     const active = item.kind === "group" ? item.key === activeGroupId : item.kind === "room" ? Boolean(item.room?.open) : isChat && item.key === activeConversationId;
     // A room's pin is kept apart (chatRoomPins): it is in the row only because it is pinned.
@@ -24489,11 +24547,14 @@ function chatCirclesHtml(items, pins, selecting) {
       avatar = url
         ? `<img class="chat-circle-photo" src="${escapeHtml(url)}" alt="" />`
         : `<span class="chat-circle-glyph">${GROUP_AVATAR_SVG || ""}</span>`;
+    } else if (item.kind === "bot") {
+      avatar = `<span class="chat-circle-glyph chat-circle-bot">${kachatBotIconHtml(item.bot)}</span>`;
     } else {
       avatar = avatarHtmlFor(item.contact, "chat-circle-person");
     }
+    // a check only where Select can pick it (a group); the others are dimmed, as on K
     const corner = selecting
-      ? `<span class="chat-circle-check${selected ? " checked" : ""}" aria-hidden="true">${selected ? (CHAT_CIRCLE_CHECK_SVG || "") : ""}</span>`
+      ? item.kind !== "group" ? "" : `<span class="chat-circle-check${selected ? " checked" : ""}" aria-hidden="true">${selected ? (CHAT_CIRCLE_CHECK_SVG || "") : ""}</span>`
       : (item.unread > 0 ? `<b class="chat-circle-badge">${item.unread > 99 ? "99+" : escapeHtml(item.unread)}</b>` : "");
     const pin = pinned && !selecting ? `<span class="chat-circle-pin" aria-hidden="true">${CHAT_CIRCLE_PIN_SVG || ""}</span>` : "";
     const label = `${item.title}${item.unread > 0 ? `, ${item.unread} unread` : ""}${pinned ? ", pinned" : ""}`;
@@ -24656,8 +24717,8 @@ async function openPinnedRoomSheet(name) {
     const id = circle.dataset.circleId || "";
     const key = id.slice(2);
     if (chatSelectionModeActive) {
-      // A chat or a room pinned to the row is deleted from its own sheet, not in Select mode.
-      if (id.startsWith("c:") || id.startsWith("r:")) return;
+      // A chat, a room or a bot pinned to the row has its own sheet, not Select mode.
+      if (id.startsWith("c:") || id.startsWith("r:") || id.startsWith("b:")) return;
       if (selectedGroupIds.has(key)) selectedGroupIds.delete(key);
       else selectedGroupIds.add(key);
       renderChatCircles();
@@ -24671,8 +24732,10 @@ async function openPinnedRoomSheet(name) {
       // Clicking the open group's circle again closes it, as with a chat row.
       if (key === activeGroupId) { closeGroupChat(); return; }
       openGroupChat(key);
-    } else if (id.startsWith("c:")) {
-      // A pinned chat from its circle, like a chat row: clicking the open one again closes it.
+    } else if (id.startsWith("b:") && !circle.dataset.conversationId) {
+      openKachatBotChat(kachatBotFor(key));
+    } else if (id.startsWith("c:") || id.startsWith("b:")) {
+      // A pinned chat or bot from its circle, like a chat row: clicking the open one again closes it.
       const conversationId = circle.dataset.conversationId || "";
       if (conversationId && conversationId === activeConversationId) { setActiveConversationId(null); renderChats(); return; }
       if (conversationId) openConversation(conversationId);
@@ -24686,6 +24749,7 @@ async function openPinnedRoomSheet(name) {
     const circleId = circle.dataset.circleId || "";
     // A pinned room's hold: Mark as Read, Unpin, Mute and Delete (K 518fdc8c roomActionSheet).
     if (circleId.startsWith("r:")) { openPinnedRoomSheet(circleId.slice(2)); return; }
+    if (circleId.startsWith("b:")) { openBotSheet(kachatBotFor(circleId.slice(2))); return; }
     if (circleId.startsWith("c:")) {
       const conversationEntry = state.conversations.find((entry) => entry.id === circle.dataset.conversationId);
       if (conversationEntry) openChatRowSheet(conversationEntry);
@@ -24703,7 +24767,9 @@ document.querySelector("[data-chat-mark-read]")?.addEventListener("click", () =>
   for (const conversationEntry of state.conversations) {
     if (selectedChatConversationIds.has(conversationEntry.id)) conversationEntry.unreadCount = 0;
   }
-  if (selectedChatConversationIds.size) persistState();
+  const botChats = selectedBotChats();
+  for (const chat of botChats) chat.unreadCount = 0;
+  if (selectedChatConversationIds.size || botChats.length) persistState();
   setChatSelectionMode(false);
 });
 
@@ -24717,7 +24783,9 @@ document.querySelector("[data-chat-mark-unread]")?.addEventListener("click", () 
       conversationEntry.unreadCount = 1;
     }
   }
-  if (selectedChatConversationIds.size) persistState();
+  const botChats = selectedBotChats();
+  for (const chat of botChats) chat.unreadCount = Math.max(1, Number(chat.unreadCount || 0));
+  if (selectedChatConversationIds.size || botChats.length) persistState();
   setChatSelectionMode(false);
 });
 
@@ -24728,6 +24796,16 @@ function selectedRoomsForBulk() {
 }
 
 document.querySelector("[data-chat-mute-rooms]")?.addEventListener("click", () => {
+  if (chatListPage === "bots") {
+    // all silenced: they come back; otherwise the ones that aren't are silenced
+    const addresses = selectedBotsForBulk().filter((entry) => entry.conversation).map((entry) => entry.bot.address);
+    if (!addresses.length) return;
+    const allSilent = addresses.every((address) => getContactNotifyOverride(address) === "off");
+    for (const address of addresses) setContactPref(address, "notify", allSilent ? undefined : "off");
+    setChatSelectionMode(false);
+    refreshChatBellButton();
+    return;
+  }
   const rooms = selectedRoomsForBulk();
   if (!rooms.length) return;
   const unmute = rooms.every((room) => !room.notify);
@@ -24739,6 +24817,16 @@ document.querySelector("[data-chat-mute-rooms]")?.addEventListener("click", () =
 });
 
 document.querySelector("[data-chat-pin-rooms]")?.addEventListener("click", () => {
+  if (chatListPage === "bots") {
+    const ids = selectedBotsForBulk().map((entry) => botPinId(entry.bot));
+    if (!ids.length) return;
+    const pins = chatCirclePins();
+    const allPinned = ids.every((id) => pins.includes(id));
+    saveChatCirclePins(allPinned ? pins.filter((id) => !ids.includes(id)) : [...ids.filter((id) => !pins.includes(id)).reverse(), ...pins]);
+    setChatSelectionMode(false);
+    showCopyToast(allPinned ? "Unpinned" : "Pinned to the top row");
+    return;
+  }
   const names = selectedRoomsForBulk().map((room) => room.name);
   if (!names.length) return;
   let pins = chatRoomPins();
@@ -24830,13 +24918,15 @@ function deleteConversationsByIds(ids, { quiet = false } = {}) {
 chatList.addEventListener("contextmenu", (event) => {
   const groupRow = event.target.closest("[data-group-row]");
   const roomRow = event.target.closest("[data-room-row]");
+  const botRow = event.target.closest("[data-bot-row]");
   const row = event.target.closest("[data-conversation-id]");
-  if ((!row && !groupRow && !roomRow) || chatSelectionModeActive) return;
+  if ((!row && !groupRow && !roomRow && !botRow) || chatSelectionModeActive) return;
   event.preventDefault();
   // Android raises contextmenu for a hold.
   if (event.pointerType === "touch" || event.pointerType === "pen" || chatRowSwipes?.fingerIsDown()) return;
   if (groupRow) { openChatCircleSheet(`g:${groupRow.dataset.groupRow}`); return; }
   if (roomRow) { openRoomRowSheet(roomRow.dataset.roomRow); return; }
+  if (botRow) { openBotSheet(kachatBotFor(botRow.dataset.botRow)); return; }
   const conversationEntry = state.conversations.find((entry) => entry.id === row.dataset.conversationId);
   if (conversationEntry) openChatRowSheet(conversationEntry);
 });
@@ -24858,14 +24948,24 @@ chatRowSwipes = attachRowSwipes(chatList, {
       // Delete, Mute and Pin, as K's room row swipes (518fdc8c)
       return room && chatRowSwipeActions({ unread: room.unread, isSilent: !room.notify, isPinned: chatRoomPins().includes(room.name) });
     }
+    if (id.startsWith("bot:")) {
+      // Silence and Pin, and the read state once something was said (K 948c57ec botRow); never Delete.
+      const entry = botEntries().find((candidate) => candidate.bot.address === id.slice(4));
+      if (!entry) return null;
+      const chat = entry.conversation;
+      const actions = chatRowSwipeActions({
+        unread: Number(chat?.unreadCount || 0),
+        isSilent: getContactNotifyOverride(entry.bot.address) === "off",
+        isPinned: chatCirclePins().includes(botPinId(entry.bot)),
+      });
+      return {
+        left: actions.left.filter((action) => action.id !== "delete" && (chat || action.id !== "silence")),
+        right: chat && lastMessageFor(chat) ? actions.right : [],
+      };
+    }
     const conversationEntry = state.conversations.find((entry) => entry.id === id);
     const contact = contactForConversation(conversationEntry);
     if (!conversationEntry || !contact) return null;
-    // A bot: Silence, and the read state once something was said (K 709ab132 botRow).
-    if (isKachatBot(contact.address)) {
-      const actions = chatRowSwipeActions({ isSelf: true, unread: Number(conversationEntry.unreadCount || 0), isSilent: getContactNotifyOverride(contact.address) === "off" });
-      return lastMessageFor(conversationEntry) ? actions : { ...actions, right: [] };
-    }
     return chatRowSwipeActions({
       isSelf: isSelfConversation(conversationEntry),
       unread: Number(conversationEntry.unreadCount || 0),
@@ -24877,6 +24977,7 @@ chatRowSwipes = attachRowSwipes(chatList, {
   onAction(id, actionId) {
     if (id.startsWith("group:")) { runGroupRowChoice(id.slice(6), actionId); return; }
     if (id.startsWith("room:")) { runRoomRowChoice(id.slice(5), actionId); return; }
+    if (id.startsWith("bot:")) { runBotChoice(kachatBotFor(id.slice(4)), actionId); return; }
     const conversationEntry = state.conversations.find((entry) => entry.id === id);
     if (conversationEntry) runChatRowChoice(conversationEntry, actionId);
   },
@@ -24885,6 +24986,40 @@ chatRowSwipes = attachRowSwipes(chatList, {
   ignoreStart: (x) => edgeBackWouldClaim(x),
 });
 
+/** A bot's half sheet, from its row or its circle (K 948c57ec botActionSheet): the read state once
+ *  something was said, Pin, and Silence once it has a chat. Never Delete. */
+async function openBotSheet(bot) {
+  const entry = botEntries().find((candidate) => candidate.bot.address === bot?.address);
+  if (!entry) return;
+  const chat = entry.conversation;
+  const isSilent = getContactNotifyOverride(bot.address) === "off";
+  const choice = await chooseDialog({
+    title: bot.name,
+    layout: "tiles",
+    options: [
+      ...(!chat || !lastMessageFor(chat) ? [] : [chat.unreadCount > 0
+        ? { id: "read", title: "Mark as Read", subtitle: "Clears the unread badge on this chat.", icon: ACTION_TILE_ICONS.envelopeOpen }
+        : { id: "unread", title: "Mark as Unread", subtitle: "Puts the unread badge back so you come across it again.", icon: ACTION_TILE_ICONS.envelopeBadge }]),
+      chatCirclePins().includes(botPinId(bot))
+        ? { id: "pin", title: "Unpin", subtitle: "Moves it back into your bots.", icon: ACTION_TILE_ICONS.unpin }
+        : { id: "pin", title: "Pin to Top Row", subtitle: "Moves it into the row above your bots.", icon: ACTION_TILE_ICONS.pin },
+      ...(!chat ? [] : [{
+        id: "silence",
+        title: isSilent ? "Unsilence" : "Silence",
+        subtitle: isSilent ? "Notifications from this chat resume." : "No notification from this chat, whatever your app-wide setting says.",
+        icon: isSilent ? ACTION_TILE_ICONS.bell : ACTION_TILE_ICONS.bellSlash,
+      }]),
+    ],
+  });
+  if (choice) runBotChoice(bot, choice);
+}
+function runBotChoice(bot, choice) {
+  if (!bot) return;
+  if (choice === "pin") { toggleChatCirclePin(botPinId(bot)); return; }
+  const chat = kachatBotConversation(bot.address);
+  if (chat && choice !== "delete") runChatRowChoice(chat, choice);
+}
+
 /** A chat row's half sheet - also a pinned chat's circle's (iOS 7abc06e8). */
 async function openChatRowSheet(conversationEntry) {
   const contact = contactForConversation(conversationEntry);
@@ -24892,27 +25027,6 @@ async function openChatRowSheet(conversationEntry) {
   const isSilent = getContactNotifyOverride(contact.address) === "off";
   const pinId = chatCirclePinId(contact.address);
   const isPinned = chatCirclePins().includes(pinId);
-  // A bot is always on its page: no pin, no contact and no Delete (K 709ab132).
-  const bot = kachatBotFor(contact.address);
-  if (bot) {
-    const choice = await chooseDialog({
-      title: bot.name,
-      layout: "tiles",
-      options: [
-        ...(!lastMessageFor(conversationEntry) ? [] : [conversationEntry.unreadCount > 0
-          ? { id: "read", title: "Mark as Read", subtitle: "Clears the unread badge on this chat.", icon: ACTION_TILE_ICONS.envelopeOpen }
-          : { id: "unread", title: "Mark as Unread", subtitle: "Puts the unread badge back so you come across it again.", icon: ACTION_TILE_ICONS.envelopeBadge }]),
-        {
-          id: "silence",
-          title: isSilent ? "Unsilence" : "Silence",
-          subtitle: isSilent ? "Notifications from this chat resume." : "No notification from this chat, whatever your app-wide setting says.",
-          icon: isSilent ? ACTION_TILE_ICONS.bell : ACTION_TILE_ICONS.bellSlash,
-        },
-      ],
-    });
-    if (choice) runChatRowChoice(conversationEntry, choice);
-    return;
-  }
   // Square tiles, three to a row (iOS cdac6d0): every long-press half sheet uses them.
   const choice = await chooseDialog({
     title: displayNameForAddress(contact),

@@ -355,8 +355,8 @@ await test("Select on the rooms page: Mark as Read / Unread, Mute, Pin, Delete w
   assert.match(html, /data-chat-pin-rooms aria-label="Pin" title="Pin" hidden>/);
   assert.match(html, /data-chat-mute-rooms aria-label="Mute" title="Mute" hidden>/);
   const bar = fnSource(app, "updateChatSelectionBar");
-  assert.match(bar, /mute\.hidden = !roomsPage;/);
-  assert.match(bar, /pin\.hidden = !roomsPage;/);
+  assert.match(bar, /mute\.hidden = !roomsPage && !botsPage;/);
+  assert.match(bar, /pin\.hidden = !roomsPage && !botsPage;/);
   assert.match(app, /Rooms the indexer keeps can be added again from Add Room\. Rooms you made are deleted with their messages on this device\./);
 });
 

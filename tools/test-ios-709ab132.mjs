@@ -1,6 +1,7 @@
 // K 709ab132 (and d05a5386), 2026-12-02: the bots' own page in Chats, room link cards in posts and the
 // composer, Share this room copies the invite, User Info's address rows, a follower opens User Info,
-// and one dark green look for every QR screen.
+// and one dark green look for every QR screen. And K 948c57ec the same day: pinned bots, Select on the
+// Bots page, Save in User Info only after a change.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
@@ -26,9 +27,10 @@ function fnSource(source, name) {
 }
 
 const addressOf = (id) => KACHAT_BOTS.find((bot) => bot.id === id).address;
-function botsEnv({ chats = {}, query = "", page = "bots", blocked = [], deleted = [], mainnet = true } = {}) {
+function botsEnv({ chats = {}, query = "", page = "bots", blocked = [], deleted = [], mainnet = true, pins = [] } = {}) {
   const env = {
     KACHAT_BOTS, chatListPage: page, searchInput: { value: query },
+    chatCirclePins: () => pins, pinnedChatRooms: () => [], onPublicChatsPage: () => page === "publicChats",
     isOnActiveNetwork: () => mainnet,
     loadDeletedContactAddresses: () => new Set(deleted),
     kachatBotConversation: (address) => chats[address] || null,
@@ -36,7 +38,7 @@ function botsEnv({ chats = {}, query = "", page = "bots", blocked = [], deleted 
     isChatBlocked: (address) => blocked.includes(address),
     contactForConversation: () => ({}),
   };
-  vm.runInNewContext(["botEntries", "visibleBots", "botsUnreadCount"].map((name) => fnSource(app, name)).join("\n"), env);
+  vm.runInNewContext(["botEntries", "botPinId", "visibleBots", "botsUnreadCount", "visibleChatCircles"].map((name) => fnSource(app, name)).join("\n"), env);
   return env;
 }
 
@@ -68,18 +70,71 @@ test("the cycle button goes Private Chats, Public Chats, Bots and round again", 
   assert.match(html, /data-app-tab="bots" hidden>[\s\S]*?<span>Bots<\/span>/);
 });
 
-test("a bot can't be deleted, pinned or picked, and its chat goes back to its page", () => {
+test("a bot can't be deleted, and its chat goes back to its page", () => {
   assert.match(fnSource(app, "deleteConversationsByIds"), /!isSelfConversation\(entry\) && !isKachatBot\(contactForConversation\(entry\)\?\.address\)/);
   assert.match(fnSource(app, "openConversation"), /if \(isKachatBot\(contact\.address\) && chatListPage !== "bots"\) setChatListPage\("bots"\);/);
-  const sheet = fnSource(app, "openChatRowSheet");
-  const botPart = sheet.slice(sheet.indexOf("if (bot) {"), sheet.indexOf("// Square tiles"));
-  assert.match(botPart, /id: "silence"/);
-  assert.doesNotMatch(botPart, /id: "(?:delete|pin|address-book)"/);
-  assert.match(css, /\.app-sidebar\[data-chat-list-page="bots"\] \.new-chat-fab,\nbody:has\(\.app-sidebar\[data-chat-list-page="bots"\]\) \.topbar-select-cluster \{ display: none; \}/);
-  // the circles hold only what's pinned; an old bot pin is dropped
+  assert.match(css, /\.app-sidebar\[data-chat-list-page="bots"\] \.new-chat-fab \{ display: none; \}/, "nothing to add there");
+  // the circles hold only what's pinned
   assert.doesNotMatch(fnSource(app, "visibleChatCircles"), /KACHAT_BOTS/);
   const env = { accountScopedKey: (k) => k, localStorage: { getItem: () => JSON.stringify(["b:x", "c:y", "r:z", "g:1"]) } };
-  assert.deepEqual([...vm.runInNewContext(`${fnSource(app, "chatCirclePins")}; chatCirclePins()`, env)], ["c:y", "g:1"]);
+  assert.deepEqual([...vm.runInNewContext(`${fnSource(app, "chatCirclePins")}; chatCirclePins()`, env)], ["b:x", "c:y", "g:1"]);
+});
+
+// --- K 948c57ec: pinned bots, Select on the Bots page, Save only after a change --------------------
+const pinOf = (id) => `b:${addressOf(id).toLowerCase()}`;
+
+test("a pinned bot is a circle above the rows on its page, newest pin first; search lists it again", () => {
+  const pins = ["c:kaspa:someone", pinOf("wallet"), "g:1", pinOf("price")];
+  const env = botsEnv({ pins, chats: { [addressOf("price")]: { id: "c9", messages: [{ createdAt: 10 }], unreadCount: 2 } } });
+  assert.deepEqual([...env.visibleChatCircles()].map((item) => [item.kind, item.title, item.key, item.unread]), [["bot", "Wallet Tracker", "", 0], ["bot", "Price Bot", "c9", 2]]);
+  assert.deepEqual([...env.visibleBots()].map((entry) => entry.bot.id), ["block-rewards", "kaspa-answers"]);
+  const searching = botsEnv({ pins, query: "bot" });
+  assert.equal(searching.visibleChatCircles().length, 0);
+  assert.deepEqual([...searching.visibleBots()].map((entry) => entry.bot.id), ["price"]);
+});
+
+test("a bot's sheet and swipes: the read state, Pin, Silence; only Pin for one never written to; never Delete", () => {
+  const sheet = fnSource(app, "openBotSheet");
+  assert.match(sheet, /id: "pin", title: "Pin to Top Row"/);
+  assert.match(sheet, /\.\.\.\(!chat \|\| !lastMessageFor\(chat\) \? \[\]/);
+  assert.match(sheet, /\.\.\.\(!chat \? \[\] : \[\{\n\s*id: "silence"/);
+  assert.doesNotMatch(sheet, /id: "(?:delete|address-book)"/);
+  assert.match(app, /left: actions\.left\.filter\(\(action\) => action\.id !== "delete" && \(chat \|\| action\.id !== "silence"\)\)/);
+  assert.match(fnSource(app, "runBotChoice"), /if \(chat && choice !== "delete"\)/);
+});
+
+test("Select on the Bots page: read, unread, Silence and Pin, no Delete", () => {
+  const bar = fnSource(app, "updateChatSelectionBar");
+  assert.match(bar, /deleteButton\.hidden = botsPage;/);
+  assert.match(bar, /const label = botsPage \? \(allMuted \? "Unsilence" : "Silence"\) : allMuted \? "Unmute" : "Mute";/);
+  assert.match(fnSource(app, "setChatSelectionMode"), /selectedBotAddresses\.clear\(\);/);
+  // only bots with a message are marked read or unread
+  const env = { selectedBotAddresses: new Set([addressOf("price"), addressOf("wallet"), addressOf("block-rewards")]), lastMessageFor: (chat) => chat.messages.at(-1),
+    botEntries: () => KACHAT_BOTS.map((bot) => ({ bot, conversation: bot.id === "price" ? { id: "p", messages: [1] } : bot.id === "wallet" ? { id: "w", messages: [] } : null })) };
+  vm.runInNewContext(`${fnSource(app, "selectedBotsForBulk")}\n${fnSource(app, "selectedBotChats")}`, env);
+  assert.equal(env.selectedBotsForBulk().length, 3);
+  assert.deepEqual([...env.selectedBotChats()].map((chat) => chat.id), ["p"]);
+});
+
+test("Open Chat in User Info comes up on Chats, wherever User Info was opened (the bell)", () => {
+  assert.match(app, /if \(currentAppTab !== "chats"\) \{\n    if \(!\(await chessTournamentsMayLeave\(\)\.catch\(\(\) => true\)\)\) return;\n    setActiveAppTab\("chats"\);\n  \}\n  openOrCreateOneToOne\(address\);/);
+});
+
+test("User Info shows Save only once the name changed, never on your own card", () => {
+  const run = ({ value, shown, self = false }) => {
+    let hidden = null;
+    vm.runInNewContext(`${fnSource(app, "syncChatInfoSave")}; syncChatInfoSave();`, {
+      chatInfoOverlay: { classList: { contains: () => self } }, chatInfoNameInput: { value }, chatInfoShownName: shown,
+      document: { querySelector: () => ({ classList: { toggle: (name, on) => { hidden = on; } } }) },
+    });
+    return !hidden;
+  };
+  assert.equal(run({ value: "Ana", shown: "Ana" }), false);
+  assert.equal(run({ value: " Ana ", shown: "Ana" }), false, "spaces are no change");
+  assert.equal(run({ value: "Ana B", shown: "Ana" }), true);
+  assert.equal(run({ value: "", shown: "Ana" }), true, "clearing it goes back to their own name");
+  assert.equal(run({ value: "x", shown: "", self: true }), false);
+  assert.match(css, /\.chat-info-header-button\.nothing-to-save \{ visibility: hidden; \}/);
 });
 
 // --- room link cards -----------------------------------------------------------------------------

@@ -42,7 +42,7 @@ await test("Set as Name fills the field without saving; the one in the field rea
   // the bare name, never the ending (K 522fd9f4)
   assert.match(app, /data-chat-info-set-name="\$\{escapeHtml\(shown\)\}">Set as Name<\/button>/);
   assert.match(app, /typed === shown \? `<span class="chat-info-their-name">/);
-  assert.match(app, /if \(chatInfoNameInput\) chatInfoNameInput\.value = setName\.dataset\.chatInfoSetName;\n\s+closeChatInfoSheet\(\);/);
+  assert.match(app, /if \(chatInfoNameInput\) chatInfoNameInput\.value = setName\.dataset\.chatInfoSetName;\n\s+syncChatInfoSave\(\);\n\s+closeChatInfoSheet\(\);/);
   assert.match(app, /const canSet = !isSelf && !isKachatBot\(address\);/);
 });
 await test("Share is a capsule beside Add as Contact under the bio (K 2251f15c), and shares", () => {
