@@ -22,6 +22,7 @@
 // friends, .contact-modal, .field-*, .primary-button/.secondary-button); the handful of
 // rules those do not cover are set inline, since this module may not touch the stylesheet.
 
+import jsQR from "jsqr";
 import { decodeQrFromImageData, normalizeScannedKaspaAddress } from "../engine/qr.js";
 
 /** Only ever one scanner on screen; opening a second closes the first (and its camera). */
@@ -102,6 +103,9 @@ export function closeActiveScanner() {
  * @param {(value: string) => (string|null)} [options.validate] Returns an error message
  *        for a value that must be rejected, or null/undefined to accept it. A camera
  *        frame that fails keeps scanning; a manual entry that fails shows the message.
+ * @param {(bytes: Uint8Array) => ({ value?: any, status?: string|null })} [options.binary] Codes are bytes,
+ *        not text (KasSigner's, several to a message): each one read goes here, `value` ends the scan with
+ *        it, `status` is what to say meanwhile (how many frames are in). A typed value is still text.
  * @returns {Promise<string|null>} The accepted value, or null if the user cancelled.
  */
 export function scanQrCode(options = {}) {
@@ -139,6 +143,7 @@ function openSession(options, resolve) {
     mono = false,
     normalize = (raw) => String(raw || "").trim(),
     validate = null,
+    binary = null,
   } = options || {};
 
   const state = {
@@ -340,7 +345,16 @@ function openSession(options, resolve) {
         grab.width = video.videoWidth;
         grab.height = video.videoHeight;
         ctx.drawImage(video, 0, 0);
-        value = decodeQrFromImageData(ctx.getImageData(0, 0, grab.width, grab.height));
+        const image = ctx.getImageData(0, 0, grab.width, grab.height);
+        if (binary) {
+          const bytes = jsQR(image.data, image.width, image.height, { inversionAttempts: "dontInvert" })?.binaryData;
+          if (!bytes?.length) return;
+          const read = binary(new Uint8Array(bytes));
+          if (read?.value != null) finish(read.value);
+          else status.textContent = read?.status || hint;
+          return;
+        }
+        value = decodeQrFromImageData(image);
       }
     } catch (error) {
       // Frame reads can throw (a tainted or torn-down canvas). Release the camera and

@@ -39,6 +39,7 @@ import { sha256 } from "@noble/hashes/sha2.js";
 import { getEndpoint } from "../engine/endpoints.js";
 import { KIP22_SIGNATURE_SCRIPT_SIZE, isP2shScript, kip22SignatureScript, verifyKip22Spend } from "../engine/quantum.js";
 import { isNetworkAddress, otherNetworkReason, isValidKaspaAddress as isWellFormedKaspaAddress, lowercasedKaspaAddress } from "../engine/network.js";
+import { checkedUtxoAnswer } from "../engine/amounts.js";
 import { submitConfirmingAcceptance, transactionSpends, excludeCovenantUtxos, excludeJustSpentUtxos, SEND_OUTCOME_UNKNOWN } from "../engine/transactions.js";
 import { maxFeerate, p2shScript } from "../engine/kachat-names/codec.js";
 
@@ -407,6 +408,62 @@ export function encodeUnsignedKsptV6({ txVersion = 0, lockTime = 0n, subnetworkI
 }
 
 /**
+ * A multisig request or a partly signed one, 0x06, as KasSigner's SDK writes it (K 345a03c3 encodeGroup): every
+ * input with its redeem script and signatures (ascending by key position), then a 0x44 hint per input, then a
+ * 0x45 hint for each output that is the group's own, which is what lets a unit holding the group show it as
+ * change. Scripts and signatures are bytes. decodeKspt reads it back; ui/multisig.js is its only caller.
+ */
+export function encodeGroupKspt({ inputs, outputs }) {
+  if (inputs.length < 1 || inputs.length > KSPT_MAX_INPUTS_V6) throw new Error(`KSPT supports 1-${KSPT_MAX_INPUTS_V6} inputs on KasSigner v1.1, got ${inputs.length}`);
+  if (outputs.length < 1 || outputs.length > KSPT_MAX_OUTPUTS_V6) throw new Error(`KSPT supports 1-${KSPT_MAX_OUTPUTS_V6} outputs on KasSigner v1.1, got ${outputs.length}`);
+  const out = [...MAGIC, KSPT_VERSION_V6, 0x00];
+  pushU16LE(out, 0); // transaction version
+  out.push(inputs.length, outputs.length);
+  pushU64LE(out, 0n); // lock time
+  out.push(...new Uint8Array(20)); // the native subnetwork
+  pushU64LE(out, 0n); // gas
+  pushU16LE(out, 0); // no payload
+  let total = 0n;
+  inputs.forEach((input, i) => {
+    const txId = hexToBytes(input.prevTxId);
+    if (txId?.length !== 32) throw new Error("prevTxId must be 32 bytes");
+    if (!isPayToScriptHashBytes(input.script) || !isHintLevel(input.hint.chain, input.hint.addrIndex)) throw new Error(`KSPT input ${i}'s hint doesn't fit its address`);
+    if (input.redeem.length > KSPT_MAX_REDEEM_V6) throw new Error(`KSPT redeem script must be <=${KSPT_MAX_REDEEM_V6} bytes, got ${input.redeem.length}`);
+    if (input.signatures.length > KSPT_MAX_SIGS_PER_INPUT_V6) throw new Error(`KSPT input ${i} carries ${input.signatures.length} signatures, more than ${KSPT_MAX_SIGS_PER_INPUT_V6}`);
+    total = addKsptValue(total, input.amountSompi);
+    out.push(...txId);
+    pushU32LE(out, input.prevIndex);
+    pushU64LE(out, input.amountSompi);
+    pushU64LE(out, input.sequence);
+    out.push(input.sigOpCount);
+    pushScriptV6(out, input.spkVersion, input.script);
+    out.push(input.signatures.length);
+    for (const { pubkeyPos, sighashType, signature } of input.signatures) {
+      if (signature.length !== SIGNATURE_LENGTH) throw new Error(`KSPT input ${i} has a signature of ${signature.length} bytes`);
+      out.push(pubkeyPos, sighashType, ...signature);
+    }
+    pushU16LE(out, input.redeem.length);
+    out.push(...input.redeem);
+  });
+  total = 0n;
+  for (const output of outputs) {
+    total = addKsptValue(total, output.valueSompi);
+    pushU64LE(out, output.valueSompi);
+    pushScriptV6(out, output.spkVersion, output.script);
+  }
+  const hints = (items, marker) => items.forEach(({ hint }, index) => {
+    if (!hint) return;
+    out.push(marker, index);
+    pushU32LE(out, hint.cosigner);
+    pushU32LE(out, hint.chain);
+    pushU32LE(out, hint.addrIndex);
+  });
+  hints(inputs, REC_HINT_IN);
+  hints(outputs, REC_HINT_OUT);
+  return new Uint8Array(out);
+}
+
+/**
  * Reads a canonical 0x06 payload as KasSigner's `parse` does (mod.rs), refusing what it refuses:
  * reserved flags, zero inputs or outputs, counts and lengths past the profile, a non-canonical script
  * length, amounts past the supply, a repeated or descending signature position, unknown records,
@@ -616,6 +673,8 @@ export function chunkQrFrames(bytes) {
 export const QR_V11 = Object.freeze({
   magic: 0x1b,
   formatKspt: 1,
+  formatKpub: 3,
+  formatDescriptor: 4,
   // every format value frame.rs defines (Kspt, Pskb, Kpub, Descriptor, Container, Opaque)
   knownFormats: Object.freeze([1, 2, 3, 4, 5, 0xff]),
   headerLen: 5,
@@ -636,7 +695,7 @@ export function v11Digest(payload) {
 
 /** frame.rs `write_split`: a payload as a unit shows it, split evenly with frame 0's three extra
  *  header bytes counted against its fragment. `perFrame` is the unit's bytes per frame past the
- *  5-byte header. K writes v1.0.7 frames; this is for the tests, to build a unit's reply. */
+ *  5-byte header. Multisig's codes (v11Display); single-key sends are written in v1.0.7 frames. */
 export function v11Frames(payload, { format = QR_V11.formatKspt, perFrame = 225 } = {}) {
   const extra = QR_V11.firstHeaderLen - QR_V11.headerLen;
   if (!payload.length || perFrame <= 0) return [];
@@ -651,6 +710,14 @@ export function v11Frames(payload, { format = QR_V11.formatKspt, perFrame = 225 
     frames.push(new Uint8Array([QR_V11.magic, format, i, total, ...(i === 0 ? digest : [digest[0]]), ...payload.slice(start, end)]));
   }
   return frames;
+}
+
+/** Milliseconds each multisig code stays up: what KasSigner's SDK gives a version 6 code (K V11.seconds). */
+export const V11_FRAME_MS = 600;
+/** A payload as a KasSigner v1.1 wants it shown: one bare code when it fits, else its frames (K V11.display).
+ *  Multisig alone: every cosigner's unit is v1.1 or later. */
+export function v11Display(payload, format) {
+  return payload.length <= SINGLE_FRAME_MAX ? [payload] : v11Frames(payload, { format, perFrame: SINGLE_FRAME_MAX - QR_V11.headerLen });
 }
 
 const sameBytes = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
@@ -900,6 +967,25 @@ export async function fetchSpendableUtxos(engine, address) {
   // never a coin a send just spent, nor one a covenant locks (KaPay 5848fb0)
   return excludeCovenantUtxos(excludeJustSpentUtxos(balance.entries || [])).map(normalizeUtxo);
 }
+
+/** The coins of many addresses, in one question to the node, each with its address and whether a spend may use it
+ *  now: not one a send just spent, none a covenant locks, no mining reward too young (K 345a03c3
+ *  MultisigManager.spendable). */
+export async function fetchCoinsOf(engine, addresses) {
+  if (!addresses.length) return [];
+  await engine.connect();
+  const answer = await engine.withRpc(async (rpc) => checkedUtxoAnswer(await rpc.getUtxosByAddresses(addresses)), { retries: 1, label: "Multisig coins" });
+  const entries = answer?.entries || [];
+  const free = new Set(excludeCovenantUtxos(excludeJustSpentUtxos(entries)));
+  const score = entries.some((entry) => entry.isCoinbase ?? entry.entry?.isCoinbase) ? await engine.currentVirtualDaaScore() : null;
+  return entries.map((entry) => {
+    const coin = normalizeUtxo(entry);
+    const ripe = !coin.isCoinbase || (score != null && BigInt(score) - BigInt(coin.blockDaaScore) >= COINBASE_MATURITY_DAA);
+    return { ...coin, spkScriptHex: coin.spkScriptHex.toLowerCase(), address: String(entry.address ?? entry.entry?.address ?? ""), spendable: free.has(entry) && ripe };
+  });
+}
+/** Blocks a mining reward waits, at 10 a second. */
+const COINBASE_MATURITY_DAA = 1000n;
 
 /** A usable recipient: a valid address of the running network (IOS-003). */
 export function isValidKaspaAddress(engine, address) {
@@ -1400,4 +1486,41 @@ export async function broadcastSigned({ engine, unsigned, decoded }) {
     throw error;
   });
   return txid || tx.id;
+}
+
+/**
+ * Sends a multisig spend with all its signatures (K 345a03c3 MultisigManager.send). `transaction`: a complete
+ * ui/multisig.js MultisigTransaction, every signature verified; `scripts`: its finished signature scripts. The
+ * id worked out here must be the node's own, or nothing goes out.
+ */
+export async function broadcastGroup({ engine, transaction, scripts }) {
+  const script = (bytes) => new engine.kaspa.ScriptPublicKey(0, bytesToHex(bytes));
+  const tx = new engine.kaspa.Transaction({
+    version: 0,
+    inputs: transaction.inputs.map((input, i) => ({
+      previousOutpoint: { transactionId: input.txId, index: input.index },
+      signatureScript: bytesToHex(scripts[i]),
+      sequence: 0n,
+      sigOpCount: transaction.group.total,
+      utxo: { address: undefined, outpoint: { transactionId: input.txId, index: input.index }, amount: input.amount, scriptPublicKey: script(input.script), blockDaaScore: 0n, isCoinbase: false },
+    })),
+    outputs: transaction.outputs.map((output) => ({ value: output.amount, scriptPublicKey: script(output.script) })),
+    lockTime: 0n, subnetworkId: NATIVE_SUBNETWORK_ID_HEX, gas: 0n, payload: "",
+  });
+  tx.finalize();
+  if (String(tx.id || "").toLowerCase() !== transaction.txId) throw new Error("This transaction couldn't be put together the way it was signed, so it wasn't sent.");
+  await engine.connect();
+  const spends = transactionSpends(tx);
+  const movesMoneyOut = transaction.payments.length > 0;
+  const txid = await submitConfirmingAcceptance({
+    withRpc: engine.withRpc.bind(engine),
+    submit: (rpc, { allowOrphan = false } = {}) => rpc.submitTransaction({ transaction: tx, allowOrphan }),
+    txid: transaction.txId, spends, escalateOrphan: false, label: "Multisig broadcast",
+    log: typeof engine.log === "function" ? engine.log : () => {},
+    marksUnknownOutcome: movesMoneyOut,
+  }).catch((error) => {
+    if (error?.code === SEND_OUTCOME_UNKNOWN && movesMoneyOut) markColdUnknownOutcome(spends);
+    throw error;
+  });
+  return txid || transaction.txId;
 }

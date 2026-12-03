@@ -200,3 +200,9 @@
   .modal-backdrop:has(> .ss-host) { padding: 0; }
   .contact-modal.ss-host { width: 100%; height: 100dvh; border: 0; border-radius: 0; box-shadow: none; --sk-swipe-safe-bottom: var(--safe-bottom, env(safe-area-inset-bottom, 0px)); }
 }
+/* A phone's sheet (ui/sheets.js) starts below the top edge, so its steps are that much shorter: 100dvh put the bottom
+   button under the screen's edge. */
+@media (max-width: 620px) {
+  html.touch .modal-backdrop.as-sheet > .ss-host { height: calc(100dvh - 10px - var(--safe-top, 0px)); }
+  html.touch .modal-backdrop.as-sheet > .ss-host .ss-head { padding-top: 14px; }
+}

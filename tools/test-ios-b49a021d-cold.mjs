@@ -162,7 +162,7 @@ test("an address card: Copy, Send, Receive, Rename, the tags, and the top right"
   // Hide refuses an address holding Kaspa, then checks the node and fails closed
   assert.match(fn("handleAddressAction"), /const refusal = coldHideRefusal\(entry\.balanceSompi\);\n\s+if \(refusal\) \{ deps\.showToast\?\.\(refusal\); return; \}\n\s+if \(!\(await addressConfirmedEmpty\(entry\.address\)\)\)/);
   // a card's Send starts from that address, not the address page's coins
-  assert.match(fn("openSendFlow"), /async function openSendFlow\(\{ compound = false, index = activeAddressIndex \} = \{\}\)/);
+  assert.match(fn("openSendFlow"), /async function openSendFlow\(\{ compound = false, index = activeAddressIndex, multisig = null \} = \{\}\)/);
   assert.match(fn("sendAvailableSompi"), /addrUtxos\.state === "ready" && entry\.index === activeAddressIndex/);
   // the quantum ⋮ has what isn't on the card
   const sheet = fn("renderColdAddressSheet");

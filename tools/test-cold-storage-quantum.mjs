@@ -574,7 +574,7 @@ function screens() {
   const visibility = fn("renderVisibility");
   r.check(/Quantum-Resistant Addresses/.test(visibility) && /visibilityPage === 0/.test(visibility), "screens: Address Visibility has the quantum section on its first page");
   r.check(/i <= account\.maxIndex/.test(fn("runAddressAction")), "screens: Generate More stays on the kpub's chain");
-  r.check(/COLD_QUANTUM_INDEX_BASE \+ position/.test(fn("listColdWatchedAddresses")), "screens: quantum addresses are watched for Received KAS");
+  r.check(/COLD_QUANTUM_INDEX_BASE \+ position/.test(fn("listAccountAddresses")), "screens: quantum addresses are watched for Received KAS");
   r.check(/fetchBalancesBatch\(all\)/.test(fn("loadDetail")) && /coldQuantumSpentState/.test(fn("loadDetail")), "screens: quantum balances load with the rest, and the shield's spent state behind them");
   // K b49a021d: Manage Addresses' quantum tag beside the card's name, in place of the shield.
   r.check(/coldQuantumTagHtml\(entry\)/.test(fn("addressCardHtml")), "screens: the quantum tag on an address card");

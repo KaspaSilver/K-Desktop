@@ -100,7 +100,7 @@ import {
   pickFromAddressBook, pickManyFromAddressBook, refreshAddressBookStorageRow, ADDRESS_BOOK_ICONS,
 } from "./address-book.js";
 import { initPortfolio, refreshWalletPrice, showKasPrice, portfoliosTotalText, refreshPortfolio, resetPortfolioForAccount, portfolioBackupSync, importPortfolioSync, portfolioArchive, importPortfolioArchive, portfolioAmountsHidden } from "./portfolio.js";
-import { initColdStorage, coldStorageAccountCount, refreshColdStorage, refreshColdStorageOnActivity, resetColdStorageForAccount, listColdWatchedAddresses, openColdAccountForAddress, openColdAddressHistory, openTransactionActionsSheet } from "./coldstorage.js";
+import { initColdStorage, coldStorageAccountCount, refreshColdStorage, refreshColdStorageOnActivity, resetColdStorageForAccount, listColdWatchedAddresses, isColdKpub, openMultisigWallet, openMultisigSend, repaintMultisig, presentColdQr, fetchActiveAddresses, addressHasHistory, openColdAccountForAddress, openColdAddressHistory, openTransactionActionsSheet } from "./coldstorage.js";
 import { scanKaspaAddress } from "./qr-scan.js";
 import {
   mountSendPieces, recipientCardHtml, recipientStatusHtml, setRecipientLocked, amountEntryHtml, layoutAmountEntry,
@@ -123,6 +123,10 @@ import "./title-picker.css";
 import "./action-menu.css";
 import "./wallet-home.css";
 import { registerTitlePicker, paintTitlePickers } from "./title-picker.js";
+import "./multisig.css";
+import { createMultisigManager } from "./multisig-manager.js";
+import { multisigMessageKind, multisigMessagePreview } from "./multisig.js";
+import { initMultisigScreens, buildMultisigCard, closeMultisigScreens, resetMultisig, multisigSentTxId } from "./multisig-screens.js";
 import { CHESS_ICON_HTML } from "./arcade-icon.js";
 import { registerActionMenu, attachHoldMenu, openMessageHold, stillWhileHeld, showActionMenu, closeActionMenu, actionMenuIsOpen } from "./action-menu.js";
 import { growField } from "./grow-field.js";
@@ -134,7 +138,7 @@ import { WALLET_SWAP_STARTS } from "./swap-start.js";
 import { kusdtWalletCore } from "../engine/kusdt-wallet-core.js";
 import { kusdtDeployment } from "../engine/kusdt.js";
 import { sealBackupEnvelope, openBackupEnvelope, openEncryptedArchive } from "./backup-crypto.js";
-import { calculateMass, calculateFee, fetchQuotedFeeRateSompiPerGram, MIN_RELAY_FEE_PER_GRAM } from "./kspt.js";
+import { calculateMass, calculateFee, fetchCoinsOf, fetchQuotedFeeRateSompiPerGram, MIN_RELAY_FEE_PER_GRAM } from "./kspt.js";
 import {
   isOnboardingRunPending, pendingOnboardingRunKind, markOnboardingRunPending, clearOnboardingRunPending,
   installEyeToggleDelegation, EYE_SVG, EYE_SLASH_SVG,
@@ -4894,7 +4898,7 @@ function maybeNotifyIncoming(conversationEntry, contact, message) {
   else if (isPaymentBubble(message)) body = chatPaymentNotificationBody({ amountKas: message.paymentAmountKas, unit: KAS_UNIT });
   // A payment request link is a card in the chat, never a link to read out (iOS bfe9f022).
   else if (parsePaymentRequestLinkCached(displayTextForMessage(message))) body = "Requested for payment";
-  else body = displayTextForMessage(message) || "New message";
+  else { const shown = displayTextForMessage(message); body = multisigMessagePreview(shown) || shown || "New message"; }
   const tipCheck = !poolEnvelope && isPaymentBubble(message) && !parsePaymentCardParts(message)?.token
     ? kaPostTipResolver.resolveNow(message) : Promise.resolve(null);
   // One notification per chat (iOS groups a chat's banners under its thread): the tag is the
@@ -5104,6 +5108,106 @@ async function routePendingNotificationClick(attempt = 0) {
   let data = null;
   try { data = await takePendingNotificationClick(); } catch { data = null; }
   if (data) routeNotificationClick(data);
+}
+
+// --- KasSigner multisig (K 345a03c3): what ui/multisig-*.js need of the chats and the wallet ------------------
+// The wallets are mainnet's: a KasSigner signs for no other network.
+let multisigManager = null;
+const lowerAddress = (address) => String(address || "").toLowerCase();
+const multisigContact = (address) => (state.contacts || []).find((contact) => lowerAddress(contact.address) === lowerAddress(address)) || null;
+const multisigName = (address) => { const contact = multisigContact(address); return contact ? displayNameForAddress(contact) : identityNameForAddress(address); };
+const multisigPersonChat = (address) => { const contact = multisigContact(address); return contact ? state.conversations.find((entry) => entry.contactId === contact.id) || null : null; };
+function initMultisig() {
+  const groupOf = (id) => { try { return getGroupManager()?.getGroup(id) || null; } catch { return null; } };
+  const chatName = (chat) => (chat.kind === "group" ? groupOf(chat.id)?.name || null : multisigContact(chat.id) ? multisigName(chat.id) : null);
+  const restBase = () => String(getEndpoint("kaspaApi") || "https://api.kaspa.org").replace(/\/+$/, "");
+  multisigManager = createMultisigManager({
+    engine, isMainnet: () => !IS_TESTNET, accountScopedKey: (key) => accountScopedKey(key), account: () => engine.address || null,
+    readCoins: (addresses) => fetchCoinsOf(engine, addresses), lastActivity: (addresses) => fetchActiveAddresses(addresses), usedState: (address) => addressHasHistory(address),
+    isAccepted: async (txId) => {
+      const response = await fetch(`${restBase()}/transactions/${txId}?inputs=false&outputs=false&resolve_previous_outpoints=no`, { headers: { Accept: "application/json" }, cache: "no-store" });
+      return response.ok && (await response.json())?.is_accepted === true;
+    },
+    chatName,
+    // its messages, oldest first, whoever wrote them; a reply's own words, as its card shows
+    postedIn: (chat) => {
+      const plain = (text) => parseReplyEnvelope(text)?.text ?? String(text || "");
+      if (chat.kind === "group") return groupMessages(chat.id).filter((message) => !message.system).map((message) => ({ text: plain(message.text), sender: message.senderAddress, outgoing: message.direction === "local", id: message.txId || message.id }));
+      return (multisigPersonChat(chat.id)?.messages || []).map((message) => ({ text: plain(message.text), sender: message.direction === "outgoing" ? engine.address : chat.id, outgoing: message.direction === "outgoing", id: message.txid || message.id }));
+    },
+    displayName: multisigName, isAddress: (address) => isNetworkAddress(address) && isWellFormedKaspaAddress(address),
+    scriptFor: (address) => { try { return hexBytes(String(engine.kaspa.payToAddressScript(String(address).trim()).script)); } catch { return null; } },
+    onWatchedChanged: () => { try { scheduleWebPushSync(); refreshSubscriptionAddresses({ restart: true }); } catch { /* not started yet */ } },
+    markOwn: (txId) => markOwnTransaction(txId), log: appendEngineLog,
+  });
+  initMultisigScreens({
+    manager: multisigManager, escapeHtml, account: () => engine.address || "", showToast: showCopyToast, log: appendEngineLog,
+    copyText: copyTextToClipboard, addressCopiedText: addressCopiedToastText, explorerTxUrl,
+    reviewPartyHtml: (options) => sendReviewPartyHtml(options), displayName: multisigName, isAddress: (address) => isNetworkAddress(address),
+    avatarHtml: (address, className) => avatarHtmlForAnyAddress(address, className) || "", groupAvatarHtml: (id) => groupAvatarHtml(groupOf(id)?.photoHex), chatName,
+    groupMembers: (id) => (groupOf(id)?.members || []).map((member) => lowerAddress(member.address)),
+    contacts: () => multisigPeople({ withContacts: true }),
+    signerChats: ({ withContacts = false } = {}) => ({ groups: multisigGroups(), people: multisigPeople({ withContacts }) }),
+    sendInChat: sendMultisigInChat, isWatchedKpub: (kpub) => isColdKpub(kpub), presentQr: (options) => presentColdQr(options),
+    openWallet: (id) => { if (setActiveAppTab("cold-storage", { fromEntryPoint: true })) openMultisigWallet(id); },
+    openSend: (id) => {
+      const wallet = multisigManager.wallet(id);
+      if (!wallet) return;
+      openMultisigSend({
+        id, label: wallet.label, balanceSompi: multisigManager.balance(id) || 0n,
+        referenceMass: calculateMass(1, [34, 35], 0, wallet.group.total, wallet.group.signatureScriptLength),
+        maxAmount: ({ address, rate }) => multisigManager.maxAmount(id, address, rate), build: (what) => multisigManager.build(id, what),
+        keep: (transaction, recipientName) => multisigManager.keep(transaction, id, { recipientName }),
+      });
+    },
+    onChanged: () => { try { repaintMultisig(); renderWalletSquares(); } catch { /* not started */ } },
+  });
+}
+const hexBytes = (hex) => Uint8Array.from(hex.match(/../g) || [], (byte) => parseInt(byte, 16));
+function multisigGroups() {
+  try { return (getGroupManager()?.listGroups() || []).map((group) => ({ id: group.groupId, name: group.name || "Group" })); } catch { return []; }
+}
+/** Chats by latest activity, then contacts with none: never you, a bot, a request or someone blocked. */
+function multisigPeople({ withContacts = false } = {}) {
+  const me = lowerAddress(engine.address);
+  const chats = sortedConversations().filter((entry) => !isMessageRequest(entry)).map((entry) => contactForConversation(entry));
+  const others = withContacts ? [...(state.contacts || [])].sort((a, b) => String(displayNameForAddress(a)).localeCompare(String(displayNameForAddress(b)))) : [];
+  const requests = new Set(state.conversations.filter((entry) => isMessageRequest(entry)).map((entry) => lowerAddress(contactForConversation(entry)?.address)));
+  const seen = new Set([me, ""]);
+  return [...chats, ...others].flatMap((contact) => {
+    const address = lowerAddress(contact?.address);
+    if (seen.has(address) || requests.has(address) || isKachatBot(address) || isChatBlocked(contact.address) || contact.viewedOnly) return [];
+    seen.add(address);
+    return [{ address: contact.address, name: displayNameForAddress(contact) }];
+  });
+}
+/** A key, a wallet or a transaction as an ordinary encrypted message. Resolves once it's out; throws why not. */
+async function sendMultisigInChat(chat, text) {
+  if (isChattingBalanceZero()) throw new Error("Your chatting address has no Kaspa for the network fee. Add some, then try again.");
+  if (chat.kind === "group") {
+    if (!(await sendGroupWire(text, { groupId: chat.id }))) throw new Error("It wasn't sent. Open the group to try it again.");
+    return;
+  }
+  const contact = multisigContact(chat.id);
+  if (!contact) throw new Error("That chat isn't here any more.");
+  let entry = multisigPersonChat(chat.id);
+  if (!entry) {
+    entry = createConversation({ contactId: contact.id, createdAt: Date.now() });
+    state.conversations.push(entry);
+    refreshSubscriptionAddresses({ restart: true });
+    renderChats();
+  }
+  cancelReply(); // a reply being written in some chat isn't about this
+  const message = queueConversationMessage(entry.id, text);
+  if (!message) throw new Error("It wasn't sent. Try again.");
+  if (activeConversationId !== entry.id) renderChats();
+  const done = new Set([MESSAGE_STATUSES.CONFIRMED, MESSAGE_STATUSES.BROADCAST, MESSAGE_STATUS_UNCONFIRMED]);
+  for (let waited = 0; waited < 90_000; waited += 300) {
+    const status = entry.messages.find((sent) => sent.id === message.id)?.status;
+    if (status === MESSAGE_STATUSES.FAILED) throw new Error("It wasn't sent. Open the chat to try it again.");
+    if (done.has(status)) return;
+    await new Promise((resolve) => window.setTimeout(resolve, 300));
+  }
 }
 
 // Generic desktop notification helper for non-chat pings (wallet address
@@ -7066,6 +7170,7 @@ function activateWalletDataScope(address, { migrateLegacy = true } = {}) {
   try { resetBroadcastsForAccount(); } catch { /* not yet initialized */ }
   try { resetChessTournamentsForAccount(); } catch { /* not yet initialized */ }
   try { resetPortfolioForAccount(); } catch { /* not yet initialized */ }
+  try { resetMultisig(); } catch { /* not yet initialized */ }
   try { resetColdStorageForAccount(); } catch { /* not yet initialized */ }
   try { resetSwapsForAccount(); } catch { /* not yet initialized */ }
   // kUSDT's figures are the account's own (ui/kusdt-wallet.js drops the old ones on its next read);
@@ -7397,6 +7502,8 @@ function chatListPreviewText(message) {
   // As iOS ConversationRow.formatPreview: unwrap a reply first, so the reply's own text (or its
   // attachment) is what is previewed rather than the envelope.
   const unwrapped = Chess.unwrapReplyText(String(message.text || ""));
+  const multisig = multisigMessagePreview(unwrapped);
+  if (multisig) return multisig;
   // A message that is nothing but a KaChat link previews as what it opens; a link inside other
   // text is just a web link below.
   const internal = firstInternalLinkIn(unwrapped);
@@ -10731,9 +10838,14 @@ function addressActivityQuietKind(address) {
 
 // Addresses that count as "ours" when they appear among a tx's INPUTS —
 // superset of the notifiable set: chatting + all spending + all cold storage.
-function ownInputAddressSet() {
+// A multisig wallet is shared, so what it sends is only our own when it stays inside it: its other signers are
+// other people, and one of them paying you from it is a receive (K 345a03c3 isOwnTransfer, audit M7). `receiving`:
+// the address it landed on.
+function ownInputAddressSet(receiving = null) {
   const set = new Set(spendingWatchedAddressList());
-  for (const entry of listColdWatchedAddresses()) set.add(entry.address);
+  const cold = listColdWatchedAddresses();
+  const wallet = receiving ? cold.find((entry) => entry.address === receiving)?.walletId || null : null;
+  for (const entry of cold) if (!entry.walletId || entry.walletId === wallet) set.add(entry.address);
   if (engine.address) set.add(engine.address);
   return set;
 }
@@ -10929,7 +11041,6 @@ function pushShowsReceive(address = null) {
 }
 
 async function attributeAndNotifyAddressActivity(increases, wallet = engine.address) {
-  const own = ownInputAddressSet();
   const handled = loadAddrActivityHandled();
   const handledSet = new Set(handled);
   const outputAddress = makeOutputAddressLookup();
@@ -10940,6 +11051,7 @@ async function attributeAndNotifyAddressActivity(increases, wallet = engine.addr
   // or a failed input lookup part way left the rest unannounced for good.
   const switched = () => engine.address !== wallet;
   for (const { address, delta, kind, rings = true, coinTxIds = new Set() } of increases) {
+    const own = ownInputAddressSet(address);
     let attributed = false;
     let recentTxs = [];
     try { recentTxs = await fetchRecentFullTransactionsFor(address, CATCH_UP_TX_COUNT); } catch {}
@@ -15442,10 +15554,10 @@ document.querySelector("[data-help-kusdt]")?.addEventListener("click", () => { o
 const APP_VERSION = "5.5";
 // The build shown: "5.5 (1)". Bumped by one on every push, so About says exactly which build is
 // running; it started over at 1 for the Beta-5.5 test site (after 5.5 (390) on desktop.kachat.app).
-const APP_DISPLAY_BUILD = 16;
+const APP_DISPLAY_BUILD = 17;
 // Never shown, never reset: bumped by one on every push too, so an open K compares builds in order
 // (ui/app-update.js reads version.json's build) - a reset count would leave everyone on 390 behind.
-const APP_BUILD = 406;
+const APP_BUILD = 407;
 // "5.2.2 (194)", as iOS AppVersion.display writes it.
 const APP_VERSION_LABEL = `${APP_VERSION} (${APP_DISPLAY_BUILD})`;
 // Stay on the newest build without a manual reload (ui/app-update.js): never while a message of
@@ -20513,6 +20625,10 @@ function renderMessages(conversationEntry) {
       audioWrap.className = "message-audio-bubble";
       audioWrap.append(buildVoicePlayer(audioEnvelope.content, { outgoing: message.direction !== "incoming", durationHint: audioEnvelope.duration, chatStyle: true }));
       bubble.append(audioWrap);
+    } else if (multisigMessageKind(replyEnvelope ? replyEnvelope.text : shownContent)) {
+      // a KasSigner key, a multisig wallet or a transaction to sign: its card is the whole message (K 345a03c3)
+      bubble.classList.add("link-card-bubble");
+      bubble.append(buildMultisigCard({ text: replyEnvelope ? replyEnvelope.text : shownContent, chat: { kind: "person", id: requestContact.address }, outgoing: message.direction !== "incoming", id: message.txid || message.id }));
     } else {
       const text = document.createElement("span");
       text.className = "message-text";
@@ -24254,7 +24370,7 @@ function closeWindowScreens() {
   shut("[data-domains-screen]", closeDomainsScreen);
   shut("[data-wallet-assets-screen]", closeWalletAssets);
   shut("[data-group-manage-screen]", closeGroupManage);
-  try { closeKusdtScreens(); } catch { /* not started */ }
+  try { closeKusdtScreens(); closeMultisigScreens(); } catch { /* not started */ }
 }
 
 function openPublicChatsTab() {
@@ -29018,6 +29134,8 @@ function replyPreviewTextFor(message) {
   // message quoted the raw envelope JSON straight into the composer preview and onto the wire.
   const chessPreview = Chess.chessPreviewText(message.text, message.direction === "outgoing");
   if (chessPreview) return chessPreview.slice(0, REPLY_PREVIEW_MAX_LENGTH);
+  const multisig = multisigMessagePreview(message.text);
+  if (multisig) return multisig;
   const asReply = parseReplyEnvelope(message.text);
   if (asReply) return asReply.text.slice(0, REPLY_PREVIEW_MAX_LENGTH);
   const fileMime = sniffInlineFileMime(message.text);
@@ -34102,9 +34220,12 @@ queueMicrotask(async () => {
       onRender: renderWalletSquares,
     });
   } catch (error) { appendEngineLog(`initPortfolio did not start: ${error?.message || error}`); }
+  try { initMultisig(); } catch (error) { appendEngineLog(`Multisig did not start: ${error?.message || error}`); }
   try {
     initColdStorage({
       engine, escapeHtml, shortAddress, accountScopedKey,
+      multisigWatched: () => multisigManager?.watched() || [],
+      refreshMultisig: () => { for (const wallet of multisigManager?.wallets || []) if (multisigManager.available()) multisigManager.refresh(wallet.id); },
       // KasSigner's Send: the recipient card's Address Book button (iOS 00767a4).
       pickAddressBookEntry: () => pickFromAddressBook(),
       addressCardHtml: (address, opts) => addressResolutionCardHtml(address, opts),
@@ -35610,7 +35731,8 @@ function groupPreviewText(text) {
   // photos/voice notes show "📷 Photo" / "🎤 Audio message" instead of raw
   // JSON, and mention tokens decode to @names.
   const reaction = parseReactionEnvelope(text);
-  const effective = reaction ? `Reacted ${reaction.emoji}` : (webLinkPreviewLabel(text) || displayTextForMessage({ text }));
+  const plain = reaction ? "" : displayTextForMessage({ text });
+  const effective = reaction ? `Reacted ${reaction.emoji}` : (multisigMessagePreview(plain) || webLinkPreviewLabel(text) || plain);
   const raw = decodeGroupMentions(String(effective || "")).replace(/\s+/g, " ").trim();
   return raw.length > 42 ? `${raw.slice(0, 41)}…` : raw;
 }
@@ -36150,6 +36272,7 @@ function messageMenuKind(rawText, bodyText) {
   const audio = parseAudioEnvelope(text);
   if (audio) return { kind: "voice", audio };
   const body = String(bodyText ?? "");
+  if (multisigMessageKind(body)) return { kind: "multisig", text: body };
   const internal = firstInternalLinkIn(body);
   // A link into KaChat is the whole message (iOS KaChatInternalLinkCardView).
   if (internal) return { kind: "kachatLink", link: internal, url: internal.raw };
@@ -36203,6 +36326,8 @@ function saveAudioEnvelope(audio) {
 
 /** The menu rows every bubble kind shares, by iOS MessageAction. */
 function messageMenuRows({ txid, kindInfo, copyText, onReply, onSelect, onRetry, onEdit, reactionCount = 0, onReactions }) {
+  // once a multisig transaction is sent, the payment itself
+  if (kindInfo.kind === "multisig") txid = multisigSentTxId(kindInfo.text) || txid;
   const explorer = txid ? { label: "View in Explorer", icon: MSG_MENU_ICONS.explorer, onClick: () => window.open(explorerTxUrl(txid), "_blank", "noopener,noreferrer") } : null;
   const reply = onReply ? { label: "Reply", icon: MSG_MENU_ICONS.reply, onClick: onReply } : null;
   const select = onSelect ? { label: "Select", icon: MSG_MENU_ICONS.select, onClick: onSelect } : null;
@@ -36211,6 +36336,7 @@ function messageMenuRows({ txid, kindInfo, copyText, onReply, onSelect, onRetry,
   switch (kindInfo.kind) {
     case "chess": return [retry, explorer];
     case "payment": return [copyMessage, explorer, reply, select];
+    case "multisig": return [reply, copyMessage, explorer, retry, select];
     case "file": return [
       { label: "Copy File Name", icon: MSG_MENU_ICONS.copy, onClick: () => copyTextToClipboard(kindInfo.name).then(() => showCopyToast("File name copied.")).catch(() => {}) },
       explorer, reply, retry, select,
@@ -36622,6 +36748,9 @@ function renderGroupMessages() {
       audioWrap.className = "message-audio-bubble";
       audioWrap.append(buildVoicePlayer(audioEnvelope.content, { outgoing: message.direction !== "incoming", durationHint: audioEnvelope.duration, chatStyle: true }));
       bubble.append(audioWrap);
+    } else if (multisigMessageKind(replyEnvelope ? replyEnvelope.text : shownContent)) {
+      bubble.classList.add("link-card-bubble");
+      bubble.append(buildMultisigCard({ text: replyEnvelope ? replyEnvelope.text : shownContent, chat: { kind: "group", id: activeGroupId }, outgoing: message.direction !== "incoming", id: message.txId || message.id }));
     } else {
       const text = document.createElement("span");
       text.className = "message-text";

@@ -62,6 +62,10 @@ import {
 import "./send-steps.css";
 import "./coldstorage-steps.css";
 import "./coldstorage-cards.css";
+// Multisig wallets are listed here and open here; their Send is this flow with one of them as its source
+// (K 345a03c3).
+import { multisigCardsHtml, multisigButtonHtml, multisigWalletCount, handleMultisigClick, renderMultisigWallet, multisigWalletShown, openMultisigSetup, openSign, multisigSummaryHtml, multisigReplacesNoteHtml } from "./multisig-screens.js";
+import { readMultisigImport } from "./multisig.js";
 import { listPortfolios, addTransactionToPortfolio, portfolioIdsHoldingKaspaTx, createPortfolio, PORTFOLIO_EMPTY_TEXT, historicalKasPrice, parsePortfolioNumber, formatPortfolioCurrency } from "./portfolio.js";
 
 const COLD_ACCOUNTS_KEY = "kachat-cold-accounts-v1"; // account-scoped: [{ id, label, kpub, addedAt, maxIndex, labels, hidden }]
@@ -72,6 +76,7 @@ let rootEl = null;
 let modalsEl = null;
 let accounts = [];
 let activeAccountId = null;   // null = list screen
+let activeMultisigId = null;  // a multisig wallet's page is up instead
 // Address Visibility checklist sub-screen (paged whole-row toggles, same tool
 // as Manage Spending Addresses) — replaced the old Hidden Addresses list.
 let showingVisibility = false;
@@ -580,7 +585,7 @@ async function mapWithConcurrency(items, limit, worker) {
 // true / false only from a successful answer, null when the probe failed. A failed probe used to
 // read as "never used", which let Generate More hand out an address that had been used and let a
 // row claim "Unused" on a rate-limited request.
-async function addressHasHistory(address) {
+export async function addressHasHistory(address) {
   if (!String(address || "").trim()) return null; // empty address would 404 as /addresses//…
   try {
     const base = String(getEndpoint("kaspaApi") || "https://api.kaspa.org").replace(/\/+$/, "");
@@ -651,6 +656,8 @@ function render() {
   // timer wipes the field meanwhile.
   if (inlineRenameActive()) return;
   closeAllColdMenus();
+  if (activeMultisigId && renderMultisigWallet(rootEl, activeMultisigId, balanceCardHtml)) return;
+  activeMultisigId = null;
   const screen = currentColdScreen();
   if (screen === "address") renderAddressScreen();
   else if (screen === "visibility") renderVisibility();
@@ -726,7 +733,7 @@ function renderList() {
     <div class="kaposts-header">
       <h1 class="kaposts-title">Cold Storage</h1>
     </div>
-    ${accounts.length === 0
+    ${accounts.length + multisigWalletCount() === 0
       ? `<div class="cold-empty">
            <span class="cold-empty-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.8 19.6 5.7v5.8c0 4.6-3.2 8.3-7.6 9.7-4.4-1.4-7.6-5.1-7.6-9.7V5.7z"/><rect class="fill" x="9" y="10.8" width="6" height="4.9" rx=".9"/><path d="M10.2 10.8V9.3a1.8 1.8 0 0 1 3.6 0v1.5"/></svg></span>
            <strong>No Cold Storage Accounts</strong>
@@ -734,8 +741,9 @@ function renderList() {
            <!-- a video about it, on YouTube (K a512e744, owner 2026-12-02) -->
            <a class="cold-empty-video" href="https://youtu.be/eTplBPaoUH8" target="_blank" rel="noopener noreferrer"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="m10 8.2 6 3.8-6 3.8Z"/></svg>What is KasSigner?</a>
          </div>`
-      : `<div class="cold-account-list">${accounts.map(accountCardHtml).join("")}</div>`}
+      : `<div class="cold-account-list">${accounts.map(accountCardHtml).join("")}${multisigCardsHtml((sompi) => cardWorthHtml(sompi, "list"))}</div>`}
     <div class="cold-bottom-actions">
+      ${multisigButtonHtml()}
       <button class="primary-button cold-capsule" type="button" data-cold-paste>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15.666 3.888A2.25 2.25 0 0 0 13.5 2.25h-3c-1.03 0-1.9.693-2.166 1.638m7.332 0c.055.194.084.4.084.612v0a.75.75 0 0 1-.75.75h-6a.75.75 0 0 1-.75-.75v0c0-.212.03-.418.084-.612m7.332 0c.646.049 1.288.11 1.927.184 1.1.128 1.907 1.077 1.907 2.185V19.5a2.25 2.25 0 0 1-2.25 2.25H6.75A2.25 2.25 0 0 1 4.5 19.5V6.257c0-1.108.806-2.057 1.907-2.185a48.208 48.208 0 0 1 1.927-.184"/></svg>
         Paste kpub
@@ -760,6 +768,7 @@ function lastKnownAccountBalance(account) {
 /// last known for next time. A failed read keeps what the card shows.
 async function loadListBalances() {
   if (!deps) return;
+  deps.refreshMultisig?.(); // on their own: a multisig wallet reads a hundred addresses and more
   const token = ++listBalancesToken;
   for (const account of accounts) {
     if (listBalances.has(account.id)) continue;
@@ -1847,6 +1856,7 @@ function sendReferenceMass() {
   // A quantum source's inputs carry the 101-byte signature script and its outputs P2SH scripts
   // (K 961fc05a): priced as such, or the fee shown would read short of the one built.
   if (send.isQuantumSource) return calculateMass(Math.max(send.manualUtxoKeys?.length || 0, 1), [35, 35], 0, 1, KCC3_SIG_SCRIPT_LEN);
+  if (send.multisig) return send.multisig.referenceMass;
   if (send.manualUtxoKeys?.length) return calculateMass(send.manualUtxoKeys.length, [34, 34], 0);
   return REFERENCE_MASS_FOR_FEE_EDITOR;
 }
@@ -1881,7 +1891,7 @@ function sendFeeRateOverride() {
 }
 
 function sendScreenTitle() {
-  return send?.isCompound ? "Compound UTXOs" : "Send from Cold Storage";
+  return send?.multisig ? "Send from Multisig" : send?.isCompound ? "Compound UTXOs" : "Send from Cold Storage";
 }
 
 /** The fee typed in the fee editor, as sompi (null while there is none). */
@@ -1896,7 +1906,8 @@ function sendCanContinue(step) {
   switch (step) {
     case "to": return sendHasValidRecipient();
     case "amount": return sendHasValidRecipient() && sendAmountSompi() !== null && !sendExceedsBalance() && !send.estimatingMax;
-    case "review": return sendHasValidRecipient() && sendAmountSompi() !== null && !send.building && !send.estimatingMax;
+    case "review": if (send.multisig) return Boolean(send.builtMultisig) && !send.building;
+      return sendHasValidRecipient() && sendAmountSompi() !== null && !send.building && !send.estimatingMax;
     case "fee": return sendFeeDraftSompi() !== null;
     case "coincontrol": return !send.coinControlLoading;
     default: return true;
@@ -1920,12 +1931,15 @@ function sendAvailableSompi(entry) {
 }
 
 /// `index`: the address sending - the open address page's (Compound), or a card's Send (K b49a021d).
-async function openSendFlow({ compound = false, index = activeAddressIndex } = {}) {
-  const entry = detailEntries.find((e) => e.index === index);
+/// `multisig`: a multisig wallet sends instead, `{ id, label, balanceSompi, referenceMass, maxAmount({ address, rate }),
+/// build({ address, amount, rate }), keep(transaction, name) }` (K 345a03c3 MultisigSendView): the Review is of the
+/// transaction itself, built as it opens, and Continue keeps it and goes on to collecting signatures.
+async function openSendFlow({ compound = false, index = activeAddressIndex, multisig = null } = {}) {
+  const entry = multisig ? { index: null, address: multisig.label, balanceSompi: multisig.balanceSompi } : detailEntries.find((e) => e.index === index);
   if (!entry) return;
   // A KasSigner quantum-resistant (KCC-3) address (K 961fc05a): every coin goes, the change (or a
   // compound) goes to another quantum address of the account, and the request is KSPT 0x06.
-  const isQuantumSource = isColdQuantumIndex(entry.index) && isScriptHashAddress(deps.engine, entry.address);
+  const isQuantumSource = !multisig && isColdQuantumIndex(entry.index) && isScriptHashAddress(deps.engine, entry.address);
   // Compound into the address itself; a quantum address compounds into a fresh one instead, picked
   // once the sheet is up (setupSendCompound).
   const compoundsIntoItself = compound && !isQuantumSource;
@@ -1934,6 +1948,10 @@ async function openSendFlow({ compound = false, index = activeAddressIndex } = {
     step: compound ? "review" : "to",
     isCompound: compound,
     isQuantumSource,
+    multisig,
+    builtMultisig: null, // { transaction, name }: what the Review shows, whatever is typed meanwhile
+    multisigToken: 0,
+    maxFailed: false,
     // The quantum address this flow reserved for its change (or, compounding a quantum address, as
     // the destination), handed back if the send never goes out.
     reservedChange: null,
@@ -2080,6 +2098,7 @@ function scheduleSendPreview() {
   if (!send) return;
   send.preview = null;
   const amountSompi = sendAmountSompi();
+  if (send.multisig) { if (send.step === "review") buildMultisigReview(); return; }
   if (send.manualUtxoKeys || amountSompi === null) return;
   const rate = sendFeeRateOverride();
   const flow = send;
@@ -2165,7 +2184,8 @@ async function sendSetMax({ refill = false } = {}) {
   flow.estimatingMax = true;
   renderSendFlow();
   try {
-    const maxSompi = await estimateMaxAmount({
+    flow.maxFailed = false;
+    const maxSompi = flow.multisig ? await flow.multisig.maxAmount({ address: sendEffectiveAddress(), rate: sendFeeRateOverride() }) : await estimateMaxAmount({
       engine: deps.engine,
       fromAddress: flow.fromAddress,
       feeRateOverride: sendFeeRateOverride(),
@@ -2184,7 +2204,7 @@ async function sendSetMax({ refill = false } = {}) {
       : maxKasText;
     flow.kasPin = fiatMax ? { shown: flow.amountText, kas: maxKasText } : null;
     flow.maxMode = true;
-  } catch { /* leave amount as-is */ }
+  } catch { if (flow.multisig) flow.maxFailed = true; /* leave amount as-is */ }
   if (send !== flow) return;
   flow.estimatingMax = false;
   if (flow.maxAgain) {
@@ -2260,7 +2280,36 @@ function confirmSendFee() {
   renderSendFlow();
 }
 
+/** The multisig Review's transaction, made as the step opens and again when the fee speed changes. Nothing is
+ *  signed, sent or used up. */
+async function buildMultisigReview() {
+  const flow = send;
+  if (!flow?.multisig || flow.estimatingMax) return;
+  const token = ++flow.multisigToken;
+  const amount = sendAmountSompi(), address = sendEffectiveAddress(), name = flow.resolvedDomain || null;
+  flow.builtMultisig = null;
+  flow.error = null;
+  flow.building = true;
+  renderSendFlow();
+  const current = () => send === flow && flow.multisigToken === token && flow.step === "review";
+  try {
+    const transaction = await flow.multisig.build({ address, amount, rate: sendFeeRateOverride() });
+    if (current()) flow.builtMultisig = { transaction, name };
+  } catch (error) { if (current()) flow.error = userFacingError(error); }
+  if (!current()) return;
+  flow.building = false;
+  renderSendFlow();
+}
+
 async function sendBuild() {
+  if (send?.multisig) {
+    const { multisig, builtMultisig } = send;
+    if (!builtMultisig || send.building) return;
+    const spend = multisig.keep(builtMultisig.transaction, builtMultisig.name);
+    closeSendFlow();
+    openSign(spend.id);
+    return;
+  }
   const amountSompi = sendAmountSompi();
   if (!send || send.building || !sendHasValidRecipient() || amountSompi === null) return;
   const flow = send;
@@ -2572,10 +2621,10 @@ function paintSendAmountNote() {
   const note = modalsEl?.querySelector("[data-cold-send-amount-note]");
   if (!note || !send) return;
   const exceeds = sendExceedsBalance();
-  note.textContent = exceeds
+  note.textContent = send.maxFailed ? "Couldn't work out the most you can send. Check your connection and try again." : exceeds
     ? "This is more than the address you're sending from holds."
     : `Available: ${fmtKasBig(send.availableSompi)} ${KAS_UNIT}`;
-  note.classList.toggle("error", exceeds);
+  note.classList.toggle("error", exceeds || send.maxFailed);
 }
 
 function paintSendContinue() {
@@ -2757,7 +2806,7 @@ function sendStepHtml() {
         bodyHtml: `
           <div class="ss-chips">
             ${stepChipHtml({ label: "To", value: send.resolvedDomain || sendEffectiveAddress(), isAddress: !send.resolvedDomain })}
-            ${stepChipHtml({ label: "From", value: "Cold Storage" })}
+            ${stepChipHtml({ label: "From", value: send.multisig?.label || "Cold Storage" })}
           </div>
           <div class="ss-keypad-stage">
             ${amountEntryHtml({
@@ -2777,6 +2826,18 @@ function sendStepHtml() {
     }
 
     case "review": {
+      if (send.multisig) {
+        const made = send.builtMultisig;
+        return sendStepScreenHtml({
+          step: "review", title: "Review", continueTitle: send.building ? "Building the transaction…" : "Sign with KasSigner",
+          bodyHtml: `
+            <div class="ss-review-stack">
+              ${made ? multisigSummaryHtml(made.transaction, { walletLabel: send.multisig.label, recipientName: made.name }) + multisigReplacesNoteHtml(made.transaction, send.multisig.id) : send.error ? "" : '<div class="msig-building"><span class="sk-spinner" aria-hidden="true"></span></div>'}
+              ${send.error ? `<p class="field-error sk-error">${esc(send.error)}</p>` : ""}
+              <div class="settings-segmented full sk-fee-tiers" role="group" aria-label="Network fee speed">${["normal", "fast", "priority"].map((tier) => `<button type="button" class="settings-segmented-option${send.feeTier === tier ? " active" : ""}" data-cold-send-fee="${tier}" aria-pressed="${send.feeTier === tier}">${tier[0].toUpperCase()}${tier.slice(1)}</button>`).join("")}</div>
+            </div>`,
+        });
+      }
       const amount = sendAmountSompi();
       const fee = sendEffectiveFee();
       const total = amount != null
@@ -3053,7 +3114,7 @@ function continueSendStep() {
   if (!send || !sendCanContinue(send.step)) return;
   switch (send.step) {
     case "to": goSendStep("amount"); break;
-    case "amount": goSendStep("review"); break;
+    case "amount": goSendStep("review"); if (send.multisig) buildMultisigReview(); break;
     case "review": sendBuild(); break;
     case "fee": confirmSendFee(); break;
     case "coincontrol": commitCoinControl(); break;
@@ -3534,7 +3595,7 @@ function buildModals() {
       const sanitized = sanitizeAmountText(event.target.value, decimals);
       if (sanitized !== event.target.value) event.target.value = sanitized;
       // Typing over a Max amount makes it an amount of the person's own (iOS onKeyTyped).
-      if (sanitized !== send.amountText) send.maxMode = false;
+      if (sanitized !== send.amountText) { send.maxMode = false; send.maxFailed = false; }
       send.amountText = sanitized;
       renderSendStatusOnly();
     }
@@ -3875,7 +3936,7 @@ const SWEEP_MAX_INDEX = 5000;
 /// "has this address ever been used, and when" for a whole list at once. Returns a Map of
 /// address -> lastTxBlockTime (0 when active with no timestamp), or null if the configured REST
 /// server does not serve the route, which is the signal to fall back to the old walk.
-async function fetchActiveAddresses(addresses) {
+export async function fetchActiveAddresses(addresses) {
   const base = String(getEndpoint("kaspaApi") || "https://api.kaspa.org").replace(/\/+$/, "");
   const slices = [];
   for (let i = 0; i < addresses.length; i += ACTIVE_BATCH) slices.push(addresses.slice(i, i + ACTIVE_BATCH));
@@ -4055,7 +4116,34 @@ async function discoverAddresses(account, onProgress = null) {
 // Import flow
 // ---------------------------------------------------------------------------
 
+/** A whole multisig wallet's descriptor scanned or pasted where a kpub goes: added as one (K openMultisig). */
+function beginMultisigImport(text) {
+  let read = null;
+  try { read = readMultisigImport(String(text || "")); } catch { return false; }
+  if (read.kind !== "group") return false;
+  openMultisigSetup({ group: read.group });
+  return true;
+}
+/** Whether a key is one K already watches as a single-key account. */
+export function isColdKpub(kpub) { return accounts.some((account) => account.kpub === kpub); }
+/** A multisig wallet's page, or the list (null). */
+export function openMultisigWallet(id) {
+  if (id) { activeAccountId = null; activeAddressIndex = null; showingVisibility = false; detailToken += 1; addrToken += 1; saveColdSpot(null); }
+  activeMultisigId = id || null;
+  multisigWalletShown(activeMultisigId);
+  render();
+  if (rootEl) rootEl.scrollTop = 0;
+  if (!id) loadListBalances();
+}
+/** Send from a multisig wallet: this screen's steps, with it as the source (openSendFlow's `multisig`). */
+export function openMultisigSend(multisig) { openSendFlow({ multisig }); }
+/** Something about a multisig wallet changed: its card or its page is drawn again. */
+export function repaintMultisig() { if (deps && rootEl?.isConnected && (activeMultisigId || !activeAccountId)) render(); }
+/** The address QR, for a multisig wallet's receive address. */
+export function presentColdQr(options) { return presentQr(options); }
+
 async function beginImport(kpubRaw) {
+  if (beginMultisigImport(kpubRaw)) return;
   const kpub = validateKpub(kpubRaw);
   if (!kpub) {
     // iOS ColdStorageListView: an "Import Failed" alert with ColdStorageError.invalidKpub's text.
@@ -4087,6 +4175,7 @@ async function pasteImport() {
   let clip = null;
   try { clip = (await navigator.clipboard.readText())?.trim() ?? ""; } catch { clip = null; }
   if (clip !== null) {
+    if (beginMultisigImport(clip)) return;
     if (clip && validateKpub(clip)) { beginImport(clip); return; }
     deps.showToast?.("Not a valid kpub");
     return;
@@ -4412,6 +4501,10 @@ export async function openColdAddressHistory(address) {
   loadState();
   const target = String(address || "").trim();
   if (!target) return false;
+  // a multisig wallet's: its page
+  const multisig = (deps.multisigWatched?.() || []).find((entry) => entry.address === target);
+  if (multisig) { openMultisigWallet(multisig.walletId); return true; }
+  if (activeMultisigId) openMultisigWallet(null);
   for (const account of accounts) {
     let derived = [];
     try { derived = deriveReceiveAddresses(account.kpub, 0, account.maxIndex + 1); } catch { derived = []; }
@@ -4431,8 +4524,15 @@ export async function openColdAddressHistory(address) {
   return false;
 }
 
+/** Every Cold Storage address, its accounts' and its multisig wallets' (`walletId`), those last: a list with a
+ *  limit keeps the everyday ones. */
 export function listColdWatchedAddresses() {
   if (!deps) return [];
+  const multisig = deps.multisigWatched?.() || [];
+  const own = listAccountAddresses();
+  return multisig.length ? [...own, ...multisig] : own;
+}
+function listAccountAddresses() {
   // Read into a local (audit 2026-11-27): app.js asks every 30-60 s, and replacing the live
   // accounts here left any action holding one (Discover, Generate, a rename, a confirm) saving
   // into a detached copy or quietly giving up.
@@ -4462,10 +4562,11 @@ export function listColdWatchedAddresses() {
 
 /** How many Cold Storage accounts are watched, for Wallet's square. */
 export function coldStorageAccountCount() {
-  return accounts.length;
+  return accounts.length + multisigWalletCount();
 }
 
 export function refreshColdStorage() {
+  if (activeMultisigId) { multisigWalletShown(activeMultisigId); render(); return; }
   if (activeAccountId && detailEntries.length === 0) loadDetail();
   else if (!activeAccountId) loadListBalances(); // paints the list, then the live balances
   else render();
@@ -4492,6 +4593,7 @@ export function resetColdStorageForAccount() {
   closeQrModal();
   closeKpubQrScreen();
   activeAccountId = null;
+  activeMultisigId = null;
   activeAddressIndex = null;
   showingVisibility = false;
   detailEntries = [];
@@ -4514,6 +4616,7 @@ export function initColdStorage(dependencies) {
   buildModals();
 
   rootEl?.addEventListener("click", async (event) => {
+    if (handleMultisigClick(event, { root: rootEl, open: openMultisigWallet, repaint: () => render() })) return;
     // --- the account cards' buttons (K b49a021d ColdStorageAccountCard) ---
     const removeButton = event.target.closest("[data-cold-remove-account]");
     if (removeButton) { removeAccount(removeButton.dataset.coldRemoveAccount); return; }
@@ -4652,7 +4755,7 @@ export function initColdStorage(dependencies) {
   // the rename field keep their keys).
   rootEl?.addEventListener("keydown", (event) => {
     if (event.key !== "Enter" && event.key !== " ") return;
-    if (!event.target.matches?.(".address-card-body[data-cold-open], .address-card-body[data-cold-addr-open]")) return;
+    if (!event.target.matches?.(".address-card-body[data-cold-open], .address-card-body[data-cold-addr-open], .address-card-body[data-msig-open]")) return;
     event.preventDefault();
     event.target.click();
   });

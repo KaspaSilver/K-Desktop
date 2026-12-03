@@ -76,7 +76,8 @@ await test("an action holding an account survives the background re-read (simula
 });
 
 await test("listColdWatchedAddresses reads into a local and never touches the live list", () => {
-  const body = fn("listColdWatchedAddresses");
+  const body = fn("listAccountAddresses"); // the accounts' half of it, since the multisig wallets joined (5.5 (17))
+  assert.match(fn("listColdWatchedAddresses"), /const own = listAccountAddresses\(\);/);
   assert.match(body, /const stored = readStoredAccounts\(\);/);
   assert.doesNotMatch(body, /loadState\(\)/);
   assert.doesNotMatch(body, /\baccounts\b(?! here)/, "no use of the live `accounts`");

@@ -1956,7 +1956,7 @@ body:not(.chats-tab) .topbar-search, body:has(.app-sidebar.selecting-chats) :is(
   overflow-wrap: anywhere;
 }
 
-.message-bubble small,
+.message-bubble small:not(.internal-link-card small),
 .message-bubble .message-status {
   display: none !important;
 }
@@ -6408,7 +6408,7 @@ button.quick-reaction-slot { cursor: pointer; padding: 0; line-height: 1; }
 .address-balance-card-label, .address-balance-card-detail { font-size: 15px; color: var(--muted); }
 .address-balance-card-label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .address-balance-card-amount {
-  margin: 4px 0 !important; font-size: 34px; font-weight: 700; color: var(--text);
+  margin: 4px 0 !important; font-size: clamp(22px, 7.4vw, 34px); font-weight: 700; color: var(--text); /* 165.50000000 KAS on one line of a phone */
   font-variant-numeric: tabular-nums; overflow-wrap: anywhere; line-height: 1.15;
 }
 .cold-inline-icon {
@@ -8198,7 +8198,7 @@ a.chat-info-row { box-sizing: border-box; text-decoration: none; }
 .internal-link-card { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--line); text-align: left; cursor: pointer; color: var(--text); font: inherit; }
 .internal-link-card .message-link-card-meta { padding: 0; }
 .internal-link-card strong { font-size: 14px; }
-.internal-link-card small { color: var(--muted); font-size: 12px; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+.internal-link-card small, .message-bubble .internal-link-card small { margin: 0; opacity: 1; font-weight: 400; letter-spacing: normal; color: var(--muted); font-size: 12px; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
 .internal-link-icon { width: 40px; height: 40px; flex: 0 0 auto; border-radius: 10px; background: rgba(112,199,186,.18); display: grid; place-items: center; }
 .internal-link-icon svg { width: 20px; height: 20px; fill: none; stroke: var(--kaspa); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .voice-recording-panel.preview { border-color: rgba(112,199,186,.35); background: rgba(112,199,186,.08); }

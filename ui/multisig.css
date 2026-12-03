@@ -1,0 +1,111 @@
+/* KasSigner multisig (K 345a03c3; ui/multisig-screens.js): the card on Cold Storage, the wallet's page, the step
+   screens (send-steps.css's .ss-*), the codes a KasSigner reads and the card in a chat. */
+.msig-backdrop { z-index: 2050; }
+.msig-modal .ss-body { gap: 14px; }
+.msig-tag { display: inline-block; flex: 0 0 auto; padding: 3px 9px; border-radius: 999px; background: rgba(112,199,186,.18); color: var(--kaspa-ink); font-size: 12px; font-weight: 700; line-height: 1.3; white-space: nowrap; }
+.msig-text { margin: 0; font-size: 15px; line-height: 1.4; color: var(--muted); }
+.msig-text.center, .msig-center { text-align: center; }
+.msig-heading { margin: 8px 0 0; font-size: 17px; font-weight: 600; color: var(--text); }
+.msig-note { display: flex; gap: 10px; margin: 0; font-size: 13px; line-height: 1.4; color: var(--muted); }
+.msig-note svg { flex: 0 0 18px; width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+.msig-note.warn svg { color: var(--ios-orange); }
+.msig-building { display: grid; place-items: center; padding: 60px 0; }
+
+/* Buttons the width of the screen: filled, or quiet in the accent's tint. */
+.msig-wide {
+  flex: 0 0 auto; width: 100%; min-width: 0; min-height: 48px; display: flex; align-items: center; justify-content: center; gap: 9px; padding: 10px 14px;
+  border: 0; border-radius: 999px; background: var(--kaspa); color: #000; font: inherit; font-size: 15px; font-weight: 600; cursor: pointer;
+}
+.msig-wide.quiet { background: rgba(112,199,186,.16); color: var(--kaspa-ink); }
+.msig-wide.done { background: rgba(48,209,88,.15); color: var(--ios-green); opacity: 1; }
+.msig-wide:disabled:not(.done) { opacity: .4; cursor: default; }
+.msig-wide svg { flex: 0 0 19px; width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.msig-wide span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.msig-wide:focus-visible { outline: 2px solid var(--kaspa-ink); outline-offset: 2px; }
+.msig-buttons { display: flex; gap: 12px; }
+.msig-buttons > .msig-wide { flex: 1 1 0; }
+.cold-bottom-actions:has(.msig-list-button) { flex-wrap: wrap; }
+.msig-list-button { flex: 1 0 100%; border: 1px solid rgba(112,199,186,.35); background: color-mix(in srgb, var(--kaspa) 14%, var(--bg-plain, #000)); }
+
+/* A row: an address, a key, a person. */
+.msig-row {
+  display: flex; align-items: center; gap: 12px; width: 100%; box-sizing: border-box; padding: 13px 14px; border: .8px solid var(--glass-stroke); border-radius: 16px;
+  background: var(--glass-fill); color: var(--text); font: inherit; text-align: left; cursor: pointer;
+}
+.msig-row.plain { cursor: default; }
+button.msig-row:hover { background-color: var(--surface-2); }
+button.msig-row:focus-visible, .msig-spend-open:focus-visible { outline: 2px solid var(--kaspa-ink); outline-offset: 2px; }
+.msig-row-copy { flex: 1; min-width: 0; display: grid; gap: 3px; }
+.msig-row-copy strong { font-size: 15px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.msig-row-copy small { font-size: 12.5px; line-height: 1.35; color: var(--muted); }
+.msig-row-copy code, .msig-key { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.msig-row-amount { flex: 0 0 auto; font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.msig-row-amount.empty { color: var(--muted); }
+.msig-row > svg, .msig-row-icon svg, .msig-row-mark svg, .msig-signer svg { width: 22px; height: 22px; flex: 0 0 22px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+.msig-row > svg { width: 14px; height: 14px; flex-basis: 14px; color: var(--muted); }
+.msig-row-icon { flex: 0 0 auto; display: grid; color: var(--kaspa-ink); }
+.msig-row-icon.waiting, .msig-waiting { color: var(--ios-orange); }
+.msig-row-mark { flex: 0 0 auto; display: grid; color: var(--muted); }
+.msig-row.done .msig-row-mark { color: var(--kaspa); }
+.msig-spend { padding: 0 8px 0 0; cursor: default; }
+.msig-spend-open { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; padding: 13px 0 13px 14px; border: 0; border-radius: 16px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.msig-picture-button { flex: 0 0 auto; padding: 0; border: 0; border-radius: 50%; background: none; cursor: pointer; }
+.msig-picture.chat-avatar { width: 40px; height: 40px; flex: 0 0 40px; font-size: 14px; overflow: hidden; }
+.msig-picture.small.chat-avatar { width: 28px; height: 28px; flex-basis: 28px; font-size: 11px; }
+.msig-nobody { display: grid; place-items: center; }
+.msig-nobody svg { width: 52%; height: 52%; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.msig-name { width: 100%; box-sizing: border-box; padding: 2px 0; border: 0; background: none; color: var(--text); font: inherit; font-size: 15px; font-weight: 600; }
+.msig-name:focus { outline: none; box-shadow: 0 1px 0 var(--kaspa-ink); }
+/* a person's own name isn't a hint to type over */
+.msig-name.named::placeholder { color: var(--text); opacity: 1; }
+.msig-pill { flex: 0 0 auto; padding: 7px 12px; border: 0; border-radius: 999px; background: rgba(112,199,186,.18); color: var(--kaspa-ink); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
+.msig-pill.on { background: var(--kaspa); color: #000; }
+.msig-danger { align-self: center; color: var(--ios-red); }
+.msig-counter { display: flex; align-items: center; gap: 12px; padding: 14px 16px; border: .8px solid var(--glass-stroke); border-radius: 18px; background: var(--glass-fill); }
+.msig-counter strong { flex: 1; min-width: 0; font-size: 16px; font-weight: 600; }
+.msig-counter b { min-width: 30px; text-align: center; font-size: 27px; font-variant-numeric: tabular-nums; }
+.msig-step-button { width: 42px; height: 42px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 50%; background: rgba(112,199,186,.18); color: var(--kaspa-ink); cursor: pointer; }
+.msig-step-button:disabled { opacity: .35; cursor: default; }
+.msig-step-button svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; }
+.msig-address { display: grid; gap: 8px; padding: 16px; }
+.msig-address span { font-size: 12.5px; color: var(--muted); }
+.msig-address code { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; user-select: text; }
+
+/* A code, on white for the KasSigner's camera. */
+.msig-code { align-self: center; flex: 0 0 auto; display: grid; justify-items: center; gap: 10px; padding: 12px; border-radius: 20px; background: #fff; }
+.msig-code canvas { display: block; width: min(var(--size), 62vw); height: auto; aspect-ratio: 1 / 1; }
+.msig-code-dots { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; max-width: 260px; }
+.msig-code-dots i { width: 7px; height: 7px; border-radius: 50%; background: #d1d5d3; }
+.msig-code-dots i.on { background: #0a8f70; }
+
+/* Collecting signatures. */
+.msig-progress { display: grid; justify-items: center; gap: 10px; }
+.msig-progress strong { font-size: 20px; }
+.msig-progress span { display: flex; gap: 8px; }
+.msig-progress i { width: 44px; height: 6px; border-radius: 3px; background: rgba(142,142,147,.3); }
+.msig-progress i.on { background: var(--kaspa); }
+.msig-signers { display: grid; gap: 10px; padding: 14px; }
+.msig-signer { display: flex; align-items: center; gap: 10px; font-size: 15px; color: var(--muted); }
+.msig-signer > span:not(.chat-avatar) { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
+.msig-signer em { flex: 0 0 auto; font-size: 12px; font-style: normal; }
+.msig-signer.signed, .msig-signer.signed em { color: var(--ios-green); font-weight: 600; }
+.msig-ready .sk-swipe-scroll { overflow-y: auto; }
+.msig-sign .ss-cancel { color: var(--ios-red); }
+
+/* On Cold Storage. */
+.msig-card-glyph svg { fill: none; stroke-width: 2; }
+.msig-card-glyph svg path { stroke-width: 2; }
+.msig-card .msig-tag { margin-left: 2px; }
+.msig-waiting { display: flex; align-items: center; gap: 6px; margin-top: 4px; font-size: 12.5px; font-weight: 600; }
+.msig-waiting svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+[data-cold-root] > .msig-row, [data-cold-root] > .msig-buttons { margin-top: 10px; }
+[data-cold-root] > .msig-heading { margin: 20px 4px 2px; }
+
+/* In a chat: always the same lines, so reading the request moves nothing. */
+.msig-message { width: 280px; max-width: 100%; gap: 10px; padding: 11px 10px; }
+.message-bubble-stack:has(> .message-bubble > .msig-message) { max-width: 100%; }
+.msig-message .internal-link-icon { width: 34px; height: 34px; flex-basis: 34px; }
+.msig-message .message-link-card-meta { min-width: 0; }
+.msig-message.msig-message small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.msig-message .msig-message-action.msig-message-action.mine { color: var(--kaspa-ink); font-weight: 600; }
+.msig-message[aria-busy="true"] { opacity: .7; }
