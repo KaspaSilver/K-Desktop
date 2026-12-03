@@ -87,6 +87,9 @@
 }
 .kaposts-hub-card-pill svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
 
+/* A public chat room's card (K 709ab132 PublicRoomLinkCard): the Hub card with a # for its icon. */
+.kaposts-room-card-icon { font-family: ui-rounded, "SF Pro Rounded", system-ui, sans-serif; font-size: 24px; font-weight: 700; line-height: 1; }
+
 /* The composer's preview: the card as the post will draw it, with an x that takes the link out. */
 .kaposts-composer-hub-card { position: relative; }
 .kaposts-composer-hub-card[hidden] { display: none; }

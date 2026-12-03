@@ -1,10 +1,8 @@
-// Kaspa Hub > KaChat Bots (iOS KaChatBotsView, 82ab31d / 7dd508a / 64ce0c7 / d576941 / 5fcf755).
-// One card per bot; clicking a card opens (or starts) the 1:1 chat with it, accepted and named
-// after the bot. A bot is a Kaspa address that answers in an ordinary chat (the KaChat-Bot repo, run
+// The KaChat bots (iOS KaChatBot, 82ab31d / 7dd508a / 64ce0c7 / d576941 / 5fcf755 / K 709ab132).
+// Opening one opens (or starts) the 1:1 chat with it, accepted and named after the bot. A bot is a Kaspa address that answers in an ordinary chat (the KaChat-Bot repo, run
 // from the Kaspa Quick Start panel); it asks its setup questions in the chat. Bots run on mainnet
-// only. Bot chats never sit in the chat list: once the chat holds a message (yours or the bot's) it
-// is a circle in the row above it (app.js visibleChatCircles), and each card here carries the
-// chat's unread count.
+// only. Bot chats never sit in the chat list: every bot is always on Chats' own Bots page (app.js
+// visibleBots; K 709ab132, owner 2026-12-02), and can't be deleted or pinned.
 
 const svg = (body) => `<svg viewBox="0 0 24 24" aria-hidden="true">${body}</svg>`;
 
@@ -24,7 +22,7 @@ export const KACHAT_BOT_ICONS = {
   chevron: svg('<path d="m9 6 6 6-6 6"/>'),
 };
 
-/** The bots Kaspa Hub > KaChat Bots lists, in this order (iOS KaChatBot.all). The addresses are
+/** Every bot, in the order the Bots page shows the ones never written to (iOS KaChatBot.all). The addresses are
  *  the mainnet ones (iOS 64ce0c7), checksums verified with engine/network.js. */
 export const KACHAT_BOTS = [
   {
@@ -67,8 +65,7 @@ export function kachatBotFor(address) {
   return KACHAT_BOTS.find((bot) => bot.address.toLowerCase() === key) || null;
 }
 
-/** True for a bot's address. Bot chats never sit in the chat list: they are circles in the row
- *  above it (with groups and rooms), once the chat holds a message (iOS d576941 / 5fcf755). */
+/** True for a bot's address. Bot chats are on Chats' Bots page, never in the chat list (K 709ab132). */
 export function isKachatBot(address) {
   return BOT_ADDRESSES.has(String(address || "").toLowerCase());
 }
@@ -78,4 +75,3 @@ export function kachatBotIconHtml(bot) {
   return KACHAT_BOT_ICONS[bot?.icon] || KACHAT_BOT_ICONS.cpu;
 }
 
-// The KaChat Bots screen was removed (owner, Build 286): the bots live in Chats as circles and rows.

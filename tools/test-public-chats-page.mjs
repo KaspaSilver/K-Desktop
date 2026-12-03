@@ -287,8 +287,8 @@ await test("the service worker holds a room push for the open app, at most 4 s",
 // --- the two pages -----------------------------------------------------------------------------------
 await test("a cycle button beside the KaChat title switches Chats and Public Chats", () => {
   assert.match(html, /<div class="chats-title-row">\n\s*<h1 class="kaposts-title chats-list-title">Chats<\/h1>\n\s*<span class="chats-page-cycle-wrap">\n\s*<button class="cycle-button chats-page-cycle" type="button" data-cycle="chats-page" data-chats-page-cycle/);
-  assert.match(app, /function chatListPageOptions\(\) \{ return \[\{ id: "chats", title: "Private Chats" \}, \{ id: "publicChats", title: "Public Chats" \}\]; \}/);
-  assert.match(app, /"Switches between your chats and public chats"/);
+  assert.match(app, /function chatListPageOptions\(\) \{ return \[\{ id: "chats", title: "Private Chats" \}, \{ id: "publicChats", title: "Public Chats" \}, \{ id: "bots", title: "Bots" \}\]; \}/);
+  assert.match(app, /"Switches between your chats, public chats and bots"/);
   assert.match(app, /document\.querySelector\("\[data-chats-page-cycle\]"\)\?\.addEventListener\("click", \(event\) => \{\n\s*const next = event\.currentTarget\.dataset\.cycleNext/);
   const set = fnSource(app, "setChatListPage");
   assert.match(set, /if \(chatSelectionModeActive\) setChatSelectionMode\(false\);/, "Select ends on a page change");
@@ -297,12 +297,12 @@ await test("a cycle button beside the KaChat title switches Chats and Public Cha
 });
 
 await test("Chats lists chats, groups and Message Requests; Public Chats lists the rooms", () => {
-  assert.match(fnSource(app, "visibleChatConversations"), /if \(onPublicChatsPage\(\)\) return \[\];/);
-  assert.match(fnSource(app, "visibleChatGroups"), /if \(onPublicChatsPage\(\)\) return \[\];/);
+  assert.match(fnSource(app, "visibleChatConversations"), /if \(chatListPage !== "chats"\) return \[\];/);
+  assert.match(fnSource(app, "visibleChatGroups"), /if \(chatListPage !== "chats"\) return \[\];/);
   assert.match(fnSource(app, "visibleChatRooms"), /if \(!onPublicChatsPage\(\)\) return \[\];/);
   const render = fnSource(app, "renderChats");
-  assert.match(render, /const showsRequestsRow = !roomsPage && !searching && !chatSelectionModeActive;/);
-  assert.match(render, /const countLineHtml = roomsPage \? "" :/);
+  assert.match(render, /const showsRequestsRow = !roomsPage && !botsPage && !searching && !chatSelectionModeActive;/);
+  assert.match(render, /const countLineHtml = roomsPage \|\| botsPage \? "" :/);
   assert.match(render, /emptyState\.hidden = !\(showsEmpty && !roomsPage\);/);
   assert.match(render, /emptyRoomsState\.hidden = !\(showsEmpty && roomsPage\);/);
   // Your Address stays pinned first on the Chats page (owner, 2026-11-12)
@@ -312,7 +312,7 @@ await test("Chats lists chats, groups and Message Requests; Public Chats lists t
   assert.match(onPage, /return chatListPage === "publicChats";/);
 });
 
-await test("each page has its own circles: bots and pins on Chats, pinned rooms on Public Chats", () => {
+await test("each page has its own circles: pins on Chats, pinned rooms on Public Chats", () => {
   const circles = fnSource(app, "visibleChatCircles");
   assert.match(circles, /if \(onPublicChatsPage\(\)\) \{\n    return pinnedChatRooms\(\)\.map\(/);
   assert.doesNotMatch(circles.slice(circles.indexOf("const items")), /pinnedChatRooms/, "no rooms among the Chats page's circles");
@@ -323,7 +323,7 @@ await test("badges: the page button counts bell-on rooms, the dock chats and gro
   assert.doesNotMatch(fnSource(app, "chatsTabUnreadTotal"), /broadcastNotifyingUnreadTotal/);
   assert.match(fnSource(app, "scheduleAppBadgeUpdate"), /total \+= publicRoomUnreadCount\(\);/);
   const controls = fnSource(app, "syncChatListPageControls");
-  assert.match(controls, /const count = publicRoomUnreadCount\(\);/, "on either page");
+  assert.match(controls, /const count = publicRoomUnreadCount\(\) \+ botsUnreadCount\(\);/, "on any page");
   assert.match(fnSource(app, "renderChatCircles"), /scheduleAppBadgeUpdate\(\);\n  syncChatListPageControls\(\);/);
 });
 
@@ -339,7 +339,7 @@ await test("the rooms page: + is Add Room (K 824a30bb), no gear, room links and 
   assert.doesNotMatch(fnSource(app, "newChatSheetMenuHtml"), /title: "New Public Chat"/);
   assert.match(fnSource(app, "newChatSheetMenuHtml"), /title: "New Chat"[^\n]*\n[^\n]*title: "New Group Chat"/);
   // a silenced chat, group or room shows a Silenced pill, not a bell icon (K ef760cfa SilencedPill)
-  assert.equal((app.match(/<strong>\$\{chatRowTitleHtml\(/g) || []).length, 3);
+  assert.equal((app.match(/<strong>\$\{chatRowTitleHtml\(/g) || []).length, 4); // a bot never written to has its own row too (K 709ab132)
   assert.match(fnSource(app, "chatRowTitleHtml"), /<span class="chat-row-name-text">\$\{nameHtml\}<\/span>\$\{silencedPillHtml\(\)\}/);
   assert.match(fnSource(app, "silencedPillHtml"), /chat-row-silenced-pill">Silenced</);
   assert.match(css, /\.chat-meta strong \.chat-row-silenced-pill \{[^}]*border-radius: 999px[^}]*color: var\(--accent\)/);

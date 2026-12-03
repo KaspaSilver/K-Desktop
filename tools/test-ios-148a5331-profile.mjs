@@ -36,7 +36,7 @@ test("Edit Profile, Log Out and See All Posts; Share Profile in the header, top 
   assert.doesNotMatch(kaposts, /Share Profile<\/button>/);
   const html = readFileSync(new URL("../index.html", import.meta.url), "utf8");
   assert.match(html, /<strong data-kaposts-panel-title>Panel<\/strong>[\s\S]{0,600}<button class="kaposts-edit-kns kaposts-title-share" type="button" data-kaposts-share-profile aria-label="Share Profile"/);
-  assert.match(app, /shareProfile: \(\) => shareOwnProfile\(\),/);
+  assert.match(app, /shareProfile: \(\) => openShareProfileScreen\(\),/);
   assert.match(app, /logOut: \(\) => openLogoutModal\(\),/);
 });
 

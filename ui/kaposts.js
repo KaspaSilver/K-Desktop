@@ -164,6 +164,8 @@ import {
 } from "./kaposts-x-rules.js";
 // Kaspa Hub card links in a post and the composer (K 961fc05a KaspaHubLinkCard).
 import { hubLinkIn, hubLinkUrl } from "./hub-links.js";
+// And a public chat room's link (K 709ab132 PublicRoomLinkCard).
+import { roomLinkIn, roomLinkUrl } from "./room-links.js";
 import { postReportBody, sendContentReport, withBlockedAccount } from "./kapost-moderation.js";
 // Who a poster is: their .kachat name, avatar, banner and bio (iOS 3d6fb7c, KachatLive.identityName /
 // profileBanner / profileBio). Profiles are on every network (mainnet: profile-only identities).
@@ -2250,7 +2252,10 @@ function postCellHtml(post, { inThread = false, isRoot = false, replyInline = tr
   const textBeforeHub = arcadeChallenge ? arcadeChallenge.bodyText : textBeforeArcade;
   // And a Kaspa Hub card's link (K 961fc05a KaspaHubLinkCard): a card with Open, not the link's text.
   const hubLink = hubLinkIn(textBeforeHub);
-  const textWithoutCards = hubLink ? hubLink.bodyText : textBeforeHub;
+  const textBeforeRoom = hubLink ? hubLink.bodyText : textBeforeHub;
+  // And a public chat room's link (K 709ab132 PublicRoomLinkCard): a card with Join or Open.
+  const roomLink = roomLinkIn(textBeforeRoom, deps.roomLinkChannel);
+  const textWithoutCards = roomLink ? roomLink.bodyText : textBeforeRoom;
   // And a link drawn as its preview card, or the link itself if that can't load: KaChat's own site
   // (KaPost f81c467) or an allowed site's link, only for a poster with a .kachat name (KaPost
   // b78fdb0); anyone else's links stay plain text.
@@ -2307,6 +2312,7 @@ function postCellHtml(post, { inThread = false, isRoot = false, replyInline = tr
         ${(!inThread || truncates) && isLong ? `<button class="kaposts-show-more" type="button" data-kaposts-expand="${pid}">${foldText ? "Show more" : "Show less"}</button>` : ""}
         ${payLink ? paymentRequestCardHtml(payLink.request, pid) : ""}
         ${hubLink ? hubLinkCardHtml(hubLink.slug, pid) : ""}
+        ${roomLink ? roomLinkCardHtml(roomLink.channel, pid) : ""}
         ${botChallenge ? botChallengeCardHtml(botChallenge.challenge, pid) : ""}
         ${arcadeChallenge ? arcadeChallengeCardHtml(arcadeChallenge.challenge, pid) : ""}
         ${siteLink ? `<div class="kaposts-site-card" data-kaposts-site-card="${deps.escapeHtml(siteLink.url)}"><a href="${deps.escapeHtml(siteLink.url)}" target="_blank" rel="noopener noreferrer">${deps.escapeHtml(siteLink.raw)}</a></div>` : ""}
@@ -2429,6 +2435,31 @@ function hubLinkCardHtml(slug, pid) {
   return pid == null
     ? `<div class="kaposts-hub-card" inert>${inner}</div>`
     : `<button type="button" class="kaposts-hub-card" data-kaposts-hub-card="${deps.escapeHtml(info.slug)}" title="Opens it in K.">${inner}</button>`;
+}
+
+/// A public chat room's link in a post (K 709ab132 PublicRoomLinkCard, owner 2026-12-02), in the Hub
+/// card's style: the room's name and Join, or Open once it's in your Public Chats. A room not in the
+/// list is asked about before it's added. A right-click offers Copy Link and Open, as K's hold does.
+/// `pid` null draws it inert (the composer's preview).
+function roomLinkCardHtml(channel, pid) {
+  const inner = `
+      <span class="kaposts-hub-card-icon kaposts-room-card-icon" aria-hidden="true">#</span>
+      <span class="kaposts-hub-card-copy">
+        <span class="kaposts-hub-card-eyebrow">Public Chat Room</span>
+        <span class="kaposts-hub-card-title">#${deps.escapeHtml(channel)}</span>
+      </span>
+      <span class="kaposts-hub-card-pill" data-kaposts-room-card-pill>${deps.isRoomInList?.(channel) ? "Open" : "Join"}</span>`;
+  return pid == null
+    ? `<div class="kaposts-hub-card kaposts-room-card" inert>${inner}</div>`
+    : `<button type="button" class="kaposts-hub-card kaposts-room-card" data-kaposts-room-card="${deps.escapeHtml(channel)}">${inner}</button>`;
+}
+/// Join or Open on the cards already drawn: a room joined from one reads Open on coming back.
+function syncRoomCards() {
+  for (const card of document.querySelectorAll("[data-kaposts-room-card]")) {
+    const pill = card.querySelector("[data-kaposts-room-card-pill]");
+    const label = deps.isRoomInList?.(card.dataset.kapostsRoomCard) ? "Open" : "Join";
+    if (pill && pill.textContent !== label) pill.textContent = label;
+  }
 }
 
 // A post's popularity score. Every interaction counts - a post people argue with is popular in
@@ -3870,6 +3901,7 @@ function openComposer(quoteTarget = null, { replyTarget = null, editTarget = nul
   renderComposerThreadUi();
   composerEl.hidden = false;
   renderComposerHubCard();
+  renderComposerRoomCard();
   focusComposerAtEnd();
 }
 
@@ -3994,6 +4026,32 @@ function renderComposerHubCard() {
   if (holder.dataset.slug === found.slug) return;
   holder.dataset.slug = found.slug;
   holder.innerHTML = `${hubLinkCardHtml(found.slug, null)}<button type="button" class="kaposts-composer-hub-remove" data-kaposts-composer-hub-remove aria-label="Remove"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="currentColor" stroke="none"/><path d="m9 9 6 6M15 9l-6 6"/></svg></button>`;
+}
+
+/// A public chat room's link in the text being written, the same way (K 709ab132 removablePreview).
+function renderComposerRoomCard() {
+  if (!composerEl || !composerInput) return;
+  const found = composerEl.hidden ? null : roomLinkIn(composerInput.value, deps.roomLinkChannel);
+  let holder = composerEl.querySelector("[data-kaposts-composer-room-card]");
+  if (!found) { if (holder) { holder.hidden = true; holder.dataset.room = ""; } return; }
+  if (!holder) {
+    holder = document.createElement("div");
+    holder.className = "kaposts-composer-link-card kaposts-composer-hub-card";
+    holder.dataset.kapostsComposerRoomCard = "";
+    holder.addEventListener("click", (event) => {
+      if (!event.target.closest("[data-kaposts-composer-room-remove]")) return;
+      const link = roomLinkIn(composerInput.value, deps.roomLinkChannel);
+      if (!link) return;
+      composerInput.value = link.bodyText;
+      composerInput.dispatchEvent(new Event("input", { bubbles: true }));
+      composerInput.focus();
+    });
+    composerInput.after(holder);
+  }
+  holder.hidden = false;
+  if (holder.dataset.room === found.channel) return;
+  holder.dataset.room = found.channel;
+  holder.innerHTML = `${roomLinkCardHtml(found.channel, null)}<button type="button" class="kaposts-composer-hub-remove" data-kaposts-composer-room-remove aria-label="Remove"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="currentColor" stroke="none"/><path d="m9 9 6 6M15 9l-6 6"/></svg></button>`;
 }
 
 /// Post in the quick composer: sent now, the link back on the end.
@@ -4167,6 +4225,7 @@ async function closeComposer({ keepDraft = null } = {}) {
   closeScheduleSheet();
   composerEl.hidden = true;
   renderComposerHubCard();
+  renderComposerRoomCard();
   composerPoll = null;
   composerScheduleAt = null;
   composerQuoteTarget = null;
@@ -4337,6 +4396,7 @@ export function setKaPostsRootMode(mode) {
   rootMode = next;
   document.querySelector('[data-app-tab-screen="kaposts"]')?.classList.toggle("kaposts-root-profile", next === "myProfile");
   closeFeedDrawer();
+  syncRoomCards();
   if (next === "myProfile") {
     // Profile's bell shows: its count and banners catch up now (K 961fc05a pollForBell).
     pollKaPostNotificationsSoon();
@@ -4585,10 +4645,12 @@ function isOthersProfilePanel(panel) {
 
 // Someone's Chatting Address from their Posts profile (K 46bde0ad posterAddressQRSheet, owner
 // 2026-12-01): their name and picture, the QR, the full address (tap anywhere to copy), the Kaspa and
-// kUSDT note, View in Explorer, Done. The card is the app's receive card (styles.css
-// .chatting-address-card), built here once.
+// kUSDT note, View in Explorer, Done. User Info's Show QR and Profile's Share Profile are the same
+// screen (K 709ab132, owner 2026-12-02: one look for QR screens); Share Profile has Copy Share Link
+// at the bottom. The card is the app's receive card (styles.css .chatting-address-card), built here once.
 let posterQrEl = null;
 let posterQrAddress = null;
+let posterQrShareUrl = null;
 function ensurePosterQrScreen() {
   if (posterQrEl) return posterQrEl;
   posterQrEl = document.createElement("div");
@@ -4609,9 +4671,13 @@ function ensurePosterQrScreen() {
         <span class="kaposts-poster-qr-label" data-kaposts-poster-qr-label></span>
         <div class="chatting-address-qr-frame"><canvas width="512" height="512" data-kaposts-poster-qr-canvas></canvas></div>
         <p class="chatting-address-value" data-kaposts-poster-qr-address></p>
+        <p class="receive-privacy" data-kaposts-poster-qr-privacy hidden></p>
         <p class="qr-tap-hint dark">Tap anywhere to copy</p>
         <div class="receive-notes" data-kaposts-poster-qr-notes></div>
         <a class="kaposts-poster-qr-explorer" data-kaposts-poster-qr-explorer target="_blank" rel="noopener noreferrer">View in Explorer</a>
+      </div>
+      <div class="kaposts-poster-qr-bar" data-kaposts-poster-qr-bar hidden>
+        <button type="button" class="kaposts-poster-qr-share" data-kaposts-poster-qr-share><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4 4 0 0 0 5.66 0l3-3a4 4 0 0 0-5.66-5.66l-1 1"/><path d="M14 10a4 4 0 0 0-5.66 0l-3 3a4 4 0 0 0 5.66 5.66l1-1"/></svg>Copy Share Link</button>
       </div>
     </div>`;
   document.body.appendChild(posterQrEl);
@@ -4623,6 +4689,12 @@ function ensurePosterQrScreen() {
     if (event.target.closest("[data-kaposts-poster-qr-done]")) { closePosterAddressQr(); return; }
     // View in Explorer opens the link and closes the sheet; anywhere else on the card copies
     if (event.target.closest("[data-kaposts-poster-qr-explorer]")) { window.setTimeout(closePosterAddressQr, 0); return; }
+    if (event.target.closest("[data-kaposts-poster-qr-bar]")) {
+      if (!event.target.closest("[data-kaposts-poster-qr-share]") || !posterQrShareUrl) return;
+      try { await deps.copyText?.(posterQrShareUrl); deps.showToast?.("Share link copied."); }
+      catch { deps.showToast?.("Copy failed"); }
+      return;
+    }
     if (!event.target.closest(".chatting-address-card") || !posterQrAddress) return;
     const address = posterQrAddress;
     try {
@@ -4632,10 +4704,23 @@ function ensurePosterQrScreen() {
   });
   return posterQrEl;
 }
-async function openPosterAddressQr(address) {
+/** User Info's Show QR and Profile's Share Profile (K 709ab132). `explorer: false` leaves View in
+ *  Explorer out (User Info has it as a row of its own); `shareUrl` adds Copy Share Link. */
+export function openAddressQr(address, options = {}) {
+  if (!deps) return;
+  openPosterAddressQr(address, options).catch(() => {});
+}
+async function openPosterAddressQr(address, { explorer: showsExplorer = true, shareUrl = null } = {}) {
   const el = ensurePosterQrScreen();
   if (!el || !address) return;
   posterQrAddress = address;
+  posterQrShareUrl = shareUrl;
+  el.querySelector("[data-kaposts-poster-qr-bar]").hidden = !shareUrl;
+  // What your own Chatting Address means for privacy (K ChatInfoView isSelf), not on Share Profile.
+  const privacyEl = el.querySelector("[data-kaposts-poster-qr-privacy]");
+  const privacyHtml = !shareUrl && sameAddress(address, deps.engine?.address) ? receiveNotesHtml("chatting").privacyHtml : "";
+  privacyEl.innerHTML = privacyHtml;
+  privacyEl.hidden = !privacyHtml;
   el.querySelector("[data-kaposts-poster-qr-title]").textContent = posterName(address);
   el.querySelector("[data-kaposts-poster-qr-label]").innerHTML = `${posterAvatarHtml(address)}<span>Chatting Address</span>`;
   el.querySelector("[data-kaposts-poster-qr-address]").textContent = address;
@@ -4643,7 +4728,7 @@ async function openPosterAddressQr(address) {
   el.querySelector("[data-kaposts-poster-qr-notes]").innerHTML = receiveNotesHtml("spending").notesHtml;
   const explorer = el.querySelector("[data-kaposts-poster-qr-explorer]");
   const url = deps.explorerAddressUrl?.(address);
-  explorer.hidden = !url;
+  explorer.hidden = !url || !showsExplorer;
   if (url) explorer.href = url;
   el.hidden = false;
   el.querySelector("[data-kaposts-poster-qr-done]")?.focus();
@@ -4655,6 +4740,7 @@ async function openPosterAddressQr(address) {
 function closePosterAddressQr() {
   if (posterQrEl) posterQrEl.hidden = true;
   posterQrAddress = null;
+  posterQrShareUrl = null;
 }
 
 /** Someone's Posts profile picture or banner, tapped: full screen in the app's photo viewer (K
@@ -8581,6 +8667,7 @@ export function initKaPosts(dependencies) {
   composerInput?.addEventListener("input", () => {
     updateMeter(composerInput, composerMeter, composerSubmit);
     renderComposerHubCard();
+    renderComposerRoomCard();
     // Runs AFTER updateMeter: the meter disables Post on empty input, but with stacked
     // thread segments "Post All (n)" must stay enabled - the thread UI has the final say.
     renderComposerThreadUi();
@@ -8796,6 +8883,16 @@ export function initKaPosts(dependencies) {
       setKaPostsScrollLock(true);
       return;
     }
+    const roomCard = event.target.closest("[data-kaposts-room-card]");
+    if (roomCard) {
+      event.preventDefault();
+      const url = deps.escapeHtml(roomLinkUrl(roomCard.dataset.kapostsRoomCard));
+      openPopover(roomCard, `
+        <button type="button" class="kaposts-pop-row" data-kaposts-link-copy="${url}"><strong>Copy Link</strong><small>Copies the address to your clipboard.</small></button>
+        <button type="button" class="kaposts-pop-row" data-kaposts-link-open="${url}"><strong>Open</strong><small>Opens it right here in the app.</small></button>`);
+      setKaPostsScrollLock(true);
+      return;
+    }
     const botCard = event.target.closest("[data-kaposts-bot-challenge]");
     const arcadeCard = botCard ? null : event.target.closest("[data-kaposts-arcade-challenge]");
     const post = botCard ? findPost(botCard.dataset.kapostsBotChallenge) : arcadeCard ? findPost(arcadeCard.dataset.kapostsArcadeChallenge) : null;
@@ -8838,6 +8935,13 @@ export function initKaPosts(dependencies) {
       event.stopPropagation();
       const url = hubLinkUrl(hubCard.dataset.kapostsHubCard);
       if (url) deps.openKaChatLink?.(url);
+      return;
+    }
+    // A post's public chat room card (K 709ab132): the room, or the question whether to join it.
+    const roomCard = event.target.closest("[data-kaposts-room-card]");
+    if (roomCard) {
+      event.stopPropagation();
+      deps.openKaChatLink?.(roomLinkUrl(roomCard.dataset.kapostsRoomCard));
       return;
     }
     // A post's KaPlay challenge card (KaPost 9e22075): KaPlay, on that bot. The post's signer goes
@@ -9157,10 +9261,11 @@ export function initKaPosts(dependencies) {
       if (!item) return;
       event.stopPropagation();
       // Straight to what it is about (iOS 4c0d5a8): the post (a reply or quote itself, or your
-      // post for a like, repost or tip); a follow has no post, so the follower's profile. No
-      // explorer link and no menu in between.
+      // post for a like, repost or tip); a follow has no post, so the follower's User Info, over the
+      // bell (K 709ab132, owner 2026-12-02; their Posts profile before). No explorer link and no
+      // menu in between.
       if (item.targetTxId) resolveAndOpenPost(item.targetTxId, { parentRemoteIdHint: item.parentTxId || null });
-      else if (item.actorAddress) openProfileFromTap(item.actorAddress, null);
+      else if (item.actorAddress) deps.openUserInfo?.(item.actorAddress);
       return;
     }
 

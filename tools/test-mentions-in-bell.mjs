@@ -80,7 +80,7 @@ test("your own @ opens the Profile tab, not a visitor's copy", () => {
   // mentions, posters, notifications and search go through it; the Profile tab's own profile doesn't
   assert.match(kaposts, /openProfileFromTap\(address, null\);/);
   assert.match(kaposts, /openProfileFromTap\(p\.posterAddress, p\.posterPubkey\);/);
-  assert.match(kaposts, /else if \(item\.actorAddress\) openProfileFromTap\(item\.actorAddress, null\);/);
+  assert.match(kaposts, /else if \(item\.actorAddress\) deps\.openUserInfo\?\.\(item\.actorAddress\);/);
   assert.match(kaposts, /if \(personRow\) openProfileFromTap\(/);
   assert.match(kaposts, /if \(deps\.engine\.address\) openPosterProfile\(deps\.engine\.address, safeRequesterPubkey\(\)\);/);
 });

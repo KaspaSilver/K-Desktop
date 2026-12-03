@@ -16,17 +16,17 @@ function test(name, fn) {
 
 test("the dock item, its click, and the lit item follow the page", () => {
   assert.match(html, /data-app-tab="public-chats" hidden>[\s\S]*?<span>Public Chats<\/span>/);
-  assert.match(app, /const tab = item === "public-chats" \? "chats" : item;/);
-  assert.match(app, /const page = item === "public-chats" \? "publicChats" : \(item === "chats" && WIDE_DOCK_QUERY\.matches \? "chats" : null\);/);
+  assert.match(app, /const tab = item === "public-chats" \|\| item === "bots" \? "chats" : item;/);
+  assert.match(app, /const page = item === "public-chats" \? "publicChats" : item === "bots" \? "bots" : \(item === "chats" && WIDE_DOCK_QUERY\.matches \? "chats" : null\);/);
   assert.match(app, /setActiveAppTab\(tab\);\n\s*if \(page\) setChatListPage\(page\);/);
   assert.match(app, /const onPublic = onChats && !publicItem\.hidden && chatListPage === "publicChats";/);
   assert.match(app, /currentAppTab = tab;\n\s*syncChatsDockItems\(\);/);
 });
 
 test("on a computer the title names the page, the pill is gone and the rooms' count is on the item", () => {
-  assert.match(app, /const titleText = wide && chatListPage === "publicChats" \? "Public Chats" : "Chats";/);
+  assert.match(app, /const titleText = wide && chatListPage === "publicChats" \? "Public Chats" : wide && chatListPage === "bots" \? "Bots" : "Chats";/);
   assert.match(css, /@media \(min-width: 860px\) \{\n  \.chats-page-cycle-wrap \{ display: none; \}\n\}/);
-  assert.match(app, /const dockItem = document\.querySelector\('\.sidebar-tab\[data-app-tab="public-chats"\]'\);\n\s*if \(dockItem\) \{\n\s*const count = publicRoomUnreadCount\(\);/);
+  assert.match(app, /for \(const \[item, count\] of \[\["public-chats", publicRoomUnreadCount\(\)\], \["bots", botsUnreadCount\(\)\]\]\) \{/);
 });
 
 console.log(`public chats dock item: ${passed} passed`);

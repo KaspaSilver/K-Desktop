@@ -74,7 +74,7 @@ import { chatListUnreadCount, chatsTabUnreadCount, debouncedCountPublisher, coal
 import { setBroadcastRoomsNotify } from "./broadcasts.js";
 import { kaPostsWatchedAuthorAddresses, kaPostsHiddenXOnlyKeys } from "./kaposts.js";
 import { openKaPostComposerWithText, openKaPostQuickComposer } from "./kaposts.js";
-import { kaPostsFollowCounts, openKaPostsProfileFor, openKaPostsFollowList } from "./kaposts.js";
+import { kaPostsFollowCounts, openKaPostsProfileFor, openKaPostsFollowList, openAddressQr } from "./kaposts.js";
 // Terms of Use, Block and tapped room links (KaPosts-iPhone 9e22075); Feed to its top (45de945).
 import { blockKaPostAccount, closeKaPostCovers, kaPostsBlockedAddresses, kaPostsFeedToTop } from "./kaposts.js";
 import { setKaPostsRootMode, syncKaPostsBell, kaPostsUnseenCount } from "./kaposts.js";
@@ -118,7 +118,7 @@ import {
 import "./send-steps.css";
 import "./cycle-button.css";
 // Every page switch inside a screen (K 518fdc8c CycleCapsuleButton / PageCycleBar).
-import { updateCycleButton, restartFade } from "./cycle-button.js";
+import { updateCycleButton, restartFade, cycleNextValue } from "./cycle-button.js";
 import { initNextcloud, noteContactActivity, resetNextcloudForAccount, uploadNextcloudMedia, isNextcloudConnected, openNextcloudMediaPicker, nextcloudDirectOnly, storedNextcloudLoginsFor, revokeNextcloudLogins } from "./nextcloud.js";
 // Swap (K 5.4 SwapView): ChangeNOW for other coins and kUSDT through Trestly's pool; the Wallet's Swap button and the dock.
 import { initSwaps, refreshSwaps, resetSwapsForAccount, selectSwapCoin, openSwapFlow, chooseCardBuyAddress, chooseWalletSwap, chooseWalletBuy } from "./swaps.js";
@@ -4373,17 +4373,17 @@ const chatSelectAll = document.querySelector("[data-chat-select-all]");
 const chatSelectionBar = document.querySelector("[data-chat-selection-bar]");
 let chatSelectionModeActive = false;
 const selectedChatConversationIds = new Set();
-// Chats is one list: chats, groups and public rooms, with the bots and anything pinned as circles
+// Chats is one list: chats, groups and public rooms, with anything pinned as circles
 // above it. Select mode selects them together: chats by conversation id, groups by groupId, rooms by
 // channel name. Declared up here because the boot-time renderChats draws them.
 const selectedGroupIds = new Set();
 const selectedRoomNames = new Set();
 // The rooms as their rows last drew them, so a poll that changed nothing leaves the list alone.
 let chatRoomsLastSignature = "";
-// The KaChat list's two pages (K 961fc05a ListPage, owner 2026-11-25), switched by the cycle button
-// beside the title: "chats" (chats, groups, bots and Message Requests) or "publicChats" (the rooms
-// by latest activity, pinned rooms as circles above them). Not saved: it opens on Chats, as K's
-// @State does.
+// The KaChat list's three pages (K 961fc05a ListPage, owner 2026-11-25), switched by the cycle button
+// beside the title: "chats" (chats, groups and Message Requests), "publicChats" (the rooms by latest
+// activity, pinned rooms as circles above them) or "bots" (every bot, K 709ab132, owner 2026-12-02).
+// Not saved: it opens on Chats, as K's @State does.
 let chatListPage = "chats";
 // A public room open in the detail pane (broadcasts.js reports it); owns the pane like a chat.
 let publicRoomOpen = false;
@@ -4597,8 +4597,6 @@ const chatInfoAvatarInitials = document.querySelector("[data-chat-info-avatar-in
 const chatInfoAvatarImage = document.querySelector("[data-chat-info-avatar-image]");
 const chatInfoNameInput = document.querySelector("[data-chat-info-name-input]");
 const chatInfoAddressCaption = document.querySelector("[data-chat-info-address-caption]");
-const chatInfoQr = document.querySelector("[data-chat-info-qr]");
-const chatInfoAddressMono = document.querySelector("[data-chat-info-address-mono]");
 const chatInfoAdded = document.querySelector("[data-chat-info-added]");
 const chatInfoLastMessage = document.querySelector("[data-chat-info-last-message]");
 const chatInfoChessRow = document.querySelector("[data-chat-info-chess-row]");
@@ -14337,8 +14335,9 @@ sidebarTabButtons.forEach((button) => {
     // Public Chats on a computer's dock opens Chats on its Public Chats page, and Chats there opens
     // its Private Chats page (owner, 2026-11-26); on a phone the pill beside the title does both.
     const item = button.dataset.appTab;
-    const tab = item === "public-chats" ? "chats" : item;
-    const page = item === "public-chats" ? "publicChats" : (item === "chats" && WIDE_DOCK_QUERY.matches ? "chats" : null);
+    // Bots is there too since the bots have a page of their own (K 709ab132).
+    const tab = item === "public-chats" || item === "bots" ? "chats" : item;
+    const page = item === "public-chats" ? "publicChats" : item === "bots" ? "bots" : (item === "chats" && WIDE_DOCK_QUERY.matches ? "chats" : null);
     // Chess Online holds the dock while a seat waits (iOS full-screen waiting room) or the
     // player's game is on (leaving means resigning, and it asks first).
     if (tab !== "chess" && !(await chessTournamentsMayLeave().catch(() => true))) return;
@@ -14352,11 +14351,11 @@ sidebarTabButtons.forEach((button) => {
     if (page) setChatListPage(page);
     applyDockLayout();
     // Chats on the dock, tapped again: from inside a chat, back to the chats list; on the list, it
-    // switches Private Chats / Public Chats as the pill does (K 824a30bb .chatsTabReselected). A
-    // computer's dock has its own Public Chats item, so this is a phone's (narrow window's).
+    // goes to the next page as the pill does (K 824a30bb .chatsTabReselected): Private Chats, Public
+    // Chats, Bots. A computer's dock has an item for each, so this is a phone's (narrow window's).
     if (wasOnChats && !backToChatsListFromDock() && !WIDE_DOCK_QUERY.matches) {
       if (chatSelectionModeActive) setChatSelectionMode(false);
-      setChatListPage(chatListPage === "chats" ? "publicChats" : "chats");
+      setChatListPage(cycleNextValue(chatListPageOptions(), chatListPage));
     }
     // Explorer on the dock, clicked again from a transaction, block, address or chart, goes home.
     if (wasOnExplorer) { try { explorerToHome(); } catch { /* not started */ } }
@@ -14582,7 +14581,8 @@ function tabUnreadCount(tab) {
     // KaPosts has no count on its dock tab or Hub tile: its unseen notifications show only on the
     // bell inside KaPosts (owner, 2026-10-23). It stays in refreshTabBadges' list so an old badge
     // is taken off.
-    if (tab === "chats") return chatsTabUnreadTotal();
+    // K counts the bots here; a computer's dock has a Bots item of its own, which carries theirs.
+    if (tab === "chats") return Math.max(0, chatsTabUnreadTotal() - (WIDE_DOCK_QUERY.matches ? botsUnreadCount() : 0));
     // a name of yours expired and is in grace: a red dot until it's renewed (K b49a021d)
     if (tab === "wallet") return kachatExpiredAll().length;
   } catch {}
@@ -14629,7 +14629,7 @@ function refreshTabBadges() {
     if (button) {
       let badge = button.querySelector(".sidebar-tab-badge");
       if (count > 0) {
-        if (!badge) { badge = document.createElement("span"); badge.className = "sidebar-tab-badge"; button.appendChild(badge); }
+        if (!badge) { badge = document.createElement("span"); badge.className = "sidebar-tab-badge"; button.querySelector(".sidebar-tab-icon").after(badge); } // before the name, which the dock styles as the last child
         // Profile's dock badge is a red dot while the bell holds anything unread, the way the bell
         // itself is a dot (iOS 28d9d68 AppTabBadge.dockLabel); the other tabs keep their counts.
         // Wallet's is a dot too: an expired username needs renewing (K b49a021d).
@@ -15354,10 +15354,10 @@ document.querySelector("[data-help-kusdt]")?.addEventListener("click", () => { o
 const APP_VERSION = "5.5";
 // The build shown: "5.5 (1)". Bumped by one on every push, so About says exactly which build is
 // running; it started over at 1 for the Beta-5.5 test site (after 5.5 (390) on desktop.kachat.app).
-const APP_DISPLAY_BUILD = 7;
+const APP_DISPLAY_BUILD = 8;
 // Never shown, never reset: bumped by one on every push too, so an open K compares builds in order
 // (ui/app-update.js reads version.json's build) - a reset count would leave everyone on 390 behind.
-const APP_BUILD = 397;
+const APP_BUILD = 398;
 // "5.2.2 (194)", as iOS AppVersion.display writes it.
 const APP_VERSION_LABEL = `${APP_VERSION} (${APP_DISPLAY_BUILD})`;
 // Stay on the newest build without a manual reload (ui/app-update.js): never while a message of
@@ -15395,6 +15395,13 @@ const OPEN_SOURCE_NOTICES = [
   { name: "node-qrcode", license: "MIT", holder: "Copyright (c) 2012 Ryan Day" },
   { name: "Vite", license: "MIT", holder: "Copyright (c) 2019-present VoidZero Inc. and Vite contributors" },
 ];
+/** Share Profile (K 709ab132 ShareProfileSheet, owner 2026-12-02): the QR screen with your picture and
+ *  username, tap anywhere to copy your Chatting Address, and Copy Share Link at the bottom: your
+ *  profile link, the one User Info's Share sends. */
+function openShareProfileScreen() {
+  if (!engine.address) { showCopyToast("Sign in to share your profile."); return; }
+  openAddressQr(engine.address, { explorer: false, shareUrl: profileUniversalLink(engine.address) });
+}
 async function shareOwnProfile() {
   if (!engine.address) { showCopyToast("Sign in to share your profile."); return; }
   // The link and nothing else (iOS 7ce35ef): it previews with your name and avatar on its own.
@@ -19483,8 +19490,8 @@ function updateChatsListTabBadges() {
 // The conversations currently shown in the chat list, honoring the search filter. Shared by
 // renderChats and the Select All action so both agree.
 function visibleChatConversations() {
-  // the chats are the Chats page's (K 961fc05a): the Public Chats page lists rooms alone
-  if (onPublicChatsPage()) return [];
+  // the chats are the Chats page's (K 961fc05a): Public Chats lists rooms alone, Bots the bots
+  if (chatListPage !== "chats") return [];
   const query = searchInput.value.trim().toLowerCase();
   const pinnedChatIds = new Set(chatCirclePins().filter((id) => id.startsWith("c:")));
   return sortedConversations().filter((conversationEntry) => {
@@ -19494,8 +19501,7 @@ function visibleChatConversations() {
     // isConversationVisibleInChatList).
     if (isMessageRequest(conversationEntry) || isChatBlocked(contact.address)) return false;
     if (contact.relationshipState === "declined") return false;
-    // Bot chats never sit in the list or its search: Kaspa Hub > KaChat Bots, and their circle
-    // once the chat holds a message (iOS d576941 / 5fcf755).
+    // Bot chats are on the Bots page, never in the list or its search (K 709ab132).
     if (isKachatBot(contact.address)) return false;
     // A chat pinned to the top row lives in the circles above, not the list - except while
     // searching, when the results are the whole match, pinned or not (iOS 7abc06e8).
@@ -19533,7 +19539,7 @@ function setChatFetchState(conversationId, value) {
 }
 
 /** One chat row (iOS ConversationRow), shared by the chat list and Message Requests. */
-function conversationRowHtml(conversationEntry, { selecting = false, selected = false, active = false, idAttr = "data-conversation-id" } = {}) {
+function conversationRowHtml(conversationEntry, { selecting = false, selected = false, active = false, idAttr = "data-conversation-id", bot = null } = {}) {
   const contact = contactForConversation(conversationEntry);
   const last = lastMessageFor(conversationEntry);
   const preview = conversationPreview(conversationEntry);
@@ -19548,9 +19554,9 @@ function conversationRowHtml(conversationEntry, { selecting = false, selected = 
         <button class="chat-row${selecting ? " selecting" : ""}${selected ? " selected" : ""}${active ? " active" : ""}" type="button" ${idAttr}="${escapeHtml(conversationEntry.id)}" data-swipe-id="${escapeHtml(conversationEntry.id)}">
           ${selecting ? `<span class="chat-row-select" aria-hidden="true"><span class="chat-row-checkbox${selected ? " checked" : ""}"></span></span>` : ``}
           <span class="chat-row-time"><span class="chat-row-fetch-slot" data-chat-fetch-for="${escapeHtml(conversationEntry.id)}">${chatFetchIndicatorHtml(conversationEntry.id)}</span>${escapeHtml(time)}</span>
-          ${avatarHtmlFor(contact)}
+          ${bot ? botRowAvatarHtml(bot) : avatarHtmlFor(contact)}
           <span class="chat-meta">
-            <strong>${chatRowTitleHtml(escapeHtml(isOwnChattingAddress(contact.address) ? "Your Address" /* iOS 7d11735: the list names the self chat for what it is; its header says who you are on chain */ : displayNameForAddress(contact)), silenced)}</strong>
+            <strong>${chatRowTitleHtml(escapeHtml(bot ? bot.name : isOwnChattingAddress(contact.address) ? "Your Address" /* iOS 7d11735: the list names the self chat for what it is; its header says who you are on chain */ : displayNameForAddress(contact)), silenced)}</strong>
             ${last
               ? `<span>${chatListDeliveryGlyphHtml(last)}${escapeHtml(preview)}</span>`
               : `<span class="chat-row-none">No messages yet</span>`}
@@ -19563,7 +19569,7 @@ function conversationRowHtml(conversationEntry, { selecting = false, selected = 
 /** The groups the list shows: all but those pinned up into the circles, and while searching, every
  *  match, pinned or not (iOS d1844582). */
 function visibleChatGroups() {
-  if (onPublicChatsPage()) return [];
+  if (chatListPage !== "chats") return [];
   let mgr = null;
   try { mgr = getGroupManager(); } catch { mgr = null; }
   if (!mgr) return [];
@@ -19590,13 +19596,58 @@ function onPublicChatsPage() {
   return chatListPage === "publicChats";
 }
 
-// The cycle button beside the KaChat title (K 961fc05a pageCycleButton): Private Chats or Public Chats,
-// each click fading to the other page. Its red count is the public chats' unread (rooms with their
-// bell on), on either page; the dock's KaChat badge counts the chats and groups (owner, 2026-11-25).
+// --- The Bots page (K 709ab132 botsPageContent, owner 2026-12-02) ---------------------------------
+// Every bot, always, as a row: its last message, or what it does when nothing was said yet. Latest
+// activity first; the ones never written to keep their order. They can't be deleted, pinned or
+// picked: only Silence and the read state, by swipe or right-click.
+/** The bots that can be messaged on this network, each with its chat when there is one. */
+function botEntries() {
+  const deleted = loadDeletedContactAddresses();
+  return KACHAT_BOTS.filter((bot) => isOnActiveNetwork(bot.address))
+    .map((bot) => ({ bot, conversation: deleted.has(bot.address) ? null : kachatBotConversation(bot.address) }));
+}
+/** The Bots page's rows, the search applied. */
+function visibleBots() {
+  if (chatListPage !== "bots") return [];
+  const query = String(searchInput?.value || "").trim().toLowerCase();
+  return botEntries()
+    .filter((entry) => !query || entry.bot.name.toLowerCase().includes(query))
+    .map((entry, order) => ({ ...entry, order, last: entry.conversation ? lastMessageFor(entry.conversation) : null }))
+    .sort((a, b) => Number(b.last?.createdAt || 0) - Number(a.last?.createdAt || 0) || a.order - b.order);
+}
+/** Unread messages from the bots: on the cycle button and a computer's Bots dock item. */
+function botsUnreadCount() {
+  try {
+    return botEntries().reduce((sum, { bot, conversation: chat }) => (
+      chat && !isChatBlocked(bot.address) && contactForConversation(chat)?.relationshipState !== "declined" ? sum + Math.max(0, Number(chat.unreadCount) || 0) : sum), 0);
+  } catch { return 0; }
+}
+function botRowAvatarHtml(bot) {
+  return `<span class="chat-avatar bot-row-avatar" aria-hidden="true">${kachatBotIconHtml(bot)}</span>`;
+}
+function botRowHtml({ bot, conversation: chat, last }) {
+  const active = Boolean(chat) && chat.id === activeConversationId;
+  if (chat && last) return conversationRowHtml(chat, { active, bot });
+  const silenced = Boolean(chat) && getContactNotifyOverride(bot.address) === "off";
+  return `
+        <button class="chat-row bot-row${active ? " active" : ""}" type="button" data-bot-row="${escapeHtml(bot.address)}"${chat ? ` data-conversation-id="${escapeHtml(chat.id)}" data-swipe-id="${escapeHtml(chat.id)}"` : ""}>
+          ${botRowAvatarHtml(bot)}
+          <span class="chat-meta">
+            <strong>${chatRowTitleHtml(escapeHtml(bot.name), silenced)}</strong>
+            <span class="bot-row-summary">${escapeHtml(bot.summary)}</span>
+          </span>
+        </button>
+      `;
+}
+
+// The cycle button beside the KaChat title (K 961fc05a pageCycleButton): Private Chats, Public Chats
+// or Bots, each click fading to the next page. Its red count is the unread of the public chats (rooms
+// with their bell on) and the bots, on any page; the dock's KaChat badge counts the chats, groups and
+// bots (owner, 2026-11-25; K 709ab132).
 // (Functions, not consts: the boot-time renderChats reaches here before a const below would exist.)
 // The first page's pill reads "Private Chats" (K 35b112ce; "Chats" until 2026-11-26).
-function chatListPageOptions() { return [{ id: "chats", title: "Private Chats" }, { id: "publicChats", title: "Public Chats" }]; }
-function chatListPageHint() { return "Switches between your chats and public chats"; }
+function chatListPageOptions() { return [{ id: "chats", title: "Private Chats" }, { id: "publicChats", title: "Public Chats" }, { id: "bots", title: "Bots" }]; }
+function chatListPageHint() { return "Switches between your chats, public chats and bots"; }
 /** Unread in the public rooms with their bell on: the cycle button's count, and part of the app
  *  icon's (K 961fc05a AppTabBadge.publicRoomUnreadCount). */
 function publicRoomUnreadCount() {
@@ -19610,28 +19661,28 @@ function syncChatListPageControls() {
     if (button.dataset.cycleValue !== chatListPage || !button.querySelector(".cycle-button-title")) {
       updateCycleButton(button, { options: chatListPageOptions(), value: chatListPage, hint: chatListPageHint() });
     }
-    const count = publicRoomUnreadCount();
+    const count = publicRoomUnreadCount() + botsUnreadCount();
     const holder = button.parentElement;
     let badge = holder?.querySelector(".chats-page-cycle-badge");
     if (count > 0 && holder) {
       if (!badge) { badge = document.createElement("b"); badge.className = "chats-page-cycle-badge"; holder.appendChild(badge); }
       const label = count > 99 ? "99+" : String(count);
       if (badge.textContent !== label) badge.textContent = label;
-      badge.setAttribute("aria-label", countedText(count, "1 unread public chat message", "{n} unread public chat messages"));
+      badge.setAttribute("aria-label", countedText(count, "1 unread message in public chats and bots", "{n} unread messages in public chats and bots"));
     } else if (badge) badge.remove();
   }
-  // A computer's dock has Public Chats under Chats (owner, 2026-11-26) and no pill (ui/styles.css):
-  // the title names the page, and the rooms' count is on the dock item.
+  // A computer's dock has Public Chats under Chats (owner, 2026-11-26), and Bots under that, and no
+  // pill (ui/styles.css): the title names the page, and each one's count is on its dock item.
   const wide = window.matchMedia("(min-width: 860px)").matches;
   const title = document.querySelector(".chats-list-title");
-  const titleText = wide && chatListPage === "publicChats" ? "Public Chats" : "Chats";
+  const titleText = wide && chatListPage === "publicChats" ? "Public Chats" : wide && chatListPage === "bots" ? "Bots" : "Chats";
   if (title && title.textContent !== titleText) title.textContent = titleText;
-  const dockItem = document.querySelector('.sidebar-tab[data-app-tab="public-chats"]');
-  if (dockItem) {
-    const count = publicRoomUnreadCount();
+  for (const [item, count] of [["public-chats", publicRoomUnreadCount()], ["bots", botsUnreadCount()]]) {
+    const dockItem = document.querySelector(`.sidebar-tab[data-app-tab="${item}"]`);
+    if (!dockItem) continue;
     let dockBadge = dockItem.querySelector(".sidebar-tab-badge");
     if (count > 0) {
-      if (!dockBadge) { dockBadge = document.createElement("span"); dockBadge.className = "sidebar-tab-badge"; dockItem.appendChild(dockBadge); }
+      if (!dockBadge) { dockBadge = document.createElement("span"); dockBadge.className = "sidebar-tab-badge"; dockItem.querySelector(".sidebar-tab-icon").after(dockBadge); }
       const label = count > 99 ? "99+" : String(count);
       if (dockBadge.textContent !== label) dockBadge.textContent = label;
       dockBadge.setAttribute("aria-label", `${count} unread`);
@@ -19639,7 +19690,7 @@ function syncChatListPageControls() {
   }
   syncChatsDockItems();
   const input = document.querySelector(".chats-pinned-search .search-input");
-  const prompt = chatListPage === "publicChats" ? "Search public chats" : "Search chats";
+  const prompt = chatListPage === "publicChats" ? "Search public chats" : chatListPage === "bots" ? "Search bots" : "Search chats";
   if (input && input.placeholder !== prompt) input.placeholder = prompt;
   const sidebar = document.querySelector("[data-app-sidebar]");
   if (sidebar) sidebar.dataset.chatListPage = chatListPage;
@@ -19647,29 +19698,31 @@ function syncChatListPageControls() {
   const fabLabel = chatListPage === "publicChats" ? "New Public Chat" : "New";
   if (fab && fab.getAttribute("aria-label") !== fabLabel) { fab.title = fabLabel; fab.setAttribute("aria-label", fabLabel); }
   const strip = document.querySelector("[data-chat-circles]");
-  const stripLabel = chatListPage === "publicChats" ? "Pinned public chats" : "Bots and pinned chats";
+  const stripLabel = chatListPage === "publicChats" ? "Pinned public chats" : "Pinned chats";
   if (strip && strip.getAttribute("aria-label") !== stripLabel) strip.setAttribute("aria-label", stripLabel);
 }
-/** Which of a computer's Chats and Public Chats dock items is lit: the one for the page on show
- *  (owner, 2026-11-26). With no Public Chats item (a phone), Chats stays lit on both pages. */
+/** Which of a computer's Chats, Public Chats and Bots dock items is lit: the one for the page on
+ *  show (owner, 2026-11-26). With no item of its own (a phone), Chats stays lit on every page. */
 function syncChatsDockItems() {
   try {
     const publicItem = document.querySelector('.sidebar-tab[data-app-tab="public-chats"]');
+    const botsItem = document.querySelector('.sidebar-tab[data-app-tab="bots"]');
     const chatsItem = document.querySelector('.sidebar-tab[data-app-tab="chats"]');
-    if (!publicItem || !chatsItem) return;
+    if (!publicItem || !botsItem || !chatsItem) return;
     const onChats = currentAppTab === "chats";
     const onPublic = onChats && !publicItem.hidden && chatListPage === "publicChats";
-    for (const [item, lit] of [[chatsItem, onChats && !onPublic], [publicItem, onPublic]]) {
+    const onBots = onChats && !botsItem.hidden && chatListPage === "bots";
+    for (const [item, lit] of [[chatsItem, onChats && !onPublic && !onBots], [publicItem, onPublic], [botsItem, onBots]]) {
       item.classList.toggle("active", lit);
       if (lit) item.setAttribute("aria-current", "page");
       else item.removeAttribute("aria-current");
     }
   } catch { /* boot: not declared yet */ }
 }
-/** Shows `page` ("chats" or "publicChats"). Select ends on a page change (K 961fc05a: the page's
+/** Shows `page` ("chats", "publicChats" or "bots"). Select ends on a page change (K 961fc05a: the page's
  *  own selection), the list fades in, and an open chat, group or room stays in the pane. */
 function setChatListPage(page) {
-  const next = page === "publicChats" ? "publicChats" : "chats";
+  const next = page === "publicChats" || page === "bots" ? page : "chats";
   if (next === chatListPage) { syncChatListPageControls(); return; }
   chatListPage = next;
   // the Rooms page's rows checked against the indexer, so a deleted message leaves a preview too (K d089011f)
@@ -19739,7 +19792,7 @@ function renderChats() {
   // reaction) dropped you back to the list. Back closes a chat; one that no longer exists
   // (deleted, cleared, another account's state) closes here.
   if (activeConversationId && !state.conversations.some((entry) => entry.id === activeConversationId)) setActiveConversationId(null);
-  // The bots and anything pinned are the circles above the list.
+  // Anything pinned is a circle above the list.
   renderChatCircles();
   refreshDockProfileAvatar();
   // The app icon's badge follows the same counts (iOS ChatService.updateAppBadge).
@@ -19748,18 +19801,20 @@ function renderChats() {
   // the page switch beside the title, its count and the page's search prompt (K 961fc05a)
   syncChatListPageControls();
   const roomsPage = onPublicChatsPage();
+  const botsPage = chatListPage === "bots";
 
   const visibleConversations = visibleChatConversations();
   const visibleGroups = visibleChatGroups();
   const visibleRooms = visibleChatRooms();
   chatRoomsLastSignature = chatRoomsSignature();
-  const noRows = visibleConversations.length === 0 && visibleGroups.length === 0 && visibleRooms.length === 0;
+  const bots = visibleBots();
+  const noRows = visibleConversations.length === 0 && visibleGroups.length === 0 && visibleRooms.length === 0 && bots.length === 0;
   const searching = Boolean(searchInput.value.trim());
 
   // People who wrote first and haven't been accepted: one row, always there, right above your
   // own chat - hidden only while searching or selecting (iOS 74bd52c). It stays with no chats
   // too: the empty state sits below it (iOS emptyStateView overlay). The Chats page's only (K 961fc05a).
-  const showsRequestsRow = !roomsPage && !searching && !chatSelectionModeActive;
+  const showsRequestsRow = !roomsPage && !botsPage && !searching && !chatSelectionModeActive;
   const requestCount = showsRequestsRow ? messageRequestConversations().length + pendingGroupInvites().length : 0;
   const requestsRowHtml = showsRequestsRow ? `
         <button class="chat-row message-requests-row" type="button" data-open-message-requests>
@@ -19775,13 +19830,21 @@ function renderChats() {
   // No chats and no search: the empty state, under the circles and the requests row. A search
   // with no match shows nothing at all (iOS has no "no results" card).
   // Each page has its own: no chats, or no public chats (K 961fc05a emptyRoomsView).
-  const anyPinnedGroup = !roomsPage && chatCirclePins().some((id) => id.startsWith("g:") && getGroupManager()?.getGroup(id.slice(2)));
-  const anyPinnedRoom = roomsPage && pinnedChatRooms().length > 0;
-  const showsEmpty = noRows && !anyPinnedGroup && !anyPinnedRoom && !searching;
+  let anyPinned = false;
+  try { anyPinned = visibleChatCircles().length > 0; } catch { anyPinned = false; }
+  const showsEmpty = noRows && !anyPinned && !searching && !botsPage;
   emptyState.hidden = !(showsEmpty && !roomsPage);
   const emptyRoomsState = document.querySelector("[data-empty-rooms-state]");
   if (emptyRoomsState) emptyRoomsState.hidden = !(showsEmpty && roomsPage);
   chatList.hidden = !requestsRowHtml && noRows;
+  // Bots run on mainnet only: a testnet account's page says so.
+  if (botsPage && noRows && !searching) {
+    chatList.hidden = false;
+    lastChatListHtml = null;
+    chatList.innerHTML = `<p class="chat-list-count">Bots run on mainnet only.</p>`;
+    chatRowSwipes?.refresh();
+    return;
+  }
   if (noRows) {
     lastChatListHtml = null;
     chatList.innerHTML = requestsRowHtml;
@@ -19812,8 +19875,8 @@ function renderChats() {
     }) })),
   ].sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)) || b.at - a.at || a.order - b.order);
   // iOS: "{n} chat(s)" under the list - the Chats page's only (K 961fc05a).
-  const countLineHtml = roomsPage ? "" : `<p class="chat-list-count">${countedText(rows.length, "1 chat", "{n} chats")}</p>`;
-  const listHtml = requestsRowHtml + rows.map((row) => row.html()).join("") + countLineHtml;
+  const countLineHtml = roomsPage || botsPage ? "" : `<p class="chat-list-count">${countedText(rows.length, "1 chat", "{n} chats")}</p>`;
+  const listHtml = requestsRowHtml + bots.map(botRowHtml).join("") + rows.map((row) => row.html()).join("") + countLineHtml;
   if (listHtml !== lastChatListHtml) {
     chatList.innerHTML = listHtml;
     lastChatListHtml = listHtml;
@@ -20686,6 +20749,8 @@ function openConversation(conversationId) {
     return;
   }
 
+  // A bot's chat opened from anywhere (its notification) goes back to its page (K 709ab132).
+  if (isKachatBot(contact.address) && chatListPage !== "bots") setChatListPage("bots");
   hydrateConversationMessages(conversationEntry);
   conversationEntry.unreadCount = 0;
   // Catches a manually-added contact who's since actually exchanged messages
@@ -20819,17 +20884,18 @@ function openChatInfoFor(contact, conversationEntry) {
   // act on when the person is you; the header offers Done instead of Cancel/Save.
   const isSelf = Boolean(engine.address) && contact.address === engine.address;
   chatInfoOverlay.classList.toggle("self", isSelf);
+  // A KaChat bot's User Info is only its name and its address rows: nobody to share, call or manage
+  // (iOS d1844582 isBot).
+  const isBot = isKachatBot(contact.address);
   for (const sheet of ["aliases", "notifications"]) {
     const row = document.querySelector(`[data-chat-info-sheet="${sheet}"]`);
-    if (row) row.hidden = isSelf;
+    if (row) row.hidden = isSelf || isBot;
   }
-  const isBot = isKachatBot(contact.address);
   const infoSection = document.querySelector("[data-chat-info-info-section]");
   if (infoSection) infoSection.hidden = isSelf || isBot;
-  // A KaChat bot's User Info is only its name and its address: nobody to share, call or manage
-  // (iOS d1844582 isBot). The Address sheet's QR card moves inline while one is open.
-  const rowsCard = document.querySelector("[data-chat-info-rows]");
-  if (rowsCard) rowsCard.hidden = isBot;
+  // The address is three rows (K 709ab132 addressRows): Copy Address, Show QR, View in Explorer.
+  const explorerRow = document.querySelector("[data-chat-info-explorer]");
+  if (explorerRow) explorerRow.href = explorerAddressUrl(contact.address);
   // Profile's header (K 2251f15c): a bot has its name and address, no posts, counts or actions.
   const seePosts = document.querySelector("[data-chat-info-see-posts]");
   // Posts switched off: no See All Posts or follow counts either (K 09c9e601 audit M2)
@@ -20840,16 +20906,8 @@ function openChatInfoFor(contact, conversationEntry) {
   const followCounts = document.querySelector("[data-chat-info-follow-counts]");
   if (followCounts) followCounts.hidden = noPosts;
   loadChatInfoFollowCounts(contact.address, noPosts);
-  const botAddress = document.querySelector("[data-chat-info-bot-address]");
-  const qrCard = document.querySelector("[data-chat-info-copy-address]");
-  if (botAddress && qrCard) {
-    botAddress.hidden = !isBot;
-    (isBot ? botAddress : document.querySelector('[data-chat-info-panel="address"]'))?.append(qrCard);
-    const botExplorer = botAddress.querySelector("[data-chat-info-bot-explorer]");
-    if (botExplorer && isBot) botExplorer.href = explorerAddressUrl(contact.address);
-  }
   const openChatRow = document.querySelector("[data-chat-info-open-chat]");
-  if (openChatRow) openChatRow.hidden = isSelf;
+  if (openChatRow) openChatRow.hidden = isSelf || isBot;
   // Add as Contact: never on your own card
   const addressBookRow = document.querySelector("[data-chat-info-address-book]");
   if (addressBookRow) addressBookRow.hidden = isSelf;
@@ -20878,7 +20936,6 @@ function openChatInfoFor(contact, conversationEntry) {
   // the name as the screen opened: Save writes only when it changed (K 5d9bb760 M6)
   chatInfoShownName = String(chatInfoNameInput?.value || "").trim();
   if (chatInfoAddressCaption) chatInfoAddressCaption.textContent = shortAddress(contact.address);
-  if (chatInfoAddressMono) chatInfoAddressMono.textContent = contact.address;
   // iOS Text(addedAt, style: .date): the long date, "October 16, 2026".
   if (chatInfoAdded) chatInfoAdded.textContent = contact.createdAt ? new Date(contact.createdAt).toLocaleDateString(undefined, { year: "numeric", month: "long", day: "numeric" }) : "--";
 
@@ -20918,14 +20975,6 @@ function openChatInfoFor(contact, conversationEntry) {
     } else {
       chatInfoChessRow.hidden = true;
     }
-  }
-
-  if (chatInfoQr) {
-    const ctx = chatInfoQr.getContext("2d");
-    ctx.clearRect(0, 0, chatInfoQr.width, chatInfoQr.height);
-    import("../engine/qr.js").then(({ drawKaspaQr }) => {
-      drawKaspaQr(chatInfoQr, contact.address, { dark: "#06110f", light: "#ffffff" }).catch(() => {});
-    });
   }
 
   // Identity is .kachat (iOS e52357d): the banner, avatar, bio and names from the cached identity.
@@ -21028,7 +21077,7 @@ function paintChatInfoKachat(contact) {
   }
 
   const namesRow = document.querySelector("[data-chat-info-kachat-names-row]");
-  if (namesRow) { namesRow.hidden = false; namesRow.disabled = names.length === 0; }
+  if (namesRow) { namesRow.hidden = isKachatBot(address); namesRow.disabled = names.length === 0; }
   const namesList = document.querySelector("[data-chat-info-kachat-names]");
   if (namesList) {
     // Set as Name (KaChat 413f6d6d): puts the name in User Info's field and closes the sheet; Save
@@ -21116,9 +21165,7 @@ document.querySelector("[data-chat-info-save]")?.addEventListener("click", saveC
 // iOS presents each section as a half sheet over Chat Info; this is the desktop equivalent.
 const chatInfoSheetOverlay = document.querySelector("[data-chat-info-sheet-overlay]");
 const chatInfoSheetTitle = document.querySelector("[data-chat-info-sheet-title]");
-const chatInfoExplorerLink = document.querySelector("[data-chat-info-explorer-link]");
 const CHAT_INFO_SHEET_TITLES = {
-  address: "Address",
   // "Usernames" (K 2251f15c), as the .kachat tab is named
   "kachat-names": "Usernames",
   aliases: "Aliases",
@@ -21135,13 +21182,6 @@ function openChatInfoSheet(name) {
   if (name === "kachat-names") {
     const contact = state.contacts.find((entry) => entry.address === chatInfoContactAddress);
     if (contact) paintChatInfoKachat(contact);
-  }
-  // iOS puts "View in Explorer" in the Address sheet's header, where it has something to point
-  // at; on the other sheets there is nothing for it to open.
-  if (chatInfoExplorerLink) {
-    const showsExplorer = name === "address" && Boolean(chatInfoContactAddress);
-    chatInfoExplorerLink.hidden = !showsExplorer;
-    if (showsExplorer) chatInfoExplorerLink.href = explorerAddressUrl(chatInfoContactAddress);
   }
   chatInfoSheetOverlay.hidden = false;
 }
@@ -21357,14 +21397,17 @@ chatInfoOverlay?.addEventListener("click", (event) => {
   if (event.target === chatInfoOverlay) closeChatInfo();
 });
 document.querySelector("[data-chat-info-copy-address]")?.addEventListener("click", async () => {
-  const contact = chatInfoContact();
-  if (!contact) return;
+  if (!chatInfoContactAddress) return;
   try {
-    await copyTextToClipboard(contact.address);
-    showCopyToast(addressCopiedToastText(contact.address));
+    await copyTextToClipboard(chatInfoContactAddress);
+    showCopyToast(addressCopiedToastText(chatInfoContactAddress));
   } catch (error) {
     showCopyToast("Copy failed");
   }
+});
+// Show QR: the QR screen everything else in K uses, as on their Posts profile (K 709ab132).
+document.querySelector("[data-chat-info-show-qr]")?.addEventListener("click", () => {
+  if (chatInfoContactAddress) openAddressQr(chatInfoContactAddress, { explorer: false });
 });
 
 function addContact({ name, address, relationshipState = "legacy-manual" }) {
@@ -24020,6 +24063,9 @@ chatList.addEventListener("click", (event) => {
     openRoomFromRow(name);
     return;
   }
+  // A bot never written to has no chat yet: opening it starts one.
+  const botRow = event.target.closest("[data-bot-row]");
+  if (botRow && !botRow.dataset.conversationId) { openKachatBotChat(kachatBotFor(botRow.dataset.botRow)); return; }
   const row = event.target.closest("[data-conversation-id]");
   if (!row) return;
   const conversationId = row.dataset.conversationId;
@@ -24211,6 +24257,8 @@ function closeOpenSheets() {
   if (manageAddressScreen && !manageAddressScreen.hidden) closeManageAddressScreen();
   if (spendingManageScreen && !spendingManageScreen.hidden) closeSpendingManageScreen();
   if (accountOverlay && !accountOverlay.hidden) closeAccountOverlay();
+  // User Info too: its View in Explorer row opened the Explorer behind it (K 709ab132's rows).
+  if (chatInfoOverlay && !chatInfoOverlay.hidden) { closeChatInfoSheet(); closeChatInfo(); }
 }
 
 function openPublicChatsTab() {
@@ -24222,11 +24270,12 @@ function openPublicChatsTab() {
 }
 
 // --- Chats circles (iOS ChatCirclesStrip, a062577 / f90a70a) -------------------------------------
-// The bots and anything pinned as circles in a sideways row above the chats, each with a red count
-// of messages from others since it was last opened. Click opens it in the detail pane; right-click
-// (long-press on touch) opens its half sheet; in Select mode a click on a group selects it. Pinned
-// circles come first, newest pin first, then the rest by latest activity. Pins are saved per wallet
-// as "g:<groupId>", and a 1:1 chat pinned up into the row (Pin to Top Row, iOS 7abc06e8) as
+// Anything pinned, as circles in a sideways row above the chats, each with a red count of messages
+// from others since it was last opened; no row with nothing pinned. Click opens it in the detail pane;
+// right-click (long-press on touch) opens its half sheet; in Select mode a click on a group selects
+// it. Newest pin first. The bots left the row for a page of their own (K 709ab132, owner 2026-12-02);
+// an old "b:<address>" among the pins is forgotten on the next save. Pins are saved per wallet as
+// "g:<groupId>", and a 1:1 chat pinned up into the row (Pin to Top Row, iOS 7abc06e8) as
 // "c:<address>". Public rooms are rows of the Public Chats page until pinned: since K 518fdc8c a pinned
 // room is a "#" circle (on that page alone since K 961fc05a), its pins kept apart per account (ui/room-pins.js), and its
 // circle id "r:<room>". An old "r:<room>" left among these pins from before is forgotten on the next
@@ -24238,7 +24287,7 @@ const CHAT_CIRCLE_PIN_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d
 function chatCirclePins() {
   try {
     const list = JSON.parse(localStorage.getItem(accountScopedKey("kachat-chat-circle-pins-v1")) || "[]");
-    return Array.isArray(list) ? list.filter((id) => typeof id === "string" && !id.startsWith("r:")) : [];
+    return Array.isArray(list) ? list.filter((id) => typeof id === "string" && !id.startsWith("r:") && !id.startsWith("b:")) : [];
   } catch { return []; }
 }
 function saveChatCirclePins(pins) {
@@ -24248,7 +24297,7 @@ function toggleChatCirclePin(id) {
   const pins = chatCirclePins();
   const index = pins.indexOf(id);
   if (index >= 0) { pins.splice(index, 1); showCopyToast("Unpinned"); }
-  else { pins.unshift(id); showCopyToast(id.startsWith("c:") || id.startsWith("g:") ? "Pinned to the top row" : "Pinned to the front"); }
+  else { pins.unshift(id); showCopyToast("Pinned to the top row"); }
   saveChatCirclePins(pins);
   // A chat or group moves between the list and the row.
   renderChats();
@@ -24302,13 +24351,14 @@ function groupMatchesChatSearch(g, query) {
 }
 
 /** The circles the row shows, in its order. Shared by the row, Select All and the select bar. Each
- *  page has its own (K 961fc05a): the bots and pinned chats and groups on Chats, the pinned rooms
- *  on Public Chats. */
+ *  page has its own (K 961fc05a): pinned chats and groups on Chats, the pinned rooms on Public Chats,
+ *  none on Bots. */
 function visibleChatCircles() {
   if (onPublicChatsPage()) {
     return pinnedChatRooms().map((room) => ({ id: `r:${room.name}`, kind: "room", key: room.name, title: `#${room.name}`, unread: Number(room.unread || 0), at: Number(room.lastMessageAt || 0), room }));
   }
   const items = [];
+  if (chatListPage !== "chats") return items;
   const query = String(searchInput?.value || "").trim().toLowerCase();
   let mgr = null;
   try { mgr = getGroupManager(); } catch { mgr = null; }
@@ -24320,16 +24370,6 @@ function visibleChatCircles() {
       if (query || !pins.has(`g:${g.groupId}`)) continue;
       items.push({ id: `g:${g.groupId}`, kind: "group", key: g.groupId, title: g.name || "Group", unread: groupDisplayUnread(g, opened), at: groupLastActivityAt(g), group: g });
     }
-  }
-  // Every bot always has its circle, with or without a chat; tapping one starts it (iOS d1844582).
-  for (const bot of KACHAT_BOTS) {
-    if (!isOnActiveNetwork(bot.address)) continue;
-    const entry = kachatBotConversation(bot.address);
-    const contact = (entry && contactForConversation(entry)) || { address: bot.address };
-    const title = bot.name || displayNameForAddress(contact);
-    if (query && !title.toLowerCase().includes(query)) continue;
-    const at = Number((entry && lastMessageFor(entry)?.createdAt) || 0);
-    items.push({ id: `b:${bot.address.toLowerCase()}`, kind: "bot", key: entry?.id || "", title, unread: Number(entry?.unreadCount || 0), at, conversation: entry || null, contact });
   }
   // The chats pinned up into the row (iOS 7abc06e8). Not while searching: the results list them. A
   // deleted chat's pin finds nothing and shows nothing.
@@ -24348,31 +24388,9 @@ function visibleChatCircles() {
     }
   }
   const byId = new Map(items.map((item) => [item.id, item]));
-  // Pinned groups lead the row, then the other pins in their order (iOS d1844582).
-  const pinned = pinIds.map((id) => byId.get(id)).filter(Boolean).sort((a, b) => Number(b.kind === "group") - Number(a.kind === "group"));
-  const pinnedIds = new Set(pinned.map((item) => item.id));
-  const rest = items.filter((item) => !pinnedIds.has(item.id)).sort((a, b) => b.at - a.at);
-  // Pinned groups lead, then the other pins; pinned rooms are the Public Chats page's circles now
-  // (K 961fc05a), not this row's.
-  return [...pinned, ...rest];
-}
-
-// --- KaChat Bots in the circles row (iOS 5fcf755) -------------------------------------------------
-// A bot chat is a circle (the bot's icon and name, its unread count) as soon as it holds a message
-// either way - yours, or the bot's (a bot that wrote first, or history restored after an import
-// without your own side). It used to wait for a message from you, and a chat with only the bot's
-// messages then showed nowhere, since bot chats never sit in the chat list. Just opening a bot from
-// Kaspa Hub (no messages yet) leaves no circle, and deleting the chat takes it away until you open
-// the bot from Kaspa Hub and write to it again. Pins are "b:<address>".
-
-/** Bot chats with any message, not deleted. */
-function botCircleConversations() {
-  const deleted = loadDeletedContactAddresses();
-  return (state.conversations || []).filter((entry) => {
-    const contact = contactForConversation(entry);
-    if (!contact?.address || !isKachatBot(contact.address) || deleted.has(contact.address)) return false;
-    return (entry.messages || []).some((message) => message?.direction === "outgoing" || message?.direction === "incoming");
-  });
+  // Pinned groups lead the row, then the other pins in their order (iOS d1844582); pinned rooms are
+  // the Public Chats page's circles (K 961fc05a), not this row's.
+  return pinIds.map((id) => byId.get(id)).filter(Boolean).sort((a, b) => Number(b.kind === "group") - Number(a.kind === "group"));
 }
 
 /** The 1:1 conversation with a bot, or null. */
@@ -24383,11 +24401,11 @@ function kachatBotConversation(address) {
   return contact ? state.conversations.find((entry) => entry.contactId === contact.id) || null : null;
 }
 
-/** Kaspa Hub > KaChat Bots: opens (or starts) the 1:1 chat, the way the Address Book does (iOS
- *  KaChatBotCard.open). Starting it accepts it, so the bot's replies land in the chat, not in
- *  Message Requests; the bot's name is the contact's name until the person renames it. A chat
- *  deleted before starts again: the deletion's block is lifted, but what came before it stays
- *  deleted (the floor reopenDeletedContactAddress keeps, iOS clearDeletionTombstone). */
+/** Opens (or starts) the 1:1 chat with a bot, the way Contacts does (K KaChatBot.startChat). Starting
+ *  it accepts it, so the bot's replies land in the chat, not in Message Requests; the bot's name is
+ *  the contact's name until the person renames it. A chat deleted before (bots could be, until K
+ *  709ab132) starts again: the deletion's block is lifted, but what came before it stays deleted (the
+ *  floor reopenDeletedContactAddress keeps, iOS clearDeletionTombstone). */
 function openKachatBotChat(bot) {
   if (!bot?.address || !engine.address) return;
   const address = bot.address;
@@ -24458,8 +24476,7 @@ function renderChatCircles() {
 
 function chatCirclesHtml(items, pins, selecting) {
   return items.map((item) => {
-    // A bot chat is deleted from its own sheet, not in Select mode (iOS 5fcf755).
-    const isChat = item.kind === "bot" || item.kind === "chat";
+    const isChat = item.kind === "chat";
     const selected = item.kind === "group" && selectedGroupIds.has(item.key);
     const active = item.kind === "group" ? item.key === activeGroupId : item.kind === "room" ? Boolean(item.room?.open) : isChat && item.key === activeConversationId;
     // A room's pin is kept apart (chatRoomPins): it is in the row only because it is pinned.
@@ -24472,8 +24489,6 @@ function chatCirclesHtml(items, pins, selecting) {
       avatar = url
         ? `<img class="chat-circle-photo" src="${escapeHtml(url)}" alt="" />`
         : `<span class="chat-circle-glyph">${GROUP_AVATAR_SVG || ""}</span>`;
-    } else if (item.kind === "bot") {
-      avatar = `<span class="chat-circle-glyph chat-circle-bot">${kachatBotIconHtml(kachatBotFor(item.contact?.address))}</span>`;
     } else {
       avatar = avatarHtmlFor(item.contact, "chat-circle-person");
     }
@@ -24528,9 +24543,6 @@ async function runGroupRowChoice(groupId, choice) {
 }
 
 async function openChatCircleSheet(id) {
-  const pinOption = chatCirclePins().includes(id)
-    ? { id: "pin", title: "Unpin", subtitle: "Goes back to its place by latest activity.", icon: ACTION_TILE_ICONS.unpin }
-    : { id: "pin", title: "Pin to Front", subtitle: "Keeps it first in the row above your chats.", icon: ACTION_TILE_ICONS.pin };
   if (id.startsWith("g:")) {
     const mgr = getGroupManager();
     const g = mgr?.getGroup(id.slice(2));
@@ -24559,7 +24571,6 @@ async function openChatCircleSheet(id) {
     if (choice) await runGroupRowChoice(g.groupId, choice);
     return;
   }
-  if (id.startsWith("b:")) { await openBotCircleSheet(id, pinOption); return; }
 }
 
 function chatRoomNamed(name) {
@@ -24637,48 +24648,6 @@ async function openPinnedRoomSheet(name) {
   if (choice) await runRoomRowChoice(name, choice);
 }
 
-// Hold a bot's circle (iOS 5fcf755): Mark as Read / Unread, Pin to Front / Unpin, Silence /
-// Unsilence, Delete (confirmed). Delete removes the chat; the bot's messages stay blocked and the
-// circle gone until you open the bot from Kaspa Hub and write to it again.
-async function openBotCircleSheet(id, pinOption) {
-  const conversationEntry = botCircleConversations().find((entry) => `b:${String(contactForConversation(entry)?.address || "").toLowerCase()}` === id);
-  const contact = contactForConversation(conversationEntry);
-  if (!conversationEntry || !contact) return;
-  const isSilent = getContactNotifyOverride(contact.address) === "off";
-  const choice = await chooseDialog({
-    title: kachatBotFor(contact.address)?.name || displayNameForAddress(contact),
-    layout: "tiles",
-    options: [
-      conversationEntry.unreadCount > 0
-        ? { id: "read", title: "Mark as Read", subtitle: "Clears the unread badge on this chat.", icon: ACTION_TILE_ICONS.envelopeOpen }
-        : { id: "unread", title: "Mark as Unread", subtitle: "Puts the unread badge back so you come across it again.", icon: ACTION_TILE_ICONS.envelopeBadge },
-      pinOption,
-      {
-        id: "silence",
-        title: isSilent ? "Unsilence" : "Silence",
-        subtitle: isSilent ? "Notifications from this bot resume." : "No notification from this bot.",
-        icon: isSilent ? ACTION_TILE_ICONS.bell : ACTION_TILE_ICONS.bellSlash,
-      },
-      { id: "delete", title: "Delete", subtitle: "Removes this chat until you write to the bot again.", destructive: true, icon: ACTION_TILE_ICONS.trash },
-    ],
-  });
-  if (!choice) return;
-  if (choice === "read") { conversationEntry.unreadCount = 0; persistState(); renderChats(); return; }
-  if (choice === "unread") { conversationEntry.unreadCount = Math.max(1, Number(conversationEntry.unreadCount || 0)); persistState(); renderChats(); return; }
-  if (choice === "pin") { toggleChatCirclePin(id); return; }
-  if (choice === "silence") { setContactPref(contact.address, "notify", isSilent ? undefined : "off"); renderChats(); return; }
-  if (choice === "delete") {
-    // The chat row's own delete: tombstoned, acceptance forgotten (iOS deleteConversations).
-    const confirmed = await confirmDialog({
-      title: "Delete Chat?",
-      message: "This permanently deletes every message in this chat from this device. This cannot be undone.",
-      confirmLabel: "Delete",
-      destructive: true,
-    });
-    if (confirmed) deleteConversationsByIds([conversationEntry.id]);
-  }
-}
-
 {
   const circlesEl = document.querySelector("[data-chat-circles]");
   circlesEl?.addEventListener("click", (event) => {
@@ -24687,9 +24656,8 @@ async function openBotCircleSheet(id, pinOption) {
     const id = circle.dataset.circleId || "";
     const key = id.slice(2);
     if (chatSelectionModeActive) {
-      // A bot chat is deleted from its own sheet, not in Select mode (iOS 5fcf755); so is a chat
-      // or a room pinned to the row.
-      if (id.startsWith("b:") || id.startsWith("c:") || id.startsWith("r:")) return;
+      // A chat or a room pinned to the row is deleted from its own sheet, not in Select mode.
+      if (id.startsWith("c:") || id.startsWith("r:")) return;
       if (selectedGroupIds.has(key)) selectedGroupIds.delete(key);
       else selectedGroupIds.add(key);
       renderChatCircles();
@@ -24703,13 +24671,11 @@ async function openBotCircleSheet(id, pinOption) {
       // Clicking the open group's circle again closes it, as with a chat row.
       if (key === activeGroupId) { closeGroupChat(); return; }
       openGroupChat(key);
-    } else if (id.startsWith("b:") || id.startsWith("c:")) {
-      // A bot chat or a pinned chat from its circle, like a chat row: clicking the open one again
-      // closes it.
+    } else if (id.startsWith("c:")) {
+      // A pinned chat from its circle, like a chat row: clicking the open one again closes it.
       const conversationId = circle.dataset.conversationId || "";
       if (conversationId && conversationId === activeConversationId) { setActiveConversationId(null); renderChats(); return; }
       if (conversationId) openConversation(conversationId);
-      else if (id.startsWith("b:")) openKachatBotChat(kachatBotFor(key));
     }
   });
   onContextGesture(circlesEl, (event) => {
@@ -24817,8 +24783,12 @@ document.querySelector("[data-chat-delete-selected]")?.addEventListener("click",
 // Removes chats and their contacts from this device. Shared by the Select-mode bulk bar and the
 // row menu, so both delete exactly the same way (iOS deleteConversations).
 function deleteConversationsByIds(ids, { quiet = false } = {}) {
-  // Your chat with yourself cannot be deleted (iOS ef4f183): bulk delete skips it.
-  const idsToDelete = new Set(ids.filter((id) => !isSelfConversation(state.conversations.find((entry) => entry.id === id))));
+  // Your chat with yourself cannot be deleted (iOS ef4f183): bulk delete skips it. Nor a bot's: it's
+  // always on the Bots page (K 709ab132).
+  const idsToDelete = new Set(ids.filter((id) => {
+    const entry = state.conversations.find((candidate) => candidate.id === id);
+    return !isSelfConversation(entry) && !isKachatBot(contactForConversation(entry)?.address);
+  }));
   if (!idsToDelete.size) return;
   const contactIdsToDelete = new Set(
     state.conversations.filter((entry) => idsToDelete.has(entry.id)).map((entry) => entry.contactId),
@@ -24891,6 +24861,11 @@ chatRowSwipes = attachRowSwipes(chatList, {
     const conversationEntry = state.conversations.find((entry) => entry.id === id);
     const contact = contactForConversation(conversationEntry);
     if (!conversationEntry || !contact) return null;
+    // A bot: Silence, and the read state once something was said (K 709ab132 botRow).
+    if (isKachatBot(contact.address)) {
+      const actions = chatRowSwipeActions({ isSelf: true, unread: Number(conversationEntry.unreadCount || 0), isSilent: getContactNotifyOverride(contact.address) === "off" });
+      return lastMessageFor(conversationEntry) ? actions : { ...actions, right: [] };
+    }
     return chatRowSwipeActions({
       isSelf: isSelfConversation(conversationEntry),
       unread: Number(conversationEntry.unreadCount || 0),
@@ -24917,6 +24892,27 @@ async function openChatRowSheet(conversationEntry) {
   const isSilent = getContactNotifyOverride(contact.address) === "off";
   const pinId = chatCirclePinId(contact.address);
   const isPinned = chatCirclePins().includes(pinId);
+  // A bot is always on its page: no pin, no contact and no Delete (K 709ab132).
+  const bot = kachatBotFor(contact.address);
+  if (bot) {
+    const choice = await chooseDialog({
+      title: bot.name,
+      layout: "tiles",
+      options: [
+        ...(!lastMessageFor(conversationEntry) ? [] : [conversationEntry.unreadCount > 0
+          ? { id: "read", title: "Mark as Read", subtitle: "Clears the unread badge on this chat.", icon: ACTION_TILE_ICONS.envelopeOpen }
+          : { id: "unread", title: "Mark as Unread", subtitle: "Puts the unread badge back so you come across it again.", icon: ACTION_TILE_ICONS.envelopeBadge }]),
+        {
+          id: "silence",
+          title: isSilent ? "Unsilence" : "Silence",
+          subtitle: isSilent ? "Notifications from this chat resume." : "No notification from this chat, whatever your app-wide setting says.",
+          icon: isSilent ? ACTION_TILE_ICONS.bell : ACTION_TILE_ICONS.bellSlash,
+        },
+      ],
+    });
+    if (choice) runChatRowChoice(conversationEntry, choice);
+    return;
+  }
   // Square tiles, three to a row (iOS cdac6d0): every long-press half sheet uses them.
   const choice = await chooseDialog({
     title: displayNameForAddress(contact),
@@ -33872,6 +33868,11 @@ queueMicrotask(async () => {
       // A KaChat link from a post opens in the app (iOS 5090ad9); returns whether it was one.
       // `author`: the post's signer, for an arcade challenge card (K 518fdc8c, audit 2026-11-24 #21).
       openKaChatLink: (raw, { author = null } = {}) => { const link = parseKaChatInternalLink(raw) || parseKaChatInternalLink(trimLinkPunctuation(raw)); if (!link) return false; openKaChatInternalLink(author ? { ...link, author } : link); return true; },
+      // A public chat room's card in a post (K 709ab132): the room its link names, and whether it's in the list.
+      roomLinkChannel: (raw) => { const link = parseKaChatInternalLink(raw); return link?.kind === "broadcast" ? link.channel : null; },
+      isRoomInList: (channel) => knownBroadcastRoom(channel),
+      // A follower's User Info, from the bell (K 709ab132).
+      openUserInfo: (address) => openProfileForAddress(address),
       isKaChatLink: (raw) => Boolean(parseKaChatInternalLink(trimLinkPunctuation(raw))),
       // A Kaspa Hub card's name, line and dock icon, for its card in a post (K 961fc05a).
       hubCardInfo,
@@ -34004,7 +34005,7 @@ queueMicrotask(async () => {
       editProfile: () => openKachatProfileEditor(),
       // The Profile tab (KaChat iOS 148a5331): Share Profile and Log Out under your name, and the
       // wallet's notifications in the bell's one list.
-      shareProfile: () => shareOwnProfile(),
+      shareProfile: () => openShareProfileScreen(),
       logOut: () => openLogoutModal(),
       walletNotifications: () => walletNotificationRows(),
       walletNotificationsUnseen: () => unreadNotifCount(),
@@ -35662,10 +35663,10 @@ function setChatToolRowsForGroupsTab(isGroups) {
 }
 // No gear for Public Chats any more (K 824a30bb, owner 2026-11-26): nothing is added by default, so
 // there's nothing to switch off. Rooms come from Add Room (the + on that page).
-// Chats / Public Chats beside the title (K 961fc05a): each click fades to the other page; the arrow
+// Private Chats / Public Chats / Bots beside the title (K 961fc05a): each click fades to the next page; the arrow
 // keys step too (ui/cycle-button.js swaps in data-cycle-prev for them).
 document.querySelector("[data-chats-page-cycle]")?.addEventListener("click", (event) => {
-  const next = event.currentTarget.dataset.cycleNext || (chatListPage === "chats" ? "publicChats" : "chats");
+  const next = event.currentTarget.dataset.cycleNext || cycleNextValue(chatListPageOptions(), chatListPage);
   setChatListPage(next);
 });
 

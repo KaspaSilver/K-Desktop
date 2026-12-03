@@ -2184,7 +2184,8 @@ body.chats-tab .app-sidebar { padding-top: var(--topbar-h); }
   /* Top inset clears the floating header: content scrolls under it, but can always be scrolled
      out from behind it. */
   padding: calc(var(--chat-header-h) + 12px) 2px 10px;
-  align-content: safe end;
+  /* A chat shorter than the screen starts at the top, as a group does (K 709ab132, owner 2026-12-02). */
+  align-content: start;
   overflow-y: auto;
 }
 /* Selection mode's toolbar is the first thing in flow once the header floats, so it needs the
@@ -4683,33 +4684,6 @@ body.session-logged-out [data-account-rename-modal] {
   color: var(--muted);
   font-size: 12.5px;
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-}
-
-.chat-info-qr-card {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 12px;
-  width: 100%;
-  padding: 20px 16px;
-}
-
-.chat-info-qr-card canvas {
-  width: 160px !important;
-  height: 160px !important;
-  padding: 10px;
-  border: 2px solid var(--kaspa);
-  border-radius: 14px;
-  background: #fff;
-}
-
-.chat-info-address-mono {
-  max-width: 100%;
-  word-break: break-all;
-  color: var(--muted);
-  font-size: 12px;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  text-align: center;
 }
 
 .chat-info-stats-card { display: flex; flex-direction: column; gap: 2px; }
@@ -7717,8 +7691,11 @@ button.quick-reaction-slot { cursor: pointer; padding: 0; line-height: 1; }
   fill: none; stroke: var(--kaspa-ink); stroke-width: 1.7;
   stroke-linecap: round; stroke-linejoin: round;
 }
-/* The address glyph is a QR block, which reads as solid squares rather than an outline. */
-.chat-info-row[data-chat-info-sheet="address"] .chat-info-row-icon { fill: var(--kaspa-ink); stroke: none; }
+/* The address's rows (K 709ab132): Show QR's glyph is a QR block, which reads as solid squares rather
+   than an outline; View in Explorer is a link. */
+.chat-info-row[data-chat-info-show-qr] .chat-info-row-icon { fill: var(--kaspa-ink); stroke: none; }
+a.chat-info-row { box-sizing: border-box; text-decoration: none; }
+.chat-info-row[hidden] { display: none; }
 .chat-info-row-title { flex: 1; min-width: 0; }
 .chat-info-row-chevron {
   width: 15px; height: 15px; flex: 0 0 auto;
@@ -7761,8 +7738,6 @@ button.quick-reaction-slot { cursor: pointer; padding: 0; line-height: 1; }
   flex: 0 0 auto;
 }
 .chat-info-sheet-title { margin: 0; font-size: 16px; font-weight: 800; flex: 1; min-width: 0; }
-.chat-info-sheet-link { color: var(--kaspa-ink); font-size: 12.5px; font-weight: 600; text-decoration: none; }
-.chat-info-sheet-link:hover { text-decoration: underline; }
 .chat-info-sheet-body { flex: 1; min-height: 0; overflow-y: auto; padding: 16px 18px 24px; }
 .chat-info-sheet-body .profile-section-label:first-child { margin-top: 0; }
 
@@ -10579,7 +10554,7 @@ body.chats-tab .app-detail { background: var(--bg-plain); }
 .chat-info-sheet-header { border-bottom: 1px solid var(--line); }
 .chat-info-sheet-title { font-size: 17px; font-weight: 600; text-align: center; }
 /* sheet contents that are cards (alias rows, domains, stats, QR) sit on grouped cells */
-.chat-info-aliases-card, .chat-info-domains-card, .chat-info-stats-card, .chat-info-qr-card { background: var(--grouped-cell-elevated); border: 0; border-radius: 10px; box-shadow: none; }
+.chat-info-aliases-card, .chat-info-domains-card, .chat-info-stats-card { background: var(--grouped-cell-elevated); border: 0; border-radius: 10px; box-shadow: none; }
 .chat-info-alias-row, .chat-info-domain-row { border-bottom-color: var(--line); }
 .chat-info-domain-row strong { font-family: inherit; font-weight: 600; }
 
@@ -11062,7 +11037,6 @@ body.chats-tab .app-detail { background: var(--bg-plain); }
 .chat-circle-photo { width: 100%; height: 100%; object-fit: cover; border-radius: 50%; display: block; }
 .chat-circle-glyph { display: grid; place-items: center; }
 .chat-circle-glyph svg { width: 26px; height: 26px; display: block; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
-.chat-circle-glyph.chat-circle-bot svg { width: 24px; height: 24px; stroke-width: 1.8; } /* a bot's icon (iOS 5fcf755) */
 /* A pinned public room (K 518fdc8c): "#" on the accent tint, as its list row's avatar. */
 .chat-circle-glyph.chat-circle-room { font-family: ui-rounded, "SF Pro Rounded", system-ui, sans-serif; font-size: 28px; font-weight: 700; line-height: 1; color: var(--kaspa-ink); }
 /* The whole name: a long one carries on underneath (up to three lines, centered) rather than being
@@ -13339,17 +13313,13 @@ body.has-backup-banner .app-body { padding-top: calc(var(--topbar-h) + var(--bac
 .spending-visibility-row.spending-visibility-row-fixed { cursor: default; }
 .spending-visibility-row-fixed .spending-visibility-toggle { cursor: default; }
 .spending-visibility-chatting-balance { color: var(--accent, var(--kaspa)); }
-/* User Info: the round share button (iOS d1844582 shareButton, 58pt), the inline Info section, and
-   a bot's inline Address section. */
+/* User Info: the round share button (iOS d1844582 shareButton, 58pt) and the inline Info section. */
 .chat-info-share { display: flex; flex-direction: column; align-items: center; gap: 6px; margin: 6px auto 14px; padding: 0; border: 0; background: transparent; color: var(--kaspa-ink); font: inherit; cursor: pointer; }
 .chat-info-share[hidden] { display: none; }
 .chat-info-share-caption { font-size: 13px; font-weight: 600; color: var(--kaspa-ink); }
 .chat-info-share-button { display: grid; place-items: center; width: 58px; height: 58px; margin: 0; padding: 0; border: 1px solid var(--glass-stroke); box-sizing: border-box; border-radius: 50%; background: var(--material); -webkit-backdrop-filter: var(--material-blur); backdrop-filter: var(--material-blur); color: var(--kaspa-ink); cursor: pointer; }
-.chat-info-share-button[hidden], .chat-info-bot-address[hidden], [data-chat-info-info-section][hidden], .chat-info-rows[hidden] { display: none; }
+.chat-info-share-button[hidden], [data-chat-info-info-section][hidden] { display: none; }
 .chat-info-share-button svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2.1; stroke-linecap: round; stroke-linejoin: round; }
-.chat-info-bot-address-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
-.chat-info-bot-address-head .chat-info-sheet-link { margin-right: 4px; }
-.chat-info-bot-address .chat-info-qr-card { width: 100%; }
 
 /* An incoming photo that hasn't unlocked says when it will (iOS d1844582 hiddenBubble). */
 .message-photo-hidden small { font-size: 11px; line-height: 1.25; color: inherit; }
@@ -14224,3 +14194,34 @@ body.guest-explorer .app-detail > :not([data-app-tab-screen="explorer"]) { displ
 .kusdt-open-trestly-pill svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .kusdt-review-box.has-parties .ss-review-row:nth-child(2) { border-top-width: 1px; }
 .kusdt-review-box.has-parties .ss-review-party + .ss-review-row:not(.ss-review-party) { border-top-width: 1.5px; }
+
+/* K 709ab132: the bots have their own page in Chats (owner, 2026-12-02). A row per bot, its symbol on
+   the tinted circle; one nobody wrote to yet says what it does. Nothing to add or pick there: no +
+   and no Select. */
+.chat-row .bot-row-avatar { display: flex; align-items: center; justify-content: center; background: color-mix(in srgb, var(--kaspa-ink) 20%, transparent); color: var(--kaspa-ink); }
+.chat-row .bot-row-avatar svg { width: 22px; height: 22px; display: block; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+.chat-row .chat-meta .bot-row-summary { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.app-sidebar[data-chat-list-page="bots"] .new-chat-fab,
+body:has(.app-sidebar[data-chat-list-page="bots"]) .topbar-select-cluster { display: none; }
+
+/* K 709ab132: every full-screen QR has the same very dark green background in dark mode (owner,
+   2026-12-02, QRScreenStyle.background). The QR stays on its white card, for scanners. Light mode
+   keeps the white screen. */
+:root:not([data-theme="light"]) :is(.chatting-address-card, .cold-qr-card) {
+  background: #151913; color: #fff; color-scheme: dark; border-color: rgba(255,255,255,.1);
+}
+:root:not([data-theme="light"]) .chatting-address-card :is(.chatting-address-balance, .chatting-address-value, .kusdt-receive-title, .cold-kpub-title, .kaposts-poster-qr-label) { color: #fff; }
+:root:not([data-theme="light"]) :is(.chatting-address-card, .cold-qr-card) :is(.chatting-address-subtitle, .chatting-address-label, .receive-privacy, .receive-note, .qr-tap-hint, .kusdt-receive-label, .cold-kpub-name, .chatting-address-status p, .cold-qr-address, .cold-qr-note) { color: rgba(235,235,245,.6); }
+:root:not([data-theme="light"]) .chatting-address-status-spinner { border-color: rgba(255,255,255,.18); border-top-color: var(--kaspa, #70c7ba); }
+:root:not([data-theme="light"]) .chatting-address-card .receive-notes { background: rgba(255,255,255,.07); }
+:root:not([data-theme="light"]) .chatting-address-card .receive-note-icon { color: var(--kaspa, #70c7ba); }
+:root:not([data-theme="light"]) .chatting-address-card .receive-note:is([data-kind="allowed"], [data-kind="privateAddress"]) .receive-note-icon { color: var(--ios-green, #30d158); }
+:root:not([data-theme="light"]) .chatting-address-card .receive-note[data-kind="warning"] .receive-note-icon { color: var(--ios-red, #ff453a); }
+:root:not([data-theme="light"]) .chatting-address-card .receive-note[data-kind="publicAddress"] .receive-note-icon { color: var(--ios-orange, #ff9f0a); }
+:root:not([data-theme="light"]) .chatting-address-card .receive-note[data-kind="info"] .receive-note-icon { color: rgba(235,235,245,.5); }
+:root:not([data-theme="light"]) .chatting-address-card .kusdt-coin-kaspa { box-shadow: 0 0 0 1.5px #151913; background: #151913; }
+:root:not([data-theme="light"]) .chatting-address-card .sk-select-pill:not(.selected) { color: #fff; background: rgba(255,255,255,.07); border-color: rgba(112,199,186,.35); }
+:root:not([data-theme="light"]) .chatting-address-card .receive-switcher-pills .sk-select-pill:not(.selected):hover { background: rgba(255,255,255,.12); }
+:root:not([data-theme="light"]) .receive-switcher-bar { background: #151913; -webkit-backdrop-filter: none; backdrop-filter: none; }
+:root:not([data-theme="light"]) .receive-switcher-done { background: rgba(255,255,255,.07); color: #fff; }
+:root:not([data-theme="light"]) .receive-switcher-done:hover { background: rgba(255,255,255,.12); }

@@ -364,4 +364,15 @@ img[data-kaposts-profile-photo] { cursor: zoom-in; }
   border: 1px solid rgba(10, 143, 112, .35); color: #0a8f70; font-weight: 700; text-decoration: none; text-align: center;
 }
 .kaposts-poster-qr-explorer:hover { background: rgba(10, 143, 112, .08); }
+.kaposts-poster-qr-explorer[hidden], .kaposts-poster-qr-bar[hidden] { display: none; }
+:root:not([data-theme="light"]) .kaposts-poster-qr-explorer { border-color: rgba(112,199,186,.35); color: var(--kaspa, #70c7ba); }
+:root:not([data-theme="light"]) .kaposts-poster-qr-explorer:hover { background: rgba(112,199,186,.1); }
+/* Share Profile's Copy Share Link, pinned at the bottom (K 709ab132 ShareProfileSheet) */
+.kaposts-poster-qr-bar { flex: 0 0 auto; padding: 8px 20px calc(16px + env(safe-area-inset-bottom, 0px)); }
+.kaposts-poster-qr-share {
+  display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; height: 52px;
+  border: 0; border-radius: 999px; background: var(--kaspa, #70c7ba); color: #000;
+  font: inherit; font-size: 17px; font-weight: 600; cursor: pointer;
+}
+.kaposts-poster-qr-share svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
 .kaposts-poster-qr-screen .chatting-address-back { width: auto; padding: 0 4px; font-weight: 700; }

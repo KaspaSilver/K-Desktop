@@ -75,15 +75,15 @@ test("a computer's dock: hidden sections leave it; once reordered the Hub slots 
   const order = ["kasshi", "chess", "address-book"];
   // the other items keep their places (Profile and Settings stay the last two)
   const all = hubAwareDockLayout(true, { order, nameOf }).dock;
-  for (const core of ["chats", "public-chats", "wallet", "profile", "settings"]) assert.equal(all.indexOf(core), RAIL_ORDER.indexOf(core), core);
+  for (const core of ["chats", "public-chats", "bots", "wallet", "profile", "settings"]) assert.equal(all.indexOf(core), RAIL_ORDER.indexOf(core), core);
   const reordered = hubAwareDockLayout(true, { hidden: ["portfolio"], order, nameOf }).dock;
-  for (const core of ["chats", "public-chats", "wallet"]) assert.equal(reordered.indexOf(core), RAIL_ORDER.indexOf(core), core);
+  for (const core of ["chats", "public-chats", "bots", "wallet"]) assert.equal(reordered.indexOf(core), RAIL_ORDER.indexOf(core), core);
   assert.deepEqual(reordered.slice(-2), ["profile", "settings"]);
   const sections = reordered.filter((t) => HUB_SECTIONS.includes(t));
   assert.deepEqual(sections, visibleHubSections({ hidden: ["portfolio"], order, nameOf }));
   assert.equal(reordered.length, RAIL_ORDER.length - 1);
   // every section off: only the core items
-  assert.deepEqual(hubAwareDockLayout(true, { hidden: HUB_SECTIONS, order, nameOf }).dock, ["chats", "public-chats", "wallet", "profile", "settings"]);
+  assert.deepEqual(hubAwareDockLayout(true, { hidden: HUB_SECTIONS, order, nameOf }).dock, ["chats", "public-chats", "bots", "wallet", "profile", "settings"]);
 });
 
 test("a phone's bar: More holds the sections on, in order; with none More leaves the bar (L4)", () => {

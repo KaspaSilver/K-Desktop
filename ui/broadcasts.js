@@ -3629,7 +3629,7 @@ function renderRoomInfoPanel() {
     </section>
     <section class="broadcast-info-section">
       <button type="button" class="broadcast-info-action" data-broadcast-share-room>
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0-12 4 4m-4-4-4 4M5 14v4a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-4"/></svg>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8.5" y="8.5" width="11" height="12" rx="2"/><path d="M15.5 8.5v-3a2 2 0 0 0-2-2h-7a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg>
         <span>Share this room</span>
       </button>
       <button type="button" class="broadcast-info-action" data-broadcast-hidden-users>
@@ -3637,7 +3637,7 @@ function renderRoomInfoPanel() {
         <span>Hidden users</span>
         <b>${hiddenCount}</b>
       </button>
-      <p class="broadcast-info-footer">Sharing sends a link that opens this room in K, and a web link for anyone without it. Hiding is per room: someone hidden here still shows in every other room.</p>
+      <p class="broadcast-info-footer">Sharing copies an invite with a link to this room, ready to paste in a chat or a post. Hiding is per room: someone hidden here still shows in every other room.</p>
     </section>
     <section class="broadcast-info-section">
       <h3>Indexer for this room</h3>
@@ -3684,20 +3684,14 @@ async function saveRoomIndexer(value) {
   if (isIndexerTrackedBroadcastChannel(channel) || trimmed) backfillChannel(channel, { quiet: true });
 }
 
-/** "Share this room" (iOS ShareLink of the share text): the system share sheet where there is
- *  one, else the text goes to the clipboard. */
+/** "Share this room": copies the invite, no share sheet (K 709ab132 copyInvite, owner 2026-12-02):
+ *  paste it in a chat, a post, anywhere. */
 async function shareRoom(channel) {
-  const text = roomShareText(channel);
-  if (typeof navigator !== "undefined" && typeof navigator.share === "function") {
-    try { await navigator.share({ text }); return; }
-    catch (error) { if (error?.name === "AbortError") return; }
-  }
-  copyRoomLink(channel, { text: true });
+  try { await deps.copyText?.(roomShareText(channel)); deps.showToast?.("Copied to clipboard"); } catch { deps.showToast?.("Could not copy the link."); }
 }
 
-async function copyRoomLink(channel, { text = false } = {}) {
-  const value = text ? roomShareText(channel) : roomShareLink(channel);
-  try { await deps.copyText?.(value); deps.showToast?.("Room link copied"); } catch { deps.showToast?.("Could not copy the link."); }
+async function copyRoomLink(channel) {
+  try { await deps.copyText?.(roomShareLink(channel)); deps.showToast?.("Room link copied"); } catch { deps.showToast?.("Could not copy the link."); }
 }
 
 // ---------------------------------------------------------------------------
