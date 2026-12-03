@@ -36,7 +36,7 @@ const PHONE_ALPHA = ALPHA.filter((tab) => !(tab in INSIDE_TABS));
 test("the Hub sections are what a phone keeps under More; kept for the whole app as K keys them", () => {
   // (a phone's More leaves out the three inside Wallet and Chats, K a512e744)
   assert.deepEqual(HUB_SECTIONS.filter((tab) => !(tab in INSIDE_TABS)), dockLayoutFor(false).hub);
-  assert.ok(!HUB_SECTIONS.includes("public-chats") && !HUB_SECTIONS.some((tab) => PHONE_BAR.includes(tab)));
+  assert.ok(!HUB_SECTIONS.some((tab) => PHONE_BAR.includes(tab)));
   assert.equal(HUB_HIDDEN_KEY, "kachat_hub_hidden_sections");
   assert.equal(HUB_ORDER_KEY, "kachat_hub_order_v1");
   // not account-scoped (K UserDefaults.standard)
@@ -78,15 +78,15 @@ test("a computer's dock: hidden sections leave it; once reordered the Hub slots 
   const order = ["kasshi", "chess", "address-book"];
   // the other items keep their places (Profile and Settings stay the last two)
   const all = hubAwareDockLayout(true, { order, nameOf }).dock;
-  for (const core of ["chats", "public-chats", "wallet", "profile", "settings"]) assert.equal(all.indexOf(core), RAIL_ORDER.indexOf(core), core);
+  for (const core of ["chats", "wallet", "profile", "settings"]) assert.equal(all.indexOf(core), RAIL_ORDER.indexOf(core), core);
   const reordered = hubAwareDockLayout(true, { hidden: ["portfolio"], order, nameOf }).dock;
-  for (const core of ["chats", "public-chats", "wallet"]) assert.equal(reordered.indexOf(core), RAIL_ORDER.indexOf(core), core);
+  for (const core of ["chats", "wallet"]) assert.equal(reordered.indexOf(core), RAIL_ORDER.indexOf(core), core);
   assert.deepEqual(reordered.slice(-2), ["profile", "settings"]);
   const sections = reordered.filter((t) => HUB_SECTIONS.includes(t));
   assert.deepEqual(sections, visibleHubSections({ hidden: ["portfolio"], order, nameOf }));
   assert.equal(reordered.length, RAIL_ORDER.length - 1);
   // every section off: only the core items
-  assert.deepEqual(hubAwareDockLayout(true, { hidden: HUB_SECTIONS, order, nameOf }).dock, ["chats", "public-chats", "wallet", "profile", "settings"]);
+  assert.deepEqual(hubAwareDockLayout(true, { hidden: HUB_SECTIONS, order, nameOf }).dock, ["chats", "wallet", "profile", "settings"]);
 });
 
 test("a phone's bar: More holds the sections on, in order; with none More leaves the bar (L4)", () => {

@@ -4,10 +4,9 @@
 // and narrow windows keep a bottom bar of five, the last of which is More, holding the rest.
 // The old saved arrangement (Kaspa Hub and its Customize Dock moves) was removed in Build 289.
 export const RAIL_ORDER = [
-  // Public Chats under Chats on a computer (owner, 2026-11-26): Chats with its filter on Public Chats,
-  // one click away. A phone or narrow window has the title's filter and no such item (WIDE_ONLY).
-  // (No Bots item: they're rows of the Chats list, K db9dc228.)
-  "chats", "public-chats", "address-book",
+  // No Public Chats item (owner, 2026-12-02) and no Bots item: they're rows of the Chats list, and the
+  // title's filter shows them alone (K db9dc228).
+  "chats", "address-book",
   "kaposts",
   // No Buy/Sell item (owner, 2026-11-30): it's Wallet's, opened from Wallet's Buy and Sell (as K).
   "wallet", "portfolio", "cold-storage", "kachat-names",
@@ -26,9 +25,6 @@ export function currentTabId(tab) {
 }
 // iOS's default dock (KaChat 148a5331): Wallet, Chats, Profile, Settings, with More for the Hub.
 export const PHONE_BAR = ["chats", "wallet", "profile", "settings", "hub"];
-/** Dock items only a computer's dock has: on a phone they are in neither the bar nor More. */
-export const WIDE_ONLY_TABS = Object.freeze(["public-chats"]);
-
 /** Screens reached from inside a dock tab (K a512e744 AppTab.insideTabs, owner 2026-12-02): Portfolio
  *  and Cold Storage on Wallet, Contacts on Chats. On a phone they are in neither the bar nor More; a
  *  computer's dock holds every screen (owner, 2026-11-12) and keeps its items for them. */
@@ -37,7 +33,7 @@ export const INSIDE_TABS = Object.freeze({ portfolio: "wallet", "cold-storage": 
 /** What the dock holds for the window's width: `{dock, hub}`, the hub being More's list. */
 export function dockLayoutFor(wide) {
   if (wide) return { dock: [...RAIL_ORDER], hub: [] };
-  return { dock: [...PHONE_BAR], hub: RAIL_ORDER.filter((tab) => !PHONE_BAR.includes(tab) && !WIDE_ONLY_TABS.includes(tab) && !Object.hasOwn(INSIDE_TABS, tab)) };
+  return { dock: [...PHONE_BAR], hub: RAIL_ORDER.filter((tab) => !PHONE_BAR.includes(tab) && !Object.hasOwn(INSIDE_TABS, tab)) };
 }
 
 // --- Settings > Appearance > Kaspa Hub (K 09c9e601, owner 2026-11-28) --------------------------
@@ -50,7 +46,7 @@ export function dockLayoutFor(wide) {
 export const HUB_HIDDEN_KEY = "kachat_hub_hidden_sections";
 export const HUB_ORDER_KEY = "kachat_hub_order_v1";
 /** Every Hub section, in the left dock's order: the screens a phone keeps under More. */
-export const HUB_SECTIONS = Object.freeze(RAIL_ORDER.filter((tab) => !PHONE_BAR.includes(tab) && !WIDE_ONLY_TABS.includes(tab)));
+export const HUB_SECTIONS = Object.freeze(RAIL_ORDER.filter((tab) => !PHONE_BAR.includes(tab)));
 
 function knownSections(list) {
   const out = [];

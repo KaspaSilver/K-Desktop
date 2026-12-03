@@ -21,7 +21,9 @@ test("no Public Chats item in either dock", () => {
   assert.ok(!PHONE_BAR.includes("broadcasts"));
   assert.deepEqual(PHONE_BAR, ["chats", "wallet", "profile", "settings", "hub"]);
   assert.ok(!dockLayoutFor(false).hub.includes("broadcasts"));
-  assert.doesNotMatch(html, /data-app-tab="broadcasts"/);
+  assert.doesNotMatch(html + app, /data-app-tab="?(?:broadcasts|public-chats)|data-app-tab=\\"public-chats/);
+  // Chats on the dock, clicked again, shows everything again, on a computer too
+  assert.match(app, /if \(wasOnChats && !backToChatsListFromDock\(\)\) \{\n\s*if \(chatSelectionModeActive\) setChatSelectionMode\(false\);\n\s*setChatListFilter\("all"\);/);
   assert.doesNotMatch(html, /data-public-chats-settings/);
 });
 

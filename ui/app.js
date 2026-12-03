@@ -14322,7 +14322,6 @@ function setActiveAppTab(tab, { fromEntryPoint = false } = {}) {
   if (tab === "hub") hubLeftAt = null;
   else if (currentAppTab === "hub" && lastHubSection && !hubLeftAt) hubLeftAt = Date.now();
   currentAppTab = tab;
-  syncChatsDockItems();
   toolbarBalanceScreen = screenTab;
   try { refreshDockProfileAvatar(); } catch { /* not started */ }
   renderToolbarBalance();
@@ -14411,12 +14410,7 @@ sidebarTabButtons.forEach((button) => {
   button.addEventListener("click", async () => {
     // More (a phone's Kaspa Hub) is a glass menu, not a screen (K bfb902b7 KaspaHubMenu).
     if (button.dataset.appTab === "hub") { hubButtonTapped(); return; }
-    // Public Chats on a computer's dock (owner, 2026-11-26) is Chats with the filter on it; Chats there
-    // goes back to All, when clicked again or from Public Chats. A phone has only the title's filter.
-    const item = button.dataset.appTab;
-    const tab = item === "public-chats" ? "chats" : item;
-    const filter = item === "public-chats" ? "publicChats"
-      : item === "chats" && WIDE_DOCK_QUERY.matches && (currentAppTab === "chats" || chatListFilter === "publicChats") ? "all" : null;
+    const tab = button.dataset.appTab;
     // Chess Online holds the dock while a seat waits (iOS full-screen waiting room) or the
     // player's game is on (leaving means resigning, and it asks first).
     if (tab !== "chess" && !(await chessTournamentsMayLeave().catch(() => true))) return;
@@ -14427,11 +14421,10 @@ sidebarTabButtons.forEach((button) => {
     const wasOnExplorer = tab === "explorer" && currentAppTab === "explorer";
     const wasOnChats = tab === "chats" && currentAppTab === "chats";
     setActiveAppTab(tab);
-    if (filter) setChatListFilter(filter);
     applyDockLayout();
-    // Chats on the dock, tapped again: from inside a chat, back to the list; on the list, the filter
-    // goes back to All (K db9dc228 .chatsTabReselected).
-    if (wasOnChats && !backToChatsListFromDock() && !WIDE_DOCK_QUERY.matches) {
+    // Chats on the dock, clicked again: from inside a chat on a phone, back to the list; with the list in
+    // view, the filter goes back to All (K db9dc228 .chatsTabReselected).
+    if (wasOnChats && !backToChatsListFromDock()) {
       if (chatSelectionModeActive) setChatSelectionMode(false);
       setChatListFilter("all");
     }
@@ -14570,8 +14563,6 @@ WIDE_DOCK_QUERY.addEventListener?.("change", () => {
   // "More" (no such item on a computer) and back, which reset an open Settings page (audit 2026-11-13).
   setActiveAppTab(screen || "chats", { fromEntryPoint: Boolean(screen) && screen === entryPointScreen });
   applyDockLayout();
-  // the title, the pill (a phone's) and the Public Chats item (a computer's) follow the window
-  try { syncChatListFilterControls(); } catch { /* not started */ }
 });
 
 function reloadDockPrefsForAccount() {
@@ -14629,7 +14620,6 @@ function applyDockLayout() {
 
   renderHubGrid();
   publishDockHeight();
-  syncChatsDockItems();
 
   // A tab that just left the dock must not stay on screen with nothing selected, and a Hub
   // section that just moved INTO the dock must not render inside the Hub as well.
@@ -15420,10 +15410,10 @@ document.querySelector("[data-help-kusdt]")?.addEventListener("click", () => { o
 const APP_VERSION = "5.5";
 // The build shown: "5.5 (1)". Bumped by one on every push, so About says exactly which build is
 // running; it started over at 1 for the Beta-5.5 test site (after 5.5 (390) on desktop.kachat.app).
-const APP_DISPLAY_BUILD = 12;
+const APP_DISPLAY_BUILD = 13;
 // Never shown, never reset: bumped by one on every push too, so an open K compares builds in order
 // (ui/app-update.js reads version.json's build) - a reset count would leave everyone on 390 behind.
-const APP_BUILD = 402;
+const APP_BUILD = 403;
 // "5.2.2 (194)", as iOS AppVersion.display writes it.
 const APP_VERSION_LABEL = `${APP_VERSION} (${APP_DISPLAY_BUILD})`;
 // Stay on the newest build without a manual reload (ui/app-update.js): never while a message of
@@ -19716,27 +19706,14 @@ function chatListFilterOptions() {
     { id: "bots", title: "Bots", icon: icon('<rect x="6.5" y="6.5" width="11" height="11" rx="2"/><rect x="9.6" y="9.6" width="4.8" height="4.8" rx=".8"/><path d="M9.5 3.5v3M14.5 3.5v3M9.5 17.5v3M14.5 17.5v3M3.5 9.5h3M3.5 14.5h3M17.5 9.5h3M17.5 14.5h3"/>') },
   ];
 }
-/** Unread in the public rooms with their bell on: a computer's Public Chats dock item, and part of the app
- *  icon's (K 961fc05a AppTabBadge.publicRoomUnreadCount). */
+/** Unread in the public rooms with their bell on: part of the app icon's count (K 961fc05a
+ *  AppTabBadge.publicRoomUnreadCount). */
 function publicRoomUnreadCount() {
   try { return Math.max(0, Number(broadcastNotifyingUnreadTotal()) || 0); } catch { return 0; }
 }
 /** The title's filter, the search prompt and the +'s name: DOM-only, safe during the boot render. */
 function syncChatListFilterControls() {
   paintTitlePickers("chats-filter");
-  // A computer's dock has Public Chats under Chats (owner, 2026-11-26), with the rooms' count.
-  const dockItem = document.querySelector('.sidebar-tab[data-app-tab="public-chats"]');
-  if (dockItem) {
-    const count = publicRoomUnreadCount();
-    let dockBadge = dockItem.querySelector(".sidebar-tab-badge");
-    if (count > 0) {
-      if (!dockBadge) { dockBadge = document.createElement("span"); dockBadge.className = "sidebar-tab-badge"; dockItem.querySelector(".sidebar-tab-icon").after(dockBadge); }
-      const label = count > 99 ? "99+" : String(count);
-      if (dockBadge.textContent !== label) dockBadge.textContent = label;
-      dockBadge.setAttribute("aria-label", `${count} unread`);
-    } else if (dockBadge) dockBadge.remove();
-  }
-  syncChatsDockItems();
   const input = document.querySelector(".chats-pinned-search .search-input");
   const prompt = chatListFilter === "publicChats" ? "Search public chats" : chatListFilter === "bots" ? "Search bots" : "Search chats";
   if (input && input.placeholder !== prompt) input.placeholder = prompt;
@@ -19745,23 +19722,6 @@ function syncChatListFilterControls() {
   const fab = document.querySelector("[data-new-chat-fab]");
   const fabLabel = chatListFilter === "publicChats" ? "Add Room" : "New";
   if (fab && fab.getAttribute("aria-label") !== fabLabel) { fab.title = fabLabel; fab.setAttribute("aria-label", fabLabel); }
-}
-/** Which of a computer's Chats and Public Chats dock items is lit (owner, 2026-11-26): Public Chats
- *  while the filter is on it. With no item of its own (a phone), Chats stays lit. */
-function syncChatsDockItems() {
-  try {
-    const publicItem = document.querySelector('.sidebar-tab[data-app-tab="public-chats"]');
-    const chatsItem = document.querySelector('.sidebar-tab[data-app-tab="chats"]');
-    if (!publicItem || !chatsItem) return;
-    // Contacts on a phone is inside Chats, which stays lit
-    const onChats = currentAppTab === "chats" || screenHome(currentAppTab) === "chats";
-    const onPublic = onChats && !publicItem.hidden && chatListFilter === "publicChats";
-    for (const [item, lit] of [[chatsItem, onChats && !onPublic], [publicItem, onPublic]]) {
-      item.classList.toggle("active", lit);
-      if (lit) item.setAttribute("aria-current", "page");
-      else item.removeAttribute("aria-current");
-    }
-  } catch { /* boot: not declared yet */ }
 }
 /** Shows what `filter` lets through. Select ends on any change of it (its own selection), the list
  *  fades in, and an open chat, group or room stays in the pane. */
