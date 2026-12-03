@@ -135,11 +135,6 @@ import {
   kapostsEditWindowText,
   kapostsLongRelativeTime,
   kapostsNamedRelativeTime,
-  KAPOSTS_FEED_MENU,
-  kapostsProjectedTranslation,
-  kapostsDrawerWidth,
-  kapostsDrawerShouldClose,
-  kapostsDrawerDim,
   kapostsPaymentRequestIn,
   kapostsPreviewLinkIn,
   kapostsFailureDelivery,
@@ -153,6 +148,9 @@ import { arcadeIconHtml } from "./arcade-icon.js";
 import "./kaposts-drawer.css";
 // Following / Feed / Popular, Posts / Replies and Search's Posts / People: the cycle button (K 518fdc8c).
 import { cycleButtonHtml, updateCycleButton, restartFade } from "./cycle-button.js";
+import { registerTitlePicker, paintTitlePickers, titlePickerHtml } from "./title-picker.js";
+import { registerActionMenu, closeActionMenu } from "./action-menu.js";
+import { growField } from "./grow-field.js";
 import "./kapost-terms.css";
 // Conversations like X, View thread for the poster's own replies, notifications like X (K 961fc05a).
 import "./kaposts-conversation.css";
@@ -3867,10 +3865,7 @@ function restoreComposerDraft(text, { quoted = null, segments = [], pollOptions 
 /// the post being answered off the screen.
 const REPLY_MAX_HEIGHT_PX = 140;
 function autoGrowReply() {
-  if (!replyInput) return;
-  replyInput.style.height = "auto";
-  replyInput.style.height = `${Math.min(replyInput.scrollHeight, REPLY_MAX_HEIGHT_PX)}px`;
-  replyInput.style.overflowY = replyInput.scrollHeight > REPLY_MAX_HEIGHT_PX ? "auto" : "hidden";
+  growField(replyInput, REPLY_MAX_HEIGHT_PX);
 }
 
 // The zero-balance gate lives on the create-post button (iOS createPostButton) and on the
@@ -4395,7 +4390,7 @@ export function setKaPostsRootMode(mode) {
   const changed = next !== rootMode;
   rootMode = next;
   document.querySelector('[data-app-tab-screen="kaposts"]')?.classList.toggle("kaposts-root-profile", next === "myProfile");
-  closeFeedDrawer();
+  closeActionMenu();
   syncRoomCards();
   if (next === "myProfile") {
     // Profile's bell shows: its count and banners catch up now (K 961fc05a pollForBell).
@@ -4468,7 +4463,7 @@ export function syncKaPostsBell() {
 }
 
 let rootComposeEl = null;
-/** Profile's compose button (iOS createPostButton, on the Profile tab too): post from your profile. */
+/** Profile's action button (iOS createPostButton, on the Profile tab too): post from your profile. */
 function syncRootCompose() {
   if (!rootComposeEl) {
     const host = document.querySelector('[data-app-tab-screen="kaposts"] .kaposts-content');
@@ -4476,13 +4471,12 @@ function syncRootCompose() {
     rootComposeEl = document.createElement("button");
     rootComposeEl.type = "button";
     rootComposeEl.className = "kaposts-root-compose";
+    rootComposeEl.dataset.kapostsRootCompose = "";
+    rootComposeEl.dataset.actionMenuButton = "";
+    rootComposeEl.setAttribute("aria-haspopup", "menu");
     rootComposeEl.setAttribute("aria-label", "New Post");
     rootComposeEl.title = "New Post";
     rootComposeEl.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${PANEL_ICONS.compose}"/></svg>`;
-    rootComposeEl.addEventListener("click", () => {
-      if (deps.isChattingBalanceZero?.()) { deps.showFundingGate?.(); return; }
-      openComposer();
-    });
     host.appendChild(rootComposeEl);
   }
   // Posts switched off: Profile keeps only who you are, no compose (K 09c9e601)
@@ -4798,7 +4792,7 @@ function renderPanel() {
   const restorePanelScroll = () => { panelBodyEl.scrollTop = previousTop; };
   const titles = {
     profile: "Profile", notifications: "Notifications", engagement: "Post Activity", tippers: "Tips", search: "Search",
-    bookmarks: "Bookmarks", drafts: "Drafts", scheduled: "Scheduled", muted: "Muted", blocked: "Blocked", menu: "Posts",
+    bookmarks: "Bookmarks", drafts: "Drafts", scheduled: "Scheduled", menu: "Posts",
   };
   panelTitleEl.textContent = titles[panel.type === "list" ? panel.kind : panel.type] || "Panel";
 
@@ -5093,26 +5087,39 @@ function renderPanel() {
       if (!panel.refreshed) { panel.refreshed = true; refreshScheduledPanel(panel); }
       return;
     }
-    // Sorted, as iOS moderationSheet lists them (`.sorted()`).
-    const addresses = [...(panel.kind === "muted" ? prefs.muted : prefs.blocked)].sort();
-    panelBodyEl.innerHTML = addresses.length === 0
-      ? panelEmptyHtml(
-          panel.kind === "muted" ? "speakerSlash" : "handRaised",
-          `No ${panel.kind} accounts`,
-          panel.kind === "muted"
-            ? "Accounts you mute disappear from your feeds but can still interact with you."
-            : "Blocked accounts are removed everywhere and can't interact with you.",
-        )
-      : addresses.map((address) => `
-          <div class="kaposts-notification-row">
-            ${posterAvatarHtml(address)}
-            <div class="kaposts-notification-main"><span><strong>${deps.escapeHtml(posterName(address))}</strong></span></div>
-            <button class="kaposts-view-link" type="button" data-kaposts-unhide="${deps.escapeHtml(address)}" data-kaposts-unhide-kind="${panel.kind}">
-              ${panel.kind === "muted" ? "Unmute" : "Unblock"}
-            </button>
-          </div>`).join("");
-    restorePanelScroll();
   }
+}
+
+/** Settings > Posts > Muted and Blocked (K db9dc228 KaPostsModerationList; they were in Posts' menu):
+ *  how many, and the accounts with their way back, sorted as iOS lists them. */
+export function kaPostsModerationCounts() {
+  return { muted: deps ? prefs.muted.length : 0, blocked: deps ? prefs.blocked.length : 0 };
+}
+export function kaPostsModerationListHtml(kind) {
+  if (!deps) return "";
+  const muted = kind === "muted";
+  const addresses = [...(muted ? prefs.muted : prefs.blocked)].sort();
+  if (!addresses.length) {
+    return panelEmptyHtml(muted ? "speakerSlash" : "handRaised", muted ? "No muted accounts" : "No blocked accounts", muted
+      ? "Accounts you mute disappear from your feeds but can still interact with you."
+      : "Blocked accounts are removed everywhere and can't interact with you.");
+  }
+  return addresses.map((address) => `
+    <div class="kaposts-notification-row">
+      ${posterAvatarHtml(address)}
+      <div class="kaposts-notification-main"><span><strong>${deps.escapeHtml(posterName(address))}</strong></span></div>
+      <button class="kaposts-view-link" type="button" data-kaposts-unhide="${deps.escapeHtml(address)}" data-kaposts-unhide-kind="${muted ? "muted" : "blocked"}">${muted ? "Unmute" : "Unblock"}</button>
+    </div>`).join("");
+}
+/** Unmute or Unblock: their posts, rooms' messages and pushes come back. */
+export function kaPostsUnhide(address, kind) {
+  if (!deps || !address) return;
+  if (kind === "muted") prefs.muted = prefs.muted.filter((a) => a !== address);
+  else prefs.blocked = prefs.blocked.filter((a) => a !== address);
+  savePrefs();
+  renderAll();
+  if (kind !== "muted") deps.onBlockedAccountsChanged?.();
+  deps.onPushPreferencesChanged?.(); // their pushes ring again
 }
 
 // ---------------------------------------------------------------------------
@@ -7946,7 +7953,7 @@ export function stopKaPostsPolling() {
   setPostsTabOnScreen(false);
   // Leaving KaPosts (a notification tap, a link, another tab) takes the drawer with it, so it
   // never stays over the next screen.
-  closeFeedDrawer();
+  closeActionMenu();
 }
 
 /** No KaPost indexer on this network (testnet has none yet, iOS 0bda85e): say so, rather than
@@ -8034,7 +8041,7 @@ export function resetKaPostsForAccount() {
   threadRemainders.clear();
   followTapsThisSession.clear(); // the old account's taps aren't this one's
   resetKaPostPosters(); // the @ suggests what this account has read
-  closeFeedDrawer(); // the card was the old account's menu
+  closeActionMenu();
   syncRailBadge();
   loadPrefs();
   loadDrafts();
@@ -8132,23 +8139,23 @@ function attachMentionAutocomplete(textarea) {
   });
 }
 
-/** The three feeds, in the cycle button's order (K FeedTab.allCases). */
-const FEED_CHOICES = [["following", "Following"], ["feed", "Feed"], ["popular", "Popular"]];
-const FEED_CYCLE_HINT = "Switches to the next feed";
+/** The three feeds, in the title's menu order (K FeedTab.allCases): person.2, newspaper, flame. */
+const FEED_CHOICES = [
+  { id: "following", title: "Following", icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Z"/><path d="M2.5 19.5c.6-3.9 3-6.3 6.5-6.3s5.9 2.4 6.5 6.3"/><path d="M16.3 6.2a3.2 3.2 0 1 1 1.9 5.8"/><path d="M15.8 13.3c2.9.4 4.7 2.3 5.2 5.4"/></svg>' },
+  { id: "feed", title: "Feed", icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5.5h12.5v12A1.5 1.5 0 0 0 18 19H5.5A1.5 1.5 0 0 1 4 17.5z"/><path d="M16.5 9H20v8.5a1.5 1.5 0 0 1-3 0"/><path d="M7 9h6.5M7 12h6.5M7 15h4"/></svg>' },
+  { id: "popular", title: "Popular", icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3c.6 3.2 5.5 5.2 5.5 10.2A5.6 5.6 0 0 1 12 19a5.6 5.6 0 0 1-5.5-5.8c0-2 1-3.4 2.2-4.4.1 1.6.9 2.4 1.8 2.6C9.900 8.300 10.600 5.200 12 3Z"/></svg>' },
+];
+// The title is the way to the other feeds (K db9dc228 feedPickerTitle, owner 2026-12-02; a cycle button
+// before): click it and pick; the tab beside it says which one you're in.
+registerTitlePicker("kaposts-feed", { title: "Posts", options: FEED_CHOICES, value: () => activeFeedTab, onPick: (id) => selectFeedTab(id) });
+function paintFeedTitle() { paintTitlePickers("kaposts-feed"); }
 
-/** Every feed button (the content's, and the phone header's) on the feed showing. */
-function paintFeedCycle() {
-  document.querySelectorAll("[data-kaposts-feed-cycle]").forEach((button) => {
-    updateCycleButton(button, { options: FEED_CHOICES, value: activeFeedTab, hint: FEED_CYCLE_HINT });
-  });
-}
-
-/** Following, Feed or Popular on screen, from the cycle button: the posts fade to the next feed. */
+/** Following, Feed or Popular on screen, from the title's menu: the posts fade to the next feed. */
 function selectFeedTab(tab) {
   // Re-selecting the tab on screen changes nothing (iOS onChange(of: selectedFeed)).
-  if (!tab || tab === activeFeedTab || !FEED_CHOICES.some(([id]) => id === tab)) return;
+  if (!tab || tab === activeFeedTab || !FEED_CHOICES.some((feed) => feed.id === tab)) return;
   activeFeedTab = tab;
-  paintFeedCycle();
+  paintFeedTitle();
   restartFade(feedEl);
   // Feed <-> Popular share the global feed: keep every page already scrolled in (Popular is a
   // re-sort of the same set) and only deepen Popular's window. Only a real source change - to
@@ -8218,7 +8225,7 @@ function switchFeedSource(source) {
   return saved;
 }
 
-/** One of KaPosts' sections, from the rail, the phone header or the hamburger's card. */
+/** One of KaPosts' sections, from the rail, the phone header's search or the action button. */
 function openKaPostsSection(key) {
   // KaPosts Settings, the last rail item as on iOS: its own window over whatever is open.
   if (key === "settings") { deps.openKaPostsSettings?.(); return; }
@@ -8248,10 +8255,10 @@ function openKaPostsSection(key) {
 }
 
 /** Everything open over the feed closed at once (KaPosts-iPhone KaPostsView.closeAllCovers): threads,
- *  profiles, the menu's screens and the hamburger's card. A composer keeps what is being written. */
+ *  profiles and the action button's screens. A composer keeps what is being written. */
 export function closeKaPostCovers() {
   if (!deps) return;
-  closeFeedDrawer();
+  closeActionMenu();
   if (threadStack.length || activePanel) openKaPostsSection("feed");
 }
 
@@ -8267,38 +8274,50 @@ export function kaPostsFeedToTop({ animated = true } = {}) {
   });
 }
 
-// --- Phone header, the hamburger's card and swipeable feeds (iOS 865c9ab) --------------------------
-// At phone width the row of section icons above the feed tabs is gone (iOS 494751a): a hamburger
-// sits before the KaPosts title and slides out a card over most of the screen (KaPostsFeedDrawer)
-// with Search, Drafts, Bookmarks, Muted, Blocked and Scheduled. On iOS, Profile, Notifications and
-// Settings are dock tabs; Desktop's dock is the whole app's, so they stay one tap away as icons at
-// the right of the same header. Wide windows keep the X-style rail (ui/kaposts-drawer.css).
+// --- Phone header and the action button (K db9dc228, owner 2026-12-02: Posts has no menu) -----------
+// At phone width the title (the feed's filter) and Search sit above the feed, and the floating pencil
+// raises New Post, Bookmarks, Drafts and Scheduled (ui/action-menu.js). Profile's pencil is the same.
+// Wide windows keep the X-style rail, always open on the left, with the same sections and its Post
+// button. Muted and Blocked are in Settings > Posts.
 
-const MENU_SVG = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>`;
-const XMARK_SVG = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>`;
 const GEAR_SVG = `<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>`;
 // wallet.bifold, for the Wallet button beside Edit Profile (iOS 865c9ab).
 const WALLET_SVG = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 7.5A2.5 2.5 0 0 1 6 5h11.5A1.5 1.5 0 0 1 19 6.5V8"/><path d="M3.5 7.5v10A2.5 2.5 0 0 0 6 20h12.5a1.5 1.5 0 0 0 1.5-1.5v-9A1.5 1.5 0 0 0 18.5 8H6a2.5 2.5 0 0 1-2.5-2.5"/><path d="M16.5 14h.01"/></svg>`;
 const REQUEST_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3.5h7.5L19 8v12.5H7A1.5 1.5 0 0 1 5.5 19V5A1.5 1.5 0 0 1 7 3.5Z"/><path d="M9 11.5h6.5M9 14.5h6.5M9 17.5h4"/></svg>';
-// The card's rows carry iOS's own symbols (SideMenuItem.icon): magnifyingglass, square.and.pencil,
-// bookmark, speaker.slash, hand.raised, clock.
-const FEED_MENU_ICONS = {
-  search: "m21 21-5.197-5.197m0 0A7.5 7.5 0 1 0 5.196 5.196a7.5 7.5 0 0 0 10.607 10.607Z",
-  drafts: PANEL_ICONS.compose,
-  bookmarks: PANEL_ICONS.bookmark,
-  muted: PANEL_ICONS.speakerSlash,
-  blocked: PANEL_ICONS.handRaised,
-  scheduled: PANEL_ICONS.clock,
-};
-const DRAWER_SLIDE_MS = 220; // iOS slideDuration 0.22
+const SEARCH_PATH = "m21 21-5.197-5.197m0 0A7.5 7.5 0 1 0 5.196 5.196a7.5 7.5 0 0 0 10.607 10.607Z";
+const PLUS_PATH = "M12 5v14M5 12h14";
+const actionIcon = (path) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${path}"/></svg>`;
+/** New Post: where the zero-balance gate lives (iOS createPostButton). With a confirmed-zero chatting
+ *  balance it shows the funding card (QR + address + copy) instead of a composer that could never submit. */
+function composeNewPost() {
+  if (deps.isChattingBalanceZero?.()) { deps.showFundingGate?.(); return; }
+  openComposer();
+}
+/** The action button's choices (K SavedPage): each opens its own screen. From Profile they open on Posts. */
+function postsActionItems() {
+  const open = (key) => () => {
+    if (rootMode === "myProfile") deps.openKaPostsTab?.();
+    openKaPostsSection(key);
+  };
+  return [
+    { id: "post", title: "New Post", icon: actionIcon(PLUS_PATH), action: composeNewPost },
+    { id: "bookmarks", title: "Bookmarks", icon: actionIcon(PANEL_ICONS.bookmark), action: open("bookmarks") },
+    { id: "drafts", title: "Drafts", icon: actionIcon(PANEL_ICONS.compose), action: open("drafts") },
+    { id: "scheduled", title: "Scheduled", icon: actionIcon(PANEL_ICONS.clock), action: open("scheduled") },
+  ];
+}
+// The rail's Post button floats as the pencil at phone width; on a wide window the rail beside it has the
+// rest, so it just writes a post.
+registerActionMenu("[data-kaposts-compose]", {
+  label: "New Post",
+  intercept: () => { if (!window.matchMedia("(min-width: 860px)").matches) return false; composeNewPost(); return true; },
+  items: postsActionItems,
+});
+registerActionMenu("[data-kaposts-root-compose]", { label: "New Post", items: postsActionItems });
 
 let phoneBarEl = null;
-let drawerEl = null;
-let drawerCardEl = null;
-let drawerOpen = false;
-let drawerClosing = false;
 
-/** The header iOS draws above the feed tabs at phone width: ☰ and the large KaPost title. Profile,
+/** The header above the feed at phone width: the title, which picks the feed, and Search. Profile,
  *  its bell and KaPost's settings are the dock's Profile tab and Settings (KaChat iOS 148a5331). */
 function mountPhoneBar() {
   const screen = document.querySelector('[data-app-tab-screen="kaposts"]');
@@ -8307,152 +8326,14 @@ function mountPhoneBar() {
   phoneBarEl.className = "kaposts-phone-bar";
   phoneBarEl.setAttribute("data-kaposts-phone-bar", "");
   phoneBarEl.innerHTML = `
-    <button class="kaposts-menu-button" type="button" data-kaposts-menu aria-label="Menu" aria-haspopup="dialog" aria-expanded="false">${MENU_SVG}</button>
-    <h1 class="kaposts-title">Posts</h1>
-    <button class="cycle-button kaposts-feed-cycle" type="button" data-cycle="kaposts-feed-phone" data-kaposts-feed-cycle></button>
-    <span class="kaposts-phone-bar-actions"></span>`;
+    ${titlePickerHtml({ name: "kaposts-feed", title: "Posts", choice: "Feed" })}
+    <span class="kaposts-phone-bar-actions"><button class="kaposts-phone-bar-item" type="button" data-kaposts-phone-refresh aria-label="Refresh" title="Refresh">${actionIcon("M16.023 9.348h4.992v-.001M2.985 19.644v-4.992m0 0h4.992m-4.993 0 3.181 3.183a8.25 8.25 0 0 0 13.803-3.7M4.031 9.865a8.25 8.25 0 0 1 13.803-3.7l3.181 3.182m0-4.991v4.99")}</button><button class="kaposts-phone-bar-item" type="button" data-kaposts-phone-section="search" aria-label="Search" title="Search">${actionIcon(SEARCH_PATH)}</button></span>`;
   screen.prepend(phoneBarEl);
   phoneBarEl.addEventListener("click", (event) => {
-    if (event.target.closest("[data-kaposts-menu]")) { openFeedDrawer(); return; }
+    if (event.target.closest("[data-kaposts-phone-refresh]")) { loadFeed(); return; }
     const section = event.target.closest("[data-kaposts-phone-section]");
     if (section) openKaPostsSection(section.dataset.kapostsPhoneSection);
   });
-}
-
-function buildFeedDrawer() {
-  drawerEl = document.createElement("div");
-  drawerEl.className = "kaposts-drawer";
-  drawerEl.setAttribute("data-kaposts-drawer", "");
-  drawerEl.hidden = true;
-  drawerEl.innerHTML = `
-    <div class="kaposts-drawer-dim" data-kaposts-drawer-dim role="button" tabindex="-1" aria-label="Close menu"></div>
-    <section class="kaposts-drawer-card" data-kaposts-drawer-card role="dialog" aria-modal="true" aria-label="Posts menu">
-      <header class="kaposts-drawer-header">
-        <!-- "Posts" (K 47631a48, was KaPost) -->
-        <h2 class="kaposts-drawer-title">Posts</h2>
-        <button class="kaposts-drawer-close" type="button" data-kaposts-drawer-close aria-label="Close menu">${XMARK_SVG}</button>
-      </header>
-      <nav class="kaposts-drawer-rows" aria-label="Posts sections">
-        ${KAPOSTS_FEED_MENU.map(({ key, title }) => `<button class="kaposts-drawer-row" type="button" data-kaposts-drawer-item="${key}"><span class="kaposts-drawer-row-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="${FEED_MENU_ICONS[key]}"/></svg></span><span>${title}</span></button>`).join("")}
-      </nav>
-    </section>`;
-  document.body.appendChild(drawerEl);
-  drawerCardEl = drawerEl.querySelector("[data-kaposts-drawer-card]");
-  drawerEl.addEventListener("click", (event) => {
-    if (drawerSuppressClick) { drawerSuppressClick = false; return; }
-    if (event.target.closest("[data-kaposts-drawer-close]") || event.target.closest("[data-kaposts-drawer-dim]")) { closeFeedDrawer(); return; }
-    const row = event.target.closest("[data-kaposts-drawer-item]");
-    if (!row) return;
-    // The card slides away while the row's screen comes up behind it (iOS opens it once the card
-    // has gone, because a cover cannot present the next one while it is still up).
-    closeFeedDrawer();
-    openKaPostsSection(row.dataset.kapostsDrawerItem);
-  });
-  drawerEl.addEventListener("keydown", (event) => {
-    if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); closeFeedDrawer(); return; }
-    if (event.key !== "Tab") return;
-    // Focus stays in the card while it is up (a modal).
-    const focusable = [...drawerCardEl.querySelectorAll("button")];
-    const first = focusable[0];
-    const last = focusable[focusable.length - 1];
-    if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
-    else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
-  });
-  attachDrawerDrag();
-}
-
-function setDrawerPosition(offsetPx, { animate = true, open = drawerOpen } = {}) {
-  if (!drawerEl || !drawerCardEl) return;
-  const width = drawerCardEl.offsetWidth || kapostsDrawerWidth(window.innerWidth);
-  const x = open ? Math.min(0, offsetPx) : -width - 32; // past the 12px inset too
-  drawerEl.classList.toggle("dragging", !animate);
-  drawerEl.classList.toggle("kaposts-drawer-open", open);
-  drawerCardEl.style.transform = `translate3d(${x}px, 0, 0)`;
-  drawerEl.style.setProperty("--kaposts-drawer-dim", String(open ? kapostsDrawerDim(offsetPx, width) : 0));
-}
-
-function openFeedDrawer() {
-  if (drawerOpen) return;
-  if (!drawerEl) buildFeedDrawer();
-  drawerOpen = true;
-  drawerClosing = false;
-  window.clearTimeout(openFeedDrawer.hideTimer);
-  drawerEl.hidden = false;
-  // From off-screen (committed by the forced layout), then slid in.
-  setDrawerPosition(0, { animate: false, open: false });
-  void drawerCardEl.offsetWidth;
-  setDrawerPosition(0);
-  phoneBarEl?.querySelector("[data-kaposts-menu]")?.setAttribute("aria-expanded", "true");
-  drawerEl.querySelector("[data-kaposts-drawer-close]")?.focus({ preventScroll: true });
-}
-
-function closeFeedDrawer() {
-  if (!drawerOpen || drawerClosing || !drawerEl) return;
-  drawerClosing = true;
-  drawerOpen = false;
-  setDrawerPosition(0, { open: false });
-  const menuButton = phoneBarEl?.querySelector("[data-kaposts-menu]");
-  menuButton?.setAttribute("aria-expanded", "false");
-  openFeedDrawer.hideTimer = window.setTimeout(() => {
-    drawerClosing = false;
-    if (!drawerOpen && drawerEl) drawerEl.hidden = true;
-  }, DRAWER_SLIDE_MS);
-  // Back to the button that opened it - unless a row moved focus to the screen it opened.
-  if (drawerEl.contains(document.activeElement)) menuButton?.focus({ preventScroll: true });
-}
-
-/** Velocity over the last ~100 ms of samples, in px/ms - what a flick is judged on. */
-function recentVelocity(samples) {
-  const last = samples[samples.length - 1];
-  if (!last) return 0;
-  let first = last;
-  for (let i = samples.length - 1; i >= 0 && last.t - samples[i].t <= 100; i -= 1) first = samples[i];
-  const dt = last.t - first.t;
-  return dt > 0 ? (last.x - first.x) / dt : 0;
-}
-function pushSample(samples, t, x) {
-  samples.push({ t, x });
-  while (samples.length > 2 && t - samples[0].t > 150) samples.shift();
-}
-
-let drawerSuppressClick = false;
-/** Drag the card back to the left to close it (iOS DragGesture(minimumDistance: 10)). */
-function attachDrawerDrag() {
-  let drag = null;
-  const end = (event, cancelled) => {
-    if (!drag || event.pointerId !== drag.id) return;
-    const current = drag;
-    drag = null;
-    if (!current.moving) return;
-    drawerSuppressClick = true;
-    window.setTimeout(() => { drawerSuppressClick = false; }, 0);
-    const width = drawerCardEl.offsetWidth || kapostsDrawerWidth(window.innerWidth);
-    const predicted = kapostsProjectedTranslation(current.dx, recentVelocity(current.samples));
-    if (!cancelled && kapostsDrawerShouldClose({ dx: current.dx, predicted, panelWidth: width })) closeFeedDrawer();
-    else setDrawerPosition(0); // springs back
-  };
-  drawerEl.addEventListener("pointerdown", (event) => {
-    if (!drawerOpen || drawerClosing || (event.pointerType === "mouse" && event.button !== 0)) return;
-    drag = { id: event.pointerId, x0: event.clientX, y0: event.clientY, dx: 0, moving: false, samples: [] };
-    pushSample(drag.samples, event.timeStamp, 0);
-  });
-  drawerEl.addEventListener("pointermove", (event) => {
-    if (!drag || event.pointerId !== drag.id || drawerClosing) return;
-    const dx = event.clientX - drag.x0;
-    const dy = event.clientY - drag.y0;
-    if (!drag.moving) {
-      if (Math.hypot(dx, dy) < 10) return;
-      drag.moving = true;
-      try { drawerEl.setPointerCapture(event.pointerId); } catch { /* the pointer already went */ }
-    }
-    drag.dx = Math.min(0, dx);
-    pushSample(drag.samples, event.timeStamp, dx);
-    setDrawerPosition(drag.dx, { animate: false });
-  });
-  drawerEl.addEventListener("pointerup", (event) => end(event, false));
-  drawerEl.addEventListener("pointercancel", (event) => end(event, true));
-  // The card does not scroll the page behind it.
-  drawerEl.addEventListener("touchmove", (event) => { if (event.cancelable) event.preventDefault(); }, { passive: false });
 }
 
 /** The notification settings, behind the cog at the top left of Notifications (iOS d37f64d,
@@ -8554,28 +8435,11 @@ export function initKaPosts(dependencies) {
   window.setInterval(() => { if (!document.hidden) sendDueScheduled().catch(() => {}); }, 60_000);
   loadTranslationVerdicts();
 
-  // The feed button: each click fades to the next feed (K feedCycleButton). The phone header has
-  // the same button beside its title.
-  if (!initKaPosts.feedCycleWired) {
-    initKaPosts.feedCycleWired = true;
-    document.addEventListener("click", (event) => {
-      const button = event.target.closest?.("[data-kaposts-feed-cycle]");
-      if (button) selectFeedTab(button.dataset.cycleNext);
-    });
-  }
-
   document.querySelector("[data-kaposts-refresh]")?.addEventListener("click", () => loadFeed());
   feedEl?.addEventListener("click", (event) => {
     if (!event.target.closest("[data-kaposts-load-older]")) return;
     if (feedPager) { feedPager.stalled = false; feedPager.unproductive = 0; feedPager.error = null; }
     loadMoreFeed();
-  });
-  // The create-post button is where the zero-balance gate lives (iOS createPostButton): with a
-  // confirmed-zero chatting balance it shows the funding card (QR + address + copy) instead of a
-  // composer that could never submit.
-  document.querySelector("[data-kaposts-compose]")?.addEventListener("click", () => {
-    if (deps.isChattingBalanceZero?.()) { deps.showFundingGate?.(); return; }
-    openComposer();
   });
   // X-style persistent rail: the sections are always visible on the left.
   document.querySelectorAll("[data-kaposts-rail]").forEach((button) => {
@@ -8584,10 +8448,9 @@ export function initKaPosts(dependencies) {
       else openKaPostsSection(button.dataset.kapostsRail);
     });
   });
-  // Phone width: the hamburger header and its card instead of the rail (iOS 865c9ab), with the
-  // feed button beside the title (K 518fdc8c).
+  // Phone width: the title and Search instead of the rail.
   mountPhoneBar();
-  paintFeedCycle();
+  paintFeedTitle();
   syncRailBadge();
   panelBodyEl?.addEventListener("input", (event) => {
     if (!event.target.matches("[data-kaposts-search-input]") || activePanel?.type !== "search") return;
@@ -9125,19 +8988,6 @@ export function initKaPosts(dependencies) {
       activePanel.tab = engagementTab.dataset.kapostsEngagementTab;
       if (panelBodyEl) panelBodyEl.scrollTop = 0; // a fresh screen opens at its top
       renderPanel();
-      return;
-    }
-
-    const unhide = event.target.closest("[data-kaposts-unhide]");
-    if (unhide) {
-      const address = unhide.dataset.kapostsUnhide;
-      if (unhide.dataset.kapostsUnhideKind === "muted") prefs.muted = prefs.muted.filter((a) => a !== address);
-      else prefs.blocked = prefs.blocked.filter((a) => a !== address);
-      savePrefs();
-      renderPanel();
-      renderFeed();
-      if (unhide.dataset.kapostsUnhideKind !== "muted") deps.onBlockedAccountsChanged?.();
-      deps.onPushPreferencesChanged?.(); // their pushes ring again
       return;
     }
 

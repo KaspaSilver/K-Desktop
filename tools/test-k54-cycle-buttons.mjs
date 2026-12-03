@@ -124,11 +124,7 @@ await test("no page tab bars or segmented page switches left (index.html and ui/
 });
 
 await test("each place K lists has the cycle button", () => {
-  // KaPost's three feeds, beside the title (the phone header has the same button)
-  assert.match(html, /<div class="kaposts-feed-head" data-kaposts-feed-head>\s*<button class="cycle-button kaposts-feed-cycle"[^>]*data-kaposts-feed-cycle/);
-  assert.match(kaposts, /const FEED_CHOICES = \[\["following", "Following"\], \["feed", "Feed"\], \["popular", "Popular"\]\];/);
-  assert.match(kaposts, /<h1 class="kaposts-title">Posts<\/h1>\n\s*<button class="cycle-button kaposts-feed-cycle"/);
-  assert.match(kaposts, /selectFeedTab\(button\.dataset\.cycleNext\)/);
+  // (KaPost's feeds and the Chats list are picked from their titles since K db9dc228: ui/title-picker.js.)
   // a profile's Posts / Replies, and KaPost Search's Posts / People (audit #37)
   assert.match(kaposts, /cycleButtonHtml\(\{ name: "kaposts-profile"/);
   assert.match(kaposts, /const SEARCH_SCOPES = \[\["posts", "Posts"\], \["people", "People"\]\];/);

@@ -46,6 +46,7 @@ import { readStoredSwapHistory, kaspaTxIdsHeldAsSwaps, portfolioKeysForKaspaTxId
 import kaspaLogoUrl from "./assets/kaspa-logo.png";
 import { fiatDecimalsFor } from "./wallet-balance.js";
 import "./portfolio-actions.css";
+import { registerActionMenu, showActionMenu } from "./action-menu.js";
 
 const PORTFOLIO_KEY = "kachat-portfolios-v1"; // account-scoped: { activeId, portfolios: [{id, name, transactions: [...] }] }
 // Network fees the portfolios' imported addresses paid (iOS PortfolioFeeRecord), stored per
@@ -1204,7 +1205,8 @@ async function createFirstPortfolio() {
   if (!name?.trim()) return;
   const made = addPortfolio(name);
   render();
-  if (made) openPortfolioActionSheet();
+  // then the +'s choices open on it, from the button as redrawn (K actionsRequest)
+  if (made) window.setTimeout(() => showActionMenu(document.querySelector("[data-portfolio-actions]")), 0);
 }
 
 /** The wallet's own chatting address, when one is loaded. */
@@ -1233,10 +1235,8 @@ function openAddressImport(presetAddress = null) {
   if (preset) runAddressImport(presetAddress);
 }
 
-// The floating +'s sheet (iOS 59593af PortfolioTransactionsView.actionsSheet): every way to add to,
-// import into or export this portfolio, in one place. A sheet rather than a popup menu so each row
-// can say what it does - "Add Kaspa Address" reads as a contact until you learn otherwise. Laid out
-// as the Contacts + sheet is (ui/address-book.js renderImportExportSheet).
+// The floating +'s choices (K db9dc228 actionItems, owner 2026-12-02; a full sheet before): every way to
+// add to, import into or export this portfolio rises out of it (ui/action-menu.js).
 const ACTION_ICON = (paths) => `<svg viewBox="0 0 24 24" aria-hidden="true">${paths}</svg>`;
 const PORTFOLIO_ACTION_ICONS = {
   // SF Symbols pencil, arrow.left.arrow.right, bubble.left.and.bubble.right, square.and.arrow.down/up,
@@ -1251,55 +1251,33 @@ const PORTFOLIO_ACTION_ICONS = {
 };
 const FAB_PLUS_SVG = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>`;
 
-function portfolioActionRowHtml({ action, icon, title, subtitle }) {
-  return `
-    <button type="button" class="cold-action-row" data-portfolio-action="${action}">
-      <span class="cold-action-icon" aria-hidden="true">${PORTFOLIO_ACTION_ICONS[icon]}</span>
-      <span class="cold-action-copy"><strong>${title}</strong><small>${subtitle}</small></span>
-    </button>`;
-}
-
-function renderPortfolioActionSheet() {
-  const body = modalsEl?.querySelector("[data-portfolio-action-body]");
-  if (!body) return;
-  const add = [
-    { action: "tx", icon: "pencil", title: "Add Transaction", subtitle: "Record a buy or a sell by hand." },
-    { action: "address", icon: "arrows", title: "Add Kaspa Address", subtitle: "Track an address's balance as part of this portfolio." },
+export function portfolioActionItems() {
+  const item = (id, icon, title, hint, action, startsGroup = false) => ({ id, icon: PORTFOLIO_ACTION_ICONS[icon], title, hint, action, startsGroup });
+  return [
+    item("tx", "pencil", "Add Transaction", "Record a buy or a sell by hand.", () => openTxEditor(null)),
+    item("address", "arrows", "Add Kaspa Address", "Track an address's balance as part of this portfolio.", () => openAddressImport()),
     // One click for the address KaChat itself spends from: its buys and sells, and every
     // network fee it paid (messages, handshakes, payments) for the Fees Spent card.
     ...(chattingAddress() ? [
-      { action: "chatting", icon: "bubbles", title: "Add Chatting Address", subtitle: "Your chatting address's buys and sells, and every network fee it has paid." },
+      item("chatting", "bubbles", "Add Chatting Address", "Your chatting address's buys and sells, and every network fee it has paid.", () => { const own = chattingAddress(); if (own) openAddressImport(own); }),
     ] : []),
-  ];
-  const io = [
-    { action: "import", icon: "fileIn", title: "Import CSV", subtitle: "Read transactions in from a file." },
-    { action: "export", icon: "fileOut", title: "Export CSV", subtitle: "Write this portfolio's transactions out to a file." },
+    item("import", "fileIn", "Import CSV", "Read transactions in from a file.", () => modalsEl.querySelector("[data-portfolio-csv-input]")?.click(), true),
+    item("export", "fileOut", "Export CSV", "Write this portfolio's transactions out to a file.", () => exportCsv()),
     // With a Nextcloud account connected (iOS aa5d783).
     ...(isNextcloudConnected() ? [
-      { action: "nc-import", icon: "cloudIn", title: "Import from Nextcloud", subtitle: "Pick a CSV file from your Nextcloud." },
-      { action: "nc-export", icon: "cloudOut", title: "Export to Nextcloud", subtitle: "Save the CSV to the K folder in your Nextcloud." },
+      item("nc-import", "cloudIn", "Import from Nextcloud", "Pick a CSV file from your Nextcloud.", () => importFromNextcloud()),
+      item("nc-export", "cloudOut", "Export to Nextcloud", "Save the CSV to the K folder in your Nextcloud.", () => exportToNextcloud()),
     ] : []),
   ];
-  body.innerHTML = `
-    <div class="modal-header">
-      <div><h2>Portfolio</h2></div>
-      <button class="modal-close" type="button" data-portfolio-action-close aria-label="Close">×</button>
-    </div>
-    <p class="ab-section-title portfolio-actions-section">Add</p>
-    <div class="cold-action-rows">${add.map(portfolioActionRowHtml).join("")}</div>
-    <p class="ab-section-title portfolio-actions-section">Import &amp; Export</p>
-    <div class="cold-action-rows">${io.map(portfolioActionRowHtml).join("")}</div>`;
 }
-
-function openPortfolioActionSheet() {
-  renderPortfolioActionSheet();
-  const modal = modalsEl.querySelector("[data-portfolio-action-modal]");
-  modal.hidden = false;
-  window.setTimeout(() => modal.querySelector("[data-portfolio-action]")?.focus(), 0);
+/** With no portfolio (every one deleted), the + asks for one first, then its choices open on it (K
+ *  5213b7a2 createFirstPortfolioSheet). True when it did. */
+export function portfolioActionsIntercept() {
+  if (state.portfolios.length) return false;
+  createFirstPortfolio();
+  return true;
 }
-
-
-
+registerActionMenu("[data-portfolio-actions]", { label: "Add, import or export", width: 272, items: portfolioActionItems, intercept: portfolioActionsIntercept });
 
 /// One stat: label on the left, value on the right, with a divider between rows (iOS `statRow`).
 /// A two-column grid squeezed four figures into two lines and left the reader matching labels to
@@ -1863,7 +1841,7 @@ function render() {
     <!-- The floating glass + (iOS 59593af actionsButton; Contacts' + here), hidden while
          selecting. Fixed to the window, so the screen keeps room to scroll the last row out from
          under it (ui/portfolio-actions.css). -->
-    ${selecting ? "" : `<button class="new-chat-fab ab-fab portfolio-fab" type="button" data-portfolio-actions aria-label="Add, import or export" title="Add, import or export">${FAB_PLUS_SVG}</button>`}`;
+    ${selecting ? "" : `<button class="new-chat-fab ab-fab portfolio-fab" type="button" data-portfolio-actions data-action-menu-button aria-haspopup="menu" aria-label="Add, import or export" title="Add, import or export">${FAB_PLUS_SVG}</button>`}`;
 }
 
 /// iOS ChartRangeSummary: the span's two dates ("Oct 1, 2026 → Oct 9, 2026", times when both
@@ -2747,9 +2725,6 @@ function buildModals() {
       <div class="contact-modal portfolio-editor-modal" role="dialog" aria-modal="true" aria-label="Name" data-portfolio-name-body></div>
     </div>
 
-    <div class="modal-backdrop" data-portfolio-action-modal hidden>
-      <div class="contact-modal portfolio-editor-modal ab-io-sheet portfolio-actions-sheet" role="dialog" aria-modal="true" aria-label="Portfolio" data-portfolio-action-body></div>
-    </div>
 
     <div class="modal-backdrop" data-portfolio-card-modal hidden>
       <div class="contact-modal portfolio-editor-modal" role="dialog" aria-modal="true" aria-label="Portfolio options" data-portfolio-card-body></div>
@@ -2798,28 +2773,6 @@ function buildModals() {
     if (event.target.closest("[data-portfolio-name-cancel]")) { settleNamePrompt(null); return; }
     if (event.target.closest("[data-portfolio-name-ok]")) {
       settleNamePrompt(String(modalsEl.querySelector("[data-portfolio-name-input]")?.value || ""));
-      return;
-    }
-
-    // --- The floating +'s Portfolio sheet ---
-    // These route into the same actions the old dropdown items ran. They belong here rather than
-    // on the pane's own listener: modalsEl is appended to document.body, so a click inside the
-    // sheet never bubbles through [data-portfolio-root] and nothing in it can be reached from there.
-    if (event.target.closest("[data-portfolio-action-close]")) {
-      modalsEl.querySelector("[data-portfolio-action-modal]").hidden = true;
-      return;
-    }
-    const portfolioAction = event.target.closest("[data-portfolio-action]");
-    if (portfolioAction) {
-      modalsEl.querySelector("[data-portfolio-action-modal]").hidden = true;
-      const which = portfolioAction.dataset.portfolioAction;
-      if (which === "tx") openTxEditor(null);
-      else if (which === "address") openAddressImport();
-      else if (which === "chatting") { const own = chattingAddress(); if (own) openAddressImport(own); }
-      else if (which === "export") exportCsv();
-      else if (which === "import") modalsEl.querySelector("[data-portfolio-csv-input]")?.click();
-      else if (which === "nc-export") exportToNextcloud();
-      else if (which === "nc-import") importFromNextcloud();
       return;
     }
 
@@ -3456,13 +3409,6 @@ export function initPortfolio(dependencies) {
       return;
     }
 
-    if (event.target.closest("[data-portfolio-actions]")) {
-      // With no portfolio (every one deleted), the + asks for one first, then its sheet opens on it
-      // (K 5213b7a2 createFirstPortfolioSheet).
-      if (!state.portfolios.length) await createFirstPortfolio();
-      else openPortfolioActionSheet();
-      return;
-    }
     const txDelete = event.target.closest("[data-portfolio-tx-delete]");
     if (txDelete) {
       if (await confirmOverlay({ title: "Delete Transaction?", message: "This can't be undone." })) {

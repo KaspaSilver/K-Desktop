@@ -4,12 +4,10 @@
 // and narrow windows keep a bottom bar of five, the last of which is More, holding the rest.
 // The old saved arrangement (Kaspa Hub and its Customize Dock moves) was removed in Build 289.
 export const RAIL_ORDER = [
-  // Public Chats under Chats on a computer (owner, 2026-11-26): K's rooms are the Chats tab's second
-  // page, reached by the pill beside the title, which is hard to catch on a computer. The item opens
-  // Chats on that page; a phone or narrow window keeps the pill and has no such item (WIDE_ONLY).
-  // Bots, under it for the same reason: the bots have had a page of their own since K 709ab132 (owner,
-  // 2026-12-02), the pill's third stop.
-  "chats", "public-chats", "bots", "address-book",
+  // Public Chats under Chats on a computer (owner, 2026-11-26): Chats with its filter on Public Chats,
+  // one click away. A phone or narrow window has the title's filter and no such item (WIDE_ONLY).
+  // (No Bots item: they're rows of the Chats list, K db9dc228.)
+  "chats", "public-chats", "address-book",
   "kaposts",
   // No Buy/Sell item (owner, 2026-11-30): it's Wallet's, opened from Wallet's Buy and Sell (as K).
   "wallet", "portfolio", "cold-storage", "kachat-names",
@@ -29,7 +27,7 @@ export function currentTabId(tab) {
 // iOS's default dock (KaChat 148a5331): Wallet, Chats, Profile, Settings, with More for the Hub.
 export const PHONE_BAR = ["chats", "wallet", "profile", "settings", "hub"];
 /** Dock items only a computer's dock has: on a phone they are in neither the bar nor More. */
-export const WIDE_ONLY_TABS = Object.freeze(["public-chats", "bots"]);
+export const WIDE_ONLY_TABS = Object.freeze(["public-chats"]);
 
 /** What the dock holds for the window's width: `{dock, hub}`, the hub being More's list. */
 export function dockLayoutFor(wide) {
@@ -43,7 +41,7 @@ export function dockLayoutFor(wide) {
 // (UserDefaults.standard). Desktop's call (lead, 2026-11-28): a section switched off is hidden
 // everywhere, under More and in a computer's left dock; the order is More's, and on a computer the
 // Hub sections take the dock's Hub slots in that order while Chats, Wallet, Profile, Settings and
-// Public Chats and Bots stay where they are.
+// Public Chats stay where they are.
 export const HUB_HIDDEN_KEY = "kachat_hub_hidden_sections";
 export const HUB_ORDER_KEY = "kachat_hub_order_v1";
 /** Every Hub section, in the left dock's order: the screens a phone keeps under More. */

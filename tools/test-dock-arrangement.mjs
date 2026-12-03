@@ -8,7 +8,7 @@ assert.deepEqual(wide.dock, RAIL_ORDER);
 assert.deepEqual(wide.hub, []);
 assert.equal(new Set(wide.dock).size, wide.dock.length, "no screen twice");
 assert.ok(!wide.dock.includes("hub"), "no More on a computer");
-assert.ok(!wide.dock.includes("kachat-bots"), "no Bots screen: the bots are a page of Chats");
+assert.ok(!wide.dock.includes("kachat-bots"), "no Bots screen: the bots are rows of Chats");
 // Profile and Settings sit at the bottom.
 assert.deepEqual(wide.dock.slice(-2), ["profile", "settings"]);
 
@@ -23,10 +23,9 @@ for (const tab of RAIL_ORDER) {
 }
 
 // Public Chats sits under Chats on a computer only (owner, 2026-11-26): a phone keeps the pill.
-// Bots, the pill's third stop since K 709ab132, is under it the same way.
-assert.deepEqual([...WIDE_ONLY_TABS], ["public-chats", "bots"]);
-assert.equal(wide.dock.indexOf("bots"), wide.dock.indexOf("public-chats") + 1);
-assert.ok(!narrow.dock.includes("bots") && !narrow.hub.includes("bots"));
+// The bots are rows of Chats, with no item of their own (K db9dc228).
+assert.deepEqual([...WIDE_ONLY_TABS], ["public-chats"]);
+assert.ok(!wide.dock.includes("bots"));
 assert.equal(wide.dock.indexOf("public-chats"), wide.dock.indexOf("chats") + 1);
 assert.ok(!narrow.dock.includes("public-chats") && !narrow.hub.includes("public-chats"));
 

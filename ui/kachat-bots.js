@@ -1,8 +1,8 @@
 // The KaChat bots (iOS KaChatBot, 82ab31d / 7dd508a / 64ce0c7 / d576941 / 5fcf755 / K 709ab132).
 // Opening one opens (or starts) the 1:1 chat with it, accepted and named after the bot. A bot is a Kaspa address that answers in an ordinary chat (the KaChat-Bot repo, run
 // from the Kaspa Quick Start panel); it asks its setup questions in the chat. Bots run on mainnet
-// only. Bot chats never sit in the chat list: every bot is always on Chats' own Bots page (app.js
-// visibleBots; K 709ab132, owner 2026-12-02), and can't be deleted or pinned.
+// only. Every bot is always in Chats' one list, under All and the Bots filter (app.js visibleBots;
+// K db9dc228). A bot can be pinned and selected (K 948c57ec), never deleted.
 
 const svg = (body) => `<svg viewBox="0 0 24 24" aria-hidden="true">${body}</svg>`;
 
@@ -22,7 +22,7 @@ export const KACHAT_BOT_ICONS = {
   chevron: svg('<path d="m9 6 6 6-6 6"/>'),
 };
 
-/** Every bot, in the order the Bots page shows the ones never written to (iOS KaChatBot.all). The addresses are
+/** Every bot, in the order Chats lists the ones never written to (iOS KaChatBot.all). The addresses are
  *  the mainnet ones (iOS 64ce0c7), checksums verified with engine/network.js. */
 export const KACHAT_BOTS = [
   {
@@ -65,7 +65,7 @@ export function kachatBotFor(address) {
   return KACHAT_BOTS.find((bot) => bot.address.toLowerCase() === key) || null;
 }
 
-/** True for a bot's address. Bot chats are on Chats' Bots page, never in the chat list (K 709ab132). */
+/** True for a bot's address. Chats lists bots as their own kind (app.js visibleBots). */
 export function isKachatBot(address) {
   return BOT_ADDRESSES.has(String(address || "").toLowerCase());
 }

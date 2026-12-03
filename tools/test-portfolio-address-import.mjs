@@ -101,12 +101,8 @@ portfolio.initPortfolio({
   escapeHtml: (s) => String(s ?? ""), showToast: (text) => toasts.push(text), currencyCode: () => "usd",
   addressCardHtml: () => "", engine: { address: CHATTING }, appendEngineLog() {},
 });
-/** The Portfolio sheet's "Add Chatting Address" row. */
-const addChattingAddress = () => {
-  const row = { dataset: { portfolioAction: "chatting" } };
-  const target = { closest: (sel) => (sel === "[data-portfolio-action]" ? row : null) };
-  for (const handler of clickHandlers) handler({ target, preventDefault() {}, stopPropagation() {} });
-};
+/** The +'s "Add Chatting Address" choice. */
+const addChattingAddress = () => portfolio.portfolioActionItems().find((item) => item.id === "chatting").action();
 const waitFor = async (check) => { for (let i = 0; i < 200 && !check(); i += 1) await sleep(10); };
 
 let failed = 0;

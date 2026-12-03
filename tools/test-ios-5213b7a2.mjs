@@ -161,21 +161,20 @@ await test("a synced older copy of the deleted portfolio doesn't come back", () 
   assert.deepEqual(portfolio.listPortfolios(), []);
 });
 
-await test("the + with no portfolio asks to Create a Portfolio first, then opens its sheet on it", async () => {
+await test("the + with no portfolio asks to Create a Portfolio first, then opens its choices on it", async () => {
   modals.querySelector("[data-portfolio-name-input]").value = "Long Term";
-  const pending = click("[data-portfolio-actions]");
+  assert.equal(portfolio.portfolioActionsIntercept(), true, "the press is taken: no choices yet");
   await sleep(0);
   const prompt = html("[data-portfolio-name-body]");
   assert.match(prompt, /<h2>Create a Portfolio<\/h2>/);
   assert.match(prompt, /value="Portfolio 1"/, "the name is prefilled with Portfolio 1");
   assert.match(prompt, /You don't have a portfolio yet\. Create one to add transactions to it\./);
-  assert.equal(html("[data-portfolio-action-body]"), "", "the + sheet waits for the name");
   await click("[data-portfolio-name-ok]");
-  await pending;
   const list = portfolio.listPortfolios();
   assert.deepEqual(list.map((p) => p.name), ["Long Term"]);
   assert.ok(list[0].isActive);
-  assert.match(html("[data-portfolio-action-body]"), /Add Transaction/, "then the + sheet opens");
+  assert.equal(portfolio.portfolioActionsIntercept(), false, "then the + raises its choices");
+  assert.equal(portfolio.portfolioActionItems()[0].title, "Add Transaction");
   assert.ok(saved().portfolios[0].updatedAt, "made by the person: stamped, so it syncs");
 });
 

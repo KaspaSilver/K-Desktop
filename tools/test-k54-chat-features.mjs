@@ -283,14 +283,11 @@ await test("leaving a room (default rooms too since K 824a30bb) drops its pin", 
   assert.match(app, /onRoomRemoved: \(name\) => dropChatRoomPin\(name\),/);
 });
 
-// K 961fc05a: the pinned rooms are the Public Chats page's circles, alone (tools/test-public-chats-page.mjs).
-await test("a pinned room is a # circle on the Public Chats page, out of the list but in search results", () => {
+await test("a pinned room is a # circle above the list, out of the list but in search results", () => {
   const list = fnSource(app, "visibleChatRooms");
   assert.match(list, /if \(query\) return rooms\.filter/);
-  assert.match(list, /rooms\.filter\(\(room\) => !pinned\.has\(room\.name\)\)/);
-  const circles = fnSource(app, "visibleChatCircles");
-  assert.match(circles, /if \(onPublicChatsPage\(\)\) \{\n    return pinnedChatRooms\(\)\.map\(/);
-  assert.match(fnSource(app, "pinnedChatRooms"), /if \(String\(searchInput\?\.value \|\| ""\)\.trim\(\)\) return \[\];/);
+  assert.match(list, /rooms\.filter\(\(room\) => !pinned\.has\(`r:\$\{room\.name\}`\)\)/);
+  assert.match(fnSource(app, "resolvedChatPins"), /pinnedRoomsInOrder\(roomNames, chatListRooms\(\)\)/);
   assert.match(fnSource(app, "chatCirclesHtml"), /chat-circle-glyph chat-circle-room">#</);
   // its hold: Mark as Read, Unpin, Mute and Delete
   const sheet = fnSource(app, "openPinnedRoomSheet");
@@ -341,7 +338,7 @@ await test("#33/#34: counts read as whole English, never an \"s\" glued on", () 
     /Delete \$\{count\} Message\$\{/, /\$\{rows\.length\} chat\$\{/, /\$\{days\} day\$\{/, /Notifications on for \$\{rooms\.length\}`/,
     /"Adding member\(s\) to the group…"/, /"they" : "they"/,
   ]) assert.doesNotMatch(app, glued);
-  assert.match(app, /countedText\(chats, "Delete 1 Chat\?", "Delete \{n\} Chats\?"\)/);
+  assert.match(app, /countedText\(threads \+ rooms\.length, "Delete 1 Chat\?", "Delete \{n\} Chats\?"\)/);
   assert.match(app, /countedText\(count, "Delete 1 Message\?", "Delete \{n\} Messages\?"\)/);
   assert.match(app, /countedText\(idsToDelete\.size, "Chat deleted\.", "\{n\} chats deleted\."\)/);
 });

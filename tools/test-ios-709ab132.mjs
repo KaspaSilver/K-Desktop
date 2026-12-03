@@ -6,7 +6,6 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
 import { KACHAT_BOTS } from "../ui/kachat-bots.js";
-import { cycleNextValue } from "../ui/cycle-button.js";
 import { roomLinkIn, roomLinkUrl } from "../ui/room-links.js";
 
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
@@ -29,8 +28,9 @@ function fnSource(source, name) {
 const addressOf = (id) => KACHAT_BOTS.find((bot) => bot.id === id).address;
 function botsEnv({ chats = {}, query = "", page = "bots", blocked = [], deleted = [], mainnet = true, pins = [] } = {}) {
   const env = {
-    KACHAT_BOTS, chatListPage: page, searchInput: { value: query },
-    chatCirclePins: () => pins, pinnedChatRooms: () => [], onPublicChatsPage: () => page === "publicChats",
+    KACHAT_BOTS, chatListFilter: page, searchInput: { value: query },
+    chatCirclePins: () => pins, chatRoomPins: () => [], chatListRooms: () => [], pinnedRoomsInOrder: () => [], getGroupManager: () => null, state: { conversations: [] },
+    chatCirclePinId: (address) => `c:${address}`, isOwnChattingAddress: () => false, displayNameForAddress: () => "", isKachatBot: () => false, openedGroupIds: () => null, groupDisplayUnread: () => 0,
     isOnActiveNetwork: () => mainnet,
     loadDeletedContactAddresses: () => new Set(deleted),
     kachatBotConversation: (address) => chats[address] || null,
@@ -38,11 +38,11 @@ function botsEnv({ chats = {}, query = "", page = "bots", blocked = [], deleted 
     isChatBlocked: (address) => blocked.includes(address),
     contactForConversation: () => ({}),
   };
-  vm.runInNewContext(["botEntries", "botPinId", "visibleBots", "botsUnreadCount", "visibleChatCircles"].map((name) => fnSource(app, name)).join("\n"), env);
+  vm.runInNewContext(["botEntries", "botPinId", "visibleBots", "chatListShows", "chatPinsMax", "resolvedChatPins", "shownChatPins", "shownPinIds", "visibleChatCircles"].map((name) => fnSource(app, name)).join("\n"), env);
   return env;
 }
 
-test("every bot is always on the Bots page: latest activity first, the others in their order", () => {
+test("every bot is always a row: latest activity first, the others in their order", () => {
   const ids = (env) => [...env.visibleBots()].map((entry) => entry.bot.id);
   assert.deepEqual(ids(botsEnv()), KACHAT_BOTS.map((bot) => bot.id));
   const chats = {
@@ -52,28 +52,19 @@ test("every bot is always on the Bots page: latest activity first, the others in
   };
   const env = botsEnv({ chats });
   assert.deepEqual(ids(env), ["kaspa-answers", "price", "block-rewards", "wallet"]);
-  assert.equal(env.botsUnreadCount(), 3);
-  assert.equal(botsEnv({ chats, blocked: [addressOf("price")] }).botsUnreadCount(), 1, "a blocked bot isn't counted, as in the Chats count");
   assert.deepEqual(ids(botsEnv({ chats, query: "PRICE" })), ["price"]);
-  assert.deepEqual(ids(botsEnv({ chats, page: "chats" })), [], "only on its page");
+  assert.deepEqual(ids(botsEnv({ chats, page: "chats" })), [], "not with the filter on Private Chats");
+  assert.equal(ids(botsEnv({ chats, page: "all" })).length, 4, "and with everything else");
   assert.deepEqual(ids(botsEnv({ chats, mainnet: false })), [], "bots run on mainnet only");
   // one deleted while bots could be: there, with no chat
   const gone = botsEnv({ chats, deleted: [addressOf("price")] }).visibleBots().find((entry) => entry.bot.id === "price");
   assert.equal(gone.conversation, null);
 });
 
-test("the cycle button goes Private Chats, Public Chats, Bots and round again", () => {
-  const options = vm.runInNewContext(`${fnSource(app, "chatListPageOptions")}; chatListPageOptions()`);
-  assert.equal(cycleNextValue(options, "chats"), "publicChats");
-  assert.equal(cycleNextValue(options, "publicChats"), "bots");
-  assert.equal(cycleNextValue(options, "bots"), "chats");
-  assert.match(html, /data-app-tab="bots" hidden>[\s\S]*?<span>Bots<\/span>/);
-});
-
-test("a bot can't be deleted, and its chat goes back to its page", () => {
+test("a bot can't be deleted, and its chat brings the filter back if it hides the bots", () => {
   assert.match(fnSource(app, "deleteConversationsByIds"), /!isSelfConversation\(entry\) && !isKachatBot\(contactForConversation\(entry\)\?\.address\)/);
-  assert.match(fnSource(app, "openConversation"), /if \(isKachatBot\(contact\.address\) && chatListPage !== "bots"\) setChatListPage\("bots"\);/);
-  assert.match(css, /\.app-sidebar\[data-chat-list-page="bots"\] \.new-chat-fab \{ display: none; \}/, "nothing to add there");
+  assert.match(fnSource(app, "openConversation"), /showInChatList\(isKachatBot\(contact\.address\) \? "bots" : "chats"\);/);
+  assert.match(css, /\.app-sidebar\[data-chat-list-filter="bots"\] \.new-chat-fab \{ display: none; \}/, "nothing to add there");
   // the circles hold only what's pinned
   assert.doesNotMatch(fnSource(app, "visibleChatCircles"), /KACHAT_BOTS/);
   const env = { accountScopedKey: (k) => k, localStorage: { getItem: () => JSON.stringify(["b:x", "c:y", "r:z", "g:1"]) } };
@@ -83,7 +74,7 @@ test("a bot can't be deleted, and its chat goes back to its page", () => {
 // --- K 948c57ec: pinned bots, Select on the Bots page, Save only after a change --------------------
 const pinOf = (id) => `b:${addressOf(id).toLowerCase()}`;
 
-test("a pinned bot is a circle above the rows on its page, newest pin first; search lists it again", () => {
+test("a pinned bot is a circle above the rows, newest pin first; search lists it again", () => {
   const pins = ["c:kaspa:someone", pinOf("wallet"), "g:1", pinOf("price")];
   const env = botsEnv({ pins, chats: { [addressOf("price")]: { id: "c9", messages: [{ createdAt: 10 }], unreadCount: 2 } } });
   assert.deepEqual([...env.visibleChatCircles()].map((item) => [item.kind, item.title, item.key, item.unread]), [["bot", "Wallet Tracker", "", 0], ["bot", "Price Bot", "c9", 2]]);
@@ -101,19 +92,6 @@ test("a bot's sheet and swipes: the read state, Pin, Silence; only Pin for one n
   assert.doesNotMatch(sheet, /id: "(?:delete|address-book)"/);
   assert.match(app, /left: actions\.left\.filter\(\(action\) => action\.id !== "delete" && \(chat \|\| action\.id !== "silence"\)\)/);
   assert.match(fnSource(app, "runBotChoice"), /if \(chat && choice !== "delete"\)/);
-});
-
-test("Select on the Bots page: read, unread, Silence and Pin, no Delete", () => {
-  const bar = fnSource(app, "updateChatSelectionBar");
-  assert.match(bar, /deleteButton\.hidden = botsPage;/);
-  assert.match(bar, /const label = botsPage \? \(allMuted \? "Unsilence" : "Silence"\) : allMuted \? "Unmute" : "Mute";/);
-  assert.match(fnSource(app, "setChatSelectionMode"), /selectedBotAddresses\.clear\(\);/);
-  // only bots with a message are marked read or unread
-  const env = { selectedBotAddresses: new Set([addressOf("price"), addressOf("wallet"), addressOf("block-rewards")]), lastMessageFor: (chat) => chat.messages.at(-1),
-    botEntries: () => KACHAT_BOTS.map((bot) => ({ bot, conversation: bot.id === "price" ? { id: "p", messages: [1] } : bot.id === "wallet" ? { id: "w", messages: [] } : null })) };
-  vm.runInNewContext(`${fnSource(app, "selectedBotsForBulk")}\n${fnSource(app, "selectedBotChats")}`, env);
-  assert.equal(env.selectedBotsForBulk().length, 3);
-  assert.deepEqual([...env.selectedBotChats()].map((chat) => chat.id), ["p"]);
 });
 
 test("Open Chat in User Info comes up on Chats, wherever User Info was opened (the bell)", () => {

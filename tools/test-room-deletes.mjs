@@ -154,8 +154,8 @@ test("the first read after opening a room, and the Rooms list check, remove on o
   assert.match(listCheck, /LIST_CHECK_MS/, "at most every 2 minutes");
   assert.match(listCheck, /firstMissRemovesChannels\.add\(name\);/);
   const app = readFileSync(new URL("../ui/app.js", import.meta.url), "utf8");
-  assert.match(app, /if \(next === "publicChats"\) \{ try \{ checkListedRoomsAgainstIndexer\(\); \}/);
-  assert.match(app, /if \(chatListPage === "publicChats"\) \{ try \{ checkListedRoomsAgainstIndexer\(\); \}/);
+  assert.match(app, /if \(chatListShows\("rooms"\)\) \{ try \{ checkListedRoomsAgainstIndexer\(\); \}/);
+  assert.equal((app.match(/if \(chatListShows\("rooms"\)\) \{ try \{ checkListedRoomsAgainstIndexer\(\); \}/g) || []).length, 2, "back on the list, and on a filter that shows them");
 });
 
 test("other local accounts' fresh messages stay, nor a sent row still on this device's clock (audit 2026-11-25 #25)", () => {

@@ -74,8 +74,8 @@ test("no gear for Public Chats any more (K 824a30bb): rooms come from Add Room",
   assert.doesNotMatch(app, /syncChatsPublicSettingsGear|openPublicChatsSettings/);
 });
 
-test("the New sheet no longer lists it", () => {
-  const menu = between(app, "function newChatSheetMenuHtml() {", "return actionRowsSheetHtml");
+test("the + no longer lists it", () => {
+  const menu = between(app, 'registerActionMenu("[data-new-chat-fab]"', "});");
   assert.doesNotMatch(menu, /Edit Default Public Chats"/);
   assert.doesNotMatch(app, /choice === "public-settings"/);
   assert.doesNotMatch(app, /"public-settings": '/);

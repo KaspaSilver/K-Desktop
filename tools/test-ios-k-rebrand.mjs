@@ -96,7 +96,7 @@ await test("every token card is listed: the payer's, our own notice read back, a
 });
 
 await test("the chats tab is Chats (K 47631a48, was KaChat); the wallet tab is Wallet again (58cfbf6f); Settings keeps Chats and Wallet", () => {
-  assert.match(html, /<h1 class="kaposts-title chats-list-title">Chats<\/h1>/);
+  assert.match(html, /data-title-picker="chats-filter"[^>]*><span class="title-picker-title">Chats<\/span>/);
   assert.match(html, /<h1 class="kaposts-title">Wallet<\/h1>/);
   assert.match(html, /data-app-tab="wallet">[\s\S]*?<span>Wallet<\/span>/);
   assert.match(html, /data-app-tab="chats"[^>]*>[\s\S]*?<span>Chats<\/span>/);
@@ -110,7 +110,7 @@ await test("the chats tab is Chats (K 47631a48, was KaChat); the wallet tab is W
   assert.match(read("ui", "hub-links.js"), /label: "Posts"[\s\S]*label: "Arcade"/);
   assert.match(read("ui", "chess-tournaments.js"), /headerHtml\("Arcade", \{ home: true \}\)/);
   assert.match(read("ui", "chess-tournaments.js"), /`Play me at chess in K: open Arcade > Chess > /);
-  assert.match(read("ui", "kaposts.js"), /<h2 class="kaposts-drawer-title">Posts<\/h2>/);
+  assert.match(read("ui", "kaposts.js"), /registerTitlePicker\("kaposts-feed", \{ title: "Posts"/);
   assert.match(html, /<p class="settings-group-label">Wallet<\/p>/);
   assert.match(html, /<p class="settings-group-label">Chats<\/p>/);
   assert.match(app, /wallet: "Wallet", kachat: ".kachat", mention: "Mention" \};/);

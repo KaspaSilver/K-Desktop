@@ -155,9 +155,7 @@ await test("M11: a transaction from an address's history flags the portfolio hol
 });
 
 await test("W2: Import Address leaves out a swap the portfolio already holds", async () => {
-  const row = { dataset: { portfolioAction: "chatting" } };
-  const target = { closest: (sel) => (sel === "[data-portfolio-action]" ? row : null) };
-  for (const handler of clickHandlers) handler({ target, preventDefault() {}, stopPropagation() {} });
+  portfolio.portfolioActionItems().find((item) => item.id === "chatting").action();
   for (let i = 0; i < 200 && rows().length < 2; i += 1) await sleep(10);
   await sleep(50);
   const ids = rows().map((t) => t.sourceTxId).sort();

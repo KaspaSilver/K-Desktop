@@ -30,7 +30,7 @@ function run({ wide = false, group = null, room = false, chat = null } = {}) {
 
 test("the dock click remembers Chats was already up and goes back after the switch", () => {
   assert.ok(start > 0, "backToChatsListFromDock exists");
-  assert.match(app, /const wasOnChats = tab === "chats" && currentAppTab === "chats";\n\s*setActiveAppTab\(tab\);\n\s*if \(page\) setChatListPage\(page\);\n\s*applyDockLayout\(\);\n(?:\s*\/\/[^\n]*\n)+\s*if \(wasOnChats && !backToChatsListFromDock\(\) && !WIDE_DOCK_QUERY\.matches\) \{\n\s*if \(chatSelectionModeActive\) setChatSelectionMode\(false\);\n\s*setChatListPage\(cycleNextValue\(chatListPageOptions\(\), chatListPage\)\);/);
+  assert.match(app, /const wasOnChats = tab === "chats" && currentAppTab === "chats";\n\s*setActiveAppTab\(tab\);\n\s*if \(filter\) setChatListFilter\(filter\);\n\s*applyDockLayout\(\);\n(?:\s*\/\/[^\n]*\n)+\s*if \(wasOnChats && !backToChatsListFromDock\(\) && !WIDE_DOCK_QUERY\.matches\) \{\n\s*if \(chatSelectionModeActive\) setChatSelectionMode\(false\);\n\s*setChatListFilter\("all"\);/);
 });
 
 test("a 1:1 chat closes as its back arrow closes it", () => {

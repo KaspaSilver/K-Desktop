@@ -7,6 +7,7 @@
 // cross-platform JSON payload as 1:1, sent as normal broadcast messages), and voice notes
 // via Nextcloud media upload.
 
+import { growField } from "./grow-field.js";
 import { IS_TESTNET, KAS_UNIT } from "../engine/network.js";
 import { isKaChatSiteLink } from "./kaposts-format.js";
 import { allowsPreview } from "../engine/link-preview-policy.js";
@@ -2988,8 +2989,10 @@ function updateVoiceButtonVisibility() {
 }
 
 /** The composer's one button (iOS sendOrRecordButton): the mic while the field is empty, the
- *  send arrow once there is text. Nextcloud only changes where a voice note's bytes go. */
+ *  send arrow once there is text. Nextcloud only changes where a voice note's bytes go. Every change
+ *  of the field's text comes through here, so this is also where it grows. */
 function syncComposerButtons() {
+  growField(composerInput);
   const hasText = Boolean(String(composerInput?.value || "").trim());
   if (voiceBtn) voiceBtn.hidden = hasText;
   if (sendBtn) sendBtn.hidden = !hasText;

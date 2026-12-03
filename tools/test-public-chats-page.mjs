@@ -284,79 +284,37 @@ await test("the service worker holds a room push for the open app, at most 4 s",
   assert.match(app, /onRoomPush: \(data = \{\}\) => \(engine\.address && data\.channel \? fetchRoomBeforePushBanner\(data\.channel, data\.txId\) : false\),/);
 });
 
-// --- the two pages -----------------------------------------------------------------------------------
-await test("a cycle button beside the KaChat title switches Chats and Public Chats", () => {
-  assert.match(html, /<div class="chats-title-row">\n\s*<h1 class="kaposts-title chats-list-title">Chats<\/h1>\n\s*<span class="chats-page-cycle-wrap">\n\s*<button class="cycle-button chats-page-cycle" type="button" data-cycle="chats-page" data-chats-page-cycle/);
-  assert.match(app, /function chatListPageOptions\(\) \{ return \[\{ id: "chats", title: "Private Chats" \}, \{ id: "publicChats", title: "Public Chats" \}, \{ id: "bots", title: "Bots" \}\]; \}/);
-  assert.match(app, /"Switches between your chats, public chats and bots"/);
-  assert.match(app, /document\.querySelector\("\[data-chats-page-cycle\]"\)\?\.addEventListener\("click", \(event\) => \{\n\s*const next = event\.currentTarget\.dataset\.cycleNext/);
-  const set = fnSource(app, "setChatListPage");
-  assert.match(set, /if \(chatSelectionModeActive\) setChatSelectionMode\(false\);/, "Select ends on a page change");
-  assert.match(set, /restartFade\(/, "the list fades in");
-  assert.match(css, /\.chats-page-cycle-badge \{/);
-});
-
-await test("Chats lists chats, groups and Message Requests; Public Chats lists the rooms", () => {
-  assert.match(fnSource(app, "visibleChatConversations"), /if \(chatListPage !== "chats"\) return \[\];/);
-  assert.match(fnSource(app, "visibleChatGroups"), /if \(chatListPage !== "chats"\) return \[\];/);
-  assert.match(fnSource(app, "visibleChatRooms"), /if \(!onPublicChatsPage\(\)\) return \[\];/);
-  const render = fnSource(app, "renderChats");
-  assert.match(render, /const showsRequestsRow = !roomsPage && !botsPage && !searching && !chatSelectionModeActive;/);
-  assert.match(render, /const countLineHtml = roomsPage \|\| botsPage \? "" :/);
-  assert.match(render, /emptyState\.hidden = !\(showsEmpty && !roomsPage\);/);
-  assert.match(render, /emptyRoomsState\.hidden = !\(showsEmpty && roomsPage\);/);
-  // Your Address stays pinned first on the Chats page (owner, 2026-11-12)
-  assert.match(render, /pinned: isSelfConversation\(conversationEntry\)/);
+// --- one list, filtered by its title (K db9dc228; pages for a few days before) ------------------------
+// The list itself, its pins and Select are in tools/test-ios-db9dc228.mjs.
+await test("the rooms alone: Add Room, its empty card, and the rooms' counts", () => {
   assert.match(html, /data-empty-rooms-state hidden>[\s\S]*?<h1>No public chats yet<\/h1>\s*<p>Add rooms the indexer keeps, like #kaspa, or create your own\. Nothing is added unless you choose it\.<\/p>\s*<button class="primary-button empty-rooms-add" type="button" data-empty-rooms-add>\+ Add Room<\/button>/);
-  const onPage = fnSource(app, "onPublicChatsPage");
-  assert.match(onPage, /return chatListPage === "publicChats";/);
-});
-
-await test("each page has its own circles: pins on Chats, pinned rooms on Public Chats", () => {
-  const circles = fnSource(app, "visibleChatCircles");
-  assert.match(circles, /if \(onPublicChatsPage\(\)\) \{\n    return pinnedChatRooms\(\)\.map\(/);
-  assert.doesNotMatch(circles.slice(circles.indexOf("const items")), /pinnedChatRooms/, "no rooms among the Chats page's circles");
-});
-
-await test("badges: the page button counts bell-on rooms, the dock chats and groups, the icon both", () => {
+  assert.match(fnSource(app, "renderChats"), /emptyRoomsState\.hidden = !\(showsEmpty && chatListFilter === "publicChats"\);/);
+  // Your Address stays first (owner, 2026-11-12)
+  assert.match(fnSource(app, "renderChats"), /pinned: isSelfConversation\(conversationEntry\)/);
   assert.match(fnSource(app, "chatsTabUnreadTotal"), /return chatsTabUnreadCount\(\{ chats, groups: totalGroupUnread\(\) \}\);/);
   assert.doesNotMatch(fnSource(app, "chatsTabUnreadTotal"), /broadcastNotifyingUnreadTotal/);
   assert.match(fnSource(app, "scheduleAppBadgeUpdate"), /total \+= publicRoomUnreadCount\(\);/);
-  const controls = fnSource(app, "syncChatListPageControls");
-  assert.match(controls, /const count = publicRoomUnreadCount\(\) \+ botsUnreadCount\(\);/, "on any page");
-  assert.match(fnSource(app, "renderChatCircles"), /scheduleAppBadgeUpdate\(\);\n  syncChatListPageControls\(\);/);
+  assert.match(fnSource(app, "renderChatCircles"), /scheduleAppBadgeUpdate\(\);\n  syncChatListFilterControls\(\);/);
 });
 
-await test("the rooms page: + is Add Room (K 824a30bb), no gear, room links and pushes switch to it", () => {
-  assert.match(app, /button\.addEventListener\("click", \(\) => \{ if \(onPublicChatsPage\(\)\) openAddRoomSheet\(\); else openNewChatSheet\(\); \}\);/);
+await test("Add Room (K 824a30bb), no gear, room links and pushes bring the rooms up", () => {
+  assert.match(app, /intercept: \(\) => \{ if \(chatListFilter !== "publicChats"\) return false; openAddRoomSheet\(\); return true; \}/);
   assert.match(app, /document\.querySelector\("\[data-empty-rooms-add\]"\)\?\.addEventListener\("click", \(\) => openAddRoomSheet\(\)\);/);
   const pages = fnSource(app, "addRoomPageHtml");
   assert.match(pages, /addRoomNavHtml\("Add Room", \{ create: true \}\)/);
   assert.match(pages, /How a Room You Create Works/);
   assert.match(pages, /addRoomNavHtml\("Other Languages", \{ back: true \}\)/);
   assert.match(pages, />Create Room<\/button>/);
-  // the Chats page's New sheet has only New Chat and New Group Chat (K ef760cfa)
-  assert.doesNotMatch(fnSource(app, "newChatSheetMenuHtml"), /title: "New Public Chat"/);
-  assert.match(fnSource(app, "newChatSheetMenuHtml"), /title: "New Chat"[^\n]*\n[^\n]*title: "New Group Chat"/);
   // a silenced chat, group or room shows a Silenced pill, not a bell icon (K ef760cfa SilencedPill)
   assert.equal((app.match(/<strong>\$\{chatRowTitleHtml\(/g) || []).length, 4); // a bot never written to has its own row too (K 709ab132)
   assert.match(fnSource(app, "chatRowTitleHtml"), /<span class="chat-row-name-text">\$\{nameHtml\}<\/span>\$\{silencedPillHtml\(\)\}/);
   assert.match(fnSource(app, "silencedPillHtml"), /chat-row-silenced-pill">Silenced</);
   assert.match(css, /\.chat-meta strong \.chat-row-silenced-pill \{[^}]*border-radius: 999px[^}]*color: var\(--accent\)/);
-  assert.doesNotMatch(app, /chat-row-silenced"|group-row-silenced"/);
   assert.doesNotMatch(app, /syncChatsPublicSettingsGear/);
-  assert.match(fnSource(app, "openPublicChatsTab"), /setActiveAppTab\("chats"\);\n  setChatListPage\("publicChats"\);/);
-  assert.match(app, /if \(activeConversationId\) setActiveConversationId\(null\);\n[^\n]*\n[^\n]*\n\s*setChatListPage\("publicChats"\);\n\s*\}\n\s*syncPublicChatsPane\(\);/, "any room opening shows its page");
-  // the dock's KaChat still goes back to the list on a phone (Build 336)
+  assert.match(fnSource(app, "openPublicChatsTab"), /setActiveAppTab\("chats"\);\n  showInChatList\("rooms"\);/);
+  assert.match(app, /if \(activeConversationId\) setActiveConversationId\(null\);\n[^\n]*\n\s*showInChatList\("rooms"\);\n\s*\}\n\s*syncPublicChatsPane\(\);/, "any room opening is in the list beside it");
+  // the dock's Chats still goes back to the list on a phone (Build 336)
   assert.match(fnSource(app, "backToChatsListFromDock"), /if \(publicRoomOpen\) \{ try \{ closeBroadcastRoom\(\); \}/);
-});
-
-await test("Select on the rooms page: Mark as Read / Unread, Mute, Pin, Delete with K's wording", () => {
-  assert.match(html, /data-chat-pin-rooms aria-label="Pin" title="Pin" hidden>/);
-  assert.match(html, /data-chat-mute-rooms aria-label="Mute" title="Mute" hidden>/);
-  const bar = fnSource(app, "updateChatSelectionBar");
-  assert.match(bar, /mute\.hidden = !roomsPage && !botsPage;/);
-  assert.match(bar, /pin\.hidden = !roomsPage && !botsPage;/);
   assert.match(app, /Rooms the indexer keeps can be added again from Add Room\. Rooms you made are deleted with their messages on this device\./);
 });
 

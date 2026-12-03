@@ -147,21 +147,9 @@ export function kapostsNamedRelativeTime(timestampMs, now = Date.now(), locale =
   }
 }
 
-// --- Feed menu, drawer and pager (iOS 865c9ab KaPostsFeedDrawer / KaPostsFeedPager) ---------------
+// --- Feed pager (iOS 865c9ab KaPostsFeedPager) ----------------------------------------------------
 // The gesture arithmetic, kept here with the other pure helpers so node can test it; ui/kaposts.js
 // feeds it pointer positions and applies what comes back.
-
-/** What the feed's hamburger card lists, in iOS order (865c9ab SideMenuItem.feedMenu). Profile,
- *  Notifications and Settings are dock tabs on iOS, so the card leaves them out. `key` is the
- *  KaPosts section ui/kaposts.js opens for the row. */
-export const KAPOSTS_FEED_MENU = Object.freeze([
-  { key: "search", title: "Search" },
-  { key: "drafts", title: "Drafts" },
-  { key: "bookmarks", title: "Bookmarks" },
-  { key: "muted", title: "Muted" },
-  { key: "blocked", title: "Blocked" },
-  { key: "scheduled", title: "Scheduled" },
-]);
 
 /** How far a touch travels before it commits to one direction (iOS 63c9861 DragGesture(minimumDistance:
  *  10), measured as a straight-line distance as SwiftUI does). */
@@ -202,27 +190,6 @@ export function kapostsPagerTarget({ selection, pageCount, dx, dy = 0, predicted
   if ((dx < -width / 3 || predicted < -width / 2) && selection < pageCount - 1) return selection + 1;
   if ((dx > width / 3 || predicted > width / 2) && selection > 0) return selection - 1;
   return selection;
-}
-
-/** The card's width: most of the screen, with enough of the feed left showing to tap it closed
- *  (iOS `min(width * 0.86, 440)`). */
-export function kapostsDrawerWidth(viewportWidth) {
-  // A glass card, 74% of the screen up to 340 px (K b49a021d; was 86% / 440 px).
-  return Math.min((Number(viewportWidth) || 0) * 0.74, 340);
-}
-
-/** Whether a drag on the open card closes it (iOS KaPostsFeedDrawer onEnded): dragged left by a
- *  third of its width, or flicked so it would coast past half. Rightward drags never count. */
-export function kapostsDrawerShouldClose({ dx, predicted = dx, panelWidth }) {
-  return -dx > panelWidth / 3 || predicted < -panelWidth / 2;
-}
-
-/** The dim over the feed beside the card (iOS `0.45 * progress`): full while the card is open,
- *  fading as it is dragged closed. */
-export function kapostsDrawerDim(dx, panelWidth) {
-  if (!(panelWidth > 0)) return 0;
-  const progress = Math.max(0, 1 + Math.min(0, Number(dx) || 0) / panelWidth);
-  return 0.3 * progress; // 30% (K b49a021d; was 45%)
 }
 
 // --- Default tip and payment request cards (iOS 4c0d5a8, 0b9fd28) --------------------------------

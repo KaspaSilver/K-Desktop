@@ -29,16 +29,8 @@ test("a section left over a minute ago is forgotten", () => {
   // declared before setActiveAppTab, which runs during start-up
   assert.ok(app.indexOf("let hubLeftAt = null;") < app.indexOf("function setActiveAppTab("));
 });
-test("the Posts menu is a glass card, only as tall as its rows", async () => {
-  const { kapostsDrawerWidth, kapostsDrawerDim } = await import("../ui/kaposts-format.js");
-  assert.equal(kapostsDrawerWidth(400), 296);
-  assert.equal(kapostsDrawerWidth(1000), 340);
-  assert.equal(kapostsDrawerDim(0, 300), 0.3);
-  assert.match(drawerCss, /\.kaposts-drawer-card \{\n\s+position: absolute; top: calc\([^;]+\+ 6px\); left: 12px;\n\s+width: min\(74vw, 340px\);/);
-  assert.doesNotMatch(drawerCss, /\.kaposts-drawer-card \{[^}]*bottom: 0/, "no longer full height");
-  assert.match(drawerCss, /border-radius: 26px;/);
-  assert.match(drawerCss, /\.kaposts-drawer-row-icon \{\n\s+flex: 0 0 34px; width: 34px; height: 34px;/);
-  assert.doesNotMatch(kaposts, /kaposts-drawer-divider/);
-  assert.match(kaposts, /<span class="kaposts-drawer-row-icon" aria-hidden="true">/);
+test("Posts has no menu any more (K db9dc228, owner 2026-12-02)", () => {
+  assert.doesNotMatch(kaposts, /openFeedDrawer|kaposts-drawer-|data-kaposts-menu/);
+  assert.doesNotMatch(drawerCss, /\.kaposts-drawer-/);
 });
 console.log(`ios b49a021d menus: ${passed} passed`);

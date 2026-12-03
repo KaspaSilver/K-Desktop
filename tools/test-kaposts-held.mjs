@@ -98,7 +98,7 @@ test("ui/kaposts.js: scheduleUndoable fires through the owner check, reset drops
   assert.match(schedule, /kapostsOwnedAction\(action, \(\) => deps\?\.engine\?\.address/);
   assert.match(schedule, /ownedAction\(\);\n\s*\}, UNDO_DELAY_MS\)/, "the countdown runs the owned wrapper, not the bare action");
   const reset = fnText("resetKaPostsForAccount");
-  ordered(reset, "dropAllUndoables();", "closeFeedDrawer();", "holds are dropped before anything else");
+  ordered(reset, "dropAllUndoables();", "closeActionMenu();", "holds are dropped before anything else");
   assert.match(reset, /threadRemainders\.clear\(\);/, "an in-flight thread's ledger goes with the account");
   assert.match(fnText("dropAllUndoables"), /dropKaPostsHeldActions\(pendingActions, clearTimeout\)/);
 });

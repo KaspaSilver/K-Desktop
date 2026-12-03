@@ -786,20 +786,21 @@ body.chats-tab .app-sidebar { padding-top: var(--topbar-h); }
   gap: 6px;
   justify-self: start;
 }
-/* Edit Default Public Chats (K 8cb4c88e): the gear at the top left of Chats, an accent toolbar icon
-   like Select across the bar. */
-.chats-public-settings-gear {
+/* Chats' search (K db9dc228): the icon at the top left, an accent toolbar icon like Select across the
+   bar. Chats only, and not while picking. */
+body:not(.chats-tab) .topbar-search, body:has(.app-sidebar.selecting-chats) .topbar-search { display: none; }
+.topbar-search {
   width: 34px; height: 34px; padding: 0; flex: 0 0 auto;
   display: grid; place-items: center;
   border: 0; border-radius: 999px; background: transparent;
   color: var(--kaspa-ink); cursor: pointer;
 }
-.chats-public-settings-gear[hidden] { display: none; }
-.chats-public-settings-gear:hover { background: var(--fill-tertiary, rgba(255,255,255,.06)); }
-.chats-public-settings-gear svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.topbar-search[hidden] { display: none; }
+.topbar-search:hover { background: var(--fill-tertiary, rgba(255,255,255,.06)); }
+.topbar-search svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 /* On a phone, the same glass as the Select pill across the bar. */
 @media (max-width: 859px) {
-  body.chats-tab .chats-public-settings-gear {
+  body.chats-tab .topbar-search {
     width: 36px; height: 36px;
     border: 1px solid var(--bar-separator, var(--line));
     background: var(--fill-tertiary, rgba(255,255,255,.06));
@@ -1850,7 +1851,7 @@ body.chats-tab .app-sidebar { padding-top: var(--topbar-h); }
 .chat-meta strong { letter-spacing: -.012em; }
 .conversation-view { min-height: calc(100vh - 178px); }
 .message-area { padding-bottom: 8px; }
-.message-bubble { max-width: min(76%, 520px); border-radius: 20px; }
+.message-bubble { border-radius: 20px; }
 
 .kachat-composer {
   position: relative;
@@ -5791,7 +5792,6 @@ body.session-logged-out [data-account-rename-modal] {
   flex-shrink: 0; width: 190px; position: sticky; top: 0;
   display: flex; flex-direction: column; gap: 4px; padding-top: 4px;
 }
-.kaposts-rail .kaposts-title { margin: 0 0 10px 12px; }
 .kaposts-rail-item {
   display: flex; align-items: center; gap: 14px;
   border: 0; background: transparent; color: var(--text); cursor: pointer;
@@ -5845,7 +5845,7 @@ body.session-logged-out [data-account-rename-modal] {
 }
 @media (max-width: 900px) {
   .kaposts-rail { width: 56px; }
-  .kaposts-rail .kaposts-title, .kaposts-rail-item span { display: none; }
+  .kaposts-rail-item span { display: none; }
   .kaposts-rail-item { justify-content: center; padding: 12px 0; }
   .kaposts-rail-post span { display: none; }
 }
@@ -5969,7 +5969,7 @@ button.quick-reaction-slot { cursor: pointer; padding: 0; line-height: 1; }
 .broadcast-msg-row .broadcast-message { align-self: auto; }
 .broadcast-avatar-slot { flex: 0 0 auto; display: flex; align-items: flex-end; }
 .broadcast-message {
-  max-width: 76%; align-self: flex-start;
+  align-self: flex-start;
   border: 1px solid var(--line); border-radius: 16px; padding: 10px 13px;
   background: linear-gradient(180deg, var(--surface-1), rgba(255,255,255,.02));
 }
@@ -8757,8 +8757,6 @@ html.standalone .ios-install-hint { display: none; }
   .composer.payment-mode .payment-max { grid-column: 3 / 5; grid-row: 2; justify-self: end; }
   .composer.payment-mode .composer-send { grid-row: 1; grid-column: 4; }
 
-  /* Bubbles get more of the screen (iOS lets them run to about 85%). */
-  .message-bubble { max-width: min(88%, 520px); }
   .voice-player, .message-audio-bubble { min-width: min(220px, 100%); }
   .message-attachment-card { max-width: min(280px, 100%); }
   .message-attachment-card strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
@@ -11013,17 +11011,13 @@ body.chats-tab .app-detail { background: var(--bg-plain); }
    a ring on the one open in the detail pane. Full-bleed like the chat rows below it. */
 .chat-circles {
   flex: 0 0 auto;
-  display: flex; align-items: flex-start; gap: 14px;
-  margin: 0 -12px; width: calc(100% + 24px);
-  padding: 10px 16px;
-  overflow-x: auto; overflow-y: hidden;
-  overscroll-behavior-x: contain;
-  scrollbar-width: none;
+  /* 4 across and 2 down at most (K db9dc228 PinnedGrid): nothing to scroll */
+  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; justify-items: center; align-items: start;
+  padding: 10px 0;
 }
 .chat-circles[hidden] { display: none; }
-.chat-circles::-webkit-scrollbar { display: none; }
 .chat-circle {
-  flex: 0 0 auto; width: 68px;
+  width: 100%; min-width: 0;
   display: flex; flex-direction: column; align-items: center; gap: 6px;
   padding: 0; border: 0; background: transparent; color: var(--text);
   font: inherit; cursor: pointer;
@@ -11040,15 +11034,12 @@ body.chats-tab .app-detail { background: var(--bg-plain); }
 .chat-circle-glyph svg { width: 26px; height: 26px; display: block; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
 /* A pinned public room (K 518fdc8c): "#" on the accent tint, as its list row's avatar. */
 .chat-circle-glyph.chat-circle-room { font-family: ui-rounded, "SF Pro Rounded", system-ui, sans-serif; font-size: 28px; font-weight: 700; line-height: 1; color: var(--kaspa-ink); }
-/* The whole name: a long one carries on underneath (up to three lines, centered) rather than being
-   cut off, and every name reserves the three lines so the row has one height and the chat list
-   below never covers a second or third line; the row is top-aligned, so the circles stay level
-   (iOS 7a8ef1f / 55cb8e6). */
+/* Two lines, always reserved, so both rows of pins have one height and the circles stay level. */
 .chat-circle-title {
-  width: 68px; font-size: 11px; line-height: 1.25; text-align: center; color: var(--text);
+  width: 100%; font-size: 11px; line-height: 1.25; text-align: center; color: var(--text);
   white-space: normal; overflow-wrap: break-word;
-  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3;
-  overflow: hidden; min-height: calc(3 * 1.25em); max-height: calc(3 * 1.25em);
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2;
+  overflow: hidden; min-height: calc(2 * 1.25em); max-height: calc(2 * 1.25em);
 }
 .chat-circle-badge {
   position: absolute; top: -4px; right: -6px;
@@ -11063,15 +11054,8 @@ body.chats-tab .app-detail { background: var(--bg-plain); }
   box-shadow: 0 0 0 2px var(--bg-plain, var(--bg));
 }
 .chat-circle-pin svg { width: 10px; height: 10px; display: block; fill: currentColor; }
-.chat-circle-check {
-  position: absolute; top: -4px; right: -4px; width: 22px; height: 22px; border-radius: 50%;
-  display: grid; place-items: center;
-  border: 1.5px solid var(--muted); background: var(--bg-plain, var(--bg)); color: #fff;
-}
-.chat-circle-check.checked { background: var(--kaspa); border-color: var(--kaspa); }
-.chat-circle-check svg { width: 13px; height: 13px; display: block; fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
-.chat-circle.selecting:not(.selected) .chat-circle-avatar { opacity: .55; }
-.chat-circle.selected .chat-circle-avatar { box-shadow: 0 0 0 3px var(--kaspa); }
+.chat-circle.selecting .chat-circle-avatar { opacity: .55; }
+.chat-circle:disabled { cursor: default; }
 .chat-circle.active .chat-circle-avatar { box-shadow: 0 0 0 2px var(--bg-plain, var(--bg)), 0 0 0 4px var(--kaspa); }
 .chat-circle:active .chat-circle-avatar { transform: scale(.96); }
 .chat-circle:focus-visible { outline: none; }
@@ -11905,26 +11889,16 @@ button.kl-tile:focus-visible, .kl-tile-open:focus-visible { outline: 2px solid v
 
 /* --- Chats list / Create chat / New Group / Add Members / Group Info / User Info (iOS parity) --- */
 /* The fixed "Chats" title over the fixed search field (iOS PinnedListHeader, KaChat-iPhone d063b897). */
-.chats-list-title { margin: 6px 16px 0; }
-/* KaChat's title with the Chats / Public Chats cycle button beside it (K 961fc05a pageCycleButton),
-   whose red count is the public chats' unread on either page. */
-.chats-title-row { display: flex; align-items: center; gap: 12px; min-width: 0; margin: 6px 16px 0; }
-.chats-title-row > .chats-list-title { flex: 0 0 auto; margin: 0; }
-/* The top bar is transparent and taller than its controls, and the Chats / Public Chats button sits
-   under its lower edge: only the bar's own controls take clicks, the rest falls through. */
+/* The Chats title, which is the list's filter (K db9dc228 TitlePicker, ui/title-picker.css). */
+.chats-title-row { display: flex; align-items: center; min-width: 0; margin: 6px 16px 4px; }
+/* The top bar is transparent and taller than its controls, and the title sits under its lower edge:
+   only the bar's own controls take clicks, the rest falls through. */
 .app-topbar { pointer-events: none; }
 .app-topbar > * { pointer-events: auto; }
-.chats-page-cycle-wrap { position: relative; display: inline-flex; flex: 0 1 auto; min-width: 0; margin-top: 4px; }
-.chats-page-cycle-wrap > .chats-page-cycle { max-width: 100%; }
-/* "Private Chats" (K 35b112ce) is longer than "Chats" was: the row keeps clear of the top bar's
-   Select (about 46px, over the row's right end), so the pill never runs under it. */
+/* The row keeps clear of the top bar's Select (about 46px, over the row's right end), so the tab
+   naming the filter never runs under it. */
 .chats-title-row { padding-right: 58px; box-sizing: border-box; }
-.chats-page-cycle-badge {
-  position: absolute; top: -7px; right: -6px; box-sizing: border-box;
-  min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px;
-  background: var(--ios-red); color: #fff; font-size: 11px; font-weight: 700; line-height: 18px;
-  text-align: center; font-variant-numeric: tabular-nums; pointer-events: none;
-}
+.pinned-search[hidden] { display: none; }
 .pinned-search { display: flex; align-items: center; gap: 10px; }
 .pinned-search input::-webkit-search-cancel-button { -webkit-appearance: none; display: none; }
 .pinned-search-cancel { flex: 0 0 auto; padding: 0; border: 0; background: none; color: var(--kaspa-ink); font-size: 17px; cursor: pointer; }
@@ -12426,7 +12400,6 @@ button.kl-tile:focus-visible, .kl-tile-open:focus-visible { outline: 2px solid v
   .kaposts-rail { display: grid; grid-template-columns: repeat(9, 1fr); align-items: center; padding: 0 8px; border-bottom: 0; overflow: visible; }
   /* The rail's own 8px side padding already insets the row, so the title takes none of its own:
      it lines up with every other tab's large title. */
-  .kaposts-rail > .kaposts-title { display: block; grid-column: 1 / -1; margin: 0 0 8px; }
   .kaposts-rail [data-kaposts-rail="feed"] { display: none; }
   .kaposts-rail .kaposts-rail-item { min-width: 0; padding: 6px 0; justify-content: center; color: var(--text); background: none; border: 0; box-shadow: none; }
   .kaposts-rail .kaposts-rail-item.active { color: var(--text); background: none; }
@@ -12568,7 +12541,7 @@ button.kl-tile:focus-visible, .kl-tile-open:focus-visible { outline: 2px solid v
    time line under it - the bubble is the text, not the whole stack. */
 .broadcast-message, .broadcast-message.mine {
   background: transparent; border: 0; padding: 0; color: var(--text);
-  display: flex; flex-direction: column; align-items: flex-start; gap: 3px; min-width: 0; max-width: calc(100% - 48px);
+  display: flex; flex-direction: column; align-items: flex-start; gap: 3px; min-width: 0;
 }
 .broadcast-message.mine { align-items: flex-end; }
 .broadcast-message-head { margin: 0; }
@@ -13197,13 +13170,6 @@ body.settings-tab [data-account-overlay] .settings-done-button { visibility: hid
 .group-invite-modal .message-requests-list { flex: 1; min-height: 0; }
 .group-invite-actions { display: flex; flex: none; gap: 10px; padding: 12px 16px 16px; }
 .group-invite-actions button { flex: 1; min-height: 46px; border: 0; border-radius: 14px; font-size: 16px; font-weight: 600; cursor: pointer; }
-.new-chat-sheet-rows { display: flex; flex-direction: column; gap: 10px; }
-.new-chat-sheet-row { display: flex; align-items: center; gap: 14px; width: 100%; padding: 14px; border: 0; border-radius: 16px; background: var(--grouped-cell, rgba(127,127,127,.12)); color: var(--text); text-align: left; cursor: pointer; }
-.new-chat-sheet-row-icon { display: flex; flex: none; width: 28px; height: 28px; color: var(--kaspa-ink); }
-.new-chat-sheet-row-icon svg { width: 100%; height: 100%; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-.new-chat-sheet-row-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.new-chat-sheet-row-text strong { font-size: 16px; font-weight: 600; }
-.new-chat-sheet-row-text span { font-size: 13px; color: var(--text-muted, inherit); }
 .group-member-invite-status { flex: none; margin-left: 6px; font-size: 12px; color: var(--text-muted); }
 .group-member-invite-status.declined { color: var(--ios-red); }
 
@@ -13856,12 +13822,6 @@ button.kusdt-activity-row:hover { background: var(--surface-1, rgba(255,255,255,
 .kasshi-card-hint { margin: 0; max-width: 420px; font-size: 13px; line-height: 1.45; color: var(--muted); }
 .kasshi-card-hint a { color: var(--kaspa-ink); }
 
-/* A computer's dock has Public Chats under Chats (owner, 2026-11-26): the pill beside the title is a
-   phone's (and a narrow window's) way between the two pages. Same breakpoint as the dock. */
-@media (min-width: 860px) {
-  .chats-page-cycle-wrap { display: none; }
-}
-
 /* Add Room (K 824a30bb PublicRoomBrowserView): Done / title / Create across the top, the rooms the
    indexer keeps each with Join (Open once joined), Other Languages, and Create's explainer and name. */
 .add-room-sheet { max-height: min(88vh, 720px); overflow-y: auto; }
@@ -14196,13 +14156,13 @@ body.guest-explorer .app-detail > :not([data-app-tab-screen="explorer"]) { displ
 .kusdt-review-box.has-parties .ss-review-row:nth-child(2) { border-top-width: 1px; }
 .kusdt-review-box.has-parties .ss-review-party + .ss-review-row:not(.ss-review-party) { border-top-width: 1.5px; }
 
-/* K 709ab132: the bots have their own page in Chats (owner, 2026-12-02). A row per bot, its symbol on
-   the tinted circle; one nobody wrote to yet says what it does. Nothing to add there: no +. */
+/* K 709ab132, db9dc228: the bots are rows of the Chats list (owner, 2026-12-02). A row per bot, its symbol on
+   the tinted circle; one nobody wrote to yet says what it does. Nothing to add with the filter on them: no +. */
 .chat-circle-glyph.chat-circle-bot svg { width: 24px; height: 24px; stroke-width: 1.8; } /* a pinned one (K 948c57ec) */
 .chat-row .bot-row-avatar { display: flex; align-items: center; justify-content: center; background: color-mix(in srgb, var(--kaspa-ink) 20%, transparent); color: var(--kaspa-ink); }
 .chat-row .bot-row-avatar svg { width: 22px; height: 22px; display: block; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
 .chat-row .chat-meta .bot-row-summary { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.app-sidebar[data-chat-list-page="bots"] .new-chat-fab { display: none; }
+.app-sidebar[data-chat-list-filter="bots"] .new-chat-fab { display: none; }
 
 /* K 709ab132: every full-screen QR has the same very dark green background in dark mode (owner,
    2026-12-02, QRScreenStyle.background). The QR stays on its white card, for scanners. Light mode
@@ -14225,3 +14185,9 @@ body.guest-explorer .app-detail > :not([data-app-tab-screen="explorer"]) { displ
 :root:not([data-theme="light"]) .receive-switcher-bar { background: #151913; -webkit-backdrop-filter: none; backdrop-filter: none; }
 :root:not([data-theme="light"]) .receive-switcher-done { background: rgba(255,255,255,.07); color: #fff; }
 :root:not([data-theme="light"]) .receive-switcher-done:hover { background: rgba(255,255,255,.12); }
+
+/* A message never runs across the whole chat (owner, 2026-12-02: a public room's did): at most about
+   three quarters of it, and 560px on a wide one, the same in 1:1 chats, groups and public rooms. */
+:is(.message-area, .broadcast-room-body) { --bubble-max: min(74%, 560px); }
+@media (max-width: 620px) { :is(.message-area, .broadcast-room-body) { --bubble-max: 82%; } }
+.message-row > :is(.message-bubble, .message-bubble-stack), .broadcast-msg-row > .broadcast-message { max-width: var(--bubble-max); }

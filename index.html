@@ -16,7 +16,7 @@
        fetched again once and the page reloads; see public/asset-repair.js. -->
   <script src="/asset-repair.js"></script>
   <title>K</title>
-  <link rel="stylesheet" href="./ui/styles.css?v=477" />
+  <link rel="stylesheet" href="./ui/styles.css?v=478" />
   <meta name="theme-color" content="#000000" />
   <link rel="manifest" href="manifest.json" />
   <!-- The app icon (K's globe, dark only since K b0f0a4e6) is the tab icon too. -->
@@ -86,6 +86,8 @@
       <!-- No connection dot here (K 518fdc8c): it is only at the top of Settings and on the dock's
            Settings icon. The cluster stays as the bar's leading spacer. -->
       <div class="toolbar-health-cluster">
+        <!-- Chats' search (K db9dc228): opens the field under the title. -->
+        <button type="button" class="topbar-search" data-chats-search-toggle aria-label="Search" title="Search" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg></button>
       </div>
       <div class="toolbar-balance" data-toolbar-balance title="Current wallet balance">
         <img class="toolbar-balance-logo" src="./ui/assets/kaspa-logo.png" alt="" aria-hidden="true" width="15" height="15" />
@@ -112,27 +114,23 @@
       <aside class="app-sidebar" data-app-sidebar>
         <!-- Chats is one list (iOS a062577): the Chats / Group Chats / Public Chats tabs are gone. -->
         <!-- The fixed "Chats" title and search field, outside the list's scroll (iOS PinnedListHeader, KaChat-iPhone d063b897). -->
-        <!-- The cycle button beside the title switches the list's three pages (K 961fc05a
-             pageCycleButton): Private Chats (chats, groups, Message Requests; "Chats" until K 35b112ce), Public Chats (the
-             rooms, pinned rooms as circles above them) and Bots (K 709ab132). Its red count is the unread of the
-             public chats (rooms with their bell on) and the bots; app.js syncChatListPageControls paints it. -->
+        <!-- The title is the list's filter (K db9dc228 TitlePicker, owner 2026-12-02): All, Private Chats,
+             Public Chats or Bots; the tab beside it names the one showing. ui/title-picker.js. -->
         <div class="chats-title-row">
-          <h1 class="kaposts-title chats-list-title">Chats</h1>
-          <span class="chats-page-cycle-wrap">
-            <button class="cycle-button chats-page-cycle" type="button" data-cycle="chats-page" data-chats-page-cycle aria-label="Private Chats, 1 of 3. Switches between your chats, public chats and bots" title="Switches between your chats, public chats and bots"><span class="cycle-button-title">Private Chats</span></button>
-          </span>
+          <h1 class="title-picker-heading"><button type="button" class="title-picker" data-title-picker="chats-filter" aria-haspopup="menu" aria-expanded="false" aria-label="Chats, All. Choose what to show" title="Choose what to show"><span class="title-picker-title">Chats</span><svg class="title-picker-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg><span class="title-picker-tab">All</span></button></h1>
         </div>
-        <div class="pinned-search chats-pinned-search">
+        <!-- Opened by the search icon in the top bar (K db9dc228). -->
+        <div class="pinned-search chats-pinned-search" data-chats-search data-pinned-search-opens hidden>
           <section class="search-wrap" data-search-wrap aria-label="Search chats">
             <input class="search-input" type="search" placeholder="Search chats" autocomplete="off" />
             <button class="pinned-search-clear" type="button" data-pinned-search-clear aria-label="Clear" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path class="cutout-stroke" d="m8.5 8.5 7 7m0-7-7 7"/></svg></button>
           </section>
-          <button class="pinned-search-cancel" type="button" data-pinned-search-cancel hidden>Cancel</button>
+          <button class="pinned-search-cancel" type="button" data-pinned-search-cancel>Cancel</button>
         </div>
 
         <div class="sidebar-scroll">
-          <!-- Anything pinned, as a sideways row of circles above the chats (iOS
-               ChatCirclesStrip): click opens, right-click or long-press opens its options. -->
+          <!-- Anything pinned, as circles above the list, 4 across and 2 down at most (K PinnedGrid):
+               click opens, right-click or long-press opens its options. -->
           <div class="chat-circles" data-chat-circles role="group" aria-label="Pinned chats" hidden></div>
           <div class="chat-list" data-chat-list hidden></div>
           <!-- Below the Message Requests row, only when there are no chats (iOS emptyStateView overlay). -->
@@ -167,14 +165,12 @@
           <button type="button" class="chat-selection-action" data-chat-mark-unread aria-label="Mark as Unread" title="Mark as Unread">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6.5h16v11a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 17.5v-11Z"/><path d="m4.5 6.8 7.5 6 7.5-6"/><circle cx="18.5" cy="5.5" r="3.4" fill="currentColor" stroke="none"/></svg>
           </button>
-          <!-- Mute / Unmute the picked public rooms' bells (KaPosts-iPhone eec2e30); the glyph and
-               label follow the pick (app.js updateChatSelectionBar). -->
-          <button type="button" class="chat-selection-action" data-chat-mute-rooms aria-label="Mute" title="Mute" hidden>
+          <!-- Silence and Pin, or undone when all of the picked are already (K db9dc228
+               selectionButtons); the glyph and label follow the pick (app.js updateChatSelectionBar). -->
+          <button type="button" class="chat-selection-action" data-chat-silence-selected aria-label="Silence" title="Silence">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.2 5.9A6 6 0 0 1 18 11v4.2M18 18.5H4.5l1.5-2V11c0-.9.2-1.8.6-2.6"/><path d="M10 20.5a2 2 0 0 0 4 0"/><path d="m3.5 3.5 17 17"/></svg>
           </button>
-          <!-- Pin / Unpin the picked rooms to the circles above them (K 961fc05a); the Public Chats
-               page's only, as Mute is. -->
-          <button type="button" class="chat-selection-action" data-chat-pin-rooms aria-label="Pin" title="Pin" hidden>
+          <button type="button" class="chat-selection-action" data-chat-pin-selected aria-label="Pin" title="Pin">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3.5h6l-1 6 3.5 3.5h-11L10 9.5z"/><path d="M12 13v7.5"/></svg>
           </button>
           <button type="button" class="chat-selection-action danger" data-chat-delete-selected aria-label="Delete" title="Delete">
@@ -182,8 +178,8 @@
           </button>
         </div>
 
-        <!-- One glass + on every Chats tab, opening the New sheet (iOS 5da8ccf). -->
-        <button class="new-chat-fab" type="button" data-new-chat-fab aria-label="New" title="New">
+        <!-- The glass + raises New Chat, New Group Chat and Add Room (K db9dc228, ui/action-menu.js). -->
+        <button class="new-chat-fab" type="button" data-new-chat-fab data-action-menu-button aria-haspopup="menu" aria-expanded="false" aria-label="New" title="New">
           <svg class="new-chat-fab-plus" viewBox="0 0 24 24" focusable="false" aria-hidden="true">
             <path d="M12 5v14M5 12h14"/>
           </svg>
@@ -665,8 +661,8 @@
         </div>
 
         <div class="kaposts-screen" data-app-tab-screen="kaposts" hidden>
+          <!-- A wide window's sections, always open (the title is over the feed); a phone has the action button. -->
           <nav class="kaposts-rail" aria-label="Posts sections">
-            <h1 class="kaposts-title">Posts</h1>
             <button class="kaposts-rail-item active" type="button" data-kaposts-rail="feed">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.25 12 11.204 3.045c.44-.439 1.152-.439 1.591 0L21.75 12M4.5 9.75v10.125c0 .621.504 1.125 1.125 1.125H9.75v-4.875c0-.621.504-1.125 1.125-1.125h2.25c.621 0 1.125.504 1.125 1.125V21h4.125c.621 0 1.125-.504 1.125-1.125V9.75"/></svg>
               <span>Feed</span>
@@ -675,40 +671,30 @@
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m21 21-5.197-5.197m0 0A7.5 7.5 0 1 0 5.196 5.196a7.5 7.5 0 0 0 10.607 10.607Z"/></svg>
               <span>Search</span>
             </button>
-            <button class="kaposts-rail-item" type="button" data-kaposts-rail="drafts">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16.862 4.487l1.687-1.688a1.875 1.875 0 1 1 2.652 2.652L10.582 16.07a4.5 4.5 0 0 1-1.897 1.13L6 18l.8-2.685a4.5 4.5 0 0 1 1.13-1.897l8.932-8.931Z"/><path d="M19.5 14.25v4.125c0 1.243-1.007 2.25-2.25 2.25H5.625a2.25 2.25 0 0 1-2.25-2.25V6.375c0-1.243 1.007-2.25 2.25-2.25h4.125"/></svg>
-              <span>Drafts</span>
-            </button>
             <button class="kaposts-rail-item" type="button" data-kaposts-rail="bookmarks">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17.593 3.322c1.1.128 1.907 1.077 1.907 2.185V21L12 17.25 4.5 21V5.507c0-1.108.806-2.057 1.907-2.185a48.507 48.507 0 0 1 11.186 0Z"/></svg>
               <span>Bookmarks</span>
             </button>
-            <button class="kaposts-rail-item" type="button" data-kaposts-rail="muted">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17.25 9.75 19.5 12m0 0 2.25 2.25M19.5 12l2.25-2.25M19.5 12l-2.25 2.25m-10.5-6 4.72-4.72a.75.75 0 0 1 1.28.53v15.88a.75.75 0 0 1-1.28.53l-4.72-4.72H4.51c-.88 0-1.704-.507-1.938-1.354A9.009 9.009 0 0 1 2.25 12c0-.83.112-1.633.322-2.396C2.806 8.756 3.63 8.25 4.51 8.25H6.75Z"/></svg>
-              <span>Muted</span>
+            <button class="kaposts-rail-item" type="button" data-kaposts-rail="drafts">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16.862 4.487l1.687-1.688a1.875 1.875 0 1 1 2.652 2.652L10.582 16.07a4.5 4.5 0 0 1-1.897 1.13L6 18l.8-2.685a4.5 4.5 0 0 1 1.13-1.897l8.932-8.931Z"/><path d="M19.5 14.25v4.125c0 1.243-1.007 2.25-2.25 2.25H5.625a2.25 2.25 0 0 1-2.25-2.25V6.375c0-1.243 1.007-2.25 2.25-2.25h4.125"/></svg>
+              <span>Drafts</span>
             </button>
-            <button class="kaposts-rail-item" type="button" data-kaposts-rail="blocked">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18.364 18.364A9 9 0 0 0 5.636 5.636m12.728 12.728A9 9 0 0 1 5.636 5.636m12.728 12.728L5.636 5.636"/></svg>
-              <span>Blocked</span>
-            </button>
-            <!-- iOS SideMenuItem order: Search, Drafts, Bookmarks, Muted, Blocked, Scheduled (Feed above
-                 them is the desktop way back). Profile is the dock's Profile tab, the notifications
-                 are behind its bell and KaPost's settings are in Settings (KaChat iOS 148a5331). -->
+            <!-- K's order: Search, Bookmarks, Drafts, Scheduled (Feed above them is the desktop way back).
+                 Muted and Blocked are in Settings > Posts (K db9dc228). -->
             <button class="kaposts-rail-item" type="button" data-kaposts-rail="scheduled">
               <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
               <span>Scheduled</span>
             </button>
             <!-- The pencil, as on the iOS create-post button the empty feed points at. -->
-            <button class="primary-button kaposts-rail-post" type="button" data-kaposts-compose aria-label="Post">
+            <button class="primary-button kaposts-rail-post" type="button" data-kaposts-compose data-action-menu-button aria-label="Post">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16.862 4.487l1.687-1.688a1.875 1.875 0 1 1 2.652 2.652L10.582 16.07a4.5 4.5 0 0 1-1.897 1.13L6 18l.8-2.685a4.5 4.5 0 0 1 1.13-1.897l8.932-8.931Zm0 0L19.5 7.125M18 14v4.75A2.25 2.25 0 0 1 15.75 21H5.25A2.25 2.25 0 0 1 3 18.75V8.25A2.25 2.25 0 0 1 5.25 6H10"/></svg>
               <span>Post</span>
             </button>
           </nav>
           <div class="kaposts-content">
-          <!-- Following, Feed and Popular are one cycle button (K 518fdc8c feedCycleButton): each
-               click fades to the next. No tabs and no sideways swipe. ui/kaposts.js paints it. -->
+          <!-- The title picks Following, Feed or Popular (K db9dc228 feedPickerTitle); ui/kaposts.js paints it. -->
           <div class="kaposts-feed-head" data-kaposts-feed-head>
-            <button class="cycle-button kaposts-feed-cycle" type="button" data-cycle="kaposts-feed" data-kaposts-feed-cycle aria-label="Feed, 2 of 3. Switches to the next feed"><span class="cycle-button-title">Feed</span></button>
+            <h1 class="title-picker-heading"><button type="button" class="title-picker" data-title-picker="kaposts-feed" aria-haspopup="menu" aria-expanded="false" aria-label="Posts, Feed. Choose what to show" title="Choose what to show"><span class="title-picker-title">Posts</span><svg class="title-picker-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg><span class="title-picker-tab">Feed</span></button></h1>
             <!-- Pull-to-refresh has no desktop gesture; this is the same reload on a button.
                  KaPosts Settings is the last rail item, as on iOS. -->
             <button class="kaposts-feed-refresh" type="button" data-kaposts-refresh aria-label="Refresh" title="Refresh">
@@ -990,15 +976,10 @@
         <span>Chats</span>
       </button>
       <button class="sidebar-tab" type="button" data-app-tab="public-chats" hidden>
-        <!-- Public Chats under Chats on a computer (owner, 2026-11-26): opens Chats on its Public
-             Chats page; the pill beside the title does it on a phone. bubble.left.and.text.bubble.right. -->
+        <!-- Public Chats under Chats on a computer (owner, 2026-11-26): Chats with its filter on
+             Public Chats; the title does it on a phone. bubble.left.and.text.bubble.right. -->
         <span class="sidebar-tab-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3.8 3.8h9.4a2.8 2.8 0 0 1 2.8 2.8v4.1a2.8 2.8 0 0 1-2.8 2.8H8.4l-3.6 2.6v-2.6h-1a2.8 2.8 0 0 1-2.8-2.8V6.6a2.8 2.8 0 0 1 2.8-2.8Z"/><path d="M5.4 7.4h6.4M5.4 10.2h4.2"/><path d="M18.6 9.2h1.6a2.8 2.8 0 0 1 2.8 2.8v3.9a2.8 2.8 0 0 1-2.8 2.8h-.8v2.5l-3.5-2.5h-3.4a2.8 2.8 0 0 1-2.8-2.8v-.6"/></svg></span>
         <span>Public Chats</span>
-      </button>
-      <button class="sidebar-tab" type="button" data-app-tab="bots" hidden>
-        <!-- Bots under Public Chats on a computer (K 709ab132's third page): the pill does it on a phone. cpu. -->
-        <span class="sidebar-tab-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="6.5" y="6.5" width="11" height="11" rx="2"/><rect x="9.6" y="9.6" width="4.8" height="4.8" rx=".8"/><path d="M9.5 3.5v3M14.5 3.5v3M9.5 17.5v3M14.5 17.5v3M3.5 9.5h3M3.5 14.5h3M17.5 9.5h3M17.5 14.5h3"/></svg></span>
-        <span>Bots</span>
       </button>
       <button class="sidebar-tab" type="button" data-app-tab="kaposts" hidden>
         <span class="sidebar-tab-icon" aria-hidden="true"><svg class="tab-glyph-outline" viewBox="0 0 24 24" focusable="false" aria-hidden="true"><path d="M16.862 4.487l1.687-1.688a1.875 1.875 0 1 1 2.652 2.652L6.832 19.82a4.5 4.5 0 0 1-1.897 1.13l-2.685.8.8-2.685a4.5 4.5 0 0 1 1.13-1.897l12.682-12.68Z"/><path d="M18 14v4.75A2.25 2.25 0 0 1 15.75 21H5.25A2.25 2.25 0 0 1 3 18.75V8.25A2.25 2.25 0 0 1 5.25 6H10"/></svg><svg class="tab-glyph-filled tab-glyph-stroked" viewBox="0 0 24 24"><path d="M11 4.6H6.9A2.9 2.9 0 0 0 4 7.5v10.6A2.9 2.9 0 0 0 6.9 21h10.6a2.9 2.9 0 0 0 2.9-2.9V14"/><path d="M18.5 3a2 2 0 0 1 2.8 2.8l-8.6 8.6-3.8 1 1-3.8Z"/></svg></span>

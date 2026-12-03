@@ -1,22 +1,21 @@
-/* KaPosts' phone header and the hamburger's slide-out card (iOS 865c9ab KaPostsFeedDrawer,
-   494751a), the feed's cycle button (K 518fdc8c), plus the Notifications cog (d37f64d) and the
+/* KaPosts' phone header with the title that picks the feed and Search (K db9dc228; the hamburger and
+   its slide-out card are gone), plus the Notifications cog (d37f64d) and the
    Wallet button beside Edit Profile (865c9ab). Imported from ui/kaposts.js, which builds the
    elements. The older KaPosts rules live in ui/styles.css; the ones overridden here are written
    one class more specific, so they win wherever this sheet lands in the cascade. */
 
-/* --- Phone header: ☰, the large title, and the sections iOS keeps in its dock -------------------- */
+/* --- Phone header: the title and Search ----------------------------------------------------------- */
 
 .kaposts-screen > .kaposts-phone-bar { display: none; }
 
 @media (max-width: 859px) {
-  /* The rail's icon strip gives way to the header (iOS 494751a): its title and items are hidden.
+  /* The rail's icon strip gives way to the header (iOS 494751a): its items are hidden.
      The rail itself stays for its Post button, which floats over the feed. */
   .kaposts-screen.kaposts-screen { flex-direction: column; gap: 6px; }
   .kaposts-screen > .kaposts-rail {
     display: block; width: auto; height: 0; min-height: 0; margin: 0; padding: 0;
     border: 0; overflow: visible; position: static;
   }
-  .kaposts-screen > .kaposts-rail > .kaposts-title,
   .kaposts-screen > .kaposts-rail > .kaposts-rail-item { display: none; }
   .kaposts-screen > .kaposts-rail > .kaposts-rail-post {
     position: fixed; z-index: 350;
@@ -27,103 +26,32 @@
   .kaposts-screen > .kaposts-rail > .kaposts-rail-post span { display: none; }
   .kaposts-screen > .kaposts-rail > .kaposts-rail-post svg { width: 24px; height: 24px; }
 
-  /* iOS: HStack(spacing: 12) { ☰ (40 pt), "KaPosts" large title, Spacer }, 6 pt under it. */
   .kaposts-screen > .kaposts-phone-bar {
     display: flex; align-items: center; gap: 12px; flex-shrink: 0; align-self: stretch;
     padding: 0 8px 6px; min-width: 0;
   }
-  .kaposts-phone-bar > .kaposts-title { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  /* A page from the menu covers the feed, as iOS's full-screen sheet does: no header row. */
+  /* A page from the action button covers the feed, as iOS's full-screen sheet does: no header row. */
   .kaposts-screen:has([data-kaposts-panel]:not([hidden])) > .kaposts-phone-bar { display: none; }
 }
 
-.kaposts-menu-button,
 .kaposts-phone-bar-item {
   position: relative; flex: 0 0 auto;
   display: inline-grid; place-items: center; width: 40px; height: 40px; padding: 0;
   border: 0; border-radius: 10px; background: none; color: var(--text); cursor: pointer;
 }
-.kaposts-menu-button svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; }
 .kaposts-phone-bar-actions { margin-left: auto; display: inline-flex; align-items: center; gap: 2px; flex-shrink: 0; }
 .kaposts-phone-bar-item svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 .kaposts-phone-bar-item .kaposts-rail-badge { position: absolute; top: 1px; right: 0; margin: 0; }
-.kaposts-menu-button:focus-visible,
 .kaposts-phone-bar-item:focus-visible { outline: 2px solid var(--kaspa-ink); outline-offset: 1px; }
 
-/* --- The card (iOS KaPostsFeedDrawer) ------------------------------------------------------------- */
+/* --- The feed's title (K db9dc228 feedPickerTitle) ------------------------------------------------ */
 
-/* Over the whole screen, the dock included, as iOS's full-screen cover is; under the app's
-   modal sheets. */
-.kaposts-drawer { position: fixed; inset: 0; z-index: 1400; --kaposts-drawer-dim: 0; }
-.kaposts-drawer[hidden] { display: none; }
-/* The feed around the card, dimmed 30% while it is open (K b49a021d `0.3 * progress`). Tapping it closes. */
-.kaposts-drawer-dim {
-  position: absolute; inset: 0; touch-action: none;
-  background: rgba(0, 0, 0, var(--kaposts-drawer-dim));
-  transition: background-color .22s ease;
-}
-/* A glass card from the top left, only as tall as its rows (K b49a021d; owner 2026-11-27: "top to
-   halfway down the screen enough to fit everything"): min(74% of the screen, 340 px), 12 px in,
-   rounded 26 px all round, the Hub menu's glass. It slides in and out in 0.22 s. */
-.kaposts-drawer-card {
-  position: absolute; top: calc(var(--safe-top, env(safe-area-inset-top, 0px)) + 6px); left: 12px;
-  width: min(74vw, 340px); max-height: calc(100% - var(--safe-top, env(safe-area-inset-top, 0px)) - 24px); box-sizing: border-box;
-  display: flex; flex-direction: column; overflow-y: auto; overscroll-behavior: contain;
-  padding: 0 0 10px;
-  background: var(--material, rgba(30,30,32,.82)); -webkit-backdrop-filter: var(--material-blur, blur(24px)); backdrop-filter: var(--material-blur, blur(24px));
-  border: .8px solid rgba(255, 255, 255, .18);
-  color: var(--text);
-  border-radius: 26px;
-  box-shadow: 0 8px 36px rgba(0, 0, 0, .3);
-  transform: translate3d(calc(-100% - 32px), 0, 0);
-  transition: transform .22s cubic-bezier(.42, 0, 1, 1); /* easeIn, closing */
-  touch-action: pan-y;
-}
-.kaposts-drawer.kaposts-drawer-open .kaposts-drawer-card { transition-timing-function: cubic-bezier(.22, .9, .32, 1); }
-.kaposts-drawer.dragging .kaposts-drawer-card,
-.kaposts-drawer.dragging .kaposts-drawer-dim { transition: none; }
-
-.kaposts-drawer-header { display: flex; align-items: center; gap: 12px; padding: 16px 18px 8px; }
-.kaposts-drawer-title { flex: 1; min-width: 0; margin: 0; font-size: 22px; font-weight: 700; line-height: 1.2; letter-spacing: 0; color: var(--text); }
-/* xmark, 14 pt bold in secondary, on a 30 pt circle of 10% primary. */
-.kaposts-drawer-close {
-  flex: 0 0 auto; display: grid; place-items: center; width: 30px; height: 30px; padding: 0;
-  border: 0; border-radius: 50%; background: rgba(127, 127, 127, .2); color: var(--muted); cursor: pointer;
-}
-.kaposts-drawer-close svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; }
-.kaposts-drawer-rows { display: flex; flex-direction: column; }
-/* As the Hub menu's rows: the teal symbol in a 34 pt tinted circle, then the name in body medium;
-   14 pt in from the sides, at least 50 pt tall. */
-.kaposts-drawer-row {
-  display: flex; align-items: center; gap: 12px; width: 100%; min-height: 50px; padding: 0 14px;
-  border: 0; background: none; color: var(--text); font: inherit; font-size: 17px; font-weight: 500;
-  text-align: left; cursor: pointer;
-}
-.kaposts-drawer-row-icon {
-  flex: 0 0 34px; width: 34px; height: 34px; display: grid; place-items: center; border-radius: 50%;
-  background: rgba(112, 199, 186, .18);
-}
-.kaposts-drawer-row-icon svg {
-  width: 18px; height: 18px; fill: none;
-  stroke: var(--kaspa-ink); stroke-width: 2.1; stroke-linecap: round; stroke-linejoin: round;
-}
-.kaposts-drawer-row:hover { background: var(--fill-tertiary, rgba(255,255,255,.08)); }
-.kaposts-drawer-row:active { background: var(--surface-2); }
-.kaposts-drawer-close:focus-visible,
-.kaposts-drawer-row:focus-visible { outline: 2px solid var(--kaspa-ink); outline-offset: -2px; }
-
-/* --- The feed button (K 518fdc8c feedCycleButton) ------------------------------------------------- */
-
-/* Following / Feed / Popular: one cycle button at the head of the feed, the refresh at the end. At
-   phone width the same button sits beside the header's title instead. No sideways swipe. */
+/* "Posts" with the feed's name, the refresh at the end. At phone width the header above has both. */
 .kaposts-feed-head { display: flex; align-items: center; gap: 10px; padding: 2px 0 10px; border-bottom: .5px solid var(--line); }
 .kaposts-feed-head[hidden] { display: none; }
 .kaposts-feed-head > .kaposts-feed-refresh { margin-left: auto; height: 38px; border-bottom: 0; }
-.kaposts-phone-bar > .kaposts-feed-cycle { display: none; }
 @media (max-width: 859px) {
-  .kaposts-phone-bar > .kaposts-feed-cycle { display: inline-flex; flex: 0 1 auto; }
-  .kaposts-feed-head > .kaposts-feed-cycle { display: none; }
-  .kaposts-feed-head { padding-top: 0; }
+  .kaposts-feed-head { display: none; }
 }
 
 /* A profile's Posts / Replies: the cycle button, leading, above the posts (K profileFeedTabBar). */
@@ -144,10 +72,6 @@
 /* Tip beside Chat on someone's Posts profile (K 46bde0ad): the Kaspa logo, as the post's own Tip. */
 .kaposts-under-counts > .kaposts-profile-tip { font-weight: 700; }
 .kaposts-under-counts > .kaposts-profile-tip img { width: 16px; height: 16px; object-fit: contain; }
-
-@media (prefers-reduced-motion: reduce) {
-  .kaposts-drawer-card, .kaposts-drawer-dim { transition-duration: 1ms; }
-}
 
 /* --- Notifications' cog (iOS d37f64d): top left of the screen ------------------------------------ */
 
@@ -376,3 +300,5 @@ img[data-kaposts-profile-photo] { cursor: zoom-in; }
 }
 .kaposts-poster-qr-share svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
 .kaposts-poster-qr-screen .chatting-address-back { width: auto; padding: 0 4px; font-weight: 700; }
+
+.kaposts-settings-moderation-card { margin-top: 18px; }

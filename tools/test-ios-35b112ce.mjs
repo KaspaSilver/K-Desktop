@@ -32,9 +32,8 @@ test("its screen opens kasshi.io in a new tab; Websites no longer lists it", () 
   assert.match(headers, /frame-src 'none'/, "still no embedded sites");
 });
 
-test("the Chats page pill reads Private Chats", () => {
-  assert.match(html, /<span class="cycle-button-title">Private Chats<\/span>/);
-  assert.match(read("ui", "app.js"), /\{ id: "chats", title: "Private Chats" \}/);
+test("the chats' own filter reads Private Chats", () => {
+  assert.match(read("ui", "app.js"), /\{ id: "chats", title: "Private Chats"/);
 });
 
 console.log(`ios 35b112ce: ${passed} passed`);

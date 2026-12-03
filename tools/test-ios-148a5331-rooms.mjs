@@ -30,10 +30,9 @@ test("a saved spot or link for Public Chats opens Chats", () => {
   assert.doesNotMatch(app, /listShowsRooms/);
 });
 
-// K 961fc05a moved the rooms to KaChat's second page (tools/test-public-chats-page.mjs): they are
-// rows of the Public Chats page by latest activity, never of the Chats page.
-test("rooms are the Public Chats page's rows, by latest activity", () => {
-  assert.match(app, /function visibleChatRooms\(\) \{\n  if \(!onPublicChatsPage\(\)\) return \[\];/);
+// Since K db9dc228 the rooms are rows of the one Chats list again (tools/test-public-chats-page.mjs).
+test("rooms are rows of the list, by latest activity", () => {
+  assert.match(app, /function visibleChatRooms\(\) \{\n  if \(!chatListShows\("rooms"\)\) return \[\];/);
   assert.match(app, /visibleRooms\.map\(\(room, order\) => \(\{ at: Number\(room\.lastAt\) \|\| -1, order,/);
 });
 
@@ -43,7 +42,7 @@ test("a chat, a group and a room share Chats' pane", () => {
   assert.match(app, /const opening = open && !publicRoomOpen;\n        publicRoomOpen = open;\n        if \(opening\) \{\n          try \{ if \(activeGroupId\) closeGroupChat\(\); \}/);
 });
 
-test("only a room opening moves the list to Public Chats, never a later render of it (owner, 2026-11-26)", () => {
+test("only a room opening brings the filter back to All, never a later render of it (owner, 2026-11-26)", () => {
   const hook = app.slice(app.indexOf("onRoomVisibility: (open) => {"), app.indexOf("openRoomFromNotification:"));
   // run the hook as written: the open room draws again after the reader switched to Chats
   const body = hook.slice(hook.indexOf("{") + 1, hook.lastIndexOf("},"));
@@ -51,23 +50,23 @@ test("only a room opening moves the list to Public Chats, never a later render o
   const run = new Function("env", "open", `
     let publicRoomOpen = env.publicRoomOpen, activeGroupId = env.activeGroupId, activeConversationId = env.activeConversationId;
     const closeGroupChat = () => {}, setActiveConversationId = () => {}, syncPublicChatsPane = () => {};
-    const setChatListPage = (p) => { env.page = p; env.pages.push(p); };
+    const showInChatList = (kind) => { if (env.page === "bots" || env.page === "chats") env.page = "all"; env.pages.push(kind); };
     ${body}
     env.publicRoomOpen = publicRoomOpen;
   `);
   run(env, true);
-  assert.equal(env.page, "publicChats", "a room opening shows Public Chats");
+  assert.equal(env.page, "all", "a room opening with the filter hiding it: back to All");
   env.page = "chats"; // the reader switches to Chats with the room still open
   run(env, true);
   run(env, true);
   assert.equal(env.page, "chats", "the room drawing again leaves the list alone");
   run(env, false);
   run(env, true);
-  assert.equal(env.page, "publicChats", "closed and opened again: Public Chats");
+  assert.equal(env.page, "all", "closed and opened again: All");
 });
 
-// K 961fc05a split the badge: bell-on rooms count on the page button and the app icon, not the dock.
-test("bell-on rooms count on the page button and the app icon, not the dock", () => {
+// K 961fc05a split the badge: bell-on rooms count on their dock item and the app icon, not on Chats.
+test("bell-on rooms count on their dock item and the app icon, not on Chats", () => {
   assert.match(rooms, /export function broadcastNotifyingUnreadTotal\(\) \{[\s\S]*?if \(notifyByChannel\[name\]\) total \+= unreadFor\(name\);/);
   assert.match(app, /Math\.max\(0, Number\(broadcastNotifyingUnreadTotal\(\)\) \|\| 0\)/);
   assert.match(app, /return chatsTabUnreadCount\(\{ chats, groups: totalGroupUnread\(\) \}\);/);
