@@ -238,7 +238,7 @@ await check("9: zero-decimal currencies are K's; Portfolio shows no -0 or +$0.00
   assert.equal(f.fmtPrice(0.0512345, "usd"), "$0.05123");
   assert.equal(f.fmtPrice(-0.000001, "usd"), "$0.00000");
   assert.match(portfolio, /const plText = amountsHidden \? MASKED_AMOUNT : plMixed \? MIXED_CURRENCY_DASH : `\$\{plShown > 0 \? "\+" : ""\}\$\{fmtFiat\(pl\.amount\)\}`;/);
-  assert.match(portfolio, /statRowHtml\("Total P&amp;L", plText, mixed \|\| plShown === 0 \? "" : plShown > 0 \? "gain" : "loss"\)/);
+  assert.match(portfolio, /statRowHtml\("Total P&amp;L", plText, mixed \|\| noPrice \|\| plShown === 0 \? "" : plShown > 0 \? "gain" : "loss"\)/);
 });
 
 // MARK: 10 Cold Storage

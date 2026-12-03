@@ -16,7 +16,7 @@
        fetched again once and the page reloads; see public/asset-repair.js. -->
   <script src="/asset-repair.js"></script>
   <title>K</title>
-  <link rel="stylesheet" href="./ui/styles.css?v=481" />
+  <link rel="stylesheet" href="./ui/styles.css?v=484" />
   <meta name="theme-color" content="#000000" />
   <link rel="manifest" href="manifest.json" />
   <!-- The app icon (K's globe, dark only since K b0f0a4e6) is the tab icon too. -->
@@ -280,7 +280,7 @@
               </button>
               <!-- Shown while a chess game with this contact is on (iOS "Open active chess game"). -->
               <button class="conversation-call-button" type="button" data-open-chess aria-label="Open active chess game" title="Open active chess game" hidden>
-                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v16H4z"/><path d="M4 9h16M4 14h16M9 4v16M14 4v16" opacity=".5"/></svg>
+                <span class="chess-tab-glyph" aria-hidden="true">♜︎♞︎</span>
               </button>
               <!-- This chat's bell (K 8cb4c88e): Silence / Unsilence, the Chats list's swipe Silence.
                    The glyph and label follow the chat (app.js refreshChatBellButton). -->
@@ -356,35 +356,6 @@
                 </button>
                 <button type="button" class="composer-plus-back" data-composer-step-cancel>Cancel</button>
               </div>
-              <!-- Second step after "Play Chess": pick a time control. The blitz presets put
-                   tcMinutes/tcIncSeconds on the invite; "Casual" omits them entirely, which is
-                   the exact legacy wire shape, so casual games with older clients stay
-                   byte-compatible. Reuses the plus-menu class so it is anchored and styled
-                   identically. -->
-              <!-- iOS chessTimeControlSheet: "Play Chess", a caption, the presets with a line each,
-                   and Cancel. -->
-              <div class="composer-plus-menu composer-plus-sheet" data-chess-tc-menu hidden>
-                <p class="composer-plus-title">Play Chess</p>
-                <p class="composer-plus-caption">Timed games count down only while the board is open on your turn.</p>
-                <button type="button" data-chess-tc="3|2">
-                  <span class="mode-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2M9 2h6"/></svg></span>
-                  <span class="composer-plus-copy"><strong>3 | 2 Blitz</strong><small>Three minutes each, plus two seconds a move.</small></span>
-                </button>
-                <button type="button" data-chess-tc="2|1">
-                  <span class="mode-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2M9 2h6"/></svg></span>
-                  <span class="composer-plus-copy"><strong>2 | 1 Bullet</strong><small>Two minutes each, plus one second a move.</small></span>
-                </button>
-                <button type="button" data-chess-tc="1|1">
-                  <span class="mode-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2M9 2h6"/></svg></span>
-                  <span class="composer-plus-copy"><strong>1 | 1 Bullet</strong><small>One minute each, plus one second a move.</small></span>
-                </button>
-                <button type="button" data-chess-tc="casual">
-                  <span class="mode-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="1.5"/><path d="M3 9h18M3 15h18M9 3v18M15 3v18"/></svg></span>
-                  <span class="composer-plus-copy"><strong>Casual</strong><small>No timer.</small></span>
-                </button>
-                <button type="button" class="composer-plus-back" data-composer-step-cancel>Cancel</button>
-              </div>
-
               <input type="file" accept="image/*" hidden data-photo-file-input />
               <!-- "+" > Camera: a phone opens its camera; a computer opens the file chooser. Via
                    Nextcloud it takes a video too (accept is set per send). -->
@@ -960,6 +931,9 @@
                   <input class="field-input" data-profile-account-name type="text" placeholder="Account name" maxlength="48" autocomplete="off" aria-label="Account name" />
                 </div>
               </div>
+              <div class="settings-list-card">
+                <button class="settings-list-row" type="button" data-settings-switch-account><span class="settings-row-icon settings-row-icon-accent" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.4"/><path d="M2.8 19.5c.6-3.700 3-5.800 6.200-5.800s5.600 2.100 6.200 5.800"/><path d="M15.500 4.900a3.200 3.200 0 0 1 0 6.200M17.200 14.100c2.300.6 3.700 2.400 4.100 5.400"/></svg></span><span class="settings-row-copy"><strong>Switch Account</strong></span></button>
+              </div>
               <p class="settings-group-label">Back Up Account</p>
             <div class="settings-list-card" data-settings-complete-backup-card hidden>
               <button class="settings-list-row" type="button" data-settings-complete-backup><span class="settings-row-icon settings-row-icon-accent settings-row-icon-orange" aria-hidden="true"><svg viewBox="0 0 24 24"><path class="fill" d="M12 2.8l8 3.1v5.8c0 4.8-3.2 8.7-8 9.9-4.8-1.2-8-5.1-8-9.9V5.9z"/><path class="mark" d="M12 8v5M12 16.2v.1"/></svg></span><span class="settings-row-copy"><strong>Complete Your Backup</strong></span></button>
@@ -983,17 +957,8 @@
           <section class="settings-group">
             <p class="settings-group-label" hidden>Appearance</p>
             <div class="settings-list-card">
-              <!-- iOS AppWideCustomizationPickers: three menu pickers, the value in the accent colour
-                   with up/down chevrons; a click opens the choices as a menu (a native select). -->
-              <label class="settings-list-row settings-menu-row">
-                <span class="settings-row-copy"><strong data-i18n="theme">Theme</strong></span>
-                <span class="settings-menu-value"><span data-theme-current>System</span><svg class="settings-menu-updown" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 9.5 12 5.5l4 4M8 14.5l4 4 4-4"/></svg></span>
-                <select class="settings-menu-select" data-theme-select aria-label="Theme">
-                  <option value="system" data-i18n="theme.system">System</option>
-                  <option value="light" data-i18n="theme.light">Light</option>
-                  <option value="dark" data-i18n="theme.dark">Dark</option>
-                </select>
-              </label>
+              <!-- iOS AppWideCustomizationPickers: menu pickers, the value in the accent colour with
+                   up/down chevrons; a click opens the choices as a menu (a native select). K is always dark. -->
               <label class="settings-list-row settings-menu-row">
                 <span class="settings-row-copy"><strong data-i18n="language">Language</strong></span>
                 <span class="settings-menu-value"><span data-language-current>System</span><svg class="settings-menu-updown" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 9.5 12 5.5l4 4M8 14.5l4 4 4-4"/></svg></span>
@@ -1252,7 +1217,7 @@
                        moved here from Manage Addresses, owner 2026-11-20); off while Address Activity is. -->
               <div class="settings-toggle-row"><span><strong>Notify on receive</strong><small>When a spending address receives Kaspa from someone else.</small></span><label class="switch-control"><input type="checkbox" data-pref-spending-receive checked><span></span></label></div>
               </div>
-            <div data-posts-settings>
+            <div>
               <p class="settings-group-label">Posts</p>
               <div class="settings-list-card">
               <div class="settings-toggle-row"><span><strong>Likes</strong></span><label class="switch-control"><input type="checkbox" data-pref-kaposts-notify-likes checked><span></span></label></div>
@@ -1266,7 +1231,7 @@
           </section>
 
           <section class="settings-group">
-            <p class="settings-group-label" hidden data-settings-chats-title>Chats &amp; Posts</p>
+            <p class="settings-group-label" hidden>Chats &amp; Posts</p>
             <!-- K 518fdc8c WhoCanMessageRow: Anyone, or Only Users with a Username (one app setting).
                  A menu picker like Appearance's; the line under it follows the choice. -->
             <div class="settings-list-card">
@@ -1288,15 +1253,13 @@
               </div>
               <p class="settings-group-footer field-hint">What Tip sends, on a post and in a chat.</p>
             </div>
-            <!-- Posts: the switch for the whole feature (K 1de489f0, owner 2026-12-03: in Kaspa Hub's list until
-                 Posts came to the dock), the cool down, and who's muted or blocked (PostsSettingsSections).
-                 Off, only the switch is left, and the page is Chats. -->
+            <!-- Posts: the cool down, and who's muted or blocked (PostsSettingsSections). No switch for Posts itself
+                 (K 345a03c3, owner 2026-12-03). -->
             <p class="settings-group-label">Posts</p>
             <div class="settings-list-card">
-              <div class="settings-toggle-row"><span class="posts-switch-name"><span class="settings-row-icon settings-row-icon-accent" aria-hidden="true" data-posts-switch-icon></span><strong>Posts</strong></span><label class="switch-control"><input type="checkbox" data-posts-switch aria-label="Posts" checked><span></span></label></div>
-              <div class="settings-toggle-row" data-posts-settings><span><strong>Cool down before post</strong></span><label class="switch-control"><input type="checkbox" data-posts-cooldown aria-label="Cool down before post"><span></span></label></div>
+              <div class="settings-toggle-row"><span><strong>Cool down before post</strong></span><label class="switch-control"><input type="checkbox" data-posts-cooldown aria-label="Cool down before post"><span></span></label></div>
             </div>
-            <div data-posts-settings>
+            <div>
               <p class="settings-group-footer" data-posts-cooldown-footer></p>
               <div class="settings-list-card">
                 <button class="settings-list-row" type="button" data-settings-open-subscreen="posts-muted"><span class="settings-row-icon settings-row-icon-accent" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 9.5v5h3.2L12 18.5v-13L7.2 9.5z"/><path d="m16 9.5 5 5m0-5-5 5"/></svg></span><span class="settings-row-copy"><strong>Muted</strong></span><span class="settings-row-value" data-posts-muted-count>0</span><svg class="settings-dropdown-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>

@@ -50,9 +50,6 @@ export const HUB_ORDER_KEY = "kachat_hub_order_v1";
 /** Every Hub section, in the left dock's order: the screens a phone keeps under More. Settings is never
  *  one: it can't be switched off. */
 export const HUB_SECTIONS = Object.freeze(RAIL_ORDER.filter((tab) => !PHONE_BAR.includes(tab) && tab !== "settings"));
-/** What can be switched off: the sections, and Posts, whose switch is in Settings > Chats & Posts (K
- *  1de489f0 DockLayout.hidden) and which then leaves the dock. */
-const SWITCHED = Object.freeze([...HUB_SECTIONS, "kaposts"]);
 
 function knownTabs(list, known) {
   const out = [];
@@ -63,7 +60,6 @@ function knownTabs(list, known) {
   return out;
 }
 const knownSections = (list) => knownTabs(list, HUB_SECTIONS);
-const knownSwitched = (list) => knownTabs(list, SWITCHED);
 function parseList(raw) {
   if (Array.isArray(raw)) return raw;
   const text = String(raw ?? "").trim();
@@ -72,9 +68,10 @@ function parseList(raw) {
   return text.split(",");
 }
 /** The sections switched off, from what was saved: a JSON array (or K's comma-separated form);
- *  anything that can't be switched off is dropped. */
+ *  anything that can't be switched off is dropped. Posts too: it could be until K 345a03c3, and whoever
+ *  had it off has it back (owner, 2026-12-03). */
 export function parseHubHidden(raw) {
-  return knownSwitched(parseList(raw)).sort();
+  return knownSections(parseList(raw)).sort();
 }
 /** The saved order, or null when the person never reordered (alphabetical then). */
 export function parseHubOrder(raw) {
@@ -84,7 +81,7 @@ export function parseHubOrder(raw) {
 }
 /** What Save writes: the hidden list, sorted (so the same switches save the same text). */
 export function serializeHubHidden(hidden) {
-  return JSON.stringify(knownSwitched(hidden).sort());
+  return JSON.stringify(knownSections(hidden).sort());
 }
 export function serializeHubOrder(order) {
   return JSON.stringify(knownSections(order));
@@ -101,9 +98,9 @@ export function visibleHubSections({ hidden = [], order = null, nameOf } = {}) {
   const off = new Set(knownSections(hidden));
   return orderedHubSections(order, nameOf).filter((tab) => !off.has(tab));
 }
-/** Whether a screen is switched off: a Hub section, or Posts. */
+/** Whether a Hub section is switched off. */
 export function hubSectionHidden(tab, hidden = []) {
-  return knownSwitched(hidden).includes(currentTabId(tab));
+  return knownSections(hidden).includes(currentTabId(tab));
 }
 /** What More does when tapped (K hubTapped): "none" (no More at all), "open" (one section on:
  *  it opens, no menu) or "menu". */
@@ -115,24 +112,22 @@ export function hubTapAction(visible) {
 /** The dock for the window's width with Settings > Appearance > Kaspa Hub applied: `{dock, hub}`.
  *  Wide: RAIL_ORDER without the sections switched off; once reordered, the Hub sections fill the Hub
  *  slots in that order (the other items keep their places). Narrow: the bar, with More only while a
- *  section is on, and More's sections in order. Posts switched off leaves both. */
+ *  section is on, and More's sections in order. */
 export function hubAwareDockLayout(wide, { hidden = [], order = null, nameOf } = {}) {
   const all = visibleHubSections({ hidden, order, nameOf });
   const visible = wide ? all : all.filter((tab) => !Object.hasOwn(INSIDE_TABS, tab));
-  const posts = !hubSectionHidden("kaposts", hidden);
   if (wide) {
     const savedOrder = order ? knownSections(order) : null;
-    const rail = RAIL_ORDER.filter((tab) => posts || tab !== "kaposts");
-    if (!savedOrder) return { dock: rail.filter((tab) => !HUB_SECTIONS.includes(tab) || visible.includes(tab)), hub: [] };
+    if (!savedOrder) return { dock: RAIL_ORDER.filter((tab) => !HUB_SECTIONS.includes(tab) || visible.includes(tab)), hub: [] };
     const queue = [...visible];
     const dock = [];
-    for (const tab of rail) {
+    for (const tab of RAIL_ORDER) {
       if (!HUB_SECTIONS.includes(tab)) { dock.push(tab); continue; }
       if (queue.length) dock.push(queue.shift());
     }
     return { dock, hub: [] };
   }
-  return { dock: PHONE_BAR.filter((tab) => (tab === "hub" ? visible.length > 0 : tab !== "kaposts" || posts)), hub: visible };
+  return { dock: PHONE_BAR.filter((tab) => tab !== "hub" || visible.length > 0), hub: visible };
 }
 /** `order` with `tab` moved `delta` places (clamped): the keyboard's Arrow Up / Arrow Down on a
  *  row's handle in Settings > Appearance > Kaspa Hub. */

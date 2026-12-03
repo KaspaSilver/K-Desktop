@@ -566,9 +566,10 @@ function computeTodayChange(points) {
     if (point[0] <= dayAgo) base = point;
     else break;
   }
-  if (!base) return null;
+  // from nothing there is no percentage (K 345a03c3, audit 2026-12-03 L19)
+  if (!base || !(base[1] > 0)) return null;
   const amount = latestValue - base[1];
-  const percent = base[1] === 0 ? 0 : (amount / base[1]) * 100;
+  const percent = (amount / base[1]) * 100;
   return { amount, percent };
 }
 
@@ -965,7 +966,8 @@ function valueCardHtml(summary) {
     attrs: 'data-portfolio-open="value"',
     icon: TREND_UP_ICON,
     title: "Value",
-    value: fmtFiat(summary.currentValue),
+    // worth nothing is only said with a price (K 345a03c3, audit 2026-12-03 M21)
+    value: price || amountsHidden ? fmtFiat(summary.currentValue) : "--",
     changePercent: rangeChange(valuePoints)?.percent ?? null,
     rangeLabel: rangeLabel(),
     points: valuePoints,
@@ -1302,9 +1304,10 @@ function rangeChange(series) {
   if (!series || series.length < 2) return null;
   const first = series[0][1];
   const last = series[series.length - 1][1];
-  if (!Number.isFinite(first) || !Number.isFinite(last)) return null;
+  // from nothing there is no percentage: "0.00%" with an up arrow said nothing had changed (K 345a03c3 L19)
+  if (!Number.isFinite(first) || !Number.isFinite(last) || !(first > 0)) return null;
   const amount = last - first;
-  return { amount, percent: first === 0 ? 0 : (amount / first) * 100 };
+  return { amount, percent: (amount / first) * 100 };
 }
 
 /// How the selected range is named beside that figure (iOS `priceRangeLabel`).
@@ -1653,16 +1656,18 @@ function priceViewHtml() {
 //  currencies together, so they read "—" with a note under them; Holdings and Current Value stay.
 function valueStatsHtml(summary) {
   const mixed = Boolean(summary.fiatCurrencyMismatch);
-  const plText = mixed ? MIXED_CURRENCY_DASH : amountsHidden
+  // without a price there is no value and no profit or loss, not $0.00 and a full loss (K 345a03c3 M21)
+  const noPrice = !price;
+  const plText = mixed || noPrice ? MIXED_CURRENCY_DASH : amountsHidden
     ? `${percentText(summary.totalPLPercent)}%`
     : `${currencyText(summary.totalPL)} (${percentText(summary.totalPLPercent)}%)`;
   const plShown = displayedFiat(summary.totalPL);
   return `
     <div class="profile-card portfolio-summary">
       ${statRowHtml("Holdings", fmtKas(summary.holdingsKas))}
-      ${statRowHtml("Current Value", fmtFiat(summary.currentValue))}
+      ${statRowHtml("Current Value", noPrice ? MIXED_CURRENCY_DASH : fmtFiat(summary.currentValue))}
       ${statRowHtml("Total Invested", mixed ? MIXED_CURRENCY_DASH : fmtFiat(summary.totalInvested))}
-      ${statRowHtml("Total P&amp;L", plText, mixed || plShown === 0 ? "" : plShown > 0 ? "gain" : "loss")}
+      ${statRowHtml("Total P&amp;L", plText, mixed || noPrice || plShown === 0 ? "" : plShown > 0 ? "gain" : "loss")}
       ${summary.averageBuyPriceUsd !== null ? statRowHtml("Avg. Buy Price", mixed ? MIXED_CURRENCY_DASH : fmtPrice(summary.averageBuyPriceUsd)) : ""}
       ${mixed ? `<div class="portfolio-stat-row"><span class="portfolio-insight-note">${MIXED_CURRENCY_NOTE}</span></div>` : ""}
     </div>`;
@@ -1690,11 +1695,11 @@ function valueViewHtml(summary) {
   if (flipped) {
     const scoped = activePortfolio()?.transactions || [];
     const inPair = pairHistory();
-    valuePoints = inPair ? cutValueToFirstTransaction(computeValueHistory(scoped, inPair), scoped) : [];
+    valuePoints = inPair && scoped.length ? cutValueToFirstTransaction(computeValueHistory(scoped, inPair), scoped) : [];
   }
   const latest = flipped
     ? (pairSeries?.latest != null && pairHistory() ? summary.holdingsKas * pairSeries.latest : null)
-    : summary.currentValue;
+    : price ? summary.currentValue : null;
   // The move across the SELECTED range: the amount and the percent (only the percent with the
   // eye on).
   const ranged = rangeChange(valuePoints);
@@ -1738,7 +1743,8 @@ function render() {
   history = historyForRange(rangeDays);
   sevenDayHistory = historyForRange(7);
   const summary = computeSummary(scoped, price?.price || 0);
-  valuePoints = cutValueToFirstTransaction(computeValueHistory(scoped, history), scoped);
+  // none with nothing bought yet: not a flat line of zeros
+  valuePoints = scoped.length ? cutValueToFirstTransaction(computeValueHistory(scoped, history), scoped) : [];
 
   if (priceShown && priceRootEl) {
     priceRootEl.innerHTML = priceViewHtml();
@@ -1895,7 +1901,8 @@ function renderWalletPriceCard() {
     icon: `<img src="${kaspaLogoUrl}" alt="" width="36" height="36"/>`,
     title: "Kaspa Price",
     value: price ? fmtPrice(price.price) : "--",
-    changePercent: ranged ?? price?.change24h ?? null,
+    // the live 24 h figure where that's the range: the line can be a quarter of an hour behind it (K 345a03c3 M20)
+    changePercent: (rangeDays === 1 ? price?.change24h : null) ?? ranged ?? price?.change24h ?? null,
     rangeLabel: history.length >= 2 ? rangeLabel() : "24h",
     points: history,
   });
@@ -1903,6 +1910,7 @@ function renderWalletPriceCard() {
   host.dataset.painted = html;
   host.innerHTML = html;
 }
+/** When the line last landed, not when it was last asked for: one that failed is asked for again. */
 let walletChartAt = 0;
 /** The Wallet tab coming up: the price again when it's old, and the line too when it's a quarter of an
  *  hour old. What's drawn stays until the new one lands. */
@@ -1910,7 +1918,7 @@ export function refreshWalletPrice() {
   if (!rootEl) return;
   render();
   const stale = !history.length || Date.now() - walletChartAt > 15 * 60_000;
-  if (stale) { walletChartAt = Date.now(); refreshData(); return; }
+  if (stale) { refreshData(); return; }
   const currency = currencyCode();
   fetchKasPrice({ currency }).then((result) => {
     if (!result || currencyCode() !== currency || result.fetchedAt === price?.fetchedAt) return;
@@ -3003,6 +3011,30 @@ function scheduleSevenDayRetry(currency, attempt) {
   }, SEVEN_DAY_RETRY_MS[attempt]);
 }
 
+/** A chart whose first load failed spun until you left and came back (K 345a03c3, audit 2026-12-03 L20). */
+let chartRetryTimer = null;
+function scheduleChartRetry(currency, attempt) {
+  if (chartRetryTimer || attempt >= SEVEN_DAY_RETRY_MS.length) return;
+  chartRetryTimer = window.setTimeout(async () => {
+    chartRetryTimer = null;
+    const days = rangeDays;
+    if (currencyCode() !== currency || historyForRange(days).length) return;
+    const base = baseDaysFor(days);
+    try {
+      const points = await fetchKasPriceHistory(base, { currency, force: true });
+      if (currencyCode() !== currency) return;
+      if (points?.length) {
+        historyByRange[base] = points;
+        if (base !== days) historyByRange[days] = cutPoints(points, days);
+        walletChartAt = Date.now();
+        render();
+        return;
+      }
+    } catch { /* still throttled */ }
+    scheduleChartRetry(currency, attempt + 1);
+  }, SEVEN_DAY_RETRY_MS[attempt]);
+}
+
 function historyForRange(days) {
   const session = historyByRange[days];
   if (session?.length) return session;
@@ -3053,6 +3085,7 @@ async function refreshData({ force = false } = {}) {
     // A currency switch while this was in flight makes every result stale — drop it.
     if (currencyCode() !== currency) return;
     if (priceResult) price = priceResult;
+    if (historyResult?.length) walletChartAt = Date.now();
     if (historyResult?.length) { historyByRange[base] = historyResult; if (base !== days) historyByRange[days] = cutPoints(historyResult, days); }
     if (base !== 90 && ninetyResult?.length) historyByRange[90] = ninetyResult;
     // The cards' seven-day window comes out of the 90-day base.
@@ -3064,6 +3097,7 @@ async function refreshData({ force = false } = {}) {
     // (iOS fa55d76): 1.5s, 6s, 15s, 40s, one in flight, dropped if the currency moves.
     if (!historyForRange(7).length) scheduleSevenDayRetry(currency, 0);
     if (!price) scheduleSpotPriceRetry(currency, 0);
+    if (!historyForRange(days).length) scheduleChartRetry(currency, 0);
   } finally {
     loading = false;
     render();
@@ -3273,7 +3307,11 @@ export function initPortfolio(dependencies) {
   loadState();
   ensureDefaultPortfolio();
   buildModals();
-  historyCurrency = currencyCode();
+  syncCurrencyState(); // the last price known paints at once
+  // Coming back to K on the Wallet tab: yesterday's line stayed beside today's price (K 345a03c3 M20).
+  const onWallet = () => document.body.dataset.appTab === "wallet";
+  document.addEventListener("visibilitychange", () => { if (!document.hidden && onWallet()) refreshWalletPrice(); });
+  if (onWallet()) window.setTimeout(refreshWalletPrice, 0);
 
   // The converter's numbers sit at the right of wide fields, so a click usually lands left of the
   // text and the caret started before the number ("|1"). Editing starts at the end instead (iOS

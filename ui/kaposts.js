@@ -94,9 +94,6 @@ import {
   KAPOSTS_SCHEDULED_CANCELLED_ON_SERVER,
   KAPOSTS_SCHEDULED_EDIT_KEPT,
   KAPOSTS_SCHEDULED_EDIT_KEPT_ELSEWHERE,
-  KAPOSTS_TURN_OFF_TITLE,
-  KAPOSTS_TURN_OFF_CONFIRM,
-  kaPostsTurnOffMessage,
   draftSourceNotice,
   draftSourceIds,
   threadRemainderDraft,
@@ -1584,8 +1581,10 @@ async function resolveAndOpenPost(txId, { parentRemoteIdHint = null } = {}) {
 // 5-second undo scheduler
 // ---------------------------------------------------------------------------
 
-/** `label` overrides the key-derived toast wording (a like and an un-like share one key). */
-function scheduleUndoable(key, action, undo = null, label = null) {
+/** `label` overrides the key-derived toast wording (a like and an un-like share one key). `words`: what a post
+ *  or a reply says, as a draft: kept until its countdown ends, so a reload or an account switch in those
+ *  seconds leaves it in Drafts (K 345a03c3 KaPostsHeldPostStore, audit 2026-12-03 L11; it was lost). */
+function scheduleUndoable(key, action, undo = null, label = null, words = null) {
   cancelUndoable(key);
   // KaPost Settings > Cool down before post off (iOS 4c0d5a8): no window and no Undo toast, the
   // action goes at once.
@@ -1600,8 +1599,10 @@ function scheduleUndoable(key, action, undo = null, label = null) {
   const ownedAction = kapostsOwnedAction(action, () => deps?.engine?.address, (owner) => {
     deps?.appendEngineLog?.(`KaPost ${key.split(":")[0]} dropped: armed by ${owner || "no account"}, which is no longer active`);
   });
+  if (words) keepHeldWords(key, words);
   const timer = setTimeout(() => {
     pendingActions.delete(key);
+    releaseHeldWords(key);
     stopTickerIfIdle();
     // Repaint every surface NOW rather than trusting the action to do it. The countdown is
     // not only a toast: pendingActionButtonHtml swaps the undo capsule in for the like/repost
@@ -1609,9 +1610,6 @@ function scheduleUndoable(key, action, undo = null, label = null) {
     // come back. The action re-renders at best one surface, and only after its network round
     // trip, which left a dead capsule on the cell.
     renderAll();
-    // Posts switched off during the countdown: nothing of it goes on chain (K e0ecf6ec;
-    // kaPostsFeatureChanged cancels every countdown, this is the backstop)
-    if (!postsFeatureOn()) return;
     ownedAction();
   }, UNDO_DELAY_MS);
   pendingActions.set(key, { deadline: Date.now() + UNDO_DELAY_MS, timer, undo, label });
@@ -1624,6 +1622,7 @@ function cancelUndoable(key) {
   if (!pending) return;
   clearTimeout(pending.timer);
   pendingActions.delete(key);
+  releaseHeldWords(key);
   pending.undo?.();
   stopTickerIfIdle();
   renderAll();
@@ -1655,32 +1654,21 @@ function dropAllUndoables() {
   stopTickerIfIdle();
 }
 
-// Posts switched off (audit 2026-11-29): every post, like, reply, edit and delete still in its
-// countdown is called off as its Undo would - nothing goes out once Posts is off. Writing an Undo
-// would put back in the composer is saved as a draft instead (restoreComposerDraft, the reply's
-// Undo), since the composer is closed with Posts.
-let undoToDrafts = false;
-function cancelAllUndoables() {
-  undoToDrafts = true;
+/** The words still counting down, per account: `{ [key]: draft }`. Read into Drafts at the next load. */
+const KAPOSTS_HELD_KEY = "kachat-kaposts-held-v1";
+function editHeldWords(change) {
+  const key = deps?.accountScopedKey?.(KAPOSTS_HELD_KEY);
+  if (!key) return;
   try {
-    for (const key of [...pendingActions.keys()]) {
-      try { cancelUndoable(key); } catch { /* the rest still go */ }
-    }
-  } finally {
-    undoToDrafts = false;
-  }
-  dropAllUndoables();
+    const held = JSON.parse(localStorage.getItem(key) || "{}") || {};
+    change(held);
+    if (Object.keys(held).length) localStorage.setItem(key, JSON.stringify(held)); else localStorage.removeItem(key);
+  } catch { /* a full quota is not worth losing the post over */ }
 }
-/// Undone writing kept as a saved draft (Posts switched off mid-countdown).
-function keepUndoneAsDraft(text, { quoteTarget = null, replyTarget = null, segments = [] } = {}) {
-  const value = String(text || "");
-  if (![value, ...segments].some((segment) => String(segment || "").trim())) return;
-  kapostDrafts = [{
-    id: nowId(), text: value, threadSegments: [...segments],
-    ...draftSourceIds({ quoteTarget, replyTarget }), savedAt: Date.now(),
-  }, ...kapostDrafts];
-  saveDrafts();
+function keepHeldWords(key, { text = "", segments = [], quoteTarget = null, replyTarget = null }) {
+  editHeldWords((held) => { held[key] = { id: nowId(), text, threadSegments: [...segments], ...draftSourceIds({ quoteTarget, replyTarget }), savedAt: Date.now() }; });
 }
+function releaseHeldWords(key) { editHeldWords((held) => { delete held[key]; }); }
 
 // ---------------------------------------------------------------------------
 // Rendering
@@ -2995,7 +2983,7 @@ function schedulePost(text) {
   }, () => {
     localPosts = localPosts.filter((p) => p.id !== post.id);
     restoreComposerDraft(text);
-  });
+  }, null, { text });
 }
 
 // A poll (iOS 3b1aecf): the question is the post; the options and closing time go out with it,
@@ -3222,7 +3210,7 @@ function scheduleThread(segments) {
     // Back the way the composer held it: every segment but the last is a stacked segment, and the
     // last is whatever was in the editor when Post All was pressed.
     restoreComposerDraft(segments[segments.length - 1], { segments: segments.slice(0, -1) });
-  }, "Posting thread");
+  }, "Posting thread", { text: segments[segments.length - 1], segments: segments.slice(0, -1) });
 }
 
 async function continueThread(localId) {
@@ -3316,7 +3304,7 @@ function scheduleQuote(target, text) {
   }, () => {
     localPosts = localPosts.filter((p) => p.id !== post.id);
     restoreComposerDraft(text, { quoted: target });
-  });
+  }, null, { text, quoteTarget: target });
 }
 
 /**
@@ -3639,8 +3627,6 @@ async function submitReply(parent, text) {
   }, () => {
     mutatePost(parent.id, (p) => { p.comments = p.comments.filter((c) => c.id !== comment.id); });
     renderThread();
-    // Posts switched off: the words are kept as a draft instead (audit 2026-11-29)
-    if (undoToDrafts) { keepUndoneAsDraft(text, { replyTarget: parent }); return; }
     // An undone reply reopens the reply composer with its parent attached and the words still in
     // it, wherever it was written - the pinned box or the composer (iOS restoreDraft).
     openComposer(null, { replyTarget: parent });
@@ -3649,7 +3635,7 @@ async function submitReply(parent, text) {
       composerInput.dispatchEvent(new Event("input", { bubbles: true }));
       focusComposerAtEnd();
     }
-  });
+  }, null, { text, replyTarget: parent });
 }
 
 function retryPost(post) {
@@ -3838,9 +3824,6 @@ function renderComposerThreadUi() {
 function restoreComposerDraft(text, { quoted = null, segments = [], pollOptions = null } = {}) {
   const value = String(text || "");
   if (!value.trim()) return;
-  // Posts switched off with this still counting down: kept as a draft, the composer stays shut
-  // (audit 2026-11-29)
-  if (undoToDrafts) { keepUndoneAsDraft(value, { quoteTarget: quoted, segments }); return; }
   // Straight back into the composer, as iOS restoreDraft does: the zero-balance gate guards the
   // create-post button, not the way back to writing already done.
   openComposer(quoted);
@@ -5715,48 +5698,10 @@ function markAllKaPostsNotificationsSeen() {
 export function kaPostsUnseenCount() {
   return deps && postsFeatureOn() ? loadUnseenKaPostsCount() : 0;
 }
-/** Posts as a feature (K 09c9e601 KaPostsFeature): switched off in Settings > Chats &
- *  Posts, nothing of it runs or counts - no poll, no bell rows or counts, nothing opens it -
- *  and Profile keeps only who you are. */
+/** Posts as a feature (K 09c9e601 KaPostsFeature). It can't be turned off (K 345a03c3), so this is always
+ *  true; the paths that asked still ask. */
 function postsFeatureOn() {
   try { return deps?.postsEnabled ? deps.postsEnabled() !== false : true; } catch { return true; }
-}
-/** Settings > Chats & Posts' switch, about to turn Posts off (K 1de489f0 PostsSettingsSections): always
- *  asked, and with posts of the open account still scheduled, how many are cancelled (their text kept in
- *  Drafts). Other accounts' are cancelled when they next sign in. Resolves true to go on. */
-export async function confirmTurnOffPosts() {
-  const count = deps?.engine?.address ? scheduledPosts.filter((entry) => entry.status === "scheduled").length : 0;
-  return confirmDialog({ title: KAPOSTS_TURN_OFF_TITLE, message: kaPostsTurnOffMessage(count), confirmLabel: KAPOSTS_TURN_OFF_CONFIRM, destructive: true });
-}
-
-/** Posts switched on or off (K KaPostsFeature.didChange): off, the polls stop and whatever waited
- *  to open or was kept goes (audit 2026-11-28 M1/M2); either way Profile is drawn afresh by the
- *  next setKaPostsRootMode("myProfile"). */
-export function kaPostsFeatureChanged() {
-  if (!deps) return;
-  if (!postsFeatureOn()) {
-    // nothing still counting down goes out once Posts is off (audit 2026-11-29)
-    cancelAllUndoables();
-    stopKaPostsPolling();
-    pendingComposeText = null;
-    // Every scheduled post is cancelled and deleted (K 5d9bb760, owner 2026-12-01; audit L13).
-    purgeScheduledPostsForPostsOff().catch(() => {});
-    // asks first only when something is written in it, as its own X does
-    if (composerEl && !composerEl.hidden) closeComposer().catch(() => {});
-  }
-  keptProfilePanel = null;
-  keptNotificationsPanel = null;
-  threadStack = [];
-  leftFeed = { top: 0, thread: [] };
-  threadGeneration += 1;
-  panelOverThread = false;
-  activePanel = null;
-  panelGeneration += 1;
-  clearPanelPagerSentinels();
-  renderPanel();
-  renderThread();
-  syncUnseenBadge();
-  if (postsFeatureOn()) pollKaPostNotificationsSoon();
 }
 /** The unseen count shows as the Profile tab's dot and its bell's (KaChat iOS 148a5331). */
 function syncUnseenBadge() {
@@ -6672,6 +6617,14 @@ function loadDrafts() {
   } catch {
     kapostDrafts = [];
   }
+  // a post or a reply whose countdown never ended here: the page was reloaded or the account left
+  editHeldWords((held) => {
+    const left = Object.entries(held).filter(([key]) => !pendingActions.has(key));
+    if (!left.length) return;
+    kapostDrafts = [...left.map(([, draft]) => draft).sort((a, b) => b.savedAt - a.savedAt), ...kapostDrafts];
+    saveDrafts();
+    for (const [key] of left) delete held[key];
+  });
 }
 
 function saveDrafts() {

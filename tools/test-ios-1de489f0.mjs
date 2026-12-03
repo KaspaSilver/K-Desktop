@@ -18,36 +18,17 @@ async function test(name, fn) {
   try { await fn(); passed += 1; console.log(`ok - ${name}`); } catch (error) { console.error(`not ok - ${name}`); throw error; }
 }
 
-await test("Posts isn't a Hub section, yet stays off for whoever had switched it off", () => {
+await test("Posts isn't a Hub section, and can't be off (K 345a03c3): whoever had switched it off has it back", () => {
   assert.ok(!HUB_SECTIONS.includes("kaposts") && !HUB_SECTIONS.includes("settings"));
   const hidden = parseHubHidden('["chess","kaposts","settings"]');
-  assert.deepEqual(hidden, ["chess", "kaposts"], "Settings can't be switched off");
-  assert.equal(serializeHubHidden(hidden), '["chess","kaposts"]');
+  assert.deepEqual(hidden, ["chess"]);
+  assert.equal(serializeHubHidden(hidden), '["chess"]');
   assert.deepEqual(parseHubOrder('["kaposts","kasshi"]'), ["kasshi"], "an order saved with Posts in it still reads");
   for (const wide of [true, false]) {
-    assert.ok(hubAwareDockLayout(wide, {}).dock.includes("kaposts"));
-    assert.ok(!hubAwareDockLayout(wide, { hidden }).dock.includes("kaposts"));
+    assert.ok(hubAwareDockLayout(wide, { hidden: ["kaposts"] }).dock.includes("kaposts"));
     assert.ok(!hubAwareDockLayout(wide, {}).hub.includes("kaposts"));
   }
-});
-
-await test("the switch: asked before off, kept with the Hub's, nothing changed on Cancel", async () => {
-  const source = app.slice(app.indexOf('document.querySelector("[data-posts-switch]")?.addEventListener'), app.indexOf("/** Posts' parts of Settings follow its switch"));
-  const run = async ({ checked, on, yes = true, hidden = ["chess"] }) => {
-    const saved = [];
-    let handler = null;
-    vm.runInNewContext(source, {
-      document: { querySelector: () => ({ addEventListener: (_, fn) => { handler = fn; } }) }, postsFeatureOn: () => on, confirmTurnOffPosts: async () => yes,
-      hubSettings: () => ({ hidden, order: ["kasshi"] }), applyHubSettings: (value, what) => saved.push([[...value.hidden], [...value.order], what]), syncPostsSettingsRows: () => saved.push("drawn"), paintPostsSettings() {},
-    });
-    await handler({ target: { checked } });
-    return saved;
-  };
-  assert.deepEqual(await run({ checked: false, on: true }), [[["chess", "kaposts"], ["kasshi"], "Posts"], "drawn"]);
-  assert.deepEqual(await run({ checked: false, on: true, yes: false }), ["drawn"], "Cancel puts the switch back");
-  assert.deepEqual(await run({ checked: true, on: false, hidden: ["chess", "kaposts"] }), [[["chess"], ["kasshi"], "Posts"], "drawn"]);
-  assert.match(html, /<input type="checkbox" data-posts-switch aria-label="Posts" checked>/);
-  assert.match(html, /data-posts-settings><span><strong>Cool down before post/, "the rest of it goes with the switch off");
+  assert.doesNotMatch(app + html, /data-posts-switch|confirmTurnOffPosts/);
 });
 
 await test("Posts again: what's open closes and the feed keeps its place, else its top; from elsewhere it's as you left it", () => {
@@ -66,7 +47,7 @@ await test("Posts again: what's open closes and the feed keeps its place, else i
   const root = fnSource(kaposts, "setKaPostsRootMode");
   assert.match(root, /if \(changed\) leftFeed = \{ top: threadStack\.length \|\| activePanel \? savedFeedScroll : contentScrollTop, thread: \[\.\.\.threadStack\] \};/);
   assert.match(root, /threadStack = leftFeed\.thread\.filter\(\(id\) => findPost\(id\)\);/);
-  for (const name of ["kaPostsFeatureChanged", "resetKaPostsForAccount"]) assert.match(fnSource(kaposts, name), /leftFeed = \{ top: 0, thread: \[\] \};/, `${name}: not another account's`);
+  assert.match(fnSource(kaposts, "resetKaPostsForAccount"), /leftFeed = \{ top: 0, thread: \[\] \};/, "not another account's");
 });
 
 await test("Settings from Profile on a phone: back at the left, the dot at the right; its own item on a computer", () => {
@@ -99,7 +80,7 @@ await test("the + panel: over its button, following it, rows closing up; nothing
   assert.equal(picked({ x: 0, y: 0 }, { clientX: 10, clientY: 10 }), null);
   assert.equal(picked({ x: 0, y: 0 }, { clientX: 10, clientY: -20 }), "row");
   assert.doesNotMatch(html + app + read("ui/nextcloud.js"), /data-composer-plus-menu|data-group-plus-menu|data-nextcloud-pick/, "the tiles are gone");
-  assert.equal((html.match(/data-composer-step-cancel>Cancel</g) || []).length, 3);
+  assert.equal((html.match(/data-composer-step-cancel>Cancel</g) || []).length, 2, "chess asks in the panel itself now (K 345a03c3)");
 });
 
 await test("Contacts' + is the panel; Portfolio's has one Add Kaspa Address, with your own on its screen", () => {

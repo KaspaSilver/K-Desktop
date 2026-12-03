@@ -7,7 +7,9 @@
 //   - More on a phone's dock, and Profile on either dock (the saved accounts), held or slid up from (a tap
 //     is the dock's own);
 //   - a chat row or a pin, held or right-clicked: it lifts over the dimmed list with its menu
-//     (attachHoldMenu), as an app does on the Home Screen.
+//     (attachHoldMenu), as an app does on the Home Screen;
+//   - a message in a chat, a group or a public chat (K 345a03c3 MessageHold, owner 2026-12-03; a sheet of
+//     tiles before): the same, its quick reactions in the panel (openMessageHold).
 //
 // No DOM at import time and no CSS import (ui/action-menu.css comes in through ui/app.js). Buttons are
 // matched by selector when they're pressed, so a screen may redraw its button freely.
@@ -15,6 +17,7 @@
 const menus = []; // [selector, config]
 const escapeHtml = (value) => String(value ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const XMARK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>';
+const CHEVRON_LEFT = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14.5 5.5-6.5 6.5 6.5 6.5"/></svg>';
 const CHECK = '<svg class="action-menu-check" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>';
 
 /** Held this long, or moved this far, a press opens the panel and letting go picks. */
@@ -24,11 +27,17 @@ export const ACTION_SLIDE_PX = 10;
 export const ACTION_PICKS_FROM_PX = 16;
 /** A row or a pin: a little longer, as the list is also scrolled and swiped. */
 export const ROW_HOLD_MS = 380;
+/** The second click of a double click lands on whatever just came up under it: nothing acts this soon. */
+const TOO_SOON_MS = 300;
+/** A panel with a line under its names is this wide (K PanelMenuOverlay.width). */
+const HINTED_WIDTH = 310;
 
 /**
  * `selector`: the button. `config`: `label` (the panel's name), `width`, `items: () => [{ id, title,
  * hint, icon, picture, startsGroup, destructive, checked, badge, action }]` (`checked` true or false makes
- * the rows a choice, the true one with a check; `picture` markup takes the round icon's place),
+ * the rows a choice, the true one with a check; `picture` markup takes the round icon's place; `showsHint`
+ * draws the hint under the name; `next` are the choices it asks for next, which take the rows' place in the
+ * same panel under its own name, that going back, with `nextNote` under it),
  * `placement`: "button" (a round button at the bottom right, the default), "pill" (a wide one at the
  * bottom center), "title" (under a title), "above" (a composer's +: over it, from its right edge,
  * following it as the keyboard goes) or "dock" (over a dock item; `align: "end"` from the right), and `intercept: () => boolean`, run first on a press that would open it: true when the
@@ -37,18 +46,19 @@ export const ROW_HOLD_MS = 380;
  */
 export function registerActionMenu(selector, config) { menus.push([selector, config]); }
 
+const reactionsHtml = (reactions) => `<div class="action-menu-reactions" role="group" aria-label="Reactions">${reactions.map((item) => `<button type="button" class="action-menu-reaction${item.more ? " more" : ""}${item.current ? " current" : ""}" role="menuitem" data-action-menu-item="${escapeHtml(item.id)}" aria-label="${escapeHtml(item.title)}"${item.current ? ' aria-pressed="true"' : ""}>${escapeHtml(item.text)}</button>`).join("")}</div>`;
 export function actionMenuRowsHtml(items) {
   return items.map((item) => {
     const choice = typeof item.checked === "boolean";
-    return `${item.startsGroup ? '<span class="action-menu-divider" role="separator"></span>' : ""}<button type="button" class="action-menu-row${item.destructive ? " destructive" : ""}" role="${choice ? "menuitemradio" : "menuitem"}"${choice ? ` aria-checked="${item.checked}"` : ""} data-action-menu-item="${escapeHtml(item.id)}"${item.hint ? ` title="${escapeHtml(item.hint)}" aria-description="${escapeHtml(item.hint)}"` : ""}><span class="action-menu-icon${item.picture ? " picture" : ""}" aria-hidden="true">${item.picture || item.icon || ""}</span><span class="action-menu-name">${escapeHtml(item.title)}</span>${item.badge ? `<span class="action-menu-badge">${escapeHtml(item.badge)}</span>` : ""}${item.checked ? CHECK : ""}</button>`;
+    return `${item.startsGroup ? '<span class="action-menu-divider" role="separator"></span>' : ""}<button type="button" class="action-menu-row${item.destructive ? " destructive" : ""}" role="${choice ? "menuitemradio" : "menuitem"}"${choice ? ` aria-checked="${item.checked}"` : ""} data-action-menu-item="${escapeHtml(item.id)}"${item.back ? ' aria-label="Back"' : ""}${item.hint ? `${item.showsHint ? "" : ` title="${escapeHtml(item.hint)}"`} aria-description="${escapeHtml(item.hint)}"` : ""}><span class="action-menu-icon${item.picture ? " picture" : ""}" aria-hidden="true">${item.picture || item.icon || ""}</span>${item.showsHint && item.hint ? `<span class="action-menu-copy"><span class="action-menu-name">${escapeHtml(item.title)}</span><small>${escapeHtml(item.hint)}</small></span>` : `<span class="action-menu-name">${escapeHtml(item.title)}</span>`}${item.badge ? `<span class="action-menu-badge">${escapeHtml(item.badge)}</span>` : ""}${item.checked ? CHECK : ""}</button>`;
   }).join("");
 }
 
 /** The choice at a height, for a finger a little wide of the panel too (K item(at:)). `rows` are
- *  `{ id, top, bottom }`, `panel` `{ left, right }`. */
+ *  `{ id, top, bottom }` (with `left` and `right` when several share a line), `panel` `{ left, right }`. */
 export function actionItemAt({ x, y }, rows, panel) {
   if (x < panel.left - 24 || x > panel.right + 20) return null;
-  return rows.find((row) => y >= row.top - 1 && y <= row.bottom + 1)?.id ?? null;
+  return rows.find((row) => y >= row.top - 1 && y <= row.bottom + 1 && (row.left == null || (x >= row.left && x <= row.right)))?.id ?? null;
 }
 
 /** Where a held row's or pin's panel goes (K ChatHoldOverlay): below it, or above when there's no
@@ -66,7 +76,23 @@ export function holdPanelPlace({ source, point, isRow, width, height, viewport, 
   return { left, top, originX: Math.round(from - left), originY: fitsBelow ? 0 : height };
 }
 
-let open = null; // { root, panel, items, button, config, release }
+/** A held message and its menu (K MessageHoldOverlay): the menu always under it. It moves up when there's no
+ *  room, and shrinks when it's too tall for both. `source`: what's seen of it; `panel` is the menu's size. */
+export function messageHoldPlace({ source, panel, viewport, top = 12, bottom = viewport.height - 12, gap = 10 }) {
+  const width = source.right - source.left, height = source.bottom - source.top;
+  const room = Math.max(40, bottom - top - gap - panel.height);
+  const scale = Math.min(1.04, room / height);
+  const trailing = (source.left + source.right) / 2 > viewport.width / 2;
+  const y = Math.max(top, Math.min(source.top + (height - height * scale) / 2, bottom - panel.height - gap - height * scale));
+  const side = trailing ? source.right - panel.width : source.left;
+  return {
+    scale, trailing, top: y, left: trailing ? source.right - width * scale : source.left,
+    panelLeft: Math.min(Math.max(side, 12), Math.max(12, viewport.width - panel.width - 12)),
+    panelTop: y + height * scale + gap,
+  };
+}
+
+let open = null; // { root, panel, items, button, config, release, openedAt, before }
 let press = null; // { id, x, y, sliding, timer, button, config }
 let suppressClick = false;
 
@@ -84,12 +110,12 @@ export function closeActionMenu({ focus = false } = {}) {
 /** Whether a panel is up (`button`: that button's own). */
 export function actionMenuIsOpen(button = null) { return Boolean(open) && (!button || open.button === button); }
 
-function mountPanel(items, label, extra = "") {
+function mountPanel(items, label, extra = "", reactions = []) {
   const root = document.createElement("div");
   root.className = "action-menu-root";
   root.setAttribute("data-action-menu", "");
   root.innerHTML = `<div class="action-menu-dim"></div>${extra}
-    <div class="action-menu" role="menu" aria-label="${escapeHtml(label)}">${actionMenuRowsHtml(items)}</div>`;
+    <div class="action-menu" role="menu" aria-label="${escapeHtml(label)}">${reactions.length ? reactionsHtml(reactions) : ""}${actionMenuRowsHtml(items)}</div>`;
   document.body.appendChild(root);
   return { root, panel: root.querySelector(".action-menu") };
 }
@@ -125,7 +151,7 @@ function openActionMenu(button, config, { focus = false } = {}) {
   const { root, panel } = mountPanel(items, config.label);
   root.classList.add(`at-${placement}`);
   const at = button.getBoundingClientRect();
-  const width = config.width || 220;
+  const width = panelWidth(items, config);
   if (placement === "title") {
     panel.style.width = `${Math.min(width, window.innerWidth - 16)}px`;
     panel.style.left = `${Math.max(8, Math.min(at.left, window.innerWidth - panel.offsetWidth - 8))}px`;
@@ -177,6 +203,74 @@ function openActionMenu(button, config, { focus = false } = {}) {
   if (focus) (panel.querySelector('[aria-checked="true"]') || panel.querySelector("[data-action-menu-item]"))?.focus({ preventScroll: true });
 }
 
+/** A copy of `el` for over the dim, without what the page finds elements by. */
+function cleanCopy(el, deep) {
+  const copy = el.cloneNode(deep);
+  for (const node of deep ? [copy, ...copy.querySelectorAll("*")] : [copy]) {
+    for (const { name } of [...node.attributes]) if (name.startsWith("data-") || name === "id" || name === "hidden" || name === "tabindex") node.removeAttribute(name);
+  }
+  return copy;
+}
+function scrollerOf(el) {
+  for (let at = el.parentElement; at && at !== document.body; at = at.parentElement) {
+    if (/(auto|scroll)/.test(window.getComputedStyle(at).overflowY)) return at;
+  }
+  return null;
+}
+
+/**
+ * Lifts a message over the dimmed chat with its menu under it (K 345a03c3 MessageHold): its quick reactions
+ * first (`reactions`: `[{ id, text, title, current, more, action }]`), then `items`. `follow`: the pointer
+ * still holding it, whose slide picks.
+ */
+export function openMessageHold({ source, items, reactions = [], label = "Message", follow = null, point = null }) {
+  closeActionMenu();
+  if (!source?.isConnected || !(items.length || reactions.length)) return;
+  source.classList.remove("hold-sinking");
+  const scroller = scrollerOf(source);
+  const whole = source.getBoundingClientRect();
+  const shown = scroller?.getBoundingClientRect();
+  // what of it isn't under the chat's header or its message field
+  let seen = { left: whole.left, right: whole.right, top: Math.max(whole.top, shown?.top ?? 0, 0), bottom: Math.min(whole.bottom, shown?.bottom ?? window.innerHeight, window.innerHeight) };
+  if (seen.bottom - seen.top < 24) seen = { left: whole.left, right: whole.right, top: whole.top, bottom: whole.bottom };
+  const copy = cleanCopy(source, true);
+  copy.classList.remove("hold-sinking", "selected", "highlighted");
+  Object.assign(copy.style, { position: "absolute", left: "0", top: `${whole.top - seen.top}px`, width: `${whole.width}px`, height: `${whole.height}px`, margin: "0", maxWidth: "none", transform: "none" });
+  // in copies of what it's inside, so its styles hold, none of which draw anything themselves
+  let outer = copy;
+  for (let at = source.parentElement; at && at !== document.body; at = at.parentElement) {
+    const shell = cleanCopy(at, false);
+    shell.removeAttribute("style");
+    shell.style.setProperty("display", "contents", "important");
+    shell.append(outer);
+    outer = shell;
+    if (at === scroller) break;
+  }
+  const host = document.createElement("div");
+  host.className = "action-menu-message";
+  host.setAttribute("aria-hidden", "true");
+  host.classList.toggle("cut-off", seen.top > whole.top + 1 || seen.bottom < whole.bottom - 1);
+  host.append(outer);
+  const { root, panel } = mountPanel(items, label, "", reactions);
+  root.classList.add("at-hold");
+  root.insertBefore(host, panel);
+  panel.style.width = "236px";
+  panel.style.maxHeight = `${Math.max(120, window.innerHeight - 24 - 10 - 60)}px`;
+  const place = messageHoldPlace({ source: seen, panel: { width: 236, height: panel.offsetHeight }, viewport: { width: window.innerWidth, height: window.innerHeight } });
+  Object.assign(host.style, { left: `${seen.left}px`, top: `${place.top}px`, width: `${seen.right - seen.left}px`, height: `${seen.bottom - seen.top}px`, transformOrigin: place.trailing ? "top right" : "top left" });
+  host.style.setProperty("--lift", String(place.scale));
+  host.style.setProperty("--from", `${seen.top - place.top}px`);
+  Object.assign(panel.style, { left: `${place.panelLeft}px`, top: `${place.panelTop}px`, transformOrigin: place.trailing ? "top right" : "top left" });
+  source.classList.add("action-menu-lifted-source");
+  open = { root, panel, items: [...reactions, ...items], button: null, config: null, openedAt: performance.now(), release: () => source.classList.remove("action-menu-lifted-source") };
+  if (follow != null) { press = { id: follow, x: point.x, y: point.y, sliding: true, timer: 0, button: null, config: null }; suppressClick = true; }
+  else panel.querySelector(".action-menu-row")?.focus({ preventScroll: true });
+}
+/** A chat whose held message's finger slides over the menu: the chat stays still under it. */
+export function stillWhileHeld(el) {
+  el?.addEventListener("touchmove", (event) => { if (open && press?.sliding && event.cancelable) event.preventDefault(); }, { passive: false });
+}
+
 /** Lifts `source` over the dimmed page with its menu. `follow`: the pointer still down on it, whose
  *  slide picks. */
 function openHoldMenu(source, { items, label, isRow }, point, follow = null) {
@@ -184,11 +278,8 @@ function openHoldMenu(source, { items, label, isRow }, point, follow = null) {
   if (!items.length) return;
   const at = source.getBoundingClientRect();
   // A copy, in a copy of its list so the list's styles hold; without what the page finds elements by.
-  const host = source.parentElement ? source.parentElement.cloneNode(false) : document.createElement("div");
-  const copy = source.cloneNode(true);
-  for (const el of [host, copy, ...copy.querySelectorAll("*")]) {
-    for (const { name } of [...el.attributes]) if (name.startsWith("data-") || name === "id" || name === "hidden" || name === "tabindex") el.removeAttribute(name);
-  }
+  const host = source.parentElement ? cleanCopy(source.parentElement, false) : document.createElement("div");
+  const copy = cleanCopy(source, true);
   host.removeAttribute("style");
   host.className += " action-menu-lifted-host";
   host.setAttribute("aria-hidden", "true");
@@ -267,9 +358,28 @@ export function attachHoldMenu(listEl, { selector, isRow = true, menuFor, enable
 
 function pick(id) {
   const item = open?.items.find((candidate) => candidate.id === id);
+  // rows that just took another's place under the pointer, or a message's menu under a double click
+  if (open?.openedAt && performance.now() - open.openedAt < TOO_SOON_MS) return;
+  if (item?.back) { stepTo(open.before || open.items, null); return; }
+  if (item?.next) {
+    stepTo([{ id: "back", title: item.title, hint: item.nextNote || "", showsHint: Boolean(item.nextNote), icon: CHEVRON_LEFT, back: true, action() {} }, ...item.next], open.items);
+    return;
+  }
   closeActionMenu();
   item?.action();
 }
+/** Other rows in the open panel: what a choice asks for next, or the ones it came from (K PanelMenu.step). */
+function stepTo(items, before) {
+  const { panel, button, config } = open;
+  const keyboard = panel.contains(document.activeElement);
+  Object.assign(open, { items, before, openedAt: performance.now() });
+  panel.innerHTML = actionMenuRowsHtml(items);
+  panel.classList.add("stepped");
+  panel.style.width = `${Math.min(panelWidth(items, config), window.innerWidth - 16)}px`;
+  if (config?.placement === "above") placeAbove(panel, button.getBoundingClientRect());
+  if (keyboard) panel.querySelector("[data-action-menu-item]")?.focus({ preventScroll: true });
+}
+const panelWidth = (items, config) => (items.some((item) => item.showsHint) ? HINTED_WIDTH : config?.width || 220);
 /** Opens the registered panel of a button, as a tap on it would (a screen asking by itself). */
 export function showActionMenu(button, { focus = false } = {}) {
   const entry = button && menus.find(([selector]) => button.matches(selector));
@@ -293,6 +403,7 @@ function itemUnder(point) {
   const left = panel.offsetLeft, top = panel.offsetTop - panel.scrollTop;
   const rows = [...panel.querySelectorAll("[data-action-menu-item]")].map((row) => ({
     id: row.dataset.actionMenuItem, top: top + row.offsetTop, bottom: top + row.offsetTop + row.offsetHeight,
+    ...(row.classList.contains("action-menu-reaction") ? { left: left + row.offsetLeft, right: left + row.offsetLeft + row.offsetWidth } : {}),
   }));
   return actionItemAt(point, rows, { left, right: left + panel.offsetWidth });
 }
@@ -357,7 +468,7 @@ if (typeof document !== "undefined" && typeof document.addEventListener === "fun
       event.stopPropagation();
       const row = event.target.closest("[data-action-menu-item]");
       if (row) pick(row.dataset.actionMenuItem);
-      else if (!event.target.closest(".action-menu")) closeActionMenu({ focus: event.detail === 0 });
+      else if (!event.target.closest(".action-menu") && !(open.openedAt && performance.now() - open.openedAt < TOO_SOON_MS)) closeActionMenu({ focus: event.detail === 0 });
       return;
     }
     const found = configFor(event.target);

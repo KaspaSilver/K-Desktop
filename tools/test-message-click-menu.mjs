@@ -1,7 +1,6 @@
 // node tools/test-message-click-menu.mjs - Build 298 (owner): a left click on a message opens the
 // same menu as a right-click, and that menu has the quick reactions on top in 1:1 chats, groups and
-// Public Chats. The composer's emoji button sits inside the message field, and Play Chess draws iOS's
-// checkerboard.rectangle.
+// Public Chats. The composer's emoji button sits inside the message field.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join, dirname } from "node:path";
@@ -74,13 +73,14 @@ await test("1:1, group and room bubbles open their menu on a left click; double-
   assert.doesNotMatch(app + rooms, /onDoubleGesture\(/);
 });
 await test("the 1:1 and group menus carry the quick reactions, like the room menu", () => {
-  assert.match(app, /const reaction = \{ current: myReaction, onPick: \(emoji\) => sendReaction\(conversationEntry, message, emoji\) \};\n\s+openMsgContextMenu\(\{ x, y, reaction,/);
-  assert.match(app, /onPick: \(emoji\) => sendGroupReaction\(activeGroupId, message, emoji\),\n\s+\} : null;\n\s+openMsgContextMenu\(\{ x, y, reaction,/);
+  assert.match(app, /const reaction = \{ current: myReaction, onPick: \(emoji\) => sendReaction\(conversationEntry, message, emoji\) \};\n\s+openMessageMenu\(\{ press, reaction, items \}\);/);
+  assert.match(app, /onPick: \(emoji\) => sendGroupReaction\(activeGroupId, message, emoji\),\n\s+\} : null;\n\s+openMessageMenu\(\{ press, reaction, items \}\);/);
   assert.match(rooms, /reaction: pending \? null : \{ current, onPick:/);
 });
 await test("nothing in the menu acts in its first 300 ms (a double-click's second click)", () => {
-  assert.match(app, /const tooSoon = \(\) => performance\.now\(\) - openedAt < 300;/);
-  assert.equal((app.match(/if \(tooSoon\(\)\) return;/g) || []).length, 3);
+  const menu = read("ui/action-menu.js");
+  assert.match(menu, /const TOO_SOON_MS = 300;/);
+  assert.equal((menu.match(/performance\.now\(\) - open\.openedAt < TOO_SOON_MS/g) || []).length, 2, "a choice, and a click beside it");
 });
 await test("the emoji button is inside the message field, in 1:1 chats and groups", () => {
   for (const attr of ["data-composer-emoji", "data-group-composer-emoji"]) {
@@ -90,8 +90,9 @@ await test("the emoji button is inside the message field, in 1:1 chats and group
     assert.ok(wrapOpen > 0 && at > wrapOpen && at < wrapClose, attr);
   }
 });
-await test("Play Chess draws a checkerboard in a rounded rectangle", () => {
-  assert.match(app, /clipPath id="chess-tile-board-clip"><rect x="2\.5" y="4\.5" width="19" height="15" rx="3"\/>/);
+await test("Play Chess draws Arcade's rook and knight (K 345a03c3 ChessTabIcon)", () => {
+  assert.match(app, /title: "Play Chess", hint: "[^"]+", icon: CHESS_ICON_HTML,/);
+  assert.doesNotMatch(app, /chess-tile-board-clip/);
 });
 
 if (failures) { console.log(`${failures} failed`); process.exit(1); }

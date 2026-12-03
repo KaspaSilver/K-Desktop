@@ -166,7 +166,7 @@ test("User Info: Copy Address, Show QR and View in Explorer are rows; a bot's sc
   assert.match(css, /\.chat-info-row\[hidden\] \{ display: none; \}/);
   assert.match(app, /openAddressQr\(chatInfoContactAddress, \{ explorer: false \}\)/);
   // the Explorer comes up in front, not behind User Info
-  assert.match(fnSource(app, "closeOpenSheets"), /if \(chatInfoOverlay && !chatInfoOverlay\.hidden\) \{ closeChatInfoSheet\(\); closeChatInfo\(\); \}/);
+  assert.match(fnSource(app, "closeWindowScreens"), /if \(chatInfoOverlay && !chatInfoOverlay\.hidden\) \{ closeChatInfoSheet\(\); closeChatInfo\(\); \}/);
 });
 
 test("Share Profile is the QR screen with Copy Share Link", () => {
@@ -175,7 +175,7 @@ test("Share Profile is the QR screen with Copy Share Link", () => {
 });
 
 test("every QR screen is the same dark green in dark mode, its QR still on white", () => {
-  assert.match(css, /:root:not\(\[data-theme="light"\]\) :is\(\.chatting-address-card, \.cold-qr-card\) \{\n  background: #151913;/);
+  assert.match(css, /:root :is\(\.chatting-address-card, \.cold-qr-card\) \{\n  background: #151913;/);
   assert.match(css, /\.chatting-address-qr-frame \{\n  padding: 20px;\n  background: #ffffff;/);
   assert.match(css, /\.cold-qr-frame \{[^}]*background: #fff;/);
 });

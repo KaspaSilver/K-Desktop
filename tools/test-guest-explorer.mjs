@@ -62,7 +62,7 @@ test("the bar, its Open K, and the styles that hide the dock and toolbar", () =>
 });
 
 test("View in Explorer closes an address's history and Manage Addresses first (they cover every tab)", () => {
-  const close = fnSource("closeOpenSheets");
+  const close = fnSource("closeWindowScreens");
   assert.match(close, /if \(manageAddressScreen && !manageAddressScreen\.hidden\) closeManageAddressScreen\(\);/);
   assert.match(close, /if \(spendingManageScreen && !spendingManageScreen\.hidden\) closeSpendingManageScreen\(\);/);
 });

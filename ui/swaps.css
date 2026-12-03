@@ -2,9 +2,6 @@
    ui/kachat-market.css is, so every swap style lives here and nowhere in ui/styles.css. Colours come
    from the app's theme tokens, so light and dark follow the rest of the app. */
 
-/* Plain screen (iOS systemBackground): white in light mode, like Storage and the Hub. */
-:root[data-theme="light"] body:has([data-app-tab-screen="swaps"]:not([hidden])) { background: var(--bg-plain); }
-
 [data-swaps-root] { flex: 1 0 auto; display: flex; flex-direction: column; }
 .swap-root { flex: 1 0 auto; position: relative; display: flex; flex-direction: column; gap: 12px; }
 .swap-root .kaposts-header { margin-bottom: 0; }

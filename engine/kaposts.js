@@ -1232,17 +1232,6 @@ export const KAPOSTS_SCHEDULED_CANCELLED_ON_SERVER = "This post was cancelled on
 /** Added to a refused edit's message once its words are kept in Drafts (audit 2026-12-01-2 L12). */
 export const KAPOSTS_SCHEDULED_EDIT_KEPT = "Your changes are saved in Drafts.";
 export const KAPOSTS_SCHEDULED_EDIT_KEPT_ELSEWHERE = "Your changes are saved in that account's Drafts.";
-/** Settings > Chats & Posts, turning Posts off (K 1de489f0 PostsSettingsSections.turnOffMessage): what goes,
- *  and how many scheduled posts are cancelled (K 46bde0ad, audit 2026-12-01-2 M6). */
-export const KAPOSTS_TURN_OFF_TITLE = "Turn Off Posts?";
-export const KAPOSTS_TURN_OFF_CONFIRM = "Turn Off Posts";
-export function kaPostsTurnOffMessage(count = 0) {
-  const what = "Turning Posts off turns the whole feature off: it leaves Profile, and its notifications stop.";
-  if (!(count > 0)) return what;
-  return `${what} ${count === 1
-    ? "1 scheduled post will be cancelled. Its text is kept in Drafts."
-    : `${count} scheduled posts will be cancelled. Their text is kept in Drafts.`}`;
-}
 export const KAPOSTS_POSTS_OFF_CODE = "KAPOSTS_POSTS_OFF";
 
 /** This version's id and every earlier one's (K 5d9bb760 KaPostScheduledEntry.allIds). */

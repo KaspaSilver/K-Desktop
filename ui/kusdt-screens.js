@@ -226,6 +226,7 @@ function initWalletCards() {
 // MARK: - §2 Swap (K 5.4: the Wallet's Swap button, ui/swaps.js; Swap Stablecoins went)
 
 /** Swap with kUSDT picked, Send kUSDT closed first (its "None held" state). */
+const CARD_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="5" width="19" height="14" rx="2.5"/><path d="M2.5 9.5h19M6 15h4"/></svg>';
 function openKusdtSwap() {
   if (send && !send.swipe.sending) closeSend();
   deps.openSwap?.("kusdt");
@@ -410,6 +411,8 @@ function mountSend() {
     // None held, from a chat or a tip: Swap with kUSDT picked (Desktop's stand-in for iOS's Get
     // KaPay, owner 2026-11-20; K 5.4's Swap since 2026-11-24).
     if (event.target.closest("[data-kusdt-from-swap]")) { openKusdtSwap(); return; }
+    // it comes back to here, where the kUSDT shows once it has landed
+    if (event.target.closest("[data-kusdt-from-card]")) { deps.openCardBuy?.(); return; }
     const row = event.target.closest("[data-kusdt-from]");
     if (!row || S.sending) return;
     S.fromId = row.dataset.kusdtFrom;
@@ -482,7 +485,8 @@ function paintFrom() {
     list.innerHTML = wallet.discovering || wallet.refreshing || !wallet.known
       ? `<div class="sk-source-empty">${spinnerLine(KUSDT_TEXT.fromChecking)}</div>`
       : `<div class="sk-source-empty kusdt-from-none"><p>${esc(KUSDT_TEXT.fromNone)}</p>
-          <button type="button" class="primary-button kusdt-fund-button kusdt-from-swap" data-kusdt-from-swap>${KUSDT_ICONS.dollarCircle}<span>Swap for kUSDT</span></button></div>`;
+          <button type="button" class="primary-button kusdt-fund-button kusdt-from-swap" data-kusdt-from-swap>${KUSDT_ICONS.dollarCircle}<span>Swap for kUSDT</span></button>
+          ${deps.openCardBuy ? `<button type="button" class="secondary-button kusdt-from-card" data-kusdt-from-card>${CARD_ICON}<span>Buy kUSDT with Debit Card</span></button>` : ""}</div>`;
   } else {
     list.innerHTML = holdings.map((h) => {
       const current = selected?.id === h.id;
@@ -1588,7 +1592,7 @@ const GUIDE_CARDS = [
   { icon: "arrowUp", title: "Sending kUSDT", detail: "A send takes a little KAS from the same address for the network fee, plus 1.5 KAS for your change coin when you keep some kUSDT. If the address is short, Fund This Address tops it up from another of your addresses." },
   { icon: "merge", title: "Combine Coins", detail: "Each payment you receive is its own coin with its own 1.5 KAS. Combine Coins, in an address's menu, merges them into one and gives the extra KAS back." },
   // Desktop rewrite (owner, 2026-11-20): Trestly's own site, in a new tab, not inside the app.
-  { icon: "swap", title: "Swapping", detail: "To trade KAS and kUSDT, click Transact on the Wallet tab, then Swap, and choose Kaspa with kUSDT. K trades it through Trestly's pool with Trestly's own code, and asks you to approve each swap before anything is signed. To add to the pool, use Trestly's own site." },
+  { icon: "swap", title: "Swapping", detail: "To trade KAS and kUSDT, click Transact on the Wallet tab, then Swap, and choose Kaspa with kUSDT. K trades it through Trestly's pool with Trestly's own code, and asks you to approve each swap before anything is signed. To add to the pool, click Open Trestly where you manage your kUSDT." },
   { icon: "clock", title: "History", detail: "kUSDT history is kept on this computer: sends, combines and payments received from now on. What happened before, or in another app, isn't shown." },
   { icon: "warning", title: "The Risks", detail: KUSDT_TEXT.risk, tone: "warn" },
 ];
@@ -1657,6 +1661,12 @@ export function closeKusdtForAccountSwitch() {
   if (send && !send.swipe.sending) closeSend();
   if (combine && !combine.swipe.sending) closeCombine();
   renderKusdtWalletCard();
+}
+
+/** A notification opened something else: the screens over it close. A send or a combine stays. */
+export function closeKusdtScreens() {
+  if (send || combine) return;
+  for (const el of [receiveEl, guideEl, visEl, pageEl, manageEl]) if (el) el.hidden = true;
 }
 
 /** The holding id of a regular spending index (for app.js's callers). */

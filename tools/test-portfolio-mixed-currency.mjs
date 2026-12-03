@@ -53,6 +53,7 @@ const sandbox = new Function("portfolioFiatCurrencyMismatch", "portfolioFeeFiatM
   let app = "usd";
   let fees = [];
   let amountsHidden = false;
+  const price = { price: 0.5 };
   const MASKED_AMOUNT = "••••••";
   const REALIZED_SVG = "";
   const FUEL_SVG = "";

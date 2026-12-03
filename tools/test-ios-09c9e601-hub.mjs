@@ -48,15 +48,15 @@ test("the Hub sections are what a phone keeps under More; kept for the whole app
 
 test("saved values: JSON or K's comma form, unknown and retired names handled, sorted hidden", () => {
   assert.deepEqual(parseHubHidden(null), []);
-  assert.deepEqual(parseHubHidden('["kaposts","nope","chess","kaposts"]'), ["chess", "kaposts"]);
-  assert.deepEqual(parseHubHidden("kaposts,chess"), ["chess", "kaposts"]);
+  assert.deepEqual(parseHubHidden('["kaposts","nope","chess","kaposts"]'), ["chess"], "Posts can't be off (K 345a03c3)");
+  assert.deepEqual(parseHubHidden("kaposts,chess"), ["chess"]);
   assert.deepEqual(parseHubHidden('["kachat-stats"]'), ["explorer"], "a retired tab is its successor");
   assert.deepEqual(parseHubHidden('["chats","wallet","profile","settings"]'), [], "core items can't be switched off");
   assert.equal(parseHubOrder(null), null);
   assert.equal(parseHubOrder(""), null);
   assert.equal(parseHubOrder("[]"), null);
   assert.deepEqual(parseHubOrder('["kasshi","chess"]'), ["kasshi", "chess"]);
-  assert.equal(serializeHubHidden(["kaposts", "chess", "x"]), '["chess","kaposts"]');
+  assert.equal(serializeHubHidden(["kaposts", "chess", "x"]), '["chess"]');
   assert.equal(serializeHubOrder(["kasshi", "chats", "chess"]), '["kasshi","chess"]');
 });
 
@@ -67,14 +67,14 @@ test("order: alphabetical by the name shown until reordered, then the saved orde
   assert.deepEqual(ordered.slice(0, 2), saved);
   assert.deepEqual(ordered.slice(2), ALPHA.filter((tab) => !saved.includes(tab)));
   assert.deepEqual(visibleHubSections({ hidden: ["kaposts", "chess"], order: null, nameOf }), ALPHA.filter((t) => t !== "chess"));
-  assert.ok(hubSectionHidden("kaposts", ["kaposts"]));
+  assert.ok(!hubSectionHidden("kaposts", ["kaposts"]));
   assert.ok(!hubSectionHidden("chats", ["kaposts"]));
 });
 
 test("a computer's dock: hidden sections leave it; once reordered the Hub slots follow the order", () => {
   assert.deepEqual(hubAwareDockLayout(true, { nameOf }).dock, RAIL_ORDER, "nothing changed: the dock as before");
   const hidden = hubAwareDockLayout(true, { hidden: ["kaposts", "explorer"], nameOf });
-  assert.deepEqual(hidden.dock, RAIL_ORDER.filter((t) => t !== "kaposts" && t !== "explorer"));
+  assert.deepEqual(hidden.dock, RAIL_ORDER.filter((t) => t !== "explorer"));
   assert.deepEqual(hidden.hub, []);
   const order = ["kasshi", "chess", "address-book"];
   // the other items keep their places (Profile and Settings stay the last two)
@@ -88,7 +88,7 @@ test("a computer's dock: hidden sections leave it; once reordered the Hub slots 
   assert.equal(reordered.length, RAIL_ORDER.length - 1);
   // every section off: only the core items
   assert.deepEqual(hubAwareDockLayout(true, { hidden: HUB_SECTIONS, order, nameOf }).dock, ["chats", "kaposts", "wallet", "profile", "settings"]);
-  assert.deepEqual(hubAwareDockLayout(true, { hidden: ["kaposts"], order, nameOf }).dock, all.filter((t) => t !== "kaposts"));
+  assert.deepEqual(hubAwareDockLayout(true, { hidden: ["kaposts"], order, nameOf }).dock, all);
 });
 
 test("a phone's bar: More holds the sections on, in order; with none More leaves the bar (L4)", () => {
@@ -101,7 +101,7 @@ test("a phone's bar: More holds the sections on, in order; with none More leaves
   const none = hubAwareDockLayout(false, { hidden: HUB_SECTIONS, nameOf });
   assert.deepEqual(none.hub, []);
   assert.deepEqual(none.dock, ["wallet", "chats", "kaposts", "profile"]);
-  assert.deepEqual(hubAwareDockLayout(false, { hidden: ["kaposts"], nameOf }).dock, ["hub", "wallet", "chats", "profile"], "Posts switched off leaves the bar");
+  assert.deepEqual(hubAwareDockLayout(false, { hidden: ["kaposts"], nameOf }).dock, ["hub", "wallet", "chats", "kaposts", "profile"], "Posts stays on the bar whatever was saved");
   assert.equal(hubTapAction([]), "none");
   assert.equal(hubTapAction(["chess"]), "open");
   assert.equal(hubTapAction(["chess", "kasshi"]), "menu");
@@ -188,15 +188,6 @@ test("Save applies everything at once; a section now off closes and its kept sta
   const changedHub = fn(app, "hubSettingsChanged");
   assert.match(changedHub, /if \(lastHubSection && hubSectionSwitchedOff\(lastHubSection\)\) \{ lastHubSection = null; hubLeftAt = null; \}/);
   assert.match(changedHub, /if \(screen && hubSectionSwitchedOff\(screen\) && \(nowHidden\.includes\(screen\) \|\| !onEntryPointScreen\(\)\)\) \{ hubSection = null; setActiveAppTab\("chats"\); \}/);
-  assert.match(changedHub, /if \(postsFeatureOn\(\) !== postsWasOn\) postsFeatureSwitched\(\);/);
-  const switched = fn(app, "postsFeatureSwitched");
-  assert.match(switched, /kaPostsFeatureChanged\(\);/);
-  assert.match(switched, /scheduleWebPushSync\(/);
-  assert.match(switched, /syncPostsSettingsRows\(\);/, "Posts' parts of Settings hide");
-  const changed = fn(kaposts, "kaPostsFeatureChanged");
-  assert.match(changed, /stopKaPostsPolling\(\);\n\s*pendingComposeText = null;/, "a waiting compose is dropped");
-  assert.match(changed, /keptProfilePanel = null;\n\s*keptNotificationsPanel = null;/);
-  assert.match(fn(app, "syncPostsSettingsRows"), /for \(const el of document\.querySelectorAll\("\[data-posts-settings\]"\)\) el\.hidden = !on;/);
   // the screen: Save top right, which saves and goes back; Back drops the edits
   assert.match(hubSettingsJs, /deps\.save\(result\);\n\s*deps\.close\(\);/);
   assert.match(hubSettingsJs, /export function openHubSettings\(\) \{\n\s*if \(!deps\) return;\n\s*const saved = deps\.saved\(\);/);
@@ -243,5 +234,5 @@ test("on a computer the screen is called Dock; on a narrow window Kaspa Hub (own
   const app = read("ui/app.js");
   assert.match(app, /function dockSettingsName\(\) \{ return WIDE_DOCK_QUERY\.matches \? "Dock" : "Kaspa Hub"; \}/);
   assert.match(app, /applyDockSettingsName\(\);\nWIDE_DOCK_QUERY\.addEventListener\?\.\("change", \(\) => \{\n  applyDockSettingsName\(\);/);
-  assert.match(app, /const where = tab === "kaposts" \? "Chats" : `Appearance > \$\{dockSettingsName\(\)\}`;/);
+  assert.match(app, /is switched off in Settings > Appearance > \$\{dockSettingsName\(\)\}\./);
 });

@@ -259,7 +259,6 @@ await test("Posts off: nothing goes out, nothing is scheduled with the indexer o
 // --- ui/kaposts.js -----------------------------------------------------------------------------------
 
 await test("ui: Posts off purges, and owed cancels are the only call made then", () => {
-  assert.match(fnSource(ui, "kaPostsFeatureChanged"), /if \(!postsFeatureOn\(\)\) \{[\s\S]*purgeScheduledPostsForPostsOff\(\)\.catch/);
   assert.match(fnSource(ui, "loadScheduled"), /if \(!postsFeatureOn\(\) && scheduledPosts\.length\) purgeScheduledPostsForPostsOff\(\)/);
   const due = fnSource(ui, "sendDueScheduledNow");
   assert.ok(due.indexOf("if (!postsFeatureOn()) { await purgeScheduledPostsForPostsOff(); return; }") < due.indexOf("flushScheduledCancels()"));

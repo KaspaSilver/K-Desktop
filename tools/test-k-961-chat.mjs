@@ -158,7 +158,7 @@ await test("chess clock: elapsed from a start date, banked on stop, no ticking t
   assert.match(body, /document\.addEventListener\("visibilitychange", \(\) => \{ if \(chessState\) syncChessClock\(\); \}\)/);
   assert.match(between(app, "function closeChess(", "function buildChessInviteBubble("), /if \(chessState\?\.clockRunStart\) bankChessClock\(\);\s*chessState = null;/);
   assert.match(between(app, "function doChessMove(", "function showChessPromo("), /if \(chessState\.clockRunStart\) \{ bankChessClock\(\); stopChessClockTimer\(\); \}/);
-  assert.match(between(app, "function refreshChessOverlay(", "// \"Play Chess\" opens"), /bankChessClock\(\);\s*chessState\.summary = summary;/, "a stretch is banked against its own turn before the summary moves on");
+  assert.match(between(app, "function refreshChessOverlay(", "// iOS ChatDetailView.startChessGame"), /bankChessClock\(\);\s*chessState\.summary = summary;/, "a stretch is banked against its own turn before the summary moves on");
   assert.doesNotMatch(app, /\blastTick\b|CHESS_CLOCK_TICK_MS/);
 });
 

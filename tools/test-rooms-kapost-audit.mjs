@@ -60,7 +60,7 @@ await test("#9 rooms drop an indexer row whose text or room differs from the cha
   const fn = rooms.slice(rooms.indexOf("function withKnownSenderVerdicts("), rooms.indexOf("function mergeMessages("));
   assert.match(fn, /known\.digest !== broadcastContentDigest\(known\.channel, row\.content\)/);
   assert.match(fn, /known\.blockTime > 0/);
-  assert.match(rooms, /const ordered = withKnownSenderVerdicts\(rows, channel, seen\)/);
+  assert.match(rooms, /const ordered = withKnownSenderVerdicts\(waiting\.length \? \[\.\.\.waiting, \.\.\.rows\] : rows, channel, seen\)/);
 });
 
 // --- #11 --------------------------------------------------------------------------------------

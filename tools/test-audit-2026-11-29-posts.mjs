@@ -197,42 +197,6 @@ test("6: the floor moves after the address's receives were handled, never before
   assert.ok(saves[1] > fn.indexOf("recordGlobalNotification({", loop) && saves[1] < loopEnd, "after the receives are announced");
 });
 
-// --- 7. Posts off calls off every countdown -------------------------------------------------------
-
-test("7: turning Posts off cancels every held action, writing kept as a draft", () => {
-  assert.match(fnText("kaPostsFeatureChanged"), /if \(!postsFeatureOn\(\)\) \{[\s\S]{0,140}cancelAllUndoables\(\);/);
-  const source = [
-    "let undoToDrafts = false;",
-    fnText("cancelUndoable"), fnText("dropAllUndoables"), fnText("cancelAllUndoables"), fnText("keepUndoneAsDraft"),
-  ].join("\n");
-  const cleared = [];
-  const pendingActions = new Map();
-  const env = {
-    pendingActions,
-    clearTimeout: (t) => cleared.push(t),
-    stopTickerIfIdle: () => {},
-    renderAll: () => {},
-    dropKaPostsHeldActions: (pending, clear) => { for (const e of pending.values()) clear(e.timer); pending.clear(); },
-    saveDrafts: () => {},
-    nowId: () => "d1",
-    draftSourceIds: ({ quoteTarget = null, replyTarget = null } = {}) => ({ quotedRemoteId: quoteTarget?.remoteId || null, replyRemoteId: replyTarget?.remoteId || null }),
-  };
-  const api = build(source, env, "{ cancelAllUndoables, keepUndoneAsDraft, drafts: () => kapostDrafts, quiet: () => undoToDrafts }", "let kapostDrafts = [];");
-  const undone = [];
-  pendingActions.set("like:1", { timer: 1, undo: () => undone.push(["like", api.quiet()]) });
-  pendingActions.set("post:2", { timer: 2, undo: () => { undone.push(["post", api.quiet()]); if (api.quiet()) api.keepUndoneAsDraft("my words", { replyTarget: { remoteId: "p" } }); } });
-  api.cancelAllUndoables();
-  assert.equal(pendingActions.size, 0, "nothing left counting down");
-  assert.deepEqual(cleared.sort(), [1, 2], "every timer stopped");
-  assert.deepEqual(undone, [["like", true], ["post", true]], "each undone, in draft mode");
-  assert.equal(api.quiet(), false, "draft mode ends with it");
-  assert.deepEqual(api.drafts().map((d) => [d.text, d.replyRemoteId]), [["my words", "p"]]);
-  api.keepUndoneAsDraft("   ");
-  assert.equal(api.drafts().length, 1, "blank writing isn't a draft");
-  assert.match(fnText("restoreComposerDraft"), /if \(undoToDrafts\) \{ keepUndoneAsDraft\(value, \{ quoteTarget: quoted, segments \}\); return; \}/);
-  assert.match(fnText("submitReply"), /if \(undoToDrafts\) \{ keepUndoneAsDraft\(text, \{ replyTarget: parent \}\); return; \}/);
-});
-
 // --- 8. The account re-checked after the mention lookup -------------------------------------------
 
 test("8: single submits take the owner before the lookup and re-check it after", async () => {

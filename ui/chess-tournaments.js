@@ -25,7 +25,7 @@ import { cycleButtonHtml, cycleBarHtml, cycleChanged } from "./cycle-button.js";
 import {
   initArcade, openArcadeGame, renderArcade, afterArcadeRender, arcadeClick, arcadeRoundOpen, pauseArcade, resetArcadeForAccount,
 } from "./arcade.js";
-import { arcadeIconHtml } from "./arcade-icon.js";
+import { arcadeIconHtml, CHESS_ICON_HTML } from "./arcade-icon.js";
 import { ARCADE_GAMES } from "../engine/arcade.js";
 import { arcadeChallengeMayOpen } from "../engine/arcade-services.js";
 
@@ -1220,7 +1220,7 @@ const ICON_FLAG = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V4m
 const ICON_HOURGLASS = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 3h11M6.5 21h11M7.5 3v3.5a4.5 4.5 0 0 0 2 3.7L12 12l-2.5 1.8a4.5 4.5 0 0 0-2 3.7V21M16.5 3v3.5a4.5 4.5 0 0 1-2 3.7L12 12l2.5 1.8a4.5 4.5 0 0 1 2 3.7V21"/></svg>`;
 const ICON_PLAY = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5L8 5.5Z" fill="currentColor"/></svg>`;
 // The iOS Chess Online mark (ChessTabIcon.swift): the text glyphs, tinted (U+FE0E keeps them text, not emoji).
-const ICON_CHESS = `<span class="chess-tab-glyph" aria-hidden="true">♜\uFE0E♞\uFE0E</span>`;
+const ICON_CHESS = CHESS_ICON_HTML;
 
 function render() {
   if (!screenEl || !active) return;

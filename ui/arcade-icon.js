@@ -5,6 +5,9 @@
 
 const SNAKE_SVG = `<svg class="arcade-icon-snake" viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 17.5c0 2 1.6 3 3.5 3s3.5-1.3 3.5-3.2V8.2C10.5 6.4 11.9 5 13.7 5s3.2 1.4 3.2 3.2v.6"/><path d="M16.9 8.8c0 1.4 1.2 2.4 2.6 2.4"/><circle cx="19.6" cy="11.4" r="1.4" fill="currentColor" stroke="none"/><path d="M3.5 17.5V14"/></svg>`;
 
+/** Chess' own mark, a rook and a knight (K ChessTabIcon): in Arcade, a chat's + panel and its header. */
+export const CHESS_ICON_HTML = `<span class="chess-tab-glyph" aria-hidden="true">♜\uFE0E♞\uFE0E</span>`;
+
 /** The game's icon as HTML. */
 export function arcadeIconHtml(game) {
   if (game === "2048") return `<span class="arcade-icon-2048" aria-hidden="true">2048</span>`;

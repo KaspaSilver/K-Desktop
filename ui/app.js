@@ -8,14 +8,13 @@ import { contractPurgePlan, contractSuppressionRecovery } from "./contract-purge
 import { RAIL_ORDER, PHONE_BAR, currentTabId } from "./dock-arrangement.js";
 // Settings > Appearance > Kaspa Hub (K 09c9e601): sections on or off, and their order.
 import { HUB_HIDDEN_KEY, HUB_ORDER_KEY, parseHubHidden, parseHubOrder, serializeHubHidden, serializeHubOrder, hubSectionHidden, hubTapAction, hubAwareDockLayout, INSIDE_TABS } from "./dock-arrangement.js";
-import { kaPostsFeatureChanged, confirmTurnOffPosts } from "./kaposts.js";
 import { initHubSettings, openHubSettings } from "./hub-settings.js";
 import { setSettingItem } from "./settings-storage.js";
 import { KAPOSTS_REGISTRATION_OFF } from "./web-push-core.js";
 import { initAddressDomainsTab, renderAddressDomainsTab } from "./address-domains-tab.js";
 import { catchUpLook, CATCH_UP_TX_COUNT, outputsSompiTo, spendsOwnFunds, markOwnTransaction, isMarkedOwnTransaction, txBlockTimeMs, parseMutedAddresses, withAddressSwitch, ringsOnReceive, listsInBell, unattributedCoinReceipts, stableNotificationHash } from "./address-activity.js";
 import { createOwedSpendingNotices } from "./owed-spending-notices.js";
-import { isRecentForBanner, bellTimestamp, KUSDT_RING_WINDOW_MS } from "./notification-recency.js";
+import { isRecentForBanner, bellTimestamp, noteChainTime, chainNow, KUSDT_RING_WINDOW_MS } from "./notification-recency.js";
 import { loadRemovedWalletIds, saveRemovedWalletIds, loadMentionsClearedThrough, saveMentionsClearedThrough, isMentionBeforeClear } from "./bell-removed.js";
 import { walletRowsToClear } from "./bell-removed.js";
 import { ownHistoryAmount } from "../engine/history-amounts.js";
@@ -124,9 +123,11 @@ import "./title-picker.css";
 import "./action-menu.css";
 import "./wallet-home.css";
 import { registerTitlePicker, paintTitlePickers } from "./title-picker.js";
-import { registerActionMenu, attachHoldMenu, showActionMenu, closeActionMenu, actionMenuIsOpen } from "./action-menu.js";
+import { CHESS_ICON_HTML } from "./arcade-icon.js";
+import { registerActionMenu, attachHoldMenu, openMessageHold, stillWhileHeld, showActionMenu, closeActionMenu, actionMenuIsOpen } from "./action-menu.js";
 import { growField } from "./grow-field.js";
-import { initNextcloud, noteContactActivity, resetNextcloudForAccount, uploadNextcloudMedia, isNextcloudConnected, openNextcloudMediaPicker, nextcloudDirectOnly, storedNextcloudLoginsFor, revokeNextcloudLogins } from "./nextcloud.js";
+import { isLocalHostname } from "./nextcloud-availability.js";
+import { initNextcloud, noteContactActivity, resetNextcloudForAccount, uploadNextcloudMedia, isNextcloudConnected, nextcloudHostname, openNextcloudMediaPicker, nextcloudDirectOnly, storedNextcloudLoginsFor, revokeNextcloudLogins } from "./nextcloud.js";
 // Swap (K 5.4 SwapView): ChangeNOW for other coins and kUSDT through Trestly's pool; the Wallet's Swap button and the dock.
 import { initSwaps, refreshSwaps, resetSwapsForAccount, selectSwapCoin, openSwapFlow, chooseCardBuyAddress, chooseWalletSwap, chooseWalletBuy } from "./swaps.js";
 import { WALLET_SWAP_STARTS } from "./swap-start.js";
@@ -187,7 +188,7 @@ import kaspaLogoUrl from "./assets/kaspa-logo.png";
 import { confirmText, confirmDialog, chooseDialog, alertDialog, promptDialog, PROMPT_EXTRA, infoSheet, userFacingError, ACTION_TILE_ICONS } from "./dialogs.js";
 import { MENTIONS_ENABLED, attachMentionSuggestions, groupMentionCandidates as usernameGroupMentionCandidates, encodeGroupMentionText, mentionName, groupSystemLineDisplay } from "./username-mentions.js";
 import { groupActionConfirmSheet, groupActionProgressSheet, groupCreateProgress, groupAddProgress, groupKeyDetail, GROUP_STEP } from "./group-action-sheets.js";
-import { onContextGesture, attachDoubleTap, onMessageClick, isTouchDevice, releaseTypingFocus } from "./touch.js";
+import { onContextGesture, pressOn, attachDoubleTap, onMessageClick, isTouchDevice, releaseTypingFocus } from "./touch.js";
 import { attachRowSwipes, chatRowSwipeActions } from "./row-swipe.js";
 import { IMPORT_ADDRESS_SEARCH_TIMEOUT_MS, raceImportSearch, rankImportAccounts, importChoiceKey, visibleImportRows, importFundsHint, rediscoveredGroupIsRead, pastedWordsInvalidMessage } from "./account-import.js";
 import { attachPinnedSearch } from "./pinned-search.js";
@@ -207,7 +208,7 @@ import { forgetAccount as forgetKusdtStorage, activityId as kusdtActivityId } fr
 import { createKusdtWallet, freshRegularIndex, firstVerifiedFreshIndex, FRESH_SLOT_UNCHECKED_MESSAGE, FRESH_SLOT_ALL_USED_MESSAGE, holdingIdFor as kusdtHoldingIdFor, manageAddressesHideRefusal, reshowListedHidden, hideAllKeepingListed, KUSDT_LISTED_HIDE_MESSAGE, KUSDT_LISTED_ALERT_TITLE, kasAmountText as kusdtKasAmountText } from "./kusdt-wallet.js";
 import { startInlineRename, inlineRenameActive } from "./inline-rename.js";
 import { addressHistoryMemory, fetchAddressHistoryResult, loadAddressHistory } from "./address-history.js";
-import { initKusdtScreens, openManageKusdt, openWalletSend, openKusdtGuide, receiveNotesHtml, closeKusdtForAccountSwitch, openKusdtSend, openTipAssetChooser, kusdtTotalText, kusdtLooking } from "./kusdt-screens.js";
+import { initKusdtScreens, openManageKusdt, openWalletSend, openKusdtGuide, receiveNotesHtml, closeKusdtForAccountSwitch, closeKusdtScreens, openKusdtSend, openTipAssetChooser, kusdtTotalText, kusdtLooking } from "./kusdt-screens.js";
 import { kusdtCoinIconHtml } from "./kusdt-icons.js";
 import { verifiedCoins as verifiedKusdtCoins } from "../engine/kusdt-balances.js";
 // Send Dollars in a 1:1 chat (KaChat iOS 5b7c772c): the token_payment_notice and its chain check.
@@ -788,6 +789,15 @@ let liveSinceMs = Date.now();
 function isLiveMessageTime(createdAt) {
   const at = Number(createdAt || 0);
   return at > 0 && at >= liveSinceMs;
+}
+/** The node's time, on connecting and once a minute after: a clock running fast is corrected for, what
+ *  this session calls new with it (K 345a03c3, audit 2026-12-03 L16). */
+async function checkClockAgainstChain() {
+  try {
+    const before = Date.now() - chainNow();
+    const ahead = noteChainTime((await engine.currentDagPoint()).pastMedianTime);
+    if (ahead !== before) liveSinceMs -= ahead - before;
+  } catch { /* no node: the next time */ }
 }
 let walletActivityRefreshTimer = null;
 let messageSelectionMode = false;
@@ -3882,7 +3892,15 @@ function buildTapToLoadCard(url, conversationEntry, onApproved = null) {
   return card;
 }
 
+/** A link to a machine on this person's own network is never opened by itself, but for their own Nextcloud
+ *  there: anyone can send one (K 345a03c3, audit 2026-12-03 L8). */
+function previewWouldReachLocalNetwork(url) {
+  let host = "";
+  try { host = new URL(url).hostname; } catch { return true; }
+  return isLocalHostname(host) && host !== nextcloudHostname();
+}
 function buildLinkPreviewCard(url, { autoLoad = false, outgoing = false } = {}) {
+  if (previewWouldReachLocalNetwork(url)) return null;
   const nextcloud = nextcloudShareDownloadUrl(url);
   if (nextcloud) {
     const reveal = buildNextcloudRevealCard(url, nextcloud.downloadUrl);
@@ -5037,6 +5055,7 @@ function routeNotificationClick(data) {
 function leaveChessForNotificationThen(run) {
   chessTournamentsMayLeave().catch(() => true).then((ok) => {
     if (!ok) return;
+    try { closeWindowScreens(); } catch { /* the page may still be booting */ }
     try { run(); } catch { /* the page may still be booting */ }
   });
 }
@@ -5057,6 +5076,8 @@ function routeNotificationClickNow(data) {
     // A public room's ping opens that room straight in the detail pane (iOS a062577).
     else if (route.kind === "room" && route.channel) { closeOpenSheets(); if (openPublicChatsTab()) openBroadcastChannelFromNotification(route.channel); }
     else if (route.kind === "tab" && route.tab === "kachat-names" && route.name) openKachatNameFromBell(route.name, { showTab: () => setActiveAppTab("kachat-names") });
+    // Posts' activity naming no post (a follow): Profile's bell, as the same banner opens in this page
+    else if (route.kind === "tab" && route.tab === "kaposts") { if (setActiveAppTab("profile")) openKaPostFromNotification(""); }
     else if (route.kind === "tab" && route.tab) setActiveAppTab(route.tab);
     // A "Received" / "Balance increased" for one address opens that address's History (iOS 13046ad).
     else if (route.kind === "address" && route.address) routeToOwnAddress(route.address);
@@ -5220,6 +5241,11 @@ function setActiveConversationId(id) {
   // dismisses any open group. Torn down inline (not via closeGroupChat) so we don't
   // re-enter this function and clobber the id we just set.
   if (id && activeGroupId) {
+    // what was typed there is kept, and a recording ends, as closing it does
+    try {
+      if (groupComposerInput && (openGroupChat.draftOwner ?? engine.address ?? "") === (engine.address || "")) saveDraft(`group:${activeGroupId}`, groupComposerInput.value);
+      cancelGroupVoice(); cancelGroupReply(); closeGroupMentions(); clearGroupPendingPhoto();
+    } catch { /* group module not ready */ }
     activeGroupId = null;
     if (groupChatScreen) groupChatScreen.hidden = true;
     try { renderGroupList(); } catch { /* group module not ready */ }
@@ -7086,7 +7112,7 @@ function activateWalletDataScope(address, { migrateLegacy = true } = {}) {
   // A freshly activated wallet re-syncs its whole history from the indexer; treat that
   // next sweep as a silent, already-read backfill rather than a burst of new messages.
   pendingInitialCatchUp = true;
-  liveSinceMs = Date.now();
+  liveSinceMs = chainNow();
   state = buildFullyRestoredState();
   // Your own chat is there from the moment the account is created, imported or opened (iOS
   // ensureSelfConversation), already first in the list.
@@ -9055,7 +9081,12 @@ function startAutomaticRefresh() {
   if (!balanceRefreshTimer) balanceRefreshTimer = window.setInterval(() => { if (!document.hidden) refreshBalanceOnly({ quiet: true }); }, BALANCE_REFRESH_MS);
   startSweepLoop();
   startActiveChatPoll();
+  if (!chainClockTimer) {
+    chainClockTimer = window.setInterval(() => { if (!document.hidden) checkClockAgainstChain(); }, 5 * 60_000);
+    checkClockAgainstChain();
+  }
 }
+let chainClockTimer = 0;
 
 /// The full sweep, rescheduled after each run rather than on a fixed interval.
 ///
@@ -13674,7 +13705,9 @@ function initKusdt() {
     openSendKaspa: (options) => openSendKaspaModal(options || {}),
     openManageAddresses: () => openSpendingManageScreen(),
     onKusdtTotal: () => renderWalletAssetsWorth(),
-    // Send kUSDT with none held: Swap with kUSDT picked (K 5.4's Swap replaced Swap Stablecoins).
+    // Send kUSDT with none held: Buy kUSDT with Debit Card, on mainnet (K 345a03c3, owner 2026-12-03)
+    openCardBuy: debitCardBuyOffered() ? () => openDebitCardBuy({ kusdtOnly: true }) : null,
+    // ...or Swap with kUSDT picked (K 5.4's Swap replaced Swap Stablecoins).
     openSwap: (coinKey) => { try { selectSwapCoin(coinKey); } catch { /* not started */ } setActiveAppTab("swaps", { fromEntryPoint: true }); },
     kaspaTotalSompi: () => walletTotalSompi(sompiFromUserText(String(currentBalanceKas ?? "")), profileSpendingTotal.get()),
     spendingAddressesInRange: kusdtRegularAddressesInRange,
@@ -14515,14 +14548,14 @@ function hubSectionSwitchedOff(tab) {
   // Inside Wallet, Chats or Profile (INSIDE_TABS): its switch only takes it off a computer's dock
   return !Object.hasOwn(INSIDE_TABS, tab) && hubSectionHidden(tab, hubSettings().hidden);
 }
-/** Posts as a feature (K KaPostsFeature.isEnabled): its switch in Settings > Chats & Posts. */
+/** Posts as a feature (K KaPostsFeature.isEnabled). It can't be turned off (K 345a03c3, owner 2026-12-03),
+ *  so this is always true; the paths that asked still ask, as K's do. */
 function postsFeatureOn() {
   return !hubSectionSwitchedOff("kaposts");
 }
 /** A link to a section switched off says why nothing opened. */
 function showHubSectionOffToast(tab) {
-  const where = tab === "kaposts" ? "Chats" : `Appearance > ${dockSettingsName()}`;
-  try { showCopyToast(`${tabFullName(tab)} is switched off in Settings > ${where}.`); } catch { /* not started */ }
+  try { showCopyToast(`${tabFullName(tab)} is switched off in Settings > Appearance > ${dockSettingsName()}.`); } catch { /* not started */ }
 }
 /** What Settings calls the section switches: on a computer they choose what the left dock shows,
  *  so it's "Dock" there; on a phone or narrow window they choose Kaspa Hub's (More's) sections, as
@@ -15409,10 +15442,10 @@ document.querySelector("[data-help-kusdt]")?.addEventListener("click", () => { o
 const APP_VERSION = "5.5";
 // The build shown: "5.5 (1)". Bumped by one on every push, so About says exactly which build is
 // running; it started over at 1 for the Beta-5.5 test site (after 5.5 (390) on desktop.kachat.app).
-const APP_DISPLAY_BUILD = 15;
+const APP_DISPLAY_BUILD = 16;
 // Never shown, never reset: bumped by one on every push too, so an open K compares builds in order
 // (ui/app-update.js reads version.json's build) - a reset count would leave everyone on 390 behind.
-const APP_BUILD = 405;
+const APP_BUILD = 406;
 // "5.2.2 (194)", as iOS AppVersion.display writes it.
 const APP_VERSION_LABEL = `${APP_VERSION} (${APP_DISPLAY_BUILD})`;
 // Stay on the newest build without a manual reload (ui/app-update.js): never while a message of
@@ -18213,42 +18246,8 @@ document.querySelectorAll(".settings-segmented-option").forEach((option) => {
   });
 });
 
-const THEME_PREF_KEY = "kachat-theme-preference-v1";
-const systemThemeMedia = window.matchMedia("(prefers-color-scheme: light)");
-let themePreference = "dark";
-
-// The stored preference is one of system/light/dark; the *effective* theme
-// (what actually paints) is light or dark. "System" follows the OS and updates
-// live via the media-query listener below.
-function effectiveTheme(preference) {
-  if (preference === "light") return "light";
-  if (preference === "dark") return "dark";
-  return systemThemeMedia.matches ? "light" : "dark";
-}
-
-function applyThemePreference(preference) {
-  themePreference = preference === "light" || preference === "system" ? preference : "dark";
-  localStorage.setItem(THEME_PREF_KEY, themePreference);
-  const effective = effectiveTheme(themePreference);
-  document.documentElement.setAttribute("data-theme", effective);
-  const themeColorMeta = document.querySelector('meta[name="theme-color"]');
-  if (themeColorMeta) themeColorMeta.setAttribute("content", effective === "light" ? "#f2f2f7" : "#000000");
-  // Settings > Appearance's Appearance menu shows the preference, not the resolved theme.
-  const themeSelect = document.querySelector("[data-theme-select]");
-  if (themeSelect) {
-    themeSelect.value = themePreference;
-    const current = document.querySelector("[data-theme-current]");
-    if (current) current.textContent = themeSelect.selectedOptions[0]?.textContent || themePreference;
-  }
-}
-document.querySelector("[data-theme-select]")?.addEventListener("change", (event) => applyThemePreference(event.target.value));
-
-
-systemThemeMedia.addEventListener("change", () => {
-  if (themePreference === "system") applyThemePreference("system");
-});
-
-applyThemePreference(localStorage.getItem(THEME_PREF_KEY) || "dark");
+// Always dark (K 345a03c3, owner 2026-12-03): no Theme setting, and no light colours anywhere.
+try { localStorage.removeItem("kachat-theme-preference-v1"); } catch { /* no storage */ }
 
 // --- Currency + live KAS price (matches iOS AppCurrency; codes are CoinGecko
 // vs_currency values, so no mapping table). Drives fiat conversion in the send
@@ -18383,11 +18382,11 @@ function effectiveLanguageCode() {
 // the app language changes). English is the fallback for any missing key/lang,
 // so screens are wired incrementally and untranslated strings stay readable. ---
 const I18N = {
-  en: { theme: "Theme", language: "Language", currency: "Currency", "theme.system": "System", "theme.light": "Light", "theme.dark": "Dark", "send.recipient": "Recipient", "send.amount": "Amount", "send.networkFee": "Network Fee", "fee.normal": "Normal", "fee.priority": "Priority", "fee.custom": "Custom", "send.coinControl": "UTXO Selection", "send.title": "Send Kaspa", "action.send": "Send", "action.receive": "Receive", "action.copyAddress": "Copy Address" },
-  es: { theme: "Tema", language: "Idioma", currency: "Moneda", "theme.system": "Sistema", "theme.light": "Claro", "theme.dark": "Oscuro", "send.recipient": "Destinatario", "send.amount": "Cantidad", "send.networkFee": "Comisión de red", "fee.normal": "Normal", "fee.priority": "Prioritaria", "fee.custom": "Personalizada", "send.coinControl": "Control de monedas", "send.title": "Enviar Kaspa", "action.send": "Enviar", "action.receive": "Recibir", "action.copyAddress": "Copiar dirección" },
-  fr: { theme: "Thème", language: "Langue", currency: "Devise", "theme.system": "Système", "theme.light": "Clair", "theme.dark": "Sombre", "send.recipient": "Destinataire", "send.amount": "Montant", "send.networkFee": "Frais de réseau", "fee.normal": "Normal", "fee.priority": "Prioritaire", "fee.custom": "Personnalisé", "send.coinControl": "Contrôle des pièces", "send.title": "Envoyer du Kaspa", "action.send": "Envoyer", "action.receive": "Recevoir", "action.copyAddress": "Copier l'adresse" },
-  de: { theme: "Design", language: "Sprache", currency: "Währung", "theme.system": "System", "theme.light": "Hell", "theme.dark": "Dunkel", "send.recipient": "Empfänger", "send.amount": "Betrag", "send.networkFee": "Netzwerkgebühr", "fee.normal": "Normal", "fee.priority": "Priorität", "fee.custom": "Benutzerdefiniert", "send.coinControl": "Coin-Auswahl", "send.title": "Kaspa senden", "action.send": "Senden", "action.receive": "Empfangen", "action.copyAddress": "Adresse kopieren" },
-  pt: { theme: "Tema", language: "Idioma", currency: "Moeda", "theme.system": "Sistema", "theme.light": "Claro", "theme.dark": "Escuro", "send.recipient": "Destinatário", "send.amount": "Quantia", "send.networkFee": "Taxa de rede", "fee.normal": "Normal", "fee.priority": "Prioritária", "fee.custom": "Personalizada", "send.coinControl": "Controle de moedas", "send.title": "Enviar Kaspa", "action.send": "Enviar", "action.receive": "Receber", "action.copyAddress": "Copiar endereço" },
+  en: { language: "Language", currency: "Currency", "send.recipient": "Recipient", "send.amount": "Amount", "send.networkFee": "Network Fee", "fee.normal": "Normal", "fee.priority": "Priority", "fee.custom": "Custom", "send.coinControl": "UTXO Selection", "send.title": "Send Kaspa", "action.send": "Send", "action.receive": "Receive", "action.copyAddress": "Copy Address" },
+  es: { language: "Idioma", currency: "Moneda", "send.recipient": "Destinatario", "send.amount": "Cantidad", "send.networkFee": "Comisión de red", "fee.normal": "Normal", "fee.priority": "Prioritaria", "fee.custom": "Personalizada", "send.coinControl": "Control de monedas", "send.title": "Enviar Kaspa", "action.send": "Enviar", "action.receive": "Recibir", "action.copyAddress": "Copiar dirección" },
+  fr: { language: "Langue", currency: "Devise", "send.recipient": "Destinataire", "send.amount": "Montant", "send.networkFee": "Frais de réseau", "fee.normal": "Normal", "fee.priority": "Prioritaire", "fee.custom": "Personnalisé", "send.coinControl": "Contrôle des pièces", "send.title": "Envoyer du Kaspa", "action.send": "Envoyer", "action.receive": "Recevoir", "action.copyAddress": "Copier l'adresse" },
+  de: { language: "Sprache", currency: "Währung", "send.recipient": "Empfänger", "send.amount": "Betrag", "send.networkFee": "Netzwerkgebühr", "fee.normal": "Normal", "fee.priority": "Priorität", "fee.custom": "Benutzerdefiniert", "send.coinControl": "Coin-Auswahl", "send.title": "Kaspa senden", "action.send": "Senden", "action.receive": "Empfangen", "action.copyAddress": "Adresse kopieren" },
+  pt: { language: "Idioma", currency: "Moeda", "send.recipient": "Destinatário", "send.amount": "Quantia", "send.networkFee": "Taxa de rede", "fee.normal": "Normal", "fee.priority": "Prioritária", "fee.custom": "Personalizada", "send.coinControl": "Controle de moedas", "send.title": "Enviar Kaspa", "action.send": "Enviar", "action.receive": "Receber", "action.copyAddress": "Copiar endereço" },
 };
 function i18nActiveLang() {
   const base = effectiveLanguageCode().toLowerCase().split("-")[0];
@@ -20579,8 +20578,8 @@ function renderMessages(conversationEntry) {
           onContextGesture(card, (event) => {
             event.preventDefault();
             if (messageSelectionMode) return;
-            openOneToOneMessageMenu(message.id, event.clientX, event.clientY, { kind: "link", url: previewable });
-          });
+            openOneToOneMessageMenu(message.id, pressOn(card, event), { kind: "link", url: previewable });
+          }, { sinks: true });
         }
       }
     }
@@ -20597,13 +20596,13 @@ function renderMessages(conversationEntry) {
     onContextGesture(bubble, (event) => {
       event.preventDefault();
       if (messageSelectionMode) return;
-      if (openLinkActionsMenuFor(event, () => startReplyTo(message.id))) return;
-      openOneToOneMessageMenu(message.id, event.clientX, event.clientY);
-    });
+      if (openLinkActionsMenuFor(bubble, event, () => startReplyTo(message.id))) return;
+      openOneToOneMessageMenu(message.id, pressOn(bubble, event));
+    }, { sinks: true });
     // A left click opens the same menu, the quick reactions with it (owner, Build 298).
     onMessageClick(bubble, (event) => {
       if (messageSelectionMode) return;
-      openOneToOneMessageMenu(message.id, event.clientX, event.clientY);
+      openOneToOneMessageMenu(message.id, pressOn(bubble, event));
     });
     // Double-tap on a phone opens the quick-reaction bar (iOS double-tap): the six quick emoji, a
     // "+" into the full picker, and a reply shortcut. With a mouse one click already shows them.
@@ -22713,6 +22712,10 @@ async function sendTipNow(tipSompi) {
   // The chat with the poster is created HERE, on an actual send — not when the
   // modal opened — so a cancelled tip never leaves an orphan conversation.
   let { contact, conversationEntry } = tip;
+  // One chat per address (K c86b75ca): their first message may have made it while this was open.
+  const tipAddress = String(tip.address || "").toLowerCase();
+  if (!contact) contact = state.contacts.find((entry) => String(entry.address || "").toLowerCase() === tipAddress) || null;
+  if (contact && !conversationEntry) conversationEntry = state.conversations.find((entry) => entry.contactId === contact.id) || null;
   if (!contact) {
     const createdAt = Date.now();
     contact = {
@@ -23432,12 +23435,12 @@ function refreshSettingsCaptions() {
   try { refreshRetentionSelectionUi(); updateLocalStorageUsedLabel(); } catch {}
 }
 
-/** What the bar calls a page: Chats & Posts is Chats with Posts switched off, and on the sign-in
- *  screen's App Settings Account holds only its Security card, and says so. */
+/** What the bar calls a page: on the sign-in screen's App Settings Account holds only its Security card,
+ *  and says so. */
 function settingsPageTitle(page) {
   if (!page) return "";
   if (settingsScreenEl?.classList.contains("app-only") && page.dataset.settingsAppOnlyTitle) return page.dataset.settingsAppOnlyTitle;
-  return page.querySelector("[data-settings-chats-title]") && !postsFeatureOn() ? "Chats" : settingsPageName(page);
+  return settingsPageName(page);
 }
 /** Chats & Posts' Posts part, and Muted and Blocked: the cool down, how many, and who. */
 function paintPostsSettings() {
@@ -23456,31 +23459,6 @@ function paintPostsSettings() {
   }
 }
 document.querySelector("[data-posts-cooldown]")?.addEventListener("change", (event) => { setKaPostsCooldownEnabled(event.target.checked); paintPostsSettings(); });
-// Posts on or off as a whole (K 1de489f0 PostsSettingsSections): turning it off always asks, with how many
-// scheduled posts that cancels. It's kept with the Hub's switches, so nothing saved before changes.
-document.querySelector("[data-posts-switch]")?.addEventListener("change", async (event) => {
-  const on = event.target.checked;
-  if (on === postsFeatureOn()) return;
-  if (!on && !(await confirmTurnOffPosts().catch(() => false))) { syncPostsSettingsRows(); return; }
-  const { hidden, order } = hubSettings();
-  applyHubSettings({ hidden: on ? hidden.filter((tab) => tab !== "kaposts") : [...hidden, "kaposts"], order }, "Posts");
-  syncPostsSettingsRows();
-  if (on) paintPostsSettings();
-});
-/** Posts' parts of Settings follow its switch: off, only the switch is left, and Chats & Posts is Chats. */
-function syncPostsSettingsRows() {
-  const on = postsFeatureOn();
-  const toggle = document.querySelector("[data-posts-switch]");
-  if (toggle) toggle.checked = on;
-  const icon = document.querySelector("[data-posts-switch-icon]");
-  if (icon && !icon.firstChild) icon.innerHTML = tabIconMarkup("kaposts");
-  const page = toggle?.closest(".settings-group");
-  if (page && !page.hidden) setSettingsBackBar(true, "Settings", settingsPageTitle(page));
-  for (const el of document.querySelectorAll("[data-posts-settings]")) el.hidden = !on;
-  const label = settingsHubEl?.querySelector('[data-settings-hub-name="Chats & Posts"] .settings-hub-label');
-  if (label) label.textContent = on ? "Chats & Posts" : "Chats";
-}
-
 function showSettingsCategory(index) {
   saveAccountNameOnLeaving();
   if (!settingsScreenEl || !settingsHubEl) return;
@@ -23815,10 +23793,9 @@ initHubSettings({
   wide: () => WIDE_DOCK_QUERY.matches,
   close: () => showSettingsCategory(settingsSubscreenParentIndex != null ? settingsSubscreenParentIndex : null),
 });
-/** Save on Settings > Appearance > Kaspa Hub, and Posts' switch. A section now off closes if it's open, and what was
- *  kept of it goes (K 09c9e601 audit M1): More's remembered section, the Explorer's page, and for
- *  Posts the whole feature (KaPostsFeature.didChange). */
-function applyHubSettings({ hidden, order }, what = dockSettingsName()) {
+/** Save on Settings > Appearance > Kaspa Hub. A section now off closes if it's open, and what was kept of
+ *  it goes (K 09c9e601 audit M1): More's remembered section, the Explorer's page. */
+function applyHubSettings({ hidden, order }) {
   const before = hubSettingsBefore();
   // Through setSettingItem (audit 2026-11-29): a full storage gives a cache's space back first. If
   // it still can't be stored, the settings hold in memory for this session and a toast says so.
@@ -23828,16 +23805,16 @@ function applyHubSettings({ hidden, order }, what = dockSettingsName()) {
   if (orderText) stored = setSettingItem(HUB_ORDER_KEY, orderText) && stored;
   else { try { localStorage.removeItem(HUB_ORDER_KEY); } catch { stored = false; } }
   hubSettings.value = stored ? null : { hidden: parseHubHidden(hiddenText), order: parseHubOrder(orderText) };
-  if (!stored) showCopyToast(`${what} couldn't be saved on this device: it's set until K closes.`);
+  if (!stored) showCopyToast(`${dockSettingsName()} couldn't be saved on this device: it's set until K closes.`);
   hubSettingsChanged(before);
 }
 /** What hubSettingsChanged compares against: read before the settings change. */
 function hubSettingsBefore() {
-  return { postsWasOn: postsFeatureOn(), wasHidden: new Set(hubSettings().hidden) };
+  return { wasHidden: new Set(hubSettings().hidden) };
 }
 /** The Hub settings just changed (this tab's Save, or another tab's: the storage listener below):
  *  everything follows, nothing is written. */
-function hubSettingsChanged({ postsWasOn, wasHidden }) {
+function hubSettingsChanged({ wasHidden }) {
   const nowHidden = hubSettings().hidden.filter((tab) => !wasHidden.has(tab));
   if (lastHubSection && hubSectionSwitchedOff(lastHubSection)) { lastHubSection = null; hubLeftAt = null; }
   if (nowHidden.includes("explorer")) { try { explorerToHome(); } catch { /* not started */ } }
@@ -23848,7 +23825,6 @@ function hubSettingsChanged({ postsWasOn, wasHidden }) {
   // from Wallet) stays: it was off when it opened (entryPointScreen).
   if (screen && hubSectionSwitchedOff(screen) && (nowHidden.includes(screen) || !onEntryPointScreen())) { hubSection = null; setActiveAppTab("chats"); }
   applyDockLayout();
-  if (postsFeatureOn() !== postsWasOn) postsFeatureSwitched();
   try { refreshTabBadges(); } catch { /* not started */ }
 }
 // Another tab of K saved Settings > Appearance > Kaspa Hub or Show Profile Badge (audit
@@ -23867,17 +23843,7 @@ window.addEventListener("storage", (event) => {
   hubSettings.value = null;
   hubSettingsChanged(before);
 });
-/** Posts switched on or off (K KaPostsFeature.didChange): its polls, bell rows and counts, its
- *  Settings row, Profile's page and the push registration follow at once. */
-function postsFeatureSwitched() {
-  try { kaPostsFeatureChanged(); } catch { /* Posts not started */ }
-  if (currentAppTab === "profile") { try { setKaPostsRootMode("myProfile"); } catch { /* not started */ } }
-  syncPostsSettingsRows();
-  try { refreshTabBadges(); syncKaPostsBell(); scheduleAppBadgeUpdate(); } catch { /* not started */ }
-  try { scheduleWebPushSync({ delayMs: 300 }); } catch { /* not started yet */ }
-}
 {
-  syncPostsSettingsRows();
   const badgeSwitch = document.querySelector("[data-pref-profile-badge]");
   if (badgeSwitch) {
     badgeSwitch.checked = profileBadgeShown();
@@ -24114,13 +24080,23 @@ function selectionIsPinned({ pinIds }) {
   const pins = allChatPinIds();
   return pinIds.length > 0 && pinIds.every((id) => pins.has(id));
 }
+/** A pinned circle picks as its row would (K 345a03c3 PinnedCircle.entryId, owner 2026-12-03): which set, and its key in it. */
+function circleSelection(item) {
+  if (item.kind === "group") return [selectedGroupIds, item.key];
+  if (item.kind === "room") return [selectedRoomNames, item.key];
+  if (item.kind === "bot") return [selectedBotAddresses, item.bot.address.toLowerCase()];
+  return [selectedChatConversationIds, item.key];
+}
+function circleIsSelected(item) { const [set, key] = circleSelection(item); return set.has(key); }
+/** The list's rows and the pinned circles above it: everything, or nothing. */
 function isEverythingSelected() {
   const chats = visibleChatConversations();
   const groups = visibleChatGroups();
   const rooms = visibleChatRooms();
   const bots = visibleBots();
-  if (!chats.length && !groups.length && !rooms.length && !bots.length) return false;
-  return chats.every((entry) => selectedChatConversationIds.has(entry.id))
+  const pins = visibleChatCircles();
+  if (!chats.length && !groups.length && !rooms.length && !bots.length && !pins.length) return false;
+  return pins.every(circleIsSelected) && chats.every((entry) => selectedChatConversationIds.has(entry.id))
     && groups.every((g) => selectedGroupIds.has(g.groupId))
     && rooms.every((room) => selectedRoomNames.has(room.name))
     && bots.every((entry) => selectedBotAddresses.has(entry.bot.address.toLowerCase()));
@@ -24147,7 +24123,7 @@ function updateChatSelectionBar() {
   paint(button("delete-selected"), { disabled: picked.deletable.length + others === 0 });
   if (chatSelectAll) {
     chatSelectAll.textContent = isEverythingSelected() ? "Deselect All" : "Select All";
-    chatSelectAll.disabled = visibleChatConversations().length + visibleChatGroups().length + visibleChatRooms().length + visibleBots().length === 0;
+    chatSelectAll.disabled = visibleChatConversations().length + visibleChatGroups().length + visibleChatRooms().length + visibleBots().length + visibleChatCircles().length === 0;
   }
 }
 
@@ -24191,7 +24167,7 @@ function setChatSelectionMode(active) {
 
 chatSelectToggle?.addEventListener("click", () => setChatSelectionMode(!chatSelectionModeActive));
 
-// Select All takes everything visible - chats, groups and rooms - or clears it all.
+// Select All takes everything visible - chats, groups, rooms, bots and the pinned circles - or clears it all.
 chatSelectAll?.addEventListener("click", () => {
   if (!chatSelectionModeActive) return;
   if (isEverythingSelected()) {
@@ -24204,6 +24180,7 @@ chatSelectAll?.addEventListener("click", () => {
     for (const entry of visibleChatConversations()) selectedChatConversationIds.add(entry.id);
     for (const g of visibleChatGroups()) selectedGroupIds.add(g.groupId);
     for (const room of visibleChatRooms()) selectedRoomNames.add(room.name);
+    for (const item of visibleChatCircles()) { const [set, key] = circleSelection(item); set.add(key); }
   }
   renderChats();
   updateChatSelectionBar();
@@ -24251,6 +24228,12 @@ function syncPublicChatsPane() {
  *  and the composers inside KaPost's screen, which go away with the tab and keep their text. */
 function closeOpenSheets() {
   try { closeKaPostCovers(); } catch { /* not started */ }
+  closeWindowScreens();
+}
+/** What covers the whole window: a notification's chat, group or address opened behind User Info or Manage
+ *  Addresses, so the click seemed to do nothing, and the chat counted as being read (K 345a03c3, audit
+ *  2026-12-03 M8). A post open in Posts stays: it goes away with its tab. */
+function closeWindowScreens() {
   document.querySelectorAll(".modal-backdrop:not([hidden])").forEach((sheet) => {
     if (sheet.matches("[data-password-modal], .chess-overlay") || sheet.closest("[data-app-tab-screen]")) return;
     sheet.querySelector(".modal-close, [data-app-dialog-cancel], [data-kmkt-close]")?.click();
@@ -24264,6 +24247,14 @@ function closeOpenSheets() {
   if (accountOverlay && !accountOverlay.hidden) closeAccountOverlay();
   // User Info too: its View in Explorer row opened the Explorer behind it (K 709ab132's rows).
   if (chatInfoOverlay && !chatInfoOverlay.hidden) { closeChatInfoSheet(); closeChatInfo(); }
+  const shut = (selector, close) => { const el = document.querySelector(selector); if (el && !el.hidden) { try { close(); } catch { el.hidden = true; } } };
+  shut("[data-spending-qr-screen]", closeSpendingQrScreen);
+  shut("[data-spending-detail-screen]", closeSpendingDetailScreen);
+  shut("[data-spending-visibility-screen]", closeSpendingVisibilityScreen);
+  shut("[data-domains-screen]", closeDomainsScreen);
+  shut("[data-wallet-assets-screen]", closeWalletAssets);
+  shut("[data-group-manage-screen]", closeGroupManage);
+  try { closeKusdtScreens(); } catch { /* not started */ }
 }
 
 function openPublicChatsTab() {
@@ -24508,13 +24499,14 @@ function chatCirclesHtml(items, selecting) {
     } else {
       avatar = avatarHtmlFor(item.contact, "chat-circle-person");
     }
-    // Select picks rows: a circle is only dimmed then (K PinnedCircleButton).
+    // In Select a tap picks it: the list's round check is on the picture, in the pin's place (K 345a03c3).
+    const selected = selecting && circleIsSelected(item);
     const corner = !selecting && item.unread > 0 ? `<b class="chat-circle-badge">${item.unread > 99 ? "99+" : escapeHtml(item.unread)}</b>` : "";
-    const pin = selecting ? "" : `<span class="chat-circle-pin" aria-hidden="true">${CHAT_CIRCLE_PIN_SVG || ""}</span>`;
+    const pin = selecting ? `<span class="chat-circle-check" aria-hidden="true"><span class="chat-row-checkbox${selected ? " checked" : ""}"></span></span>` : `<span class="chat-circle-pin" aria-hidden="true">${CHAT_CIRCLE_PIN_SVG || ""}</span>`;
     const label = `${item.title}${item.unread > 0 ? `, ${item.unread} unread` : ""}, pinned`;
     const classes = `chat-circle${selecting ? " selecting" : ""}${active && !selecting ? " active" : ""}`;
     const conversationAttr = isChat ? ` data-conversation-id="${escapeHtml(item.key)}"` : "";
-    return `<button type="button" class="${classes}" data-circle-id="${escapeHtml(item.id)}"${conversationAttr} aria-label="${escapeHtml(label)}" title="${escapeHtml(`${item.title} - right-click for options`)}"${selecting ? " disabled" : ""}>
+    return `<button type="button" class="${classes}" data-circle-id="${escapeHtml(item.id)}"${conversationAttr} aria-label="${escapeHtml(label)}" title="${escapeHtml(selecting ? item.title : `${item.title} - right-click for options`)}"${selecting ? ` aria-pressed="${selected}"` : ""}>
       <span class="chat-circle-avatar">${avatar}${corner}${pin}</span>
       <span class="chat-circle-title">${escapeHtml(item.title)}</span>
     </button>`;
@@ -24663,7 +24655,15 @@ const conversationById = (id) => state.conversations.find((entry) => entry.id ==
     if (!circle) return;
     const id = circle.dataset.circleId || "";
     const key = id.slice(2);
-    if (chatSelectionModeActive) return;
+    if (chatSelectionModeActive) {
+      const item = visibleChatCircles().find((entry) => entry.id === id);
+      if (!item) return;
+      const [set, picked] = circleSelection(item);
+      if (!set.delete(picked)) set.add(picked);
+      renderChats();
+      updateChatSelectionBar();
+      return;
+    }
     if (id.startsWith("r:")) {
       // A pinned room opens in the pane as its row would (K 518fdc8c onOpenRoom).
       openRoomFromRow(key);
@@ -25175,6 +25175,7 @@ messageArea.addEventListener("click", (event) => {
   if (messageSelectionMode) toggleSelectedMessage(bubble.dataset.messageId);
 });
 
+stillWhileHeld(messageArea);
 messageArea.addEventListener("keydown", (event) => {
   if (event.key !== "Enter" && event.key !== " ") return;
   const bubble = event.target.closest("[data-message-id]");
@@ -25185,8 +25186,7 @@ messageArea.addEventListener("keydown", (event) => {
   if (messageSelectionMode) {
     toggleSelectedMessage(bubble.dataset.messageId);
   } else {
-    const rect = bubble.getBoundingClientRect();
-    openOneToOneMessageMenu(bubble.dataset.messageId, rect.left, rect.bottom);
+    openOneToOneMessageMenu(bubble.dataset.messageId, { source: bubble });
   }
 });
 
@@ -26879,11 +26879,21 @@ const COMPOSER_PLUS_ICONS = {
   dollars: `<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.2"/><path d="M14.8 9.2c-.4-1-1.5-1.6-2.8-1.6-1.6 0-2.8.8-2.8 2.1 0 2.8 5.8 1.5 5.8 4.4 0 1.3-1.3 2.2-3 2.2-1.4 0-2.6-.7-3-1.8M12 6v1.6M12 16.3V18"/></svg>`,
   tip: `<svg viewBox="0 0 24 24"><rect x="3.5" y="8" width="17" height="4.5" rx="1"/><path d="M5 12.5v7a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-7M12 8v12.5"/><path d="M12 8c-1.2-2.6-4.6-3.6-5.4-1.6C6 8 9 8 12 8Zm0 0c1.2-2.6 4.6-3.6 5.4-1.6C18 8 15 8 12 8Z"/></svg>`,
   request: `<svg viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/></svg>`,
-  // checkerboard.rectangle: a rounded rectangle, alternate squares filled
-  chess: `<svg viewBox="0 0 24 24"><defs><clipPath id="chess-tile-board-clip"><rect x="2.5" y="4.5" width="19" height="15" rx="3"/></clipPath></defs><g clip-path="url(#chess-tile-board-clip)" fill="currentColor" stroke="none"><rect x="2.5" y="4.5" width="4.75" height="5"/><rect x="12" y="4.5" width="4.75" height="5"/><rect x="7.25" y="9.5" width="4.75" height="5"/><rect x="16.75" y="9.5" width="4.75" height="5"/><rect x="2.5" y="14.5" width="4.75" height="5"/><rect x="12" y="14.5" width="4.75" height="5"/></g><rect x="2.5" y="4.5" width="19" height="15" rx="3"/></svg>`,
+  timer: `<svg viewBox="0 0 24 24"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2M9 2h6"/></svg>`,
   handshake: `<svg viewBox="0 0 24 24"><path d="M7 11.5 3.5 15a2 2 0 0 0 2.83 2.83L9.5 14.7"/><path d="m9.5 14.7 1.5 1.5a2 2 0 0 0 2.83-2.83l-3.9-3.9a3 3 0 0 0-4.24 0L4.5 11.5"/><path d="M13.5 8.5 16 6a2 2 0 0 1 2.83 0l1.67 1.67a2 2 0 0 1 0 2.83L18 13"/><path d="M11 6.5 12.5 5a2 2 0 0 1 2.83 0"/></svg>`,
 };
 const KASPA_LOGO_PICTURE = '<img src="./ui/assets/kaspa-logo.png" alt="" draggable="false" />';
+/** Play Chess' time controls, in the + panel itself (K 345a03c3, owner 2026-12-03; a card before). Casual leaves
+ *  the tc fields out, which is the exact legacy wire shape, so it works with older versions. */
+function composerChessItems() {
+  const timed = (id, title, hint, minutes, incSeconds) => ({ id, title, hint, showsHint: true, icon: COMPOSER_PLUS_ICONS.timer, action: () => startChessGameFromSheet({ minutes, incSeconds }) });
+  return [
+    { ...timed("chess-3-2", "3 | 2 Blitz", "Three minutes each, plus two seconds a move.", 3, 2), startsGroup: true },
+    timed("chess-2-1", "2 | 1 Bullet", "Two minutes each, plus one second a move.", 2, 1),
+    timed("chess-1-1", "1 | 1 Bullet", "One minute each, plus one second a move.", 1, 1),
+    { id: "chess-casual", title: "Casual", hint: "No timer.", showsHint: true, icon: CHESS_ICON_HTML, action: () => startChessGameFromSheet(null) },
+  ];
+}
 function composerPlusItems() {
   const conversationEntry = state.conversations.find((entry) => entry.id === activeConversationId);
   if (!conversationEntry) return [];
@@ -26909,7 +26919,7 @@ function composerPlusItems() {
   items.push(
     { id: "request", title: "Request Payment", hint: "Ask this contact for an exact amount, with what it's for.", icon: COMPOSER_PLUS_ICONS.request,
       action: () => { if (activeConversationId) openCreatePaymentRequest({ conversationId: activeConversationId }); } },
-    { id: "chess", title: "Play Chess", hint: "Invite this contact to a game on chain.", icon: COMPOSER_PLUS_ICONS.chess, action: openComposerChess },
+    { id: "chess", title: "Play Chess", hint: "Invite this contact to a game on chain.", icon: CHESS_ICON_HTML, next: composerChessItems(), nextNote: "Timed games count down only while the board is open on your turn." },
   );
   // Only where first contact still needs one (iOS: canSendRequestToCommunicate && !inboxSupported).
   if (!selfChat && inboxSupportKnown() !== true && !isPrivateChat(contact?.address)) {
@@ -26929,7 +26939,7 @@ registerActionMenu("[data-composer-plus]", {
   intercept: () => { const open = composerStepOpen(); if (open) closeComposerMenu(); return open; },
 });
 function composerStepMenus() {
-  return [...document.querySelectorAll("[data-chess-tc-menu], [data-composer-media-route-menu], [data-composer-dollars-menu]")];
+  return [...document.querySelectorAll("[data-composer-media-route-menu], [data-composer-dollars-menu]")];
 }
 function composerStepOpen() { return composerStepMenus().some((menu) => !menu.hidden); }
 document.querySelectorAll("[data-composer-step-cancel]").forEach((button) => button.addEventListener("click", () => closeComposerMenu()));
@@ -27231,7 +27241,6 @@ const chessClockThemEl = document.querySelector("[data-chess-clock-them]");
 const chessClockThemValue = document.querySelector("[data-chess-clock-them-value]");
 const chessClockMeEl = document.querySelector("[data-chess-clock-me]");
 const chessClockMeValue = document.querySelector("[data-chess-clock-me-value]");
-const chessTcMenu = document.querySelector("[data-chess-tc-menu]");
 // { gameId, conversationId, summary, selected, legalDests, pendingPromo, turnMoveCount,
 //   turnBankedMs, clockRunStart, clockSavedAt, timeoutSent }
 // `conversationId` is the chat the board was opened in: everything the board sends goes there,
@@ -27882,22 +27891,6 @@ function refreshChessOverlay() {
   }
 }
 
-// "Play Chess" opens a second menu to pick a time control first (matching iOS's second
-// confirmation dialog). The blitz presets put tcMinutes/tcIncSeconds on the invite; "Casual"
-// omits them entirely, which is the exact legacy wire shape.
-function openComposerChess() {
-  if (chessTcMenu) chessTcMenu.hidden = false;
-  else openChessGame();
-}
-chessTcMenu?.querySelectorAll("[data-chess-tc]").forEach((btn) => btn.addEventListener("click", () => {
-  chessTcMenu.hidden = true;
-  const raw = String(btn.dataset.chessTc || "").trim();
-  if (!raw || raw === "casual") { startChessGameFromSheet(null); return; }
-  const [minutes, inc] = raw.split("|").map((part) => Number(part.trim()));
-  startChessGameFromSheet(Number.isFinite(minutes) && minutes > 0
-    ? { minutes, incSeconds: Number.isFinite(inc) ? inc : 0 }
-    : null);
-}));
 // iOS ChatDetailView.startChessGame: a new game always supersedes whichever one is active
 // against this contact (Casual included) - it is resigned first - and the invite goes out without
 // opening the board; the invite bubble in the chat is where it shows.
@@ -29399,7 +29392,7 @@ function importPhoneChatArchive(json, { reloadState = true, persist = true, rend
   // Merging a backup is a backfill: keep the next sync sweep silent and its messages
   // read (see pendingInitialCatchUp).
   pendingInitialCatchUp = true;
-  liveSinceMs = Date.now();
+  liveSinceMs = chainNow();
   const archiveWallet = String(archive.walletAddress || "").trim();
   if (archiveWallet && engine.address && archiveWallet !== engine.address) {
     throw new Error(`That phone backup belongs to a different wallet (${shortAddress(archiveWallet)}).`);
@@ -30548,7 +30541,8 @@ composerInputField?.addEventListener("keydown", (event) => {
 // persists at once, and any other persist in the meantime carries the draft along.
 let composerDraftPersistTimer = null;
 composerInputField?.addEventListener("input", () => {
-  if (composerMode !== "message" || !activeConversationId) return;
+  // a message being edited is not a draft: left half done, it came back as a new message to send
+  if (composerMode !== "message" || !activeConversationId || editingMessageId) return;
   const conversationEntry = state.conversations.find((entry) => entry.id === activeConversationId);
   if (!conversationEntry) return;
   const text = composerInputField.value;
@@ -32613,6 +32607,8 @@ dockProfileButton?.addEventListener("contextmenu", (event) => {
   // a finger's hold is the menu's already
   if (!actionMenuIsOpen()) showActionMenu(dockProfileButton, { focus: true });
 });
+// Settings > Account's way to the same menu (K 345a03c3, audit 2026-12-03 M11).
+document.querySelector("[data-settings-switch-account]")?.addEventListener("click", () => { if (engine.address && !savedAccountActionRunning) showActionMenu(dockProfileButton, { focus: true }); });
 async function addAnotherAccount() {
   const ok = await confirmDialog({
     title: "Add Another Account?",
@@ -34036,7 +34032,7 @@ queueMicrotask(async () => {
       // Right-click context menu (1:1 parity): quick reactions + Reply/Copy/Explorer/Hide.
       // Functions are hoisted; MSG_MENU_ICONS is a const declared later in the module, so
       // it is handed over lazily to dodge the temporal dead zone at init time.
-      openMsgContextMenu,
+      openMessageMenu,
       getMsgMenuIcons: () => MSG_MENU_ICONS,
       copyText: copyTextToClipboard,
       explorerTxUrl,
@@ -35530,6 +35526,7 @@ const groupChatName = document.querySelector("[data-group-chat-name]");
 const groupChatSub = document.querySelector("[data-group-chat-sub]");
 const groupChatAvatar = document.querySelector("[data-group-chat-avatar]");
 const groupMessageArea = document.querySelector("[data-group-message-area]");
+stillWhileHeld(groupMessageArea);
 // Scrolling to the top of a group thread opens its window further. Attached here, after the
 // element is looked up: the build lowers top-level const to var, so attaching it earlier in the
 // module read undefined and the group thread never loaded older messages on scroll.
@@ -35950,9 +35947,6 @@ const MSG_MENU_ICONS = {
   openApp: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="4"/><path d="M10 14 16 8M11 8h5v5"/></svg>',
 };
 
-// Shared Telegram-style right-click menu for a message. Renders a quick-reaction row at the
-// top (tap an emoji to toggle it) followed by the action list. Used by both 1:1 and group
-// messages. `reaction` is optional: { current, onPick }. `items` is [{label, icon, danger, onClick}].
 /** Whether a failed message can still be retried. A failed chess action is left off the board
  *  (engine/chess.js summarizeChessGame), so the game may have moved on without it; retrying it
  *  then would put it on the two boards in different orders (iOS dd03c4e). Retry is offered only
@@ -36026,105 +36020,24 @@ function msgMenuHint(label) {
   return "";
 }
 
-function openMsgContextMenu({ x, y, reaction, items, title = "", preview = "" }) {
-  document.querySelectorAll(".msg-context-menu, .group-msg-menu").forEach((m) => m.remove());
-  const menu = document.createElement("div");
-  menu.className = "msg-context-menu";
-  // A left click opens this menu under the pointer, so the second click of a double-click lands
-  // on it: nothing in it acts that soon after it opened.
-  const openedAt = performance.now();
-  const tooSoon = () => performance.now() - openedAt < 300;
-
-  // iOS MessageActionsSheet's header: what was pressed ("Message", "File", "Link", ...) and up to
-  // two lines of it.
-  if (title || preview) {
-    const head = document.createElement("div");
-    head.className = "msg-context-head";
-    const strong = document.createElement("strong");
-    strong.textContent = title;
-    if (title) head.append(strong);
-    const shown = String(preview || "").trim();
-    if (shown) {
-      const line = document.createElement("span");
-      line.textContent = shown;
-      head.append(line);
-    }
-    menu.append(head);
-  }
-
-  if (reaction) {
-    const row = document.createElement("div");
-    row.className = "msg-context-reactions";
-    for (const emoji of quickReactionEmojis()) {
-      const b = document.createElement("button");
-      b.type = "button";
-      b.textContent = emoji;
-      if (emoji === reaction.current) b.classList.add("active");
-      b.addEventListener("click", () => { if (tooSoon()) return; cleanup(); recordEmojiRecent(emoji); reaction.onPick(emoji); });
-      row.append(b);
-    }
-    // "+" into the full emoji picker (iOS QuickReactionBarView's more button), so any emoji
-    // can be a reaction, not only the six quick ones.
-    const more = document.createElement("button");
-    more.type = "button";
-    more.className = "msg-context-reactions-more";
-    more.setAttribute("aria-label", "More reactions");
-    more.textContent = "+";
-    more.addEventListener("click", () => { if (tooSoon()) return; cleanup(); openEmojiReactionPicker({ onPick: (emoji) => reaction.onPick(emoji) }); });
-    row.append(more);
-    menu.append(row);
-  }
-
-  // The actions as square tiles, three to a row (iOS MessageActionsSheet in ActionSheetTiles,
-  // cdac6d0): an icon over a short title, the line saying what it does as the tooltip and the
-  // accessible description. Same classes as chooseDialog's tiles.
-  const list = document.createElement("div");
-  list.className = "msg-context-actions action-tiles";
-  for (const item of items) {
-    if (!item) continue;
-    const b = document.createElement("button");
-    b.type = "button";
-    b.className = "action-tile";
-    if (item.danger) b.classList.add("danger", "action-tile-danger");
-    const hint = item.hint || msgMenuHint(item.label);
-    if (hint) { b.title = hint; b.setAttribute("aria-description", hint); }
-    const ic = document.createElement("span");
-    ic.className = "msg-context-icon action-tile-icon";
-    ic.setAttribute("aria-hidden", "true");
-    ic.innerHTML = item.icon || "";
-    const lbl = document.createElement("span");
-    lbl.className = "msg-context-label action-tile-title";
-    lbl.textContent = localizedMenuLabel(item.label);
-    b.append(ic, lbl);
-    b.addEventListener("click", () => { if (tooSoon()) return; cleanup(); item.onClick(); });
-    list.append(b);
-  }
-  menu.append(list);
-
-  document.body.append(menu);
-  const vw = window.innerWidth, vh = window.innerHeight;
-  const rect = menu.getBoundingClientRect();
-  menu.style.left = `${Math.max(8, Math.min(x, vw - rect.width - 8))}px`;
-  menu.style.top = `${Math.max(8, Math.min(y, vh - rect.height - 8))}px`;
-
-  function cleanup() {
-    menu.remove();
-    document.removeEventListener("mousedown", onDown, true);
-    document.removeEventListener("keydown", onKey, true);
-    window.removeEventListener("resize", cleanup, true);
-    messageArea?.removeEventListener("scroll", cleanup, true);
-    groupMessageArea?.removeEventListener("scroll", cleanup, true);
-  }
-  const onDown = (ev) => { if (!menu.contains(ev.target)) cleanup(); };
-  // Marked handled, so the page's Escape (closing the group chat beneath) leaves it at the menu.
-  const onKey = (ev) => { if (ev.key === "Escape") { ev.preventDefault(); cleanup(); } };
-  window.setTimeout(() => {
-    document.addEventListener("mousedown", onDown, true);
-    document.addEventListener("keydown", onKey, true);
-    window.addEventListener("resize", cleanup, true);
-    messageArea?.addEventListener("scroll", cleanup, true);
-    groupMessageArea?.addEventListener("scroll", cleanup, true);
-  }, 0);
+/** A message's menu (K 345a03c3 messageActions): the message lifts over the dimmed chat with the quick
+ *  reactions and its choices under it. `press`: pressOn(). `reaction`: `{ current, onPick }`. */
+function openMessageMenu({ press, reaction, items }) {
+  const reactions = !reaction ? [] : [
+    ...quickReactionEmojis().map((emoji, index) => ({
+      id: `react-${index}`, text: emoji, title: `React ${emoji}`, current: emoji === reaction.current,
+      action: () => { recordEmojiRecent(emoji); reaction.onPick(emoji); },
+    })),
+    // into the full emoji picker (iOS QuickReactionBarView's more button)
+    { id: "react-more", text: "+", title: "More reactions", more: true, action: () => openEmojiReactionPicker({ onPick: (emoji) => reaction.onPick(emoji) }) },
+  ];
+  openMessageHold({
+    ...press, reactions,
+    items: items.filter(Boolean).map((item, index) => ({
+      id: `choice-${index}`, title: localizedMenuLabel(item.label), hint: item.hint || msgMenuHint(item.label),
+      icon: item.icon || "", destructive: Boolean(item.danger), action: () => item.onClick(),
+    })),
+  });
 }
 
 function openQuickReactionBar(conversationEntry, message, bubble) {
@@ -36325,17 +36238,16 @@ function messageMenuRows({ txid, kindInfo, copyText, onReply, onSelect, onRetry,
     ];
   }
 }
-const MESSAGE_MENU_TITLES = { chess: "Chess", payment: "Payment", file: "File", voice: "Voice Message", kachatLink: "KaChat Link", link: "Link", text: "Message" };
 
-/** Right-click on a link inside a message's text (iOS LinkActionsSheet): the address, then Open
- *  Link, Copy Link and Reply. True when it handled the click. */
-function openLinkActionsMenuFor(event, onReply) {
+/** Right-click or hold on a link inside a message's text: the message still lifts, to read it, with Open
+ *  Link, Copy Link and Reply. True when it handled the press. */
+function openLinkActionsMenuFor(source, event, onReply) {
   const anchor = event.target?.closest?.(".message-text a.message-link");
   if (!anchor) return false;
   const url = anchor.getAttribute("href") || anchor.textContent || "";
   if (!url) return false;
-  openMsgContextMenu({
-    x: event.clientX, y: event.clientY, preview: url,
+  openMessageMenu({
+    press: pressOn(source, event),
     items: [
       { label: "Open Link", hint: parseKaChatInternalLink(url) ? "Opens in K." : "Opens in your browser.", icon: MSG_MENU_ICONS.explorer, onClick: () => {
         const internal = firstInternalLinkIn(url);
@@ -36349,9 +36261,8 @@ function openLinkActionsMenuFor(event, onReply) {
   return true;
 }
 
-// Right-click on a 1:1 message: iOS's long-press half sheet for that kind of bubble, with its
-// title and a two-line preview on top.
-function openOneToOneMessageMenu(messageId, x, y, kindOverride = null) {
+// A 1:1 message's menu: the choices its kind of bubble has. `press`: pressOn().
+function openOneToOneMessageMenu(messageId, press, kindOverride = null) {
   const conversationEntry = state.conversations.find((entry) => entry.id === activeConversationId);
   const message = conversationEntry?.messages?.find((m) => m.id === messageId);
   if (!conversationEntry || !message) return;
@@ -36379,20 +36290,17 @@ function openOneToOneMessageMenu(messageId, x, y, kindOverride = null) {
     onReactions: () => openReactionsSheet(conversationEntry, targetTxId),
   }).filter(Boolean);
   if (!items.length) return;
-  const preview = kindInfo.kind === "file" ? kindInfo.name
-    : (kindInfo.kind === "link" || kindInfo.kind === "kachatLink") ? kindInfo.url
-    : (kindInfo.kind === "text" || kindInfo.kind === "payment") ? copyText : "";
   // The quick reactions on top, as in Public Chats (owner, Build 298): one click gives both.
   const myReaction = (conversationEntry.reactionsByTxId?.[targetTxId] || []).find((e) => e.reactorAddress === (engine.address || ""))?.emoji || null;
   const reaction = { current: myReaction, onPick: (emoji) => sendReaction(conversationEntry, message, emoji) };
-  openMsgContextMenu({ x, y, reaction, title: MESSAGE_MENU_TITLES[kindInfo.kind], preview, items });
+  openMessageMenu({ press, reaction, items });
 }
 
 
-// Right-click on a group message: iOS's long-press sheet. A text bubble's runs Reply, Edit, Copy
+// A group message's menu. A text bubble's runs Reply, Edit, Copy
 // Message, View in Explorer, Reactions, Retry Send, Select (GroupChatDetailView); photos, voice
 // notes and links carry the same menus as in a 1:1 chat.
-function openGroupMessageMenu(message, x, y, kindOverride = null) {
+function openGroupMessageMenu(message, press, kindOverride = null) {
   const shown = groupMessageContent(activeGroupId, message);
   const plain = parseReplyEnvelope(shown)?.text ?? shown;
   const key = groupMsgKey(message);
@@ -36431,15 +36339,12 @@ function openGroupMessageMenu(message, x, y, kindOverride = null) {
   }
   items = items.filter(Boolean);
   if (!items.length) return;
-  const preview = kindInfo.kind === "file" ? kindInfo.name
-    : (kindInfo.kind === "link" || kindInfo.kind === "kachatLink") ? kindInfo.url
-    : kindInfo.kind === "text" ? copyText : "";
   // The quick reactions on top, as in Public Chats (owner, Build 298).
   const reaction = key ? {
     current: reactionRows.find((e) => e.reactorAddress === engine.address)?.emoji || null,
     onPick: (emoji) => sendGroupReaction(activeGroupId, message, emoji),
   } : null;
-  openMsgContextMenu({ x, y, reaction, title: MESSAGE_MENU_TITLES[kindInfo.kind] || "Message", preview, items });
+  openMessageMenu({ press, reaction, items });
 }
 
 // Select mode for group messages (iOS enterSelectMode): entered from a message's menu with that
@@ -36754,8 +36659,8 @@ function renderGroupMessages() {
           onContextGesture(card, (event) => {
             event.preventDefault();
             if (groupSelectionMode) return;
-            openGroupMessageMenu(message, event.clientX, event.clientY, { kind: "link", url: previewable });
-          });
+            openGroupMessageMenu(message, pressOn(card, event), { kind: "link", url: previewable });
+          }, { sinks: true });
         }
       }
     }
@@ -36772,13 +36677,13 @@ function renderGroupMessages() {
     onContextGesture(bubble, (event) => {
       event.preventDefault();
       if (groupSelectionMode) return;
-      if (openLinkActionsMenuFor(event, () => startGroupReply(message))) return;
-      openGroupMessageMenu(message, event.clientX, event.clientY);
-    });
+      if (openLinkActionsMenuFor(bubble, event, () => startGroupReply(message))) return;
+      openGroupMessageMenu(message, pressOn(bubble, event));
+    }, { sinks: true });
     // A left click opens the same menu, the quick reactions with it (owner, Build 298).
     onMessageClick(bubble, (event) => {
       if (groupSelectionMode) return;
-      openGroupMessageMenu(message, event.clientX, event.clientY);
+      openGroupMessageMenu(message, pressOn(bubble, event));
     });
     // Double-tap on a phone: the quick-reaction bar (iOS double-tap), "+" into the full picker.
     attachDoubleTap(bubble, (event) => {
@@ -37623,6 +37528,13 @@ function inviteStatusBadgeHtml(mgr, groupId, address) {
   if (status === "invited") return `<span class="group-member-invite-status">Invited</span>`;
   if (status === "declined") return `<span class="group-member-invite-status declined">Declined</span>`;
   return "";
+}
+/** Back to a group's info after a change of it, unless another group was opened while it went out: what was
+ *  done belongs to the group it was asked in (K 345a03c3, audit 2026-12-03 H1). */
+function backToGroupInfo(groupId) {
+  if (activeGroupId !== groupId) return;
+  openGroupManage(groupId);
+  openGroupChat(groupId);
 }
 function closeGroupManage() { if (groupManageScreen) groupManageScreen.hidden = true; }
 
@@ -39377,8 +39289,7 @@ groupManageBody?.addEventListener("click", async (event) => {
         setStatus("Updating group photo…");
         try { await mgr.setGroupPhoto(gid, hex); } catch (error) { error.groupPhotoSend = true; throw error; }
         appendGroupSystemMessage(gid, "You changed the group photo", Date.now(), `sys:${gid}:photo:${hex.length}:${hex.slice(0, 16)}`);
-        openGroupManage(gid);
-        openGroupChat(gid);
+        backToGroupInfo(gid);
         renderGroupList();
         setStatus("Group photo updated");
       } catch (error) {
@@ -39396,13 +39307,13 @@ groupManageBody?.addEventListener("click", async (event) => {
   if (photoRemove && activeGroupId) {
     const mgr = getGroupManager();
     if (!mgr) return;
-    if (!await confirmDialog({ title: "Remove group photo", message: `Remove the group photo for everyone?${await groupOpFeeHint(activeGroupId, { controlTx: groupOtherMemberCount(mgr.getGroup(activeGroupId)) })}`, confirmLabel: "Remove", destructive: true })) return;
+    const gid = activeGroupId;
+    if (!await confirmDialog({ title: "Remove group photo", message: `Remove the group photo for everyone?${await groupOpFeeHint(gid, { controlTx: groupOtherMemberCount(mgr.getGroup(gid)) })}`, confirmLabel: "Remove", destructive: true })) return;
     try {
       setStatus("Removing group photo…");
-      await mgr.setGroupPhoto(activeGroupId, "");
-      appendGroupSystemMessage(activeGroupId, "You removed the group photo", Date.now(), `sys:${activeGroupId}:photo:cleared`);
-      openGroupManage(activeGroupId);
-      openGroupChat(activeGroupId);
+      await mgr.setGroupPhoto(gid, "");
+      appendGroupSystemMessage(gid, "You removed the group photo", Date.now(), `sys:${gid}:photo:cleared`);
+      backToGroupInfo(gid);
       renderGroupList();
       setStatus("Group photo removed");
     } catch (error) {
@@ -39423,13 +39334,14 @@ groupManageBody?.addEventListener("click", async (event) => {
   if (resendOne && activeGroupId) {
     const mgr = getGroupManager();
     if (!mgr) return;
+    const gid = activeGroupId;
     const addr = resendOne.dataset.groupResendMember;
-    if (!await confirmDialog({ title: "Resend invite", message: `Resend the group invite to ${groupInfoMemberName(addr)}?${await groupOpFeeHint(activeGroupId, { controlTx: 1 })}`, confirmLabel: "Send" })) return;
+    if (!await confirmDialog({ title: "Resend invite", message: `Resend the group invite to ${groupInfoMemberName(addr)}?${await groupOpFeeHint(gid, { controlTx: 1 })}`, confirmLabel: "Send" })) return;
     resendOne.disabled = true;
     setStatus("Resending invite…");
     // The outcome in iOS's "Resend Invites" alert, not a toast.
     try {
-      await mgr.resendInviteToMember(activeGroupId, addr);
+      await mgr.resendInviteToMember(gid, addr);
       setStatus("Invite resent");
       alertDialog({ title: "Resend Invites", message: "Invite resent." });
     } catch (error) {
@@ -39445,14 +39357,15 @@ groupManageBody?.addEventListener("click", async (event) => {
   if (resend && activeGroupId) {
     const mgr = getGroupManager();
     if (!mgr) return;
-    const rec = mgr.getGroup(activeGroupId);
+    const gid = activeGroupId;
+    const rec = mgr.getGroup(gid);
     const others = groupOtherMemberCount(rec);
     const hasPhoto = Boolean(rec?.photoHex);
-    if (!await confirmDialog({ title: "Resend invites to all", message: `Resend the group invite to every member? Use this if someone didn't receive the group.${await groupOpFeeHint(activeGroupId, { controlTx: others + 1, photoTx: hasPhoto ? others : 0 })}`, confirmLabel: "Send" })) return;
+    if (!await confirmDialog({ title: "Resend invites to all", message: `Resend the group invite to every member? Use this if someone didn't receive the group.${await groupOpFeeHint(gid, { controlTx: others + 1, photoTx: hasPhoto ? others : 0 })}`, confirmLabel: "Send" })) return;
     resend.disabled = true;
     setStatus("Resending invites…");
     try {
-      await mgr.resendInvites(activeGroupId);
+      await mgr.resendInvites(gid);
       setStatus("Invites resent");
       alertDialog({ title: "Resend Invites", message: "Invites resent to all members." });
     } catch (error) {
@@ -39478,32 +39391,32 @@ groupManageBody?.addEventListener("click", async (event) => {
   if (!target || !activeGroupId) return;
   const mgr = getGroupManager();
   if (!mgr) return;
+  const gid = activeGroupId;
   try {
     if (target.dataset.groupRemoveMember) {
       const removeAddr = target.dataset.groupRemoveMember;
-      const rec = mgr.getGroup(activeGroupId);
+      const rec = mgr.getGroup(gid);
       const afterN = Math.max(0, groupOtherMemberCount(rec) - 1);          // remaining others after removal
       const hasPhoto = Boolean(rec?.photoHex);
-      if (!await confirmDialog({ title: "Remove member", message: `Remove ${groupInfoMemberName(removeAddr)} from the group chat? A fresh group key is issued to everyone who stays.${await groupOpFeeHint(activeGroupId, { controlTx: 2 * afterN + 1, photoTx: hasPhoto ? afterN : 0 })}`, confirmLabel: "Yes", destructive: true })) return;
+      if (!await confirmDialog({ title: "Remove member", message: `Remove ${groupInfoMemberName(removeAddr)} from the group chat? A fresh group key is issued to everyone who stays.${await groupOpFeeHint(gid, { controlTx: 2 * afterN + 1, photoTx: hasPhoto ? afterN : 0 })}`, confirmLabel: "Yes", destructive: true })) return;
       setStatus("Removing member…");
       // iOS reports a failed removal in the same "Resend Invites" alert as a failed resend.
-      try { await mgr.removeMember(activeGroupId, removeAddr); }
+      try { await mgr.removeMember(gid, removeAddr); }
       catch (error) { setStatus(`Group action failed: ${error.message}`); alertDialog({ title: "Resend Invites", message: userFacingError(error) }); return; }
       // iMessage-style membership line for the admin (other members get theirs on the rotation).
-      const epRem = mgr.getGroup(activeGroupId)?.currentEpoch;
-      appendGroupSystemMessage(activeGroupId, `${removeAddr} was removed from the group chat`, Date.now(), `sys:${activeGroupId}:${epRem}:rem:${removeAddr}`);
-      openGroupManage(activeGroupId);
-      openGroupChat(activeGroupId);
+      const epRem = mgr.getGroup(gid)?.currentEpoch;
+      appendGroupSystemMessage(gid, `${removeAddr} was removed from the group chat`, Date.now(), `sys:${gid}:${epRem}:rem:${removeAddr}`);
+      backToGroupInfo(gid);
       setStatus("Member removed");
     } else if (target.dataset.groupAddMember != null) {
-      openGroupAddMember(activeGroupId);
+      openGroupAddMember(gid);
     } else if (target.dataset.groupRename != null) {
-      const current = mgr.getGroup(activeGroupId)?.name || "";
+      const current = mgr.getGroup(gid)?.name || "";
       // One alert with the field in it (iOS): the name, the consequence and the fee together.
-      const others = groupOtherMemberCount(mgr.getGroup(activeGroupId));
+      const others = groupOtherMemberCount(mgr.getGroup(gid));
       const pendingName = promptDialog({
         title: "Rename Group",
-        message: `Every member will see the new name.${await groupOpFeeHint(activeGroupId, { controlTx: others + 1 })}`,
+        message: `Every member will see the new name.${await groupOpFeeHint(gid, { controlTx: others + 1 })}`,
         initial: current,
         confirmLabel: "Save",
       });
@@ -39512,25 +39425,23 @@ groupManageBody?.addEventListener("click", async (event) => {
       const name = String(await pendingName || "").trim();
       if (!name || name === current) return;
       setStatus("Renaming group…");
-      const prevName = mgr.getGroup(activeGroupId)?.name;
-      try { await mgr.renameGroup(activeGroupId, name); }
+      const prevName = mgr.getGroup(gid)?.name;
+      try { await mgr.renameGroup(gid, name); }
       catch (error) { setStatus(`Group action failed: ${error.message}`); alertDialog({ title: "Couldn't Rename Group", message: userFacingError(error) }); return; }
-      if (prevName !== name) appendGroupSystemMessage(activeGroupId, `You changed the group name to "${name}"`, Date.now(), `sys:${activeGroupId}:name:${name}`);
-      openGroupManage(activeGroupId);
-      openGroupChat(activeGroupId);
+      if (prevName !== name) appendGroupSystemMessage(gid, `You changed the group name to "${name}"`, Date.now(), `sys:${gid}:name:${name}`);
+      backToGroupInfo(gid);
       setStatus("Group renamed");
     } else if (target.dataset.groupDelete != null) {
-      const groupName = mgr.getGroup(activeGroupId)?.name || "Group";
+      const groupName = mgr.getGroup(gid)?.name || "Group";
       if (!await confirmDialog({
         title: `Delete "${groupName}"`,
-        message: `This removes the group and its messages from this device. This cannot be undone. ${groupDeleteMembersLine([activeGroupId])}`,
+        message: `This removes the group and its messages from this device. This cannot be undone. ${groupDeleteMembersLine([gid])}`,
         confirmLabel: "Delete",
         destructive: true,
       })) return;
-      const id = activeGroupId;
-      closeGroupManage();
-      const done = await deleteGroupsWithOwnerNotice([id]);
-      if (!done.length) { openGroupChat(id); return; }
+      if (activeGroupId === gid) closeGroupManage();
+      const done = await deleteGroupsWithOwnerNotice([gid]);
+      if (!done.length) { openGroupChat(gid); return; }
       renderGroupList();
     }
   } catch (error) {

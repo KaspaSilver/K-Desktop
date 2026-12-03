@@ -48,7 +48,9 @@ import { roomCacheForStorage, reactionsForStorage, restoreTruncatedRow, pruneRoo
 import { isIndexerDown, onIndexerAvailabilityChange, indexerKey, INDEXER_RECOVERY_MARGIN_MS } from "../engine/indexer-health.js";
 import { getEndpoint } from "../engine/endpoints.js";
 import { confirmDialog, promptDialog, PROMPT_EXTRA, alertDialog, chooseDialog, userFacingError } from "./dialogs.js";
-import { onContextGesture, attachDoubleTap, onMessageClick, isTouchDevice, releaseTypingFocus } from "./touch.js";
+import { stillWhileHeld } from "./action-menu.js";
+import { chainNow } from "./notification-recency.js";
+import { onContextGesture, pressOn, attachDoubleTap, onMessageClick, isTouchDevice, releaseTypingFocus } from "./touch.js";
 import { roomHiddenSenders, roomMessageReportBody, sendContentReport } from "./kapost-moderation.js";
 import { SEND_OUTCOME_UNKNOWN, SEND_OUTCOME_UNKNOWN_MESSAGE } from "../engine/transactions.js";
 import { settleLeftoverRoomRows, markRoomRowUnconfirmed, settleRoomCopy, ROOM_UNCONFIRMED } from "./leftover-sends.js";
@@ -132,7 +134,9 @@ let tabVisible = false;
 // keep their badge count there), but a room left open behind Chats isn't being read (audit 2026-11-13).
 let roomOnScreen = false;
 // Only messages arriving AFTER app launch may ping — backfilled history never notifies.
-const broadcastSessionStartMs = Date.now();
+const broadcastSessionStartedAt = Date.now();
+/** By the chain's clock, as block times are (ui/notification-recency.js chainNow). */
+const broadcastSessionStartMs = () => broadcastSessionStartedAt - (Date.now() - chainNow());
 /** A room message older than this when it arrives isn't rung (K 428a797b InAppBanner: 3 minutes). */
 const ROOM_BANNER_MAX_AGE_MS = 3 * 60_000;
 let messageCache = {}; // { [channel]: [{ txId, senderAddress, content, blockTime, status? }] }
@@ -1286,6 +1290,8 @@ function withKnownSenderVerdicts(rows, channel = "", stored = null) {
  *  indexer's word: deletes among them are applied straight away only from the app-wide indexer;
  *  from a room's own (Room Info) indexer they are proved against the chain first (proveRoomDeletes,
  *  audit 2026-11-25 #22), since the delete record is shared by every account here. */
+/** Edits whose message hasn't come yet, per room (K editsWaitingForTarget). */
+const editsWaitingForTarget = new Map();
 function mergeMessages(channel, rows, { live = false } = {}) {
   const deletesTrusted = live || !indexerOverrideFor(channel);
   const unprovenDeletes = [];
@@ -1301,7 +1307,10 @@ function mergeMessages(channel, rows, { live = false } = {}) {
   const freshIncoming = [];
   // Oldest first, so an edit in this page can see the message it targets; the indexer pages
   // newest-first. The sender of a target is looked up in what is stored or in this page.
-  const ordered = withKnownSenderVerdicts(rows, channel, seen).sort((a, b) => (Number(a?.blockTime) || 0) - (Number(b?.blockTime) || 0));
+  // with the edits that came before the message they change, history coming newest page first (K 345a03c3 M19)
+  const waiting = editsWaitingForTarget.get(channel) || [];
+  const edits = [];
+  const ordered = withKnownSenderVerdicts(waiting.length ? [...waiting, ...rows] : rows, channel, seen).sort((a, b) => (Number(a?.blockTime) || 0) - (Number(b?.blockTime) || 0));
   const senderOf = (txId) => {
     const hit = existing.find((m) => m.txId === txId) || ordered.find((r) => r?.txId === txId);
     return hit ? String(hit.senderAddress || "") : null;
@@ -1345,8 +1354,7 @@ function mergeMessages(channel, rows, { live = false } = {}) {
       if (targetSender !== null && targetSender === String(row.senderAddress || "")) {
         if (recordEdit(channel, row.txId, edit, row.senderAddress || "", blockTime)) { saveEdits(); added += 1; }
         applied.add(row.txId);
-      }
-      // An edit met before its target is not remembered, so it is retried once the target lands.
+      } else if (targetSender === null) edits.push(row); // its message may be on a page still to come
       continue;
     }
     // Our own just-sent message can come back from the chain BEFORE `sendBroadcastText`
@@ -1378,6 +1386,8 @@ function mergeMessages(channel, rows, { live = false } = {}) {
       freshIncoming.push({ channel, senderAddress: row.senderAddress || "", content: row.content ?? "", txId: row.txId, blockTime });
     }
   }
+  if (edits.length) editsWaitingForTarget.set(channel, [...new Map(edits.map((row) => [row.txId, row])).values()].slice(-500));
+  else editsWaitingForTarget.delete(channel);
   existing.sort((a, b) => a.blockTime - b.blockTime);
   messageCache[channel] = existing;
   // only the late rows that became messages here (not reactions, edits, deletes)
@@ -1417,10 +1427,10 @@ function mergeMessages(channel, rows, { live = false } = {}) {
     // The room you are reading stays quiet only while the app is in front (iOS isViewing + active).
     && (row.channel !== activeChannel || !roomOnScreen || document.hidden || !document.hasFocus())
     && !hiddenHere.has(row.senderAddress)
-    && Number(row.blockTime || 0) >= broadcastSessionStartMs
+    && Number(row.blockTime || 0) >= broadcastSessionStartMs()
     // Only news: a message more than three minutes old when it arrives (a catch-up after the app
     // slept) is listed, not rung (K 428a797b InAppBanner).
-    && Date.now() - Number(row.blockTime || 0) <= ROOM_BANNER_MAX_AGE_MS
+    && chainNow() - Number(row.blockTime || 0) <= ROOM_BANNER_MAX_AGE_MS
     // A later part of a long voice note isn't news of its own (KaChat's one ring per note).
     && firstOfNote(row));
   // Its push should have come: proof that room pushes work, or a miss (ui/push-poll-gate.js,
@@ -1428,7 +1438,7 @@ function mergeMessages(channel, rows, { live = false } = {}) {
   // the open one too (its push still comes) - up to 20 minutes old (the gate drops older), so a
   // row the slowed sweep finds late still counts; a long voice note by its first part only.
   const observable = freshIncoming.filter((row) => !hiddenHere.has(row.senderAddress)
-    && Number(row.blockTime || 0) >= broadcastSessionStartMs && (!roomNoteKey(row) || pingable.includes(row)));
+    && Number(row.blockTime || 0) >= broadcastSessionStartMs() && (!roomNoteKey(row) || pingable.includes(row)));
   if (observable.length) {
     const registered = pushRegisteredRoomSet();
     for (const row of observable) if (roomPushCovers(row.channel, registered)) pushPollGate.observeIncoming(row.txId, "room", Number(row.blockTime) || 0);
@@ -1516,7 +1526,8 @@ function dropRowsTheIndexerNoLongerHas(channel, page, before = null) {
   // Never a message of any account saved here, not only the one on (audit 2026-11-25 #25).
   let mine = [];
   try { mine = deps.localAccountAddresses?.() || []; } catch { mine = []; }
-  const needed = firstMissRemovesChannels.delete(channel) ? 1 : 2;
+  // A page of older history may never be read again: what it doesn't have goes now (K 345a03c3 L12).
+  const needed = firstMissRemovesChannels.delete(channel) || before != null ? 1 : 2;
   const { gone } = rowsTheIndexerNoLongerHas({
     channel, page, before, held: rows, me: [deps.engine?.address || "", ...mine],
     strikes: absenceStrikes, needed,
@@ -1561,11 +1572,20 @@ const OLDER_PAGES_PER_LOAD = 5;
 /** Notes how far back the indexer's history has been read: `next` from olderPageCursor, null at its start. */
 function noteHistoryEdge(channel, next) {
   if (isServiceBroadcastChannel(channel) || historyStartReached.has(channel)) return;
-  if (next == null) { historyStartReached.add(channel); olderHistoryCursor.delete(channel); return; }
-  olderHistoryCursor.set(channel, Math.min(next, olderHistoryCursor.get(channel) ?? next));
+  if (next == null) {
+    historyStartReached.add(channel);
+    const hid = olderHistoryCursor.delete(channel);
+    if (hid && channel === activeChannel) renderRoom();
+    return;
+  }
+  const edge = Math.min(next, olderHistoryCursor.get(channel) ?? next);
+  if (olderHistoryCursor.get(channel) === edge) return;
+  olderHistoryCursor.set(channel, edge);
+  if (channel === activeChannel) renderRoom(); // what's behind the gap is out of sight until it's filled
 }
 function forgetHistoryEdges(channel = null) {
-  if (channel == null) { olderHistoryCursor.clear(); historyStartReached.clear(); return; }
+  if (channel == null) { olderHistoryCursor.clear(); historyStartReached.clear(); editsWaitingForTarget.clear(); return; }
+  editsWaitingForTarget.delete(channel);
   olderHistoryCursor.delete(channel);
   historyStartReached.delete(channel);
 }
@@ -2346,13 +2366,14 @@ function buildMessageElement(m) {
   // Someone else's message that @'s you by your username stands out (K bdf29425).
   if (!mine && roomTextMentionsMe(originalText)) el.classList.add("mentions-me");
   appendReactionUi(el, m, bubbleEl);
-  // 1:1 parity: right-click opens the reactions + Reply/Copy/Hide menu.
+  // The whole row is pressed; the bubble alone sinks and lifts, not the name and the time (K).
+  const held = () => (bubbleEl?.isConnected ? bubbleEl : el);
   onContextGesture(el, (event) => {
     event.preventDefault();
-    openBroadcastMessageMenu(m, event.clientX, event.clientY);
-  });
+    openBroadcastMessageMenu(m, pressOn(held(), event));
+  }, { sinks: held });
   // A left click opens the same menu, the quick reactions with it (owner, Build 298).
-  onMessageClick(el, (event) => openBroadcastMessageMenu(m, event.clientX, event.clientY));
+  onMessageClick(el, (event) => openBroadcastMessageMenu(m, pressOn(held(), event)));
   // Double-tap on a phone: the quick-reaction bar (iOS double-tap), with "+" into the full picker.
   attachDoubleTap(el, (event) => {
     if (m.status) return;
@@ -2552,8 +2573,9 @@ function renderBroadcastReplyBanner() {
   }
 }
 
-function openBroadcastMessageMenu(m, x, y) {
-  if (!deps.openMsgContextMenu) return;
+/** `press`: pressOn(). */
+function openBroadcastMessageMenu(m, press) {
+  if (!deps.openMessageMenu) return;
   const mine = m.senderAddress === deps.engine.address;
   const pending = Boolean(m.status); // pending/failed/not confirmed rows aren't known on chain yet
   const myAddress = deps.engine.address || "";
@@ -2635,8 +2657,8 @@ function openBroadcastMessageMenu(m, x, y) {
     });
   }
   // Hiding a sender is the avatar's sheet only (iOS), not this menu.
-  deps.openMsgContextMenu({
-    x, y,
+  deps.openMessageMenu({
+    press,
     reaction: pending ? null : { current, onPick: (emoji) => sendBroadcastReaction(m.txId, emoji) },
     items,
   });
@@ -2826,8 +2848,11 @@ function renderRoom() {
   syncBroadcastFundingGate();
 
   const hidden = hiddenIn(activeChannel);
+  // Rows from before a gap the indexer hasn't filled yet wait for Load earlier: after a month away they sat
+  // right above today's, as if nothing were missing (K 345a03c3, audit 2026-12-03 L14).
+  const edge = olderHistoryCursor.get(activeChannel) ?? null;
   const visibleRoomMessages = (messageCache[activeChannel] || []).filter((m) =>
-    !hidden.has(m.senderAddress) && !isOtherAccountsUnsentRow(m) && !deps.parseReactionEnvelope?.(m.content) && !deps.parseEditEnvelope?.(m.content));
+    (edge == null || Number(m.blockTime) >= edge - 1 || m.status) && !hidden.has(m.senderAddress) && !isOtherAccountsUnsentRow(m) && !deps.parseReactionEnvelope?.(m.content) && !deps.parseEditEnvelope?.(m.content));
   // A long voice note: one bubble at its first part, the others hidden (KaPost 1b15521).
   roomParts = groupParts(visibleRoomMessages, ROOM_PART_ACCESSORS);
   for (const [key, cluster] of roomParts.clusters) {
@@ -4027,6 +4052,7 @@ export function initBroadcasts(dependencies) {
   roomEl = document.querySelector("[data-broadcast-room]");
   roomTitleEl = document.querySelector("[data-broadcast-room-title]");
   roomBodyEl = document.querySelector("[data-broadcast-room-body]");
+  stillWhileHeld(roomBodyEl);
   roomBodyEl?.addEventListener("scroll", noteRoomScrollPlace, { passive: true });
   // The in-room retention banner was removed for iOS parity (the room reads clean; the 30-day
   // rule is stated beside the Popular header instead). Its markup still lives in index.html —

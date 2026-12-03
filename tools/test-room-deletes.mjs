@@ -146,7 +146,7 @@ test("the first read after opening a room, and the Rooms list check, remove on o
   const page = [row(1, t0), row(3, t0 + 20 * 60_000)];
   const held = [row(1, t0), row(2, t0 + 10 * 60_000), row(3, t0 + 20 * 60_000)];
   assert.deepEqual(check(page, held, new Map(), { needed: 1 }).gone, [tx(2)]);
-  assert.match(rooms, /const needed = firstMissRemovesChannels\.delete\(channel\) \? 1 : 2;/);
+  assert.match(rooms, /const needed = firstMissRemovesChannels\.delete\(channel\) \|\| before != null \? 1 : 2;/);
   assert.match(rooms, /releaseTypingFocus\(\);\n\s*\/\/ its first read removes a missing message on one miss \(K d089011f\)\n\s*firstMissRemovesChannels\.add\(/);
   const listCheck = rooms.slice(rooms.indexOf("export function checkListedRoomsAgainstIndexer("), rooms.indexOf("// A room push that came while K is open"));
   assert.match(listCheck, /!notifyByChannel\[name\] && name !== activeChannel/, "bell-off rooms that aren't open");

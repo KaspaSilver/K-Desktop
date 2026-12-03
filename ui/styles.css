@@ -9,7 +9,7 @@
   --topbar-h: 56px;
   /* iOS system palette (dark): systemBackground, secondarySystemBackground, tertiary, quaternary;
      label, secondaryLabel (systemGray on black), separator. The accent is the app's AccentColor
-     asset, #70C7BA, the same in both appearances. */
+     asset, #70C7BA, */
   --bg: #000000;
   --panel: #1c1c1e;
   --panel-2: #2c2c2e;
@@ -23,7 +23,7 @@
      mint text would be unreadable. */
   --kaspa-ink: var(--kaspa);
   /* Aliases some rules were written against; they were never defined, so only their fallbacks
-     ever applied (near-white text in light mode, for one). */
+     ever applied. */
   --accent: var(--kaspa);
   --text-primary: var(--text);
   --text-muted: var(--muted);
@@ -40,7 +40,7 @@
   --ios-orange: #ff9f0a;
   --ios-gray5: #2c2c2e;
   --ios-gray6: #1c1c1e;
-  /* The sign-in screen's own near-black with a green cast (iOS OnboardingView), dark in both themes. */
+  /* The sign-in screen's own near-black with a green cast (iOS OnboardingView). */
   --onboarding-bg: #070d0e; /* the K app icon's near-black (KaChat iOS 58cfbf6f) */
   --onboarding-row: #1a2624;
   --ios-system-bg: #000000;
@@ -92,9 +92,7 @@
   --grouped-bg-elevated: #1c1c1e;
   --grouped-cell-elevated: #2c2c2e;
   --sheet-dim: rgba(0,0,0,.45);
-  /* Translucent surface + hairline tokens. On dark these lighten the backdrop
-     (white alphas); the light theme flips them to dark alphas so the 95+
-     rgba(255,255,255,…) surfaces can be remapped by switching these tokens. */
+  /* Translucent surface + hairline tokens: they lighten the backdrop. */
   --surface-1: rgba(255,255,255,.05);
   --surface-2: rgba(255,255,255,.08);
   --surface-3: rgba(255,255,255,.12);
@@ -103,88 +101,6 @@
   /* iOS cards: .regularMaterial with a white .18 hairline. */
   --card-border: rgba(255,255,255,.18);
   --shadow: rgba(0,0,0,.42);
-}
-
-/* Light theme. Applied when the effective theme resolves to light (explicit
-   Light choice, or System following the OS). */
-:root[data-theme="light"] {
-  color-scheme: light;
-  /* iOS system palette (light): systemGroupedBackground, secondarySystemGroupedBackground,
-     systemGray6, systemGray5; label, secondaryLabel on white, separator. */
-  --bg: #f2f2f7;
-  --panel: #ffffff;
-  --panel-2: #f2f2f7;
-  --panel-3: #e5e5ea;
-  --text: #000000;
-  --muted: #8a8a8e;
-  --line: rgba(60,60,67,.29);
-  --kaspa: #70c7ba;
-  --kaspa-ink: #70c7ba;
-  --kaspa-dim: rgba(112,199,186,.16);
-  --bubble-out: #70c7ba;
-  --bubble-out-text: #ffffff;
-  --ios-green: var(--ios-green);
-  --ios-red: var(--ios-red);
-  --ios-orange: #ff9500;
-  --ios-gray5: #e5e5ea;
-  --ios-gray6: #f2f2f7;
-  --ios-system-bg: #ffffff;
-  --ios-gray4: #d1d1d6;
-  --ios-fill-3: rgba(118,118,128,.12);
-  --ios-segment-on: #ffffff;
-  --ios-material: rgba(255,255,255,.72);
-  --ios-material-stroke: rgba(255,255,255,.18);
-  --ios-disabled-fill: #8e8e93;
-  --bg-plain: #ffffff;
-  --bg-grouped: #f2f2f7;
-  --grouped-row: #ffffff;
-  --sheet-bg: #ffffff;
-  --sheet-row: #ffffff;
-  --glass-fill: rgba(246,246,248,.82);
-  --glass-stroke: rgba(255,255,255,.18);
-  --glass-stroke-soft: rgba(255,255,255,.15);
-  --glass-shadow: 0 5px 20px rgba(0,0,0,.12);
-  --toast-fill: rgba(255,255,255,.62);
-  --fill-tertiary: rgba(118,118,128,.12);
-  --fill-secondary: rgba(120,120,128,.16);
-  --label-tertiary: rgba(60,60,67,.30);
-  --row-hover: rgba(0,0,0,.035);
-  --row-pressed: #d1d1d6;
-  --segment-thumb: #ffffff;
-  --switch-off: #e9e9ea;
-  --on-accent-strong: #000000;
-  --dim: rgba(0,0,0,.30);
-  --ios-yellow: #ffcc00;
-  --ios-blue: #007aff;
-  --bubble-in: #e5e5ea;
-  --bubble-in-text: #000000;
-  --bubble-public-in: #f2f2f7;
-  --reply-quote-bg: #ffffff;
-  --material: rgba(238,238,242,.82);
-  --material-thin: rgba(255,255,255,.55);
-  --bar-bg: rgba(249,249,249,.94);
-  --bar-separator: rgba(0,0,0,.3);
-  --primary-06: rgba(0,0,0,.06);
-  --primary-08: rgba(0,0,0,.08);
-  --primary-12: rgba(0,0,0,.12);
-  --press-overlay: rgba(0,0,0,.10);
-  --placeholder: rgba(60,60,67,.3);
-  --grouped-bg-elevated: #f2f2f7;
-  --grouped-cell-elevated: #ffffff;
-  --sheet-dim: rgba(0,0,0,.35);
-  --surface-1: rgba(12,26,32,.04);
-  --surface-2: rgba(12,26,32,.07);
-  --surface-3: rgba(12,26,32,.11);
-  --card-border: rgba(60,60,67,.18);
-  --shadow: rgba(0,0,0,.12);
-}
-
-/* Structural surfaces that hardcode a dark background rather than a variable. */
-:root[data-theme="light"] body {
-  background: var(--bg);
-}
-:root[data-theme="light"] .app-sidebar {
-  background: var(--bg);
 }
 
 * { box-sizing: border-box; }
@@ -2381,6 +2297,7 @@ body:not(.chats-tab) .topbar-search, body:has(.app-sidebar.selecting-chats) :is(
 .handshake-request-line svg { width: 22px; height: 22px; flex-shrink: 0; fill: none; stroke: var(--kaspa-ink); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 
 /* The quick-reaction bar (iOS QuickReactionBarView): six emoji, "+" for the rest, reply. */
+@keyframes quick-reactions-in { from { opacity: 0; transform: scale(.96); } to { opacity: 1; transform: none; } }
 .quick-reaction-bar {
   position: fixed; z-index: 3200; display: flex; flex-direction: column; align-items: flex-end; gap: 6px;
   padding: 10px 14px; border-radius: 18px; border: 1px solid var(--card-border);
@@ -3766,7 +3683,7 @@ body.session-logged-out [data-account-rename-modal] {
 .chatting-address-status-spinner[hidden] { display: none; }
 
 /* Manage Address screen (Transaction History / UTXOs).
-   Unlike the other address overlays, this one is NOT a full-window light-mode
+   Unlike the other address overlays, this one is NOT a full-window
    takeover: it renders as a centered, phone-sized card that sits inside the
    dark desktop theme, mirroring the Profile tab's look. */
 .manage-address-screen {
@@ -7874,101 +7791,7 @@ a.chat-info-row { box-sizing: border-box; text-decoration: none; }
 .mention-suggestion strong { font-size: 14px; }
 .mention-suggestion small { font-size: 12px; color: var(--muted); }
 
-.group-msg-menu {
-  position: fixed;
-  z-index: 1600;
-  min-width: 160px;
-  padding: 6px;
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  box-shadow: 0 12px 32px rgba(0,0,0,.4);
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-.group-msg-menu button {
-  width: 100%;
-  padding: 8px 12px;
-  border: 0;
-  border-radius: 8px;
-  background: transparent;
-  color: var(--text);
-  cursor: pointer;
-  text-align: left;
-  font-size: 14px;
-}
-.group-msg-menu button:hover { background: var(--surface-2); }
-.group-msg-menu button.danger { color: var(--ios-red); }
-
-/* Telegram-style right-click message menu: a reaction row on top, actions below. */
-.msg-context-menu {
-  position: fixed;
-  z-index: 1600;
-  min-width: 210px;
-  /* Opaque panel color - NOT var(--surface), which is undefined and renders see-through. */
-  background: var(--panel-2);
-  border: 1px solid var(--card-border);
-  border-radius: 14px;
-  box-shadow: 0 16px 40px rgba(0,0,0,.45);
-  overflow: hidden;
-  animation: msg-context-in .12s ease;
-}
-@keyframes msg-context-in {
-  from { opacity: 0; transform: scale(.96); }
-  to { opacity: 1; transform: scale(1); }
-}
-.msg-context-reactions {
-  display: flex;
-  gap: 4px;
-  padding: 8px;
-  border-bottom: 1px solid var(--line);
-}
-.msg-context-reactions button {
-  flex: 1;
-  border: 0;
-  background: transparent;
-  border-radius: 10px;
-  padding: 6px 0;
-  font-size: 20px;
-  line-height: 1;
-  cursor: pointer;
-  transition: transform .1s ease, background .1s ease;
-}
-.msg-context-reactions button:hover { background: var(--surface-2); transform: scale(1.18); }
-.msg-context-reactions button.active { background: rgba(112,199,186,.20); }
-.msg-context-actions {
-  display: flex;
-  flex-direction: column;
-  padding: 6px;
-  gap: 2px;
-}
-.msg-context-actions button {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  width: 100%;
-  padding: 9px 12px;
-  border: 0;
-  border-radius: 9px;
-  background: transparent;
-  color: var(--text);
-  cursor: pointer;
-  text-align: left;
-  font-size: 14px;
-}
-.msg-context-actions button:hover { background: var(--surface-2); }
-.msg-context-actions button.danger { color: var(--ios-red); }
-.msg-context-icon {
-  display: inline-flex;
-  width: 18px;
-  height: 18px;
-  flex: 0 0 18px;
-  opacity: .85;
-}
-.msg-context-icon svg { width: 18px; height: 18px; }
-.msg-context-actions button.danger .msg-context-icon { opacity: 1; }
-
+.message-bubble a.message-link { -webkit-touch-callout: none; } /* held, it has K's own menu */
 .message-day-separator {
   display: flex;
   justify-content: center;
@@ -8384,8 +8207,6 @@ a.chat-info-row { box-sizing: border-box; text-decoration: none; }
 .voice-preview-trash { display: grid; place-items: center; width: 32px; padding: 0; color: var(--ios-red); }
 .voice-preview-trash svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 
-.msg-context-reactions-more { width: 30px; height: 30px; border: 0; border-radius: 50%; background: rgba(255,255,255,.08); color: var(--muted); font-size: 18px; font-weight: 800; cursor: pointer; }
-.msg-context-reactions-more:hover { background: rgba(255,255,255,.14); color: var(--text); }
 
 .internal-link-icon.avatar { background: transparent; overflow: hidden; border-radius: 999px; }
 .internal-link-icon.avatar img, .internal-link-icon.avatar .message-avatar, .internal-link-icon.avatar .kaposts-avatar { width: 40px; height: 40px; border-radius: 999px; object-fit: cover; }
@@ -8485,7 +8306,6 @@ html.app-h .logged-out-screen { height: var(--app-h); }
   .account-overlay-body { padding: 16px 16px calc(24px + var(--safe-bottom)); }
   /* The context menus and quick-reaction bar are fixed-position popovers on a desktop; on a
      phone they must never run off the sides. */
-  .msg-context-menu, .group-msg-menu { max-width: calc(100vw - 16px); }
   .quick-reaction-bar { max-width: calc(100vw - 16px); }
   .quick-reaction-row { flex-wrap: wrap; justify-content: center; }
 }
@@ -8527,7 +8347,7 @@ html.app-h .logged-out-screen { height: var(--app-h); }
   background: linear-gradient(180deg, #171c23, #10151b);
   box-shadow: 0 18px 44px rgba(0,0,0,.5);
   color: var(--text);
-  animation: msg-context-in .18s ease;
+  animation: quick-reactions-in .18s ease;
 }
 .ios-install-hint-icon { width: 40px; height: 40px; border-radius: 10px; flex: 0 0 auto; }
 .ios-install-hint-copy { display: flex; flex-direction: column; gap: 3px; min-width: 0; font-size: 13px; line-height: 1.35; }
@@ -9011,8 +8831,8 @@ button.chess-t-row { cursor: pointer; }
 .seed-entry-head .cold-inline-link { margin-left: auto; }
 
 /* ==== iOS theme: onboarding (sign-in, saved accounts, create, import, passphrase, setup guide, chatting address) ==== */
-/* Forced dark + brand background in BOTH themes (iOS .environment(\.colorScheme,.dark)). Tokens are
-   re-declared locally so light mode cannot leak in; the pencil popover lives inside this element. */
+/* Forced dark + brand background of its own. Tokens are
+   re-declared locally so nothing leaks in; the pencil popover lives inside this element. */
 .logged-out-screen {
   color-scheme: dark;
   --text: #ffffff;
@@ -9707,7 +9527,6 @@ button.chess-t-row { cursor: pointer; }
 .modal-close { width: 30px; height: 30px; border: 0; border-radius: 50%; background: var(--fill-tertiary); color: var(--muted); font-size: 20px; font-weight: 600; }
 .modal-actions { gap: 12px; }
 .account-overlay-card { background: var(--sheet-bg); border: .5px solid var(--line); box-shadow: 0 20px 60px rgba(0,0,0,.35); }
-:root[data-theme="light"] .account-overlay-card { background: var(--bg-grouped); }
 .account-overlay-header { border-bottom: .5px solid var(--line); padding: 12px 16px; }
 /* On a phone these overlays are full screen: keep their bar below the status bar. This rule comes
    after the 620px block, so without it Close / Cancel sat under the clock, where an iPhone
@@ -9749,11 +9568,6 @@ button.chess-t-row { cursor: pointer; }
 .kaposts-icon-button:hover { background: var(--fill-tertiary); border-color: transparent; }
 .profile-share-button { width: 34px; height: 34px; background: var(--fill-tertiary); }
 
-/* Plain screens (iOS systemBackground) are white in light mode; grouped ones stay #F2F2F7. */
-:root[data-theme="light"] body:has([data-app-tab-screen="cold-storage"]:not([hidden])),
-:root[data-theme="light"] body:has([data-app-tab-screen="hub"]:not([hidden])),
-:root[data-theme="light"] body:has([data-app-tab-screen="apps"]:not([hidden])),
-:root[data-theme="light"] body:has(.kaposts-screen:not([hidden])) { background: var(--bg-plain); }
 
 /* ==== iOS theme: Profile ==== */
 .profile-screen { gap: 16px; padding-top: 16px; }
@@ -9991,7 +9805,6 @@ button.saved-node-copy { flex: 1 1 auto; border: 0; background: none; color: var
 
 /* ==== iOS theme: chats and app shell (dock, chat list, threads, composer, menus, User Info, toast) ==== */
 .app-sidebar { background: var(--bg-plain); }
-:root[data-theme="light"] .app-sidebar { background: var(--bg-plain); }   /* replaces L87-89 */
 
 body.chats-tab .app-detail { background: var(--bg-plain); }
 .group-chat-screen { background: var(--bg-plain); }
@@ -10039,7 +9852,7 @@ body.chats-tab .app-detail { background: var(--bg-plain); }
 .search-wrap {
   margin: 10px 16px 8px; height: 36px; padding: 0 8px 0 30px; gap: 6px;
   border: 0; border-radius: 10px; background-color: var(--fill-tertiary);
-  /* iOS magnifier, CSS-only (no markup change). %238e8e93 is systemGray, fine on both themes. */
+  /* iOS magnifier, CSS-only (no markup change). %238e8e93 is systemGray. */
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%238e8e93' stroke-width='2.2' stroke-linecap='round'%3E%3Ccircle cx='10.5' cy='10.5' r='6.5'/%3E%3Cpath d='m15.5 15.5 4.5 4.5'/%3E%3C/svg%3E");
   background-repeat: no-repeat; background-position: 9px center; background-size: 16px 16px;
 }
@@ -10091,7 +9904,8 @@ body.chats-tab .app-detail { background: var(--bg-plain); }
 .chat-row-delivery-word.failed, .chat-row-delivery.failed { color: var(--ios-red); stroke: var(--ios-red); }
 .chat-row-delivery-word.warning, .chat-row-delivery.warning { color: var(--ios-orange); stroke: var(--ios-orange); }
 
-.chat-selection-bar { padding: 10px 16px; border-top: 1px solid var(--bar-separator); background: var(--bar-bg); -webkit-backdrop-filter: var(--material-blur); backdrop-filter: var(--material-blur); }
+/* Over a phone's dock, which the list runs under: it sat behind it, out of reach. */
+.chat-selection-bar { margin-bottom: var(--dock-inset, 0px); padding: 10px 16px; border-top: 1px solid var(--bar-separator); background: var(--bar-bg); -webkit-backdrop-filter: var(--material-blur); backdrop-filter: var(--material-blur); }
 .chat-selection-action { border: 0; border-radius: 8px; background: var(--fill-tertiary); color: var(--kaspa-ink); font-weight: 500; }
 .chat-selection-action.danger { color: var(--ios-red); border-color: transparent; }
 
@@ -10209,19 +10023,6 @@ body.chats-tab .app-detail { background: var(--bg-plain); }
 .quick-reaction-emoji:hover, .emoji-picker-grid button:hover, .emoji-composer-grid button:hover { background: var(--primary-08); }
 .quick-reaction-reply svg { width: 17px; height: 17px; }
 
-.msg-context-menu, .group-msg-menu {
-  background: var(--material); -webkit-backdrop-filter: saturate(180%) blur(30px); backdrop-filter: saturate(180%) blur(30px);
-  border: 1px solid var(--glass-stroke); border-radius: 16px; box-shadow: 0 10px 30px rgba(0,0,0,.2);
-}
-.msg-context-reactions { border-bottom: 1px solid var(--line); }
-.msg-context-reactions button:hover { background: var(--primary-08); }
-.msg-context-reactions-more { background: var(--primary-08); color: var(--muted); }
-.msg-context-reactions-more:hover { background: var(--primary-12); color: var(--text); }
-.msg-context-actions button, .group-msg-menu button { font-size: 14px; font-weight: 600; padding: 10px 12px; border-radius: 10px; }
-.msg-context-actions button:hover, .group-msg-menu button:hover { background: var(--primary-08); }
-.msg-context-icon { color: var(--kaspa-ink); opacity: 1; }
-.msg-context-actions button.danger, .group-msg-menu button.danger { color: var(--ios-red); }
-.msg-context-actions button.danger .msg-context-icon { color: var(--ios-red); }
 
 .message-payment-card { border-radius: 18px; box-shadow: var(--glass-shadow); }
 .message-payment-card.outgoing {
@@ -10959,8 +10760,8 @@ body.chats-tab .app-detail { background: var(--bg-plain); }
   box-shadow: 0 0 0 2px var(--bg-plain, var(--bg));
 }
 .chat-circle-pin svg { width: 10px; height: 10px; display: block; fill: currentColor; }
-.chat-circle.selecting .chat-circle-avatar { opacity: .55; }
-.chat-circle:disabled { cursor: default; }
+.chat-circle-check { position: absolute; left: -4px; bottom: -4px; border-radius: 50%; background: #000; }
+.chat-circle-check .chat-row-checkbox { width: 22px; height: 22px; }
 .chat-circle.active .chat-circle-avatar { box-shadow: 0 0 0 2px var(--bg-plain, var(--bg)), 0 0 0 4px var(--kaspa); }
 .chat-circle:active .chat-circle-avatar { transform: scale(.96); }
 .chat-circle:focus-visible { outline: none; }
@@ -11207,16 +11008,6 @@ body.chats-tab .app-detail { background: var(--bg-plain); }
 .app-dialog.app-dialog-tiles .action-tiles { margin-top: 4px; }
 
 /* The message menu: the reaction row on top, the actions as tiles below. */
-.msg-context-menu { width: min(300px, calc(100vw - 16px)); max-height: calc(100vh - 16px); overflow-y: auto; }
-.msg-context-actions.action-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; padding: 10px; }
-.msg-context-actions .action-tile {
-  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
-  width: auto; height: 80px; padding: 6px; border-radius: 16px; text-align: center; font-size: 12px;
-  border: .8px solid var(--glass-stroke); background: var(--glass-fill);
-}
-.msg-context-actions .action-tile:hover { background: var(--primary-08); }
-.msg-context-actions .action-tile-icon { width: 26px; height: 26px; flex: 0 0 26px; }
-.msg-context-actions .action-tile-icon svg { width: 22px; height: 22px; }
 
 /* The Chats New sheet (iOS f81e8d6): square glass tiles, three to a row. */
 .new-chat-sheet:not(.is-join) { width: min(100%, 400px); }
@@ -11990,9 +11781,6 @@ button.kl-tile:focus-visible, .kl-tile-open:focus-visible { outline: 2px solid v
 /* A group message's sender, in accent, above its bubble ("You" on your own). */
 .group-sender-caption { padding: 0 4px; margin-bottom: 2px; font-size: 11px; font-weight: 600; color: var(--kaspa-ink); }
 /* iOS MessageActionsSheet header: the kind of bubble, then up to two lines of it. */
-.msg-context-head { display: grid; gap: 3px; justify-items: center; padding: 10px 12px 8px; text-align: center; }
-.msg-context-head strong { font-size: 15px; font-weight: 600; color: var(--text); }
-.msg-context-head span { font-size: 12.5px; line-height: 1.3; color: var(--muted); max-width: 300px; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
 /* Photo viewer (iOS ImagePreviewView): a bar with Close, the file name and Share over a black stage. */
 .photo-preview-overlay { grid-template-rows: auto minmax(0, 1fr); place-items: stretch; padding: 0; background: #000; cursor: default; }
 .photo-preview-bar { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 12px; padding: calc(10px + var(--safe-top, 0px)) 16px 10px; color: #fff; }
@@ -12179,8 +11967,6 @@ button.kl-tile:focus-visible, .kl-tile-open:focus-visible { outline: 2px solid v
 .settings-overlay-header.settings-inside > .settings-done-button { display: none; }
 .settings-overlay-header.settings-inside > .settings-health-button { margin-left: auto; }
 /* Chats & Posts' switch for Posts as a whole, with its dock icon. */
-.settings-toggle-row .posts-switch-name { display: flex; align-items: center; gap: 12px; }
-.posts-switch-name .tab-glyph-outline { display: none; }
 /* The fixed "Settings" title over the hub (iOS PinnedListHeader, KaChat-iPhone d063b897): not on a
    pushed page, which has its inline title, nor signed out, where the bar says App Settings. */
 .settings-large-title { flex: 0 0 auto; margin: 0 22px; }
@@ -13063,7 +12849,6 @@ body.settings-tab [data-account-overlay] .settings-done-button { visibility: hid
 .group-member-invite-status.declined { color: var(--ios-red); }
 
 /* ==== Wallet tab, 1:1 with iOS WalletView (bfe9f022) ==== */
-:root[data-theme="light"] body:has([data-app-tab-screen="wallet"]:not([hidden])) { background: var(--bg-plain); }
 .wallet-screen { gap: 20px; }
 .wallet-screen > * { flex-shrink: 0; }
 .wallet-refresh { margin-left: auto; }
@@ -13515,6 +13300,8 @@ button.kusdt-activity-row:hover { background: var(--surface-1, rgba(255,255,255,
 /* The kUSDT send's From with nothing held: the line, then Swap Stablecoins (iOS's Get KaPay). */
 .kusdt-from-none { display: flex; flex-direction: column; align-items: stretch; gap: 12px; }
 .kusdt-from-none p { margin: 0; }
+.kusdt-from-card { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 46px; border: 0; border-radius: 999px; background: rgba(112,199,186,.15); color: var(--kaspa-ink); font-size: 15px; font-weight: 600; }
+.kusdt-from-card svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 
 /* A kUSDT payment bubble (Send Dollars): the coin stands in for the Kaspa logo, as iOS's TokenIcon
    at 46 pt, with no circle behind it. */
@@ -14033,27 +13820,26 @@ body.guest-explorer .app-detail > :not([data-app-tab-screen="explorer"]) { displ
 .chat-row .chat-meta .bot-row-summary { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .app-sidebar[data-chat-list-filter="bots"] .new-chat-fab { display: none; }
 
-/* K 709ab132: every full-screen QR has the same very dark green background in dark mode (owner,
-   2026-12-02, QRScreenStyle.background). The QR stays on its white card, for scanners. Light mode
-   keeps the white screen. */
-:root:not([data-theme="light"]) :is(.chatting-address-card, .cold-qr-card) {
+/* K 709ab132: every full-screen QR has the same very dark green background (owner, 2026-12-02,
+   QRScreenStyle.background). The QR stays on its white card, for scanners. */
+:root :is(.chatting-address-card, .cold-qr-card) {
   background: #151913; color: #fff; color-scheme: dark; border-color: rgba(255,255,255,.1);
 }
-:root:not([data-theme="light"]) .chatting-address-card :is(.chatting-address-balance, .chatting-address-value, .kusdt-receive-title, .cold-kpub-title, .kaposts-poster-qr-label) { color: #fff; }
-:root:not([data-theme="light"]) :is(.chatting-address-card, .cold-qr-card) :is(.chatting-address-subtitle, .chatting-address-label, .receive-privacy, .receive-note, .qr-tap-hint, .kusdt-receive-label, .cold-kpub-name, .chatting-address-status p, .cold-qr-address, .cold-qr-note) { color: rgba(235,235,245,.6); }
-:root:not([data-theme="light"]) .chatting-address-status-spinner { border-color: rgba(255,255,255,.18); border-top-color: var(--kaspa, #70c7ba); }
-:root:not([data-theme="light"]) .chatting-address-card .receive-notes { background: rgba(255,255,255,.07); }
-:root:not([data-theme="light"]) .chatting-address-card .receive-note-icon { color: var(--kaspa, #70c7ba); }
-:root:not([data-theme="light"]) .chatting-address-card .receive-note:is([data-kind="allowed"], [data-kind="privateAddress"]) .receive-note-icon { color: var(--ios-green, #30d158); }
-:root:not([data-theme="light"]) .chatting-address-card .receive-note[data-kind="warning"] .receive-note-icon { color: var(--ios-red, #ff453a); }
-:root:not([data-theme="light"]) .chatting-address-card .receive-note[data-kind="publicAddress"] .receive-note-icon { color: var(--ios-orange, #ff9f0a); }
-:root:not([data-theme="light"]) .chatting-address-card .receive-note[data-kind="info"] .receive-note-icon { color: rgba(235,235,245,.5); }
-:root:not([data-theme="light"]) .chatting-address-card .kusdt-coin-kaspa { box-shadow: 0 0 0 1.5px #151913; background: #151913; }
-:root:not([data-theme="light"]) .chatting-address-card .sk-select-pill:not(.selected) { color: #fff; background: rgba(255,255,255,.07); border-color: rgba(112,199,186,.35); }
-:root:not([data-theme="light"]) .chatting-address-card .receive-switcher-pills .sk-select-pill:not(.selected):hover { background: rgba(255,255,255,.12); }
-:root:not([data-theme="light"]) .receive-switcher-bar { background: #151913; -webkit-backdrop-filter: none; backdrop-filter: none; }
-:root:not([data-theme="light"]) .receive-switcher-done { background: rgba(255,255,255,.07); color: #fff; }
-:root:not([data-theme="light"]) .receive-switcher-done:hover { background: rgba(255,255,255,.12); }
+:root .chatting-address-card :is(.chatting-address-balance, .chatting-address-value, .kusdt-receive-title, .cold-kpub-title, .kaposts-poster-qr-label) { color: #fff; }
+:root :is(.chatting-address-card, .cold-qr-card) :is(.chatting-address-subtitle, .chatting-address-label, .receive-privacy, .receive-note, .qr-tap-hint, .kusdt-receive-label, .cold-kpub-name, .chatting-address-status p, .cold-qr-address, .cold-qr-note) { color: rgba(235,235,245,.6); }
+:root .chatting-address-status-spinner { border-color: rgba(255,255,255,.18); border-top-color: var(--kaspa, #70c7ba); }
+:root .chatting-address-card .receive-notes { background: rgba(255,255,255,.07); }
+:root .chatting-address-card .receive-note-icon { color: var(--kaspa, #70c7ba); }
+:root .chatting-address-card .receive-note:is([data-kind="allowed"], [data-kind="privateAddress"]) .receive-note-icon { color: var(--ios-green, #30d158); }
+:root .chatting-address-card .receive-note[data-kind="warning"] .receive-note-icon { color: var(--ios-red, #ff453a); }
+:root .chatting-address-card .receive-note[data-kind="publicAddress"] .receive-note-icon { color: var(--ios-orange, #ff9f0a); }
+:root .chatting-address-card .receive-note[data-kind="info"] .receive-note-icon { color: rgba(235,235,245,.5); }
+:root .chatting-address-card .kusdt-coin-kaspa { box-shadow: 0 0 0 1.5px #151913; background: #151913; }
+:root .chatting-address-card .sk-select-pill:not(.selected) { color: #fff; background: rgba(255,255,255,.07); border-color: rgba(112,199,186,.35); }
+:root .chatting-address-card .receive-switcher-pills .sk-select-pill:not(.selected):hover { background: rgba(255,255,255,.12); }
+:root .receive-switcher-bar { background: #151913; -webkit-backdrop-filter: none; backdrop-filter: none; }
+:root .receive-switcher-done { background: rgba(255,255,255,.07); color: #fff; }
+:root .receive-switcher-done:hover { background: rgba(255,255,255,.12); }
 
 /* A message never runs across the whole chat (owner, 2026-12-02: a public room's did): at most about
    three quarters of it, and 560px on a wide one, the same in 1:1 chats, groups and public rooms. */

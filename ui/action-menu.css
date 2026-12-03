@@ -40,6 +40,18 @@
 .action-menu-check { flex: 0 0 18px; width: 18px; height: 18px; margin-right: 4px; fill: none; stroke: var(--kaspa-ink); stroke-width: 2.8; stroke-linecap: round; stroke-linejoin: round; }
 .action-menu-badge { flex: none; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; background: var(--ios-red, #ff3b30); color: #fff; font-size: 11px; font-weight: 700; line-height: 18px; text-align: center; }
 .action-menu-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* A line under the name (a chess time control, what a step's choices are about). */
+.action-menu-copy { flex: 1; min-width: 0; display: grid; gap: 1px; }
+.action-menu-copy small { font-size: 12px; font-weight: 400; line-height: 1.3; color: var(--muted); }
+.action-menu.stepped .action-menu-row { animation: action-menu-fade .18s ease-out .05s both; }
+.action-menu-icon .chess-tab-glyph { font-size: 14px; white-space: nowrap; }
+/* A message's quick reactions, over its choices. */
+.action-menu-reactions { flex: 0 0 auto; display: flex; gap: 2px; padding: 0 2px 6px; margin-bottom: 4px; border-bottom: 1px solid var(--line); }
+.action-menu-reaction { flex: 1 1 0; min-width: 0; height: 34px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--text); font-size: 21px; line-height: 34px; text-align: center; cursor: pointer; }
+.action-menu-reaction.more { color: var(--muted); font-size: 22px; font-weight: 600; }
+.action-menu-reaction.current { background: color-mix(in srgb, var(--kaspa-ink) 26%, transparent); }
+.action-menu-reaction.sliding-over, .action-menu-reaction:focus-visible { outline: none; background: var(--fill-tertiary); transform: scale(1.2); }
+@media (hover: hover) { .action-menu-reaction:hover { transform: scale(1.2); } }
 /* The button itself, an X while its panel is up, over the dim. */
 .action-menu-close {
   position: absolute; box-sizing: border-box; padding: 0; display: grid; place-items: center; border-radius: 50%;
@@ -59,7 +71,12 @@
 .action-menu-lifted.lifted-row { border-radius: 20px; background: var(--surface-1, var(--panel)); box-shadow: 0 6px 24px rgba(0,0,0,.35); --lift: 1.02; }
 .action-menu-lifted.lifted-row::after { display: none; }
 .action-menu-lifted.lifted-circle { --lift: 1.12; }
+/* A held message: it sinks, then its copy lifts over the dimmed chat, moving up or shrinking for its menu. */
+.hold-sinking:not(.chat-row, .chat-circle) { transform: scale(.95); transition: transform .28s ease-out .12s; }
+.action-menu-message { position: absolute; z-index: 1; pointer-events: none; transform: scale(var(--lift, 1)); animation: action-menu-message-lift .24s cubic-bezier(.2,.9,.3,1.15) both; filter: drop-shadow(0 6px 14px rgba(0,0,0,.35)); }
+.action-menu-message.cut-off { overflow: hidden; border-radius: 16px; }
+@keyframes action-menu-message-lift { from { transform: translateY(var(--from, 0)) scale(1); } to { transform: scale(var(--lift, 1)); } }
 @keyframes action-menu-lift { from { transform: scale(.95); } to { transform: scale(var(--lift, 1)); } }
 /* A press that slides must not scroll, select or raise the browser's own hold menu. */
 [data-action-menu-button] { touch-action: none; -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
-@media (prefers-reduced-motion: reduce) { .action-menu, .action-menu-dim, .action-menu-lifted { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .action-menu, .action-menu-dim, .action-menu-lifted, .action-menu-message, .action-menu.stepped .action-menu-row { animation: none; } }

@@ -111,7 +111,7 @@ await test("the chats tab is Chats (K 47631a48, was KaChat); the wallet tab is W
   assert.match(read("ui", "chess-tournaments.js"), /`Play me at chess in K: open Arcade > Chess > /);
   assert.match(read("ui", "kaposts.js"), /registerTitlePicker\("kaposts-feed", \{ title: "Posts"/);
   assert.match(html, /<p class="settings-group-label">Wallet<\/p>/);
-  assert.match(html, /<p class="settings-group-label" hidden data-settings-chats-title>Chats &amp; Posts<\/p>/);
+  assert.match(html, /<p class="settings-group-label" hidden>Chats &amp; Posts<\/p>/);
   assert.match(app, /wallet: "Wallet", kachat: ".kachat", mention: "Mention" \};/);
   const kusdt = read("ui", "kusdt-screens.js");
   assert.doesNotMatch(kusdt, /KaPay tab/);
@@ -152,7 +152,6 @@ await test("the app is K: page title, home-screen name and the sentences that me
 
 await test("KaChat stays where it names something real", () => {
   assert.match(app, /"Shared a KaChat profile"/);
-  assert.match(app, /kachatLink: "KaChat Link"/);
   // the Nextcloud folder is "K" since K 961fc05a; "KaChat" is the old one it moves from
   assert.match(read("ui", "nextcloud.js"), /const DEFAULT_BACKUP_FOLDER = "K";\nconst LEGACY_BACKUP_FOLDER = "KaChat";/);
   assert.match(read("engine", "sync.js"), /export const DEFAULT_KASIA_ALIAS = "KaChat";/);

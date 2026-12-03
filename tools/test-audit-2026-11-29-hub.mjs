@@ -239,7 +239,7 @@ test("#4 another tab's Save: the cache resets and the apply half runs, nothing i
   assert.deepEqual(calls, ["badges", "before", "changed:null"], "cleared: everything follows");
   // the apply half closes a now-hidden screen, tells Posts, and redraws the dock and the badges
   const changed = fnSource("hubSettingsChanged");
-  for (const part of [/dockPrefs = currentDockLayout\(\);/, /applyDockLayout\(\);/, /postsFeatureSwitched\(\);/, /refreshTabBadges\(\);/, /closeHubMenu\(\);/, /explorerToHome\(\);/]) assert.match(changed, part);
+  for (const part of [/dockPrefs = currentDockLayout\(\);/, /applyDockLayout\(\);/, /refreshTabBadges\(\);/, /closeHubMenu\(\);/, /explorerToHome\(\);/]) assert.match(changed, part);
   assert.doesNotMatch(changed, /setSettingItem|localStorage\.setItem/);
 });
 

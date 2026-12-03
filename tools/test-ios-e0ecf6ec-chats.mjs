@@ -243,12 +243,8 @@ await test("the indexer ignores failures for 30 s after a network change, 2 minu
 });
 
 // --- Posts off, scheduled posts -----------------------------------------------------------------------
-await test("Posts off: a countdown's timer never fires its action; no outage line or probe", () => {
-  const schedule = fnSource(kaposts, "scheduleUndoable");
-  assert.ok(schedule.indexOf("if (!postsFeatureOn()) return;") >= 0 && schedule.indexOf("if (!postsFeatureOn()) return;") < schedule.indexOf("ownedAction();\n  }, UNDO_DELAY_MS);"));
+await test("Posts: no outage line or probe where it isn't up", () => {
   assert.match(fnSource(kaposts, "renderStatus"), /const down = postsFeatureOn\(\) && !kapostsUnavailableHere\(\) && kaPostIndexerIsDown\(\);/);
-  // already on Desktop: switching off cancels the countdowns; User Info asks for no follow counts
-  assert.match(fnSource(kaposts, "kaPostsFeatureChanged"), /cancelAllUndoables\(\);/);
   assert.match(app, /const noPosts = isBot \|\| !postsFeatureOn\(\);/);
   assert.match(app, /loadChatInfoFollowCounts\(contact\.address, noPosts\);/);
 });

@@ -138,7 +138,7 @@ function pager({ days, held = [], fail = false }) {
   const DAY = 86_400_000, now = 400 * DAY, calls = [];
   const all = Array.from({ length: days }, (_, i) => ({ txId: `t${i}`, blockTime: now - i * DAY }));
   const env = {
-    Map, Set, Math, Number, console, roomAccountGeneration: 1, listRenderSuppressed: false, messageCache: { kaspa: held }, deps: {}, isServiceBroadcastChannel: () => false, indexerOverrideFor: () => "", dropRowsTheIndexerNoLongerHas() {}, olderPageCursor,
+    Map, Set, Math, Number, console, roomAccountGeneration: 1, listRenderSuppressed: false, activeChannel: null, editsWaitingForTarget: new Map(), messageCache: { kaspa: held }, deps: {}, isServiceBroadcastChannel: () => false, indexerOverrideFor: () => "", dropRowsTheIndexerNoLongerHas() {}, olderPageCursor,
     mergeMessages(channel, rows) { const seen = new Set(env.messageCache[channel].map((m) => m.txId)); env.messageCache[channel] = [...env.messageCache[channel], ...rows.filter((m) => !seen.has(m.txId))].sort((a, b) => a.blockTime - b.blockTime); },
     async fetchBroadcastHistory({ before }) { calls.push(before); if (fail) throw new Error("down"); const left = all.filter((m) => m.blockTime < before); return { messages: left.slice(0, 50), hasMore: left.length > 50 }; },
   };
@@ -192,7 +192,7 @@ await test("seven pages, each built from a section of that name; every old optio
     "Account": ["data-profile-account-name", "data-settings-complete-backup", "data-settings-view-words", "data-change-password", "data-biometric-row", 'data-shell-action="delete-account"'],
     "Notifications": ["data-pref-chat-notifications", "data-web-push-status", "data-pref-notification-sound", "data-pref-address-activity", "data-pref-spending-receive", "data-pref-kaposts-notify-likes", "data-pref-kaposts-notify-mentions"],
     "Chats & Posts": ["data-who-can-message", "data-open-quick-reactions", "data-settings-open-tipping", "data-posts-cooldown", "posts-muted", "posts-blocked"],
-    "Appearance": ["data-theme-select", "data-language-select", "data-currency-select", "data-pref-estimate-fees", "data-pref-profile-badge", 'data-settings-open-subscreen="kaspa-hub"'],
+    "Appearance": ["data-language-select", "data-currency-select", "data-pref-estimate-fees", "data-pref-profile-badge", 'data-settings-open-subscreen="kaspa-hub"'],
     "Storage": ["data-retention-select", 'data-settings-open-subscreen="cache"', 'data-shell-action="export-history"', 'data-shell-action="import-history"', 'data-settings-open-subscreen="nextcloud"', 'data-shell-action="resync"'],
     "Advanced": ['data-settings-open-subscreen="connection-settings"', 'data-settings-open-subscreen="explorer"', 'data-settings-open-subscreen="diagnostics"', "data-pref-testnet"],
     "Help & About": ["data-help-welcome", "data-help-kns", "data-help-kusdt", "data-profile-created", "data-profile-version", "data-settings-terms", "data-profile-licenses"],

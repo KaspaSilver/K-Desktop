@@ -58,7 +58,7 @@ test("1: the Total Balance card scrolls with the list, worth and parts under it"
 
 test("2: Notify on receive moved to Settings > Notifications", () => {
   assert.doesNotMatch(screenHtml(), /<strong>Notify on receive|data-pref-spending-receive|manage-address-notify/);
-  const wallet = html.slice(html.indexOf('<p class="settings-group-label" hidden>Notifications</p>'), html.indexOf("data-settings-chats-title"));
+  const wallet = html.slice(html.indexOf('<p class="settings-group-label" hidden>Notifications</p>'), html.indexOf('<p class="settings-group-label" hidden>Chats &amp; Posts</p>'));
   assert.match(wallet, /<strong>Address Activity<\/strong>[\s\S]*<strong>Notify on receive<\/strong><small>When a spending address receives Kaspa from someone else\.<\/small>[\s\S]*data-pref-spending-receive/);
   const sync = fnOf(app, "syncSpendingReceiveToggle");
   assert.match(sync, /toggle\.checked = spendingReceiveNotifyEnabled\(\);/);

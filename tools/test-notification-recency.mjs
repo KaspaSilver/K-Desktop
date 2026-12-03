@@ -83,7 +83,7 @@ await test("groups, group mentions and group invites ring only within three minu
 await test("public rooms keep their three-minute rule", () => {
   const rooms = read("ui/broadcasts.js");
   assert.match(rooms, /const ROOM_BANNER_MAX_AGE_MS = 3 \* 60_000;/);
-  assert.match(rooms, /&& Date\.now\(\) - Number\(row\.blockTime \|\| 0\) <= ROOM_BANNER_MAX_AGE_MS/);
+  assert.match(rooms, /&& chainNow\(\) - Number\(row\.blockTime \|\| 0\) <= ROOM_BANNER_MAX_AGE_MS/);
 });
 
 await test("KaPost activity rings only within ten minutes; the bell lists it dated when it happened", () => {

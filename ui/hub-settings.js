@@ -16,7 +16,7 @@ function listEl() { return document.querySelector("[data-hub-settings-list]"); }
 
 /** `dependencies`: saved() -> {hidden, order}; nameOf(tab); iconOf(tab) (markup); escapeHtml;
  *  save({hidden, order}) applies them; close() leaves the screen; wide() -> a computer's dock. Posts isn't
- *  in the list: its switch is in Settings > Chats & Posts (K 1de489f0), and its being off is kept here. */
+ *  in the list: it can't be turned off (K 345a03c3). */
 export function initHubSettings(dependencies) {
   deps = dependencies;
   const list = listEl();

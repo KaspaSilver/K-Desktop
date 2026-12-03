@@ -79,7 +79,7 @@ test("push registration says it's K and carries the KaPost blocks", () => {
 
 test("rooms ring once per message, only while it's news; KaPost once per person, post and kind", () => {
   assert.match(rooms, /const ROOM_BANNER_MAX_AGE_MS = 3 \* 60_000;/);
-  assert.match(rooms, /Date\.now\(\) - Number\(row\.blockTime \|\| 0\) <= ROOM_BANNER_MAX_AGE_MS/);
+  assert.match(rooms, /chainNow\(\) - Number\(row\.blockTime \|\| 0\) <= ROOM_BANNER_MAX_AGE_MS/);
   assert.match(rooms, /for \(const row of pingable\) \{/);
   assert.doesNotMatch(rooms, /pingable\.slice\(0, 3\)/);
   assert.doesNotMatch(kaposts, /fresh\.slice\(0, 5\)/);

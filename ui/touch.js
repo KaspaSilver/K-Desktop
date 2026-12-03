@@ -31,20 +31,24 @@ export function releaseTypingFocus() {
  * Long-press on `el` (or, with `selector`, on a matching descendant - for lists that delegate)
  * calls `onLongPress` with an object shaped like the contextmenu event the desktop handler
  * already takes: clientX, clientY, target, preventDefault(). The click that would follow the
- * release is swallowed so a long-press never ALSO opens the row/bubble it was held on.
+ * release is swallowed so a long-press never ALSO opens the row/bubble it was held on. `sinks`: `el` (or
+ * what it returns) sinks under the finger (K 345a03c3), a link in it can be held too, and the event carries `pointerId`,
+ * for a menu the finger then slides over.
  */
-export function attachLongPress(el, onLongPress, { selector = null } = {}) {
+export function attachLongPress(el, onLongPress, { selector = null, sinks = false } = {}) {
   if (!el) return () => {};
   let timer = 0;
   let startX = 0;
   let startY = 0;
   let fired = false;
   let pointerId = null;
+  let sinking = null;
 
   const clear = () => {
     if (timer) window.clearTimeout(timer);
     timer = 0;
     pointerId = null;
+    sinking?.classList.remove("hold-sinking");
   };
   const onPointerDown = (event) => {
     if (event.pointerType !== "touch" && event.pointerType !== "pen") return;
@@ -53,15 +57,18 @@ export function attachLongPress(el, onLongPress, { selector = null } = {}) {
     if (!target || !el.contains(target)) return;
     // Controls inside the held element have their own taps; a long-press on a button is still
     // a long-press on the bubble, but not on a text field or a link (those keep Safari's own).
-    if (event.target.closest("input, textarea, select, a[href]")) return;
+    if (event.target.closest(sinks ? "input, textarea, select" : "input, textarea, select, a[href]")) return;
     clear();
     fired = false;
     pointerId = event.pointerId;
     startX = event.clientX;
     startY = event.clientY;
+    sinking = typeof sinks === "function" ? sinks() : sinks ? el : null;
+    sinking?.classList.add("hold-sinking");
     timer = window.setTimeout(() => {
       timer = 0;
       fired = true;
+      sinking?.classList.remove("hold-sinking");
       try { navigator.vibrate?.(10); } catch { /* no haptics */ }
       // Releasing the finger can still produce the compatibility mousedown/click at the release
       // point, which is the held element - outside the menu that just opened, so the menu's
@@ -72,6 +79,8 @@ export function attachLongPress(el, onLongPress, { selector = null } = {}) {
         clientY: startY,
         target,
         pointerType: event.pointerType,
+        pointerId: event.pointerId,
+        heldDown: true,
         preventDefault() {},
         stopPropagation() {},
       });
@@ -108,6 +117,11 @@ export function attachLongPress(el, onLongPress, { selector = null } = {}) {
     el.removeEventListener("pointercancel", onPointerEnd);
     el.removeEventListener("click", onClick, true);
   };
+}
+
+/** Where and how a message was pressed, for its menu (ui/action-menu.js openMessageHold). */
+export function pressOn(source, event) {
+  return { source, point: { x: event.clientX, y: event.clientY }, follow: event.heldDown ? event.pointerId : null };
 }
 
 /**
@@ -188,7 +202,7 @@ export function onMessageClick(el, handler) {
   let closingAMenu = false;
   el.addEventListener("pointerdown", (event) => {
     pointerType = event.pointerType || "mouse";
-    closingAMenu = Boolean(document.querySelector(".msg-context-menu, .quick-reaction-bar"));
+    closingAMenu = Boolean(document.querySelector(".action-menu-root, .quick-reaction-bar"));
   }, { passive: true });
   el.addEventListener("click", (event) => {
     if (pointerType === "touch" || closingAMenu) return;

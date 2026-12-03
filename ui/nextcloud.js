@@ -2283,6 +2283,10 @@ export async function deleteRemoteNextcloudBackup() {
 export function isNextcloudConnected() {
   return Boolean(nc);
 }
+/** The connected server's host name, "" without one. */
+export function nextcloudHostname() {
+  try { return new URL(nc?.server || "").hostname; } catch { return ""; }
+}
 
 export function resetNextcloudForAccount() {
   closePicker();

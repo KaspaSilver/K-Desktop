@@ -279,21 +279,6 @@ await test("Posts off: the scheduled posts' words go to Drafts", () => {
   assert.match(purge, /saveLostScheduledCancels\(\[\]\);/);
 });
 
-await test("turning Posts off always asks, with how many scheduled posts that cancels (Settings > Chats & Posts since K 1de489f0)", () => {
-  assert.equal(K.KAPOSTS_TURN_OFF_TITLE, "Turn Off Posts?");
-  assert.equal(K.KAPOSTS_TURN_OFF_CONFIRM, "Turn Off Posts");
-  const what = "Turning Posts off turns the whole feature off: it leaves Profile, and its notifications stop.";
-  assert.equal(K.kaPostsTurnOffMessage(0), what);
-  assert.equal(K.kaPostsTurnOffMessage(1), `${what} 1 scheduled post will be cancelled. Its text is kept in Drafts.`);
-  assert.equal(K.kaPostsTurnOffMessage(3), `${what} 3 scheduled posts will be cancelled. Their text is kept in Drafts.`);
-  const confirm = fnSource(ui, "confirmTurnOffPosts");
-  assert.match(confirm, /scheduledPosts\.filter\(\(entry\) => entry\.status === "scheduled"\)\.length/);
-  assert.doesNotMatch(confirm, /return true;/);
-  assert.match(confirm, /destructive: true/);
-  assert.doesNotMatch(hubSettings + app, /confirmSave/, "the Dock's list has no Posts");
-  assert.match(app, /if \(!on && !\(await confirmTurnOffPosts\(\)\.catch\(\(\) => false\)\)\) \{ syncPostsSettingsRows\(\); return; \}/);
-});
-
 // --- L12: a refused edit keeps its words ---------------------------------------------------------------
 
 await test("every refused edit keeps the edited words in Drafts and says so", () => {
