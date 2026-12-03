@@ -148,7 +148,7 @@ import { arcadeIconHtml } from "./arcade-icon.js";
 import "./kaposts-drawer.css";
 // Following / Feed / Popular, Posts / Replies and Search's Posts / People: the cycle button (K 518fdc8c).
 import { cycleButtonHtml, updateCycleButton, restartFade } from "./cycle-button.js";
-import { registerTitlePicker, paintTitlePickers, titlePickerHtml } from "./title-picker.js";
+import { registerTitlePicker, paintTitlePickers } from "./title-picker.js";
 import { registerActionMenu, closeActionMenu } from "./action-menu.js";
 import { growField } from "./grow-field.js";
 import "./kapost-terms.css";
@@ -2615,7 +2615,7 @@ function appendFeedRows() {
  * them visible at once produce a stacked split view with two back headers. Exactly one wins,
  * decided here in one place (both renderThread and renderPanel route through it):
  *
- *  - a panel opened from the rail/feed wins whenever no thread is open;
+ *  - a panel opened from the feed wins whenever no thread is open;
  *  - a thread opened FROM a panel (profile row, bookmark) takes the viewport over, and the
  *    panel returns when the thread stack empties;
  *  - a panel opened from INSIDE a thread (Post Activity, a poster's profile) is presented
@@ -2684,7 +2684,7 @@ function syncSurfaces(threadPost) {
   // thread scrolls as Posts' does and the compose button goes (Desktop-only, owner 2026-11-30: it
   // couldn't scroll, and the button sat on the reply bar).
   document.querySelector('[data-app-tab-screen="kaposts"]')?.classList.toggle("kaposts-thread-shown", showThread);
-  syncRootCompose();
+  syncComposeButton();
   syncFeedToTopButton();
 }
 
@@ -4405,7 +4405,7 @@ export function setKaPostsRootMode(mode) {
     if (deps.engine.address) openPosterProfile(deps.engine.address, safeRequesterPubkey());
     else { activePanel = null; renderPanel(); }
     renderThread();
-    syncRailActive();
+    syncUnseenBadge();
     return;
   }
   if (!changed) return;
@@ -4421,7 +4421,7 @@ export function setKaPostsRootMode(mode) {
   renderPanel();
   renderThread();
   renderFeed();
-  syncRailActive();
+  syncUnseenBadge();
 }
 
 /** Everything unseen behind Profile's bell: KaPost activity and the wallet's (KaChat iOS 148a5331
@@ -4462,42 +4462,14 @@ export function syncKaPostsBell() {
   bell.setAttribute("aria-label", unseen ? "Notifications, unread" : "Notifications");
 }
 
-let rootComposeEl = null;
-/** Profile's action button (iOS createPostButton, on the Profile tab too): post from your profile. */
-function syncRootCompose() {
-  if (!rootComposeEl) {
-    const host = document.querySelector('[data-app-tab-screen="kaposts"] .kaposts-content');
-    if (!host) return;
-    rootComposeEl = document.createElement("button");
-    rootComposeEl.type = "button";
-    rootComposeEl.className = "kaposts-root-compose";
-    rootComposeEl.dataset.kapostsRootCompose = "";
-    rootComposeEl.dataset.actionMenuButton = "";
-    rootComposeEl.setAttribute("aria-haspopup", "menu");
-    rootComposeEl.setAttribute("aria-label", "New Post");
-    rootComposeEl.title = "New Post";
-    rootComposeEl.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${PANEL_ICONS.compose}"/></svg>`;
-    host.appendChild(rootComposeEl);
-  }
+/** The action button (K createPostButton): over the feed and over Profile's own profile, not over a post
+ *  (which has its reply bar) or any other page. */
+function syncComposeButton() {
+  const button = document.querySelector("[data-kaposts-compose]");
+  if (!button) return;
+  const onFeed = Boolean(feedEl && !feedEl.hidden);
   // Posts switched off: Profile keeps only who you are, no compose (K 09c9e601)
-  // and none over a post opened from the profile, which has its own reply bar
-  rootComposeEl.hidden = !isRootProfilePanel(activePanel) || !postsFeatureOn() || Boolean(threadEl && !threadEl.hidden);
-}
-
-function syncRailActive() {
-  syncRailBadge();
-  const current = !activePanel
-    ? "feed"
-    : activePanel.type === "list"
-      ? activePanel.kind
-      : activePanel.type === "profile" && activePanel.address === deps.engine.address
-        ? "profile"
-        : activePanel.type === "notifications"
-          ? "notifications"
-          : null;
-  document.querySelectorAll("[data-kaposts-rail]").forEach((button) => {
-    button.classList.toggle("active", button.dataset.kapostsRail === current);
-  });
+  button.hidden = !postsFeatureOn() || Boolean(threadEl && !threadEl.hidden) || !(onFeed || isRootProfilePanel(activePanel));
 }
 
 /**
@@ -4533,7 +4505,7 @@ function closePanel() {
   clearPanelPagerSentinels();
   renderPanel();
   if (threadStack.length > 0) renderThread();
-  syncRailActive();
+  syncUnseenBadge();
   restoreFeedScroll();
 }
 
@@ -4780,7 +4752,7 @@ function renderPanel() {
   // The Profile tab's own profile: no back arrow, the bell top right, the compose button.
   panelEl?.toggleAttribute("data-kaposts-panel-root", show && isRootProfilePanel(activePanel));
   syncKaPostsBell();
-  syncRootCompose();
+  syncComposeButton();
   if (!show || !panelBodyEl) return;
   const panel = activePanel;
   // A Post Activity kind's list is a screen pushed inside the sheet: at phone width its header
@@ -5145,7 +5117,7 @@ function openSearchPanel() {
     pager: makePager(),
   });
   renderPanel();
-  syncRailActive();
+  syncUnseenBadge();
   // One page up front so the first search has something to answer with.
   loadMoreSearch();
   panelBodyEl?.querySelector("[data-kaposts-search-input]")?.focus();
@@ -5446,7 +5418,7 @@ async function openPosterProfile(address, passedPubkey) {
   if (kept) {
     activePanel = beginPanel(kept);
     renderPanel();
-    syncRailActive();
+    syncUnseenBadge();
     return;
   }
   activePanel = beginPanel({
@@ -5455,7 +5427,7 @@ async function openPosterProfile(address, passedPubkey) {
   });
   const panel = activePanel;
   renderPanel();
-  syncRailActive();
+  syncUnseenBadge();
   // Posts switched off: your profile is only who you are, nothing of Posts to load (K 09c9e601)
   if (isRootProfilePanel(panel) && !postsFeatureOn()) {
     panel.loading = false;
@@ -5584,7 +5556,7 @@ async function openFollowListPanel({ address, pubkey, mode, parent }) {
     rows: [], serverRows: [], loading: true, pager: makePager(),
   });
   renderPanel();
-  syncRailActive();
+  syncUnseenBadge();
   loadMoreFollowList();
 }
 
@@ -5730,12 +5702,12 @@ function recordUnseenKaPostsArrivals(count) {
   if (count <= 0) return;
   lastKaPostsArrivalAt = Date.now();
   saveUnseenKaPostsCount(loadUnseenKaPostsCount() + count);
-  syncRailBadge();
+  syncUnseenBadge();
 }
 function markAllKaPostsNotificationsSeen() {
   if (loadUnseenKaPostsCount() === 0) return;
   saveUnseenKaPostsCount(0);
-  syncRailBadge();
+  syncUnseenBadge();
 }
 export function kaPostsUnseenCount() {
   return deps && postsFeatureOn() ? loadUnseenKaPostsCount() : 0;
@@ -5782,15 +5754,14 @@ export function kaPostsFeatureChanged() {
   clearPanelPagerSentinels();
   renderPanel();
   renderThread();
-  syncRailBadge();
+  syncUnseenBadge();
   if (postsFeatureOn()) pollKaPostNotificationsSoon();
 }
-function syncRailBadge() {
+/** The unseen count shows as the Profile tab's dot and its bell's (KaChat iOS 148a5331). */
+function syncUnseenBadge() {
   if (!deps) return;
   syncKaPostsBell();
   deps.onKaPostsUnseenChanged?.();
-  // The count shows as the Profile tab's dot and its bell's (KaChat iOS 148a5331): KaPost's menu
-  // has no Notifications row any more.
 }
 
 function loadSeenKaPostNotificationIds() {
@@ -6108,7 +6079,7 @@ async function openNotificationsPanel() {
   activePanel = beginPanel(reuse ? kept.panel : { type: "notifications", items: [], loading: true, pager: makePager({ pageSize: PAGER_THREAD_PAGE_SIZE }) });
   const panel = activePanel;
   renderPanel();
-  syncRailActive();
+  syncUnseenBadge();
   // Opening the list IS seeing them - cleared on open rather than on close so the badge does
   // not sit there while you read. The wallet's rows are in the same list (KaChat iOS 148a5331).
   deps.markWalletNotificationsSeen?.();
@@ -8042,7 +8013,7 @@ export function resetKaPostsForAccount() {
   followTapsThisSession.clear(); // the old account's taps aren't this one's
   resetKaPostPosters(); // the @ suggests what this account has read
   closeActionMenu();
-  syncRailBadge();
+  syncUnseenBadge();
   loadPrefs();
   loadDrafts();
   loadScheduled();
@@ -8225,7 +8196,7 @@ function switchFeedSource(source) {
   return saved;
 }
 
-/** One of KaPosts' sections, from the rail, the phone header's search or the action button. */
+/** One of KaPosts' sections, from the header's search or the action button. */
 function openKaPostsSection(key) {
   threadStack = [];
   threadGeneration += 1; // drops any reply page still in flight for the thread we left
@@ -8233,7 +8204,7 @@ function openKaPostsSection(key) {
   // rather than a pager its stale page left loading (audit 2026-11-27).
   threadPagers.clear();
   clearPagerSentinel("thread");
-  // The rail always leaves the thread, so nothing here is an over-thread panel.
+  // A section always leaves the thread, so nothing here is an over-thread panel.
   panelOverThread = false;
   pendingThreadScrollRemoteId = null;
   if (key === "feed") closePanel();
@@ -8249,7 +8220,7 @@ function openKaPostsSection(key) {
   }
   renderThread();
   renderFeed();
-  syncRailActive();
+  syncUnseenBadge();
 }
 
 /** Everything open over the feed closed at once (KaPosts-iPhone KaPostsView.closeAllCovers): threads,
@@ -8260,7 +8231,7 @@ export function closeKaPostCovers() {
   if (threadStack.length || activePanel) openKaPostsSection("feed");
 }
 
-/** The KaPost tab tapped on the dock, or Feed on the rail: the feed, at its top (KaPosts-iPhone
+/** The KaPost tab tapped on the dock: the feed, at its top (KaPosts-iPhone
  *  45de945), whether it was already showing or you came from elsewhere. */
 export function kaPostsFeedToTop({ animated = true } = {}) {
   if (!deps) return;
@@ -8272,17 +8243,15 @@ export function kaPostsFeedToTop({ animated = true } = {}) {
   });
 }
 
-// --- Phone header and the action button (K db9dc228, owner 2026-12-02: Posts has no menu) -----------
-// At phone width the title (the feed's filter) and Search sit above the feed, and the floating pencil
-// raises New Post, Bookmarks, Drafts and Scheduled (ui/action-menu.js). Profile's pencil is the same.
-// Wide windows keep the X-style rail, always open on the left, with the same sections and its Post
-// button. Muted and Blocked are in Settings > Chats & Posts.
+// --- The header and the action button (K db9dc228, owner 2026-12-02: Posts has no menu) --------------
+// The title (the feed's filter), Refresh and Search sit above the feed, and the floating pencil raises New
+// Post, Bookmarks, Drafts and Scheduled (ui/action-menu.js), at every width. Muted and Blocked are in
+// Settings > Chats & Posts.
 
 const GEAR_SVG = `<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>`;
 // wallet.bifold, for the Wallet button beside Edit Profile (iOS 865c9ab).
 const WALLET_SVG = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 7.5A2.5 2.5 0 0 1 6 5h11.5A1.5 1.5 0 0 1 19 6.5V8"/><path d="M3.5 7.5v10A2.5 2.5 0 0 0 6 20h12.5a1.5 1.5 0 0 0 1.5-1.5v-9A1.5 1.5 0 0 0 18.5 8H6a2.5 2.5 0 0 1-2.5-2.5"/><path d="M16.5 14h.01"/></svg>`;
 const REQUEST_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3.5h7.5L19 8v12.5H7A1.5 1.5 0 0 1 5.5 19V5A1.5 1.5 0 0 1 7 3.5Z"/><path d="M9 11.5h6.5M9 14.5h6.5M9 17.5h4"/></svg>';
-const SEARCH_PATH = "m21 21-5.197-5.197m0 0A7.5 7.5 0 1 0 5.196 5.196a7.5 7.5 0 0 0 10.607 10.607Z";
 const PLUS_PATH = "M12 5v14M5 12h14";
 const actionIcon = (path) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${path}"/></svg>`;
 /** New Post: where the zero-balance gate lives (iOS createPostButton). With a confirmed-zero chatting
@@ -8304,35 +8273,7 @@ function postsActionItems() {
     { id: "scheduled", title: "Scheduled", icon: actionIcon(PANEL_ICONS.clock), action: open("scheduled") },
   ];
 }
-// The rail's Post button floats as the pencil at phone width; on a wide window the rail beside it has the
-// rest, so it just writes a post.
-registerActionMenu("[data-kaposts-compose]", {
-  label: "New Post",
-  intercept: () => { if (!window.matchMedia("(min-width: 860px)").matches) return false; composeNewPost(); return true; },
-  items: postsActionItems,
-});
-registerActionMenu("[data-kaposts-root-compose]", { label: "New Post", items: postsActionItems });
-
-let phoneBarEl = null;
-
-/** The header above the feed at phone width: the title, which picks the feed, and Search. Profile,
- *  its bell and KaPost's settings are the dock's Profile tab and Settings (KaChat iOS 148a5331). */
-function mountPhoneBar() {
-  const screen = document.querySelector('[data-app-tab-screen="kaposts"]');
-  if (!screen || screen.querySelector("[data-kaposts-phone-bar]")) return;
-  phoneBarEl = document.createElement("div");
-  phoneBarEl.className = "kaposts-phone-bar";
-  phoneBarEl.setAttribute("data-kaposts-phone-bar", "");
-  phoneBarEl.innerHTML = `
-    ${titlePickerHtml({ name: "kaposts-feed", title: "Posts", choice: "Feed" })}
-    <span class="kaposts-phone-bar-actions"><button class="kaposts-phone-bar-item" type="button" data-kaposts-phone-refresh aria-label="Refresh" title="Refresh">${actionIcon("M16.023 9.348h4.992v-.001M2.985 19.644v-4.992m0 0h4.992m-4.993 0 3.181 3.183a8.25 8.25 0 0 0 13.803-3.7M4.031 9.865a8.25 8.25 0 0 1 13.803-3.7l3.181 3.182m0-4.991v4.99")}</button><button class="kaposts-phone-bar-item" type="button" data-kaposts-phone-section="search" aria-label="Search" title="Search">${actionIcon(SEARCH_PATH)}</button></span>`;
-  screen.prepend(phoneBarEl);
-  phoneBarEl.addEventListener("click", (event) => {
-    if (event.target.closest("[data-kaposts-phone-refresh]")) { loadFeed(); return; }
-    const section = event.target.closest("[data-kaposts-phone-section]");
-    if (section) openKaPostsSection(section.dataset.kapostsPhoneSection);
-  });
-}
+registerActionMenu("[data-kaposts-compose]", { label: "New Post", items: postsActionItems });
 
 /** The notification settings, behind the cog at the top left of Notifications (iOS d37f64d
  *  NotificationsHubPage): Settings > Notifications, Posts' switches with the rest. */
@@ -8429,22 +8370,14 @@ export function initKaPosts(dependencies) {
   loadTranslationVerdicts();
 
   document.querySelector("[data-kaposts-refresh]")?.addEventListener("click", () => loadFeed());
+  document.querySelector("[data-kaposts-search]")?.addEventListener("click", () => openKaPostsSection("search"));
   feedEl?.addEventListener("click", (event) => {
     if (!event.target.closest("[data-kaposts-load-older]")) return;
     if (feedPager) { feedPager.stalled = false; feedPager.unproductive = 0; feedPager.error = null; }
     loadMoreFeed();
   });
-  // X-style persistent rail: the sections are always visible on the left.
-  document.querySelectorAll("[data-kaposts-rail]").forEach((button) => {
-    button.addEventListener("click", () => {
-      if (button.dataset.kapostsRail === "feed") kaPostsFeedToTop();
-      else openKaPostsSection(button.dataset.kapostsRail);
-    });
-  });
-  // Phone width: the title and Search instead of the rail.
-  mountPhoneBar();
   paintFeedTitle();
-  syncRailBadge();
+  syncUnseenBadge();
   panelBodyEl?.addEventListener("input", (event) => {
     if (!event.target.matches("[data-kaposts-search-input]") || activePanel?.type !== "search") return;
     activePanel.query = event.target.value;
@@ -8485,7 +8418,7 @@ export function initKaPosts(dependencies) {
       return;
     }
     closePanel();
-    syncRailActive();
+    syncUnseenBadge();
   });
   document.addEventListener("click", (event) => {
     if (!popoverEl || popoverEl.hidden) return;

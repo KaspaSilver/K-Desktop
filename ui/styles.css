@@ -5783,31 +5783,8 @@ body.session-logged-out [data-account-rename-modal] {
   position: sticky; bottom: 0; z-index: 1; background: var(--bg);
 }
 
-/* KaPosts X-style persistent rail */
-.kaposts-screen {
-  flex-direction: row; gap: 24px; max-width: 900px;
-  align-items: flex-start; overflow: hidden; padding-bottom: 20px;
-}
-.kaposts-rail {
-  flex-shrink: 0; width: 190px; position: sticky; top: 0;
-  display: flex; flex-direction: column; gap: 4px; padding-top: 4px;
-}
-.kaposts-rail-item {
-  display: flex; align-items: center; gap: 14px;
-  border: 0; background: transparent; color: var(--text); cursor: pointer;
-  font-size: 15.5px; font-weight: 650; padding: 11px 14px; border-radius: 999px;
-  text-align: left;
-}
-.kaposts-rail-item svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; flex-shrink: 0; }
-.kaposts-rail-item:hover { background: var(--surface-2); }
-.kaposts-rail-item.active { font-weight: 850; color: var(--kaspa-ink); }
-/* Unseen-activity count on the bell (iOS KaPostsNotificationCenter badge). A count rather than
-   a dot: in here you are one click from the list, so how many are waiting is worth knowing. */
-.kaposts-rail-item { position: relative; }
-.kaposts-rail-badge {
-  margin-left: auto; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px;
-  background: var(--ios-red); color: #fff; font-size: 10.5px; font-weight: 800; line-height: 18px; text-align: center;
-}
+/* One column (ui/kaposts-drawer.css has its width and header); the part under the header scrolls. */
+.kaposts-screen { overflow: hidden; padding-bottom: 20px; }
 
 /* Search (iOS KaPostsSearchView) */
 .kaposts-search-root { display: flex; flex-direction: column; gap: 10px; }
@@ -5835,19 +5812,10 @@ body.session-logged-out [data-account-rename-modal] {
 .kaposts-search-depth small { color: var(--muted); font-size: 11.5px; }
 .kaposts-search-depth[disabled] { opacity: .6; cursor: default; }
 .kaposts-search-keep { margin: 8px auto 0; }
-.kaposts-rail-post { margin: 12px 8px 6px; border-radius: 999px; padding: 12px 0; font-weight: 800; display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
-.kaposts-rail-post svg { width: 19px; height: 19px; flex-shrink: 0; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
-.kaposts-rail-refresh { margin-left: 12px; }
 .kaposts-content {
   flex: 1; min-width: 0; min-height: 0; align-self: stretch;
   display: flex; flex-direction: column; gap: 12px; overflow-y: auto;
   padding-bottom: 100px;
-}
-@media (max-width: 900px) {
-  .kaposts-rail { width: 56px; }
-  .kaposts-rail-item span { display: none; }
-  .kaposts-rail-item { justify-content: center; padding: 12px 0; }
-  .kaposts-rail-post span { display: none; }
 }
 
 /* Customize Menu cycle hints */
@@ -8571,28 +8539,7 @@ html.app-h .logged-out-screen { height: var(--app-h); }
 .ios-install-hint-close { flex: 0 0 auto; width: 30px; height: 30px; border: 0; border-radius: 50%; background: rgba(255,255,255,.08); color: var(--muted); font-size: 18px; line-height: 1; }
 html.standalone .ios-install-hint { display: none; }
 
-/* KaPosts on a phone: the X-style side rail has no room, so its sections become a horizontal
-   icon strip along the top (scrolls sideways when it must) and Post becomes the floating
-   compose button the iOS screen has, above the dock in the same corner as New Chat. */
 @media (max-width: 620px) {
-  .kaposts-screen { flex-direction: column; gap: 6px; }
-  .kaposts-rail {
-    width: 100%; position: static; flex-direction: row; align-items: center; gap: 2px;
-    padding: 0 0 4px; overflow-x: auto; overflow-y: hidden;
-    scrollbar-width: none; -webkit-overflow-scrolling: touch;
-    border-bottom: 1px solid var(--line);
-  }
-  .kaposts-rail::-webkit-scrollbar { display: none; }
-  .kaposts-rail-item { flex: 0 0 auto; padding: 10px 11px; border-radius: 12px; }
-  .kaposts-rail-badge { position: absolute; top: 2px; right: 2px; margin: 0; }
-  .kaposts-rail-post {
-    position: fixed; z-index: 350;
-    right: 20px; bottom: calc(var(--dock-inset, 80px) + 16px);
-    width: 56px; height: 56px; margin: 0; padding: 0; border-radius: 50%;
-    display: grid; place-items: center;
-    box-shadow: 0 10px 30px rgba(112,199,186,.35), 0 4px 14px rgba(0,0,0,.35);
-  }
-  .kaposts-rail-post svg { width: 24px; height: 24px; }
   .kaposts-content { padding-right: 0; scrollbar-gutter: auto; }
 }
 
@@ -8736,7 +8683,6 @@ html.standalone .ios-install-hint { display: none; }
 
   /* Post actions wrap instead of squashing seven buttons and their counts into 250px. */
   .kaposts-actions { flex-wrap: wrap; row-gap: 4px; column-gap: 2px; max-width: none; justify-content: flex-start; }
-  .kaposts-rail-item.active { box-shadow: inset 0 -2px 0 var(--kaspa); border-radius: 12px 12px 4px 4px; }
 
   /* Saved nodes: address on its own line with an ellipsis, actions under it. */
   .saved-node-copy small, .saved-node-copy strong.mono { white-space: nowrap; }
@@ -9955,14 +9901,11 @@ button.chess-t-row { cursor: pointer; }
 .kaposts-notification-kind.kind-dislike { color: var(--ios-orange); }
 .kaposts-notification-kind.kind-quote, .kaposts-notification-kind.kind-repost { color: var(--ios-green); }
 .kaposts-notification-row { background: transparent; border: 0; border-radius: 0; border-bottom: .5px solid var(--line); }
-.kaposts-rail-badge { background: var(--ios-red); color: #fff; }
 .kaposts-md-toolbar button:hover, .kaposts-mention-option.active, .kaposts-mention-option:hover,
 .kaposts-chip:hover, .kaposts-draft-open:hover { background: var(--fill-tertiary); }
 .kaposts-poll-bar { background: var(--fill-tertiary); }
 .kaposts-mention-menu { background: var(--sheet-bg); }
 .kaposts-new-pill { font-size: 15px; font-weight: 600; color: var(--on-accent); box-shadow: 0 3px 16px rgba(0,0,0,.25); }
-.kaposts-rail-post { background: var(--glass-fill); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur);
-  border: .8px solid var(--glass-stroke); color: var(--kaspa-ink); box-shadow: var(--glass-shadow); }
 .kaposts-composer { background: var(--sheet-bg); }
 
 /* ==== iOS theme: Kaspa Hub ==== */
@@ -11666,7 +11609,6 @@ button.kl-tile:focus-visible, .kl-tile-open:focus-visible { outline: 2px solid v
 .spending-address-row,
 .hub-tile,
 .portfolio-card,
-.kaposts-rail-post,
 .cold-action-row,
 .profile-card,
 .portfolio-hashrate-card,
@@ -12368,22 +12310,8 @@ button.kl-tile:focus-visible, .kl-tile-open:focus-visible { outline: 2px solid v
 .cold-empty-icon svg .fill { fill: var(--muted); stroke: none; }
 .kaposts-panel-done { display: none; }
 @media (max-width: 859px) {
-  /* iOS KaPostsView at phone size: the large "KaPosts" title, then the nine menu symbols spread
-     across the width in the label colour (each opens its own page, so none stays highlighted and
-     there is no Feed item - closing the page is the way back). */
-  .kaposts-rail { display: grid; grid-template-columns: repeat(9, 1fr); align-items: center; padding: 0 8px; border-bottom: 0; overflow: visible; }
-  /* The rail's own 8px side padding already insets the row, so the title takes none of its own:
-     it lines up with every other tab's large title. */
-  .kaposts-rail [data-kaposts-rail="feed"] { display: none; }
-  .kaposts-rail .kaposts-rail-item { min-width: 0; padding: 6px 0; justify-content: center; color: var(--text); background: none; border: 0; box-shadow: none; }
-  .kaposts-rail .kaposts-rail-item.active { color: var(--text); background: none; }
-  .kaposts-rail .kaposts-rail-item.active::after { display: none; }
-  .kaposts-rail .kaposts-rail-item svg { width: 26px; height: 26px; }
-  .kaposts-rail .kaposts-rail-item span:not(.kaposts-rail-badge) { display: none; }
-  /* A page from that menu covers the feed, as iOS's full-screen sheet does: no menu row, the
-     title centred and Done in a capsule on the right. */
-  .kaposts-screen:has(> .kaposts-content [data-kaposts-panel]:not([hidden])) > .kaposts-rail,
-  .kaposts-screen:has([data-kaposts-panel]:not([hidden])) > .kaposts-rail { display: none; }
+  /* A page covers the feed, as iOS's full-screen sheet does: the title centred and Done in a capsule on
+     the right. */
   [data-kaposts-panel] > .kaposts-thread-header { position: relative; justify-content: flex-end; min-height: 52px; border-bottom: 0; padding-right: 18px; }
   [data-kaposts-panel] > .kaposts-thread-header [data-kaposts-panel-title] { position: absolute; left: 80px; right: 80px; text-align: center; font-size: 17px; font-weight: 600; }
   [data-kaposts-panel] > .kaposts-thread-header [data-kaposts-panel-back] {
@@ -12850,13 +12778,13 @@ html.keyboard-open .chat-funding-gate { gap: 8px; margin-top: 8px; padding: 12px
   /* The toolbar: the list's header on Chats, the screen's top elsewhere - never across the window. */
   body .app-topbar { left: 0; right: 0; width: auto; border-bottom: 0; box-shadow: none; justify-content: flex-start; }
   body.chats-tab .app-topbar { right: auto; width: var(--sidebar-w); border-bottom: 0; border-right: 1px solid var(--line); padding-left: 16px; padding-right: 16px; }
-  /* Off Chats the screens are a centred column (560px; KaPosts 900px): the status light and balance
+  /* Off Chats the screens are a centred column (560px; Posts 720px): the status light and balance
      sit right above that screen's title, as on a phone, not out at the window's edge. */
   body:not(.chats-tab) .app-topbar {
     left: 50%; right: auto; transform: translateX(-50%);
     width: min(100%, 560px); padding-left: 16px; padding-right: 16px;
   }
-  body[data-app-tab="kaposts"]:not(.chats-tab) .app-topbar { width: min(100%, 900px); padding-left: 32px; padding-right: 32px; }
+  body[data-app-tab="kaposts"]:not(.chats-tab) .app-topbar { width: min(100%, 720px); padding-left: 42px; padding-right: 42px; }
   .app-topbar .toolbar-balance { flex: 1 1 auto; min-width: 0; max-width: none; justify-content: flex-start; }
   .app-topbar .topbar-select-cluster,
 
@@ -13209,7 +13137,7 @@ body.has-backup-banner .app-body { padding-top: calc(var(--topbar-h) + var(--bac
   body.has-backup-banner.chats-tab .app-body { padding-top: 0; }
   body.has-backup-banner.chats-tab .app-sidebar { padding-top: calc(var(--topbar-h) + var(--backup-banner-h, 0px)); }
   body:not(.chats-tab) .app-backup-banner { left: 50%; right: auto; transform: translateX(-50%); width: min(100%, 560px); }
-  body[data-app-tab="kaposts"]:not(.chats-tab) .app-backup-banner { width: min(100%, 900px); }
+  body[data-app-tab="kaposts"]:not(.chats-tab) .app-backup-banner { width: min(100%, 720px); }
 }
 /* In Settings, above the title: the hub's only, like the title. */
 .settings-overlay-header.settings-pushed ~ .account-backup-banner,

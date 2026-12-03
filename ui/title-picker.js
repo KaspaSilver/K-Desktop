@@ -16,10 +16,6 @@ const CHEVRON = '<svg class="title-picker-chevron" viewBox="0 0 24 24" aria-hidd
 export function titlePickerInnerHtml(title, name) {
   return `<span class="title-picker-title">${escapeHtml(title)}</span>${CHEVRON}<span class="title-picker-tab">${escapeHtml(name)}</span>`;
 }
-/** The heading with its button. `className` goes on the heading. */
-export function titlePickerHtml({ name, title, choice, className = "" }) {
-  return `<h1 class="title-picker-heading${className ? ` ${className}` : ""}"><button type="button" class="title-picker" data-title-picker="${escapeHtml(name)}" data-action-menu-button aria-haspopup="menu" aria-expanded="false" aria-label="${escapeHtml(`${title}, ${choice}. Choose what to show`)}" title="Choose what to show">${titlePickerInnerHtml(title, choice)}</button></h1>`;
-}
 /** The menu's choices, the one showing checked. */
 export function titlePickerItems({ options, value, onPick }) {
   const current = value();

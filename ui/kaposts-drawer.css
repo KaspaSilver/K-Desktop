@@ -1,57 +1,42 @@
-/* KaPosts' phone header with the title that picks the feed and Search (K db9dc228; the hamburger and
-   its slide-out card are gone), plus the Notifications cog (d37f64d) and the
-   Wallet button beside Edit Profile (865c9ab). Imported from ui/kaposts.js, which builds the
-   elements. The older KaPosts rules live in ui/styles.css; the ones overridden here are written
-   one class more specific, so they win wherever this sheet lands in the cascade. */
+/* Posts' header, its one column and its action button (K db9dc228, at every width since the owner's
+   2026-12-02: no left menu), plus the Notifications cog (d37f64d) and the Wallet button beside Edit Profile
+   (865c9ab). Imported from ui/kaposts.js. The older KaPosts rules live in ui/styles.css; the ones overridden
+   here are written one class more specific, so they win wherever this sheet lands in the cascade. */
 
-/* --- Phone header: the title and Search ----------------------------------------------------------- */
+/* --- One column, in the middle ---------------------------------------------------------------------- */
 
-.kaposts-screen > .kaposts-phone-bar { display: none; }
-
-@media (max-width: 859px) {
-  /* The rail's icon strip gives way to the header (iOS 494751a): its items are hidden.
-     The rail itself stays for its Post button, which floats over the feed. */
-  .kaposts-screen.kaposts-screen { flex-direction: column; gap: 6px; }
-  .kaposts-screen > .kaposts-rail {
-    display: block; width: auto; height: 0; min-height: 0; margin: 0; padding: 0;
-    border: 0; overflow: visible; position: static;
-  }
-  .kaposts-screen > .kaposts-rail > .kaposts-rail-item { display: none; }
-  .kaposts-screen > .kaposts-rail > .kaposts-rail-post {
-    position: fixed; z-index: 350;
-    right: 20px; bottom: calc(var(--dock-inset, 80px) + 16px);
-    width: 56px; height: 56px; margin: 0; padding: 0; border-radius: 50%;
-    display: grid; place-items: center;
-  }
-  .kaposts-screen > .kaposts-rail > .kaposts-rail-post span { display: none; }
-  .kaposts-screen > .kaposts-rail > .kaposts-rail-post svg { width: 24px; height: 24px; }
-
-  .kaposts-screen > .kaposts-phone-bar {
-    display: flex; align-items: center; gap: 12px; flex-shrink: 0; align-self: stretch;
-    padding: 0 8px 6px; min-width: 0;
-  }
-  /* A page from the action button covers the feed, as iOS's full-screen sheet does: no header row. */
-  .kaposts-screen:has([data-kaposts-panel]:not([hidden])) > .kaposts-phone-bar { display: none; }
+.kaposts-screen.kaposts-screen { --kaposts-half: 318px; flex-direction: column; align-items: stretch; gap: 8px; max-width: 720px; }
+/* On a computer the scrollbar's room is kept on both sides, so the posts are in the middle of it. */
+@media (min-width: 621px) {
+  .kaposts-screen:not(.kaposts-root-profile) > .kaposts-content { padding-left: 14px; scrollbar-gutter: stable both-edges; }
+  .kaposts-screen > .kaposts-feed-head { margin: 0 22px; }
 }
 
-.kaposts-phone-bar-item {
-  position: relative; flex: 0 0 auto;
+/* --- The header: the title, which picks the feed (K feedPickerTitle), Refresh and Search -------------- */
+
+.kaposts-feed-head { display: flex; align-items: center; gap: 12px; flex-shrink: 0; min-width: 0; }
+.kaposts-feed-head[hidden] { display: none; }
+.kaposts-feed-head-actions { margin-left: auto; display: inline-flex; align-items: center; gap: 2px; flex-shrink: 0; }
+.kaposts-feed-head-button {
   display: inline-grid; place-items: center; width: 40px; height: 40px; padding: 0;
   border: 0; border-radius: 10px; background: none; color: var(--text); cursor: pointer;
 }
-.kaposts-phone-bar-actions { margin-left: auto; display: inline-flex; align-items: center; gap: 2px; flex-shrink: 0; }
-.kaposts-phone-bar-item svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
-.kaposts-phone-bar-item .kaposts-rail-badge { position: absolute; top: 1px; right: 0; margin: 0; }
-.kaposts-phone-bar-item:focus-visible { outline: 2px solid var(--kaspa-ink); outline-offset: 1px; }
+.kaposts-feed-head-button svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.kaposts-feed-head-button:focus-visible { outline: 2px solid var(--kaspa-ink); outline-offset: 1px; }
+@media (hover: hover) { .kaposts-feed-head-button:hover { color: var(--kaspa-ink); } }
+@media (max-width: 859px) { .kaposts-screen > .kaposts-feed-head { margin: 0; padding: 0 8px 4px; } }
 
-/* --- The feed's title (K db9dc228 feedPickerTitle) ------------------------------------------------ */
+/* --- The action button, and Back to Top over it ------------------------------------------------------- */
 
-/* "Posts" with the feed's name, the refresh at the end. At phone width the header above has both. */
-.kaposts-feed-head { display: flex; align-items: center; gap: 10px; padding: 2px 0 10px; border-bottom: .5px solid var(--line); }
-.kaposts-feed-head[hidden] { display: none; }
-.kaposts-feed-head > .kaposts-feed-refresh { margin-left: auto; height: 38px; border-bottom: 0; }
-@media (max-width: 859px) {
-  .kaposts-feed-head { display: none; }
+.kaposts-fab[hidden] { display: none; }
+.kaposts-fab svg { stroke-width: 1.8; stroke-linejoin: round; }
+/* A computer has room beside the column: the button stands there, off the posts' own buttons. Half the
+   dock (72px) is left of the middle. */
+@media (min-width: 860px) {
+  .kaposts-screen { --kaposts-fab-right: max(20px, calc(50% - 36px - var(--kaposts-half) - 96px)); }
+  .kaposts-screen > .kaposts-fab { right: var(--kaposts-fab-right); bottom: 24px; }
+  .kaposts-screen .kaposts-to-top-holder { position: fixed; z-index: 350; right: calc(var(--kaposts-fab-right) + 8px); bottom: 92px; width: 40px; height: 40px; margin: 0; }
+  .kaposts-screen .kaposts-to-top { right: 0; }
 }
 
 /* A profile's Posts / Replies: the cycle button, leading, above the posts (K profileFeedTabBar). */
@@ -120,9 +105,8 @@
 }
 
 /* ---- The dock's Profile tab: your KaPost profile as the page (KaChat iOS 148a5331) ------------- */
-/* No rail, phone header or feed: the profile is the whole screen, with no way back from it. */
-.kaposts-root-profile .kaposts-rail,
-.kaposts-root-profile [data-kaposts-phone-bar] { display: none; }
+/* No header or feed: the profile is the whole screen, with no way back from it. */
+.kaposts-root-profile > .kaposts-feed-head { display: none; }
 [data-kaposts-panel][data-kaposts-panel-root] > .kaposts-thread-header [data-kaposts-panel-back] { visibility: hidden; }
 [data-kaposts-panel][data-kaposts-panel-root] > .kaposts-thread-header > .kaposts-panel-refresh { margin-left: auto; }
 .kaposts-root-bell { position: relative; margin-left: 6px; order: 99; }
@@ -187,19 +171,10 @@
 .kaposts-root-buttons .kaposts-logout { color: var(--danger, #ff3b30); }
 .kaposts-see-all { white-space: nowrap; }
 /* The Profile tab's profile scrolls in its own body (.kaposts-panel-body), so the area around it
-   never scrolls: the compose button sitting in it (sticky, pulled up 72px) made it 4px too tall,
-   and a second, full-height scrollbar showed beside the profile's own (owner, 2026-11-26). */
+   never scrolls: a second, full-height scrollbar showed beside the profile's own (owner, 2026-11-26). */
 .kaposts-root-profile .kaposts-content { position: relative; overflow-y: hidden; }
 /* ...but a post opened over it is no profile: it scrolls here, as Posts' does (owner, 2026-11-30). */
 .kaposts-root-profile.kaposts-thread-shown .kaposts-content { overflow-y: auto; }
-.kaposts-root-compose {
-  /* over the screen's bottom right, out of the layout (where the sticky one sat: 16px in) */
-  position: absolute; bottom: 16px; right: 30px; margin: 0;
-  width: 56px; height: 56px; border-radius: 50%; border: 0; display: grid; place-items: center;
-  background: var(--accent, #49eacb); color: #000; box-shadow: 0 6px 18px rgba(0, 0, 0, .35); cursor: pointer; z-index: 5;
-}
-.kaposts-root-compose svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
-.kaposts-root-compose[hidden] { display: none; }
 /* The wallet's rows in Profile's one notifications list. */
 .kaposts-wallet-notification-icon {
   width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center;
@@ -221,7 +196,7 @@
 [data-kaposts-panel][data-kaposts-panel-root] > .kaposts-thread-header > .kaposts-title-share {
   grid-area: share; justify-self: start; display: inline-flex; align-items: center; gap: 6px; margin: 0; padding: 7px 12px;
   border-radius: 999px; border: .8px solid var(--glass-stroke, rgba(255, 255, 255, .12));
-  background: var(--glass-fill, rgba(255, 255, 255, .06)); color: var(--text); font-size: 15px; font-weight: 600;
+  background: var(--glass-fill, rgba(255, 255, 255, .06)); color: var(--text); font-size: 15px; font-weight: 600; white-space: nowrap;
 }
 [data-kaposts-panel][data-kaposts-panel-root] > .kaposts-thread-header > .kaposts-title-share svg { stroke: var(--kaspa, #70c7ba); }
 [data-kaposts-panel][data-kaposts-panel-root] > .kaposts-thread-header > .kaposts-title-share:hover { background-color: var(--row-hover, rgba(255, 255, 255, .1)); }
@@ -238,11 +213,8 @@
 [data-kaposts-panel][data-kaposts-panel-root] > .kaposts-thread-header > .kaposts-panel-refresh { grid-area: refresh; margin: 0; }
 [data-kaposts-panel][data-kaposts-panel-root] > .kaposts-thread-header > .kaposts-root-bell { grid-area: bell; margin: 0; }
 /* On a wide window Profile is the same 560px column as Wallet, Settings and the other tabs, not
-   KaPost's 900px (it has no rail): an iPhone-wide screen in the middle (owner, 2026-11-24). */
-.kaposts-screen.kaposts-root-profile { max-width: 560px; gap: 0; }
-/* Narrow windows drop the posts area's right padding, so the button sits 16px in from the edge. */
-@media (max-width: 620px) { .kaposts-root-compose { right: 16px; } }
-
+   Posts' 720px: an iPhone-wide screen in the middle (owner, 2026-11-24). */
+.kaposts-screen.kaposts-root-profile { --kaposts-half: 250px; max-width: 560px; gap: 0; }
 /* --- The bell's Clear All and swipe to delete (K a0271930, owner 2026-11-28) --------------------
    Clear All at the top left (ui/kaposts.js ensureNotificationsClearAllButton); a row swipes left to
    a red Delete with the chat rows' machinery (ui/row-swipe.js), its buttons a layer in the panel

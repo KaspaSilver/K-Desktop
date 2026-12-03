@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
-import { titlePickerHtml, titlePickerItems } from "../ui/title-picker.js";
+import { titlePickerInnerHtml, titlePickerItems } from "../ui/title-picker.js";
 import { actionItemAt, actionMenuRowsHtml } from "../ui/action-menu.js";
 import { growField } from "../ui/grow-field.js";
 
@@ -40,9 +40,8 @@ test("the filter lets through: All everything, the others their own kind", () =>
 });
 
 test("the title picker: a heading with a menu button, its tab, and a check on the one showing", () => {
-  const markup = titlePickerHtml({ name: "x", title: "Posts", choice: "<Feed>" });
-  assert.match(markup, /^<h1 class="title-picker-heading"><button type="button" class="title-picker" data-title-picker="x" data-action-menu-button aria-haspopup="menu" aria-expanded="false"/);
-  assert.match(markup, /title-picker-tab">&lt;Feed&gt;</);
+  assert.match(titlePickerInnerHtml("Posts", "<Feed>"), /title-picker-tab">&lt;Feed&gt;</);
+  for (const name of ["chats-filter", "kaposts-feed"]) assert.match(html, new RegExp(`<h1 class="title-picker-heading"><button type="button" class="title-picker" data-title-picker="${name}" data-action-menu-button aria-haspopup="menu" aria-expanded="false"`));
   const picked = [];
   const items = titlePickerItems({ options: [{ id: "a", title: "A" }, { id: "b", title: "B" }], value: () => "b", onPick: (id) => picked.push(id) });
   const menu = actionMenuRowsHtml(items);
@@ -150,14 +149,30 @@ test("what each floating button raises", () => {
   assert.deepEqual([...chats.matchAll(/title: "([^"]+)"/g)].map((m) => m[1]), ["New Chat", "New Group Chat", "Add Room"]);
   const posts = fnSource(kaposts, "postsActionItems");
   assert.deepEqual([...posts.matchAll(/title: "([^"]+)"/g)].map((m) => m[1]), ["New Post", "Bookmarks", "Drafts", "Scheduled"]);
-  assert.match(kaposts, /registerActionMenu\("\[data-kaposts-root-compose\]"/);
+  // the same button on Posts and on Profile, at every width (owner, 2026-12-02)
+  assert.match(kaposts, /registerActionMenu\("\[data-kaposts-compose\]", \{ label: "New Post", items: postsActionItems \}\);/);
+  const shown = (over) => {
+    const button = {};
+    vm.runInNewContext(`${fnSource(kaposts, "syncComposeButton")}; syncComposeButton();`, { document: { querySelector: () => button }, postsFeatureOn: () => true, feedEl: { hidden: false }, threadEl: { hidden: true }, isRootProfilePanel: () => false, activePanel: null, ...over });
+    return !button.hidden;
+  };
+  assert.equal(shown({}), true, "the feed");
+  assert.equal(shown({ feedEl: { hidden: true }, isRootProfilePanel: () => true }), true, "your own Profile");
+  assert.equal(shown({ feedEl: { hidden: true } }), false, "Bookmarks, Search, someone's profile");
+  assert.equal(shown({ feedEl: { hidden: true }, threadEl: { hidden: false }, isRootProfilePanel: () => true }), false, "an open post has its reply bar");
+  assert.equal(shown({ postsFeatureOn: () => false }), false);
   assert.match(read("ui/portfolio.js"), /registerActionMenu\("\[data-portfolio-actions\]"/);
 });
 
 // --- Posts -----------------------------------------------------------------------------------------
 test("Posts: the title picks the feed, no Muted or Blocked beside it; they're in Settings > Chats & Posts", () => {
   assert.match(kaposts, /registerTitlePicker\("kaposts-feed", \{ title: "Posts", options: FEED_CHOICES/);
-  assert.deepEqual([...html.matchAll(/data-kaposts-rail="([a-z]+)"/g)].map((m) => m[1]), ["feed", "search", "bookmarks", "drafts", "scheduled"]);
+  // no left menu on a computer either (owner, 2026-12-02): the header, then one column in the middle
+  assert.doesNotMatch(html + kaposts + css + read("ui/kaposts-drawer.css"), /kaposts-rail|kaposts-phone-bar/);
+  const head = html.slice(html.indexOf("data-kaposts-feed-head"), html.indexOf("data-kaposts-compose "));
+  assert.deepEqual([...head.matchAll(/data-kaposts-(refresh|search)/g)].map((m) => m[1]), ["refresh", "search"]);
+  assert.match(read("ui/kaposts-drawer.css"), /flex-direction: column; align-items: stretch; gap: 8px; max-width: 720px;/);
+  assert.match(read("ui/kaposts-drawer.css"), /scrollbar-gutter: stable both-edges;/);
   for (const kind of ["muted", "blocked"]) assert.match(html, new RegExp(`data-settings-open-subscreen="posts-${kind}"`));
   const unhide = fnSource(kaposts, "kaPostsUnhide");
   const env = { deps: { onBlockedAccountsChanged: () => { env.blocked = true; }, onPushPreferencesChanged: () => { env.push = true; } }, prefs: { muted: ["a", "b"], blocked: ["c"] }, savePrefs() { env.saved = true; }, renderAll() {} };

@@ -48,7 +48,7 @@ test("one bell: KaPost's rows and the wallet's, newest first; both marked seen o
 
 test("KaPost's menu loses Profile, Notifications and Settings", () => {
   for (const key of ["profile", "notifications", "settings"]) assert.doesNotMatch(html, new RegExp(`data-kaposts-rail="${key}"`));
-  assert.doesNotMatch(kaposts, /data-kaposts-phone-section="(profile|notifications|settings)"/);
+  assert.doesNotMatch(html + kaposts, /kaposts-rail/, "no menu at all since 2026-12-02");
 });
 
 test("Settings has Posts' settings and the guides (K a512e744); the topbar Help button is gone; Your Domains is on Wallet", () => {

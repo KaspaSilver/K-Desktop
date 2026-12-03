@@ -9,8 +9,8 @@ const body = (name) => { const start = js.indexOf(`function ${name}(`); assert.o
 
 const surfaces = body("syncSurfaces");
 assert.match(surfaces, /classList\.toggle\("kaposts-thread-shown", showThread\)/, "the screen says when a thread shows");
-assert.match(surfaces, /syncRootCompose\(\);/, "the compose button follows the thread");
-assert.match(body("syncRootCompose"), /\|\| Boolean\(threadEl && !threadEl\.hidden\);/, "no compose button over a thread");
+assert.match(surfaces, /syncComposeButton\(\);/, "the compose button follows the thread");
+assert.match(body("syncComposeButton"), /\|\| Boolean\(threadEl && !threadEl\.hidden\) \|\|/, "no compose button over a thread");
 assert.match(css, /\.kaposts-root-profile \.kaposts-content \{ position: relative; overflow-y: hidden; \}/, "the profile itself still scrolls in its own body");
 assert.match(css, /\.kaposts-root-profile\.kaposts-thread-shown \.kaposts-content \{ overflow-y: auto; \}/, "a thread over it scrolls");
 console.log("ok - profile thread scrolls, no compose button over its reply bar");

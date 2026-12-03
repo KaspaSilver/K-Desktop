@@ -18,11 +18,12 @@ test("on the Profile tab the area around the profile never scrolls", () => {
   assert.match(styles, /\.kaposts-panel \{ flex: 1; min-height: 0; display: flex; flex-direction: column;/);
 });
 
-test("the compose button floats over it and takes no room", () => {
-  const rule = css.slice(css.indexOf(".kaposts-root-compose {"), css.indexOf("}", css.indexOf(".kaposts-root-compose {")));
-  assert.match(rule, /position: absolute; bottom: 16px; right: 30px; margin: 0;/);
-  assert.doesNotMatch(rule, /position: sticky|-72px/);
-  assert.match(css, /@media \(max-width: 620px\) \{ \.kaposts-root-compose \{ right: 16px; \} \}/);
+test("the action button is fixed to the window, outside what scrolls", () => {
+  const html = readFileSync(new URL("../index.html", import.meta.url), "utf8");
+  const at = html.indexOf("data-kaposts-compose ");
+  assert.ok(at > html.indexOf('data-app-tab-screen="kaposts"') && at < html.indexOf('class="kaposts-content"'), "beside the content, not in it");
+  assert.match(html, /<button class="new-chat-fab ab-fab kaposts-fab" type="button" data-kaposts-compose data-action-menu-button/);
+  assert.match(styles, /\.ab-fab \{ position: fixed;/);
 });
 
 console.log(`profile one scrollbar: ${passed} passed`);
