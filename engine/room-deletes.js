@@ -112,7 +112,7 @@ export function resolveRoomDeletes(deletes, senderOf) {
  * rest of K's rules first: the app-wide indexer only, a room it tracks, never a machinery room,
  * never a failed read.
  * - never an empty page, never below the page's oldest row (an indexer holding less than this
- *   device says nothing about older messages), never the oldest day of the 30 days;
+ *   device says nothing about older messages);
  * - the newest page (`before` null) answers from its oldest row, a minute in, up to 90 seconds
  *   ago, so the newest message goes too; an older page between its oldest row and `before`, a
  *   minute inside both;
@@ -127,7 +127,7 @@ export function resolveRoomDeletes(deletes, senderOf) {
  * `before` is the page's exclusive upper bound when it was asked for older history.
  * Returns { gone: [txid] }.
  */
-export function rowsTheIndexerNoLongerHas({ channel, page, before = null, held, me = "", now = Date.now(), retentionMs, strikes, needed = 2 }) {
+export function rowsTheIndexerNoLongerHas({ channel, page, before = null, held, me = "", now = Date.now(), strikes, needed = 2 }) {
   const times = (page || []).map((row) => Number(row?.blockTime)).filter((t) => Number.isFinite(t) && t > 0);
   if (!times.length) return { gone: [] };
   const oldest = Math.min(...times);
@@ -135,7 +135,7 @@ export function rowsTheIndexerNoLongerHas({ channel, page, before = null, held, 
   const catchUp = 90_000;
   // the newest page answers for everything up to now, less the indexer's catch-up time
   const upper = Math.min(before != null ? Number(before) - 1 - margin : now - catchUp, now - catchUp);
-  const lower = Math.max(oldest + margin, now - retentionMs + 86_400_000);
+  const lower = oldest + margin; // rooms go back for good (K a512e744): no retention edge to stay clear of
   if (!(lower <= upper)) return { gone: [] };
   const mine = new Set((Array.isArray(me) ? me : [me]).map((address) => String(address || "").toLowerCase()).filter(Boolean));
   const onPage = new Set((page || []).map((row) => String(row?.txId || "").toLowerCase()));

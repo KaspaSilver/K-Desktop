@@ -4766,7 +4766,7 @@ function renderPanel() {
   const qrButton = ensureProfileQrButton();
   if (qrButton) qrButton.hidden = !show || !isOthersProfilePanel(activePanel);
   // No cog on the notifications list any more (KaChat iOS 148a5331: one list, no settings gear;
-  // KaPost's switches are in Settings > KaPost).
+  // KaPost's switches are in Settings > Notifications).
   const cog = ensureNotificationSettingsButton();
   if (cog) cog.hidden = true;
   // Clear All, top left of the bell (K a0271930); off while the list has no rows.
@@ -5090,7 +5090,7 @@ function renderPanel() {
   }
 }
 
-/** Settings > Posts > Muted and Blocked (K db9dc228 KaPostsModerationList; they were in Posts' menu):
+/** Settings > Chats & Posts > Muted and Blocked (K db9dc228 KaPostsModerationList; they were in Posts' menu):
  *  how many, and the accounts with their way back, sorted as iOS lists them. */
 export function kaPostsModerationCounts() {
   return { muted: deps ? prefs.muted.length : 0, blocked: deps ? prefs.blocked.length : 0 };
@@ -5740,13 +5740,13 @@ function markAllKaPostsNotificationsSeen() {
 export function kaPostsUnseenCount() {
   return deps && postsFeatureOn() ? loadUnseenKaPostsCount() : 0;
 }
-/** Posts as a feature (K 09c9e601 KaPostsFeature): switched off in Settings > Customization >
+/** Posts as a feature (K 09c9e601 KaPostsFeature): switched off in Settings > Appearance >
  *  Kaspa Hub, nothing of it runs or counts - no poll, no bell rows or counts, nothing opens it -
  *  and Profile keeps only who you are. */
 function postsFeatureOn() {
   try { return deps?.postsEnabled ? deps.postsEnabled() !== false : true; } catch { return true; }
 }
-/** Settings > Customization > Kaspa Hub's Save, about to turn Posts off (K 46bde0ad
+/** Settings > Appearance > Kaspa Hub's Save, about to turn Posts off (K 46bde0ad
  *  KaspaHubSettingsView, audit 2026-12-01-2 M6): with posts of the open account still scheduled,
  *  asked first - they're cancelled and their text kept in Drafts. Other accounts' are cancelled when
  *  they next sign in. Resolves true to go on with the Save. */
@@ -5892,7 +5892,7 @@ async function pollKaPostNotificationsForPings() {
       // Land on the exact post/comment: switch to the KaPosts tab first (the
       // notification can arrive while another tab is active), then deep-open.
       onClick: () => {
-        // false: Posts was switched off since (Settings > Customization > Kaspa Hub)
+        // false: Posts was switched off since (Settings > Appearance > Kaspa Hub)
         if (deps.openKaPostsTab?.() === false) return;
         if (target) resolveAndOpenPost(target, { parentRemoteIdHint: notificationParentTxId(n) });
         else openNotificationsPanel();
@@ -7643,7 +7643,7 @@ function detectLanguageSoon(post) {
 }
 
 function translationServiceUrl() {
-  // Settings > Connection > Translation Service (iOS): its own endpoint, defaulting to the
+  // Settings > Advanced > Connection Settings > Translation Service (iOS): its own endpoint, defaulting to the
   // KaPost indexer's box.
   return String(getEndpoint("translationService") || getEndpoint("kapostIndexer") || "").replace(/\/+$/, "");
 }
@@ -7968,7 +7968,7 @@ function renderKaPostsUnavailable() {
       ${/* iOS KaPostsUnavailableView's "text.bubble" */ ""}
       <svg class="kaposts-empty-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7.5 8.25h9m-9 3H12m-9.75 1.51c0 1.6 1.123 2.994 2.707 3.227 1.129.166 2.27.293 3.423.379.35.026.67.21.865.501L12 21l2.755-4.133a1.14 1.14 0 0 1 .865-.501 48.172 48.172 0 0 0 3.423-.379c1.584-.233 2.707-1.626 2.707-3.228V6.741c0-1.602-1.123-2.995-2.707-3.228A48.394 48.394 0 0 0 12 3c-2.392 0-4.744.175-7.043.513C3.373 3.746 2.25 5.14 2.25 6.741v6.018Z"/></svg>
       <strong>Posts isn't available on Testnet yet</strong>
-      <span>There is no Posts indexer for testnet. Turn off Testnet in Settings > Connection to read and post on mainnet.</span>
+      <span>There is no Posts indexer for testnet. Turn off Testnet in Settings > Advanced to read and post on mainnet.</span>
     </div>`;
 }
 
@@ -8227,8 +8227,6 @@ function switchFeedSource(source) {
 
 /** One of KaPosts' sections, from the rail, the phone header's search or the action button. */
 function openKaPostsSection(key) {
-  // KaPosts Settings, the last rail item as on iOS: its own window over whatever is open.
-  if (key === "settings") { deps.openKaPostsSettings?.(); return; }
   threadStack = [];
   threadGeneration += 1; // drops any reply page still in flight for the thread we left
   // ...and every thread cursor with it, so a thread opened again starts from a fresh page one
@@ -8278,7 +8276,7 @@ export function kaPostsFeedToTop({ animated = true } = {}) {
 // At phone width the title (the feed's filter) and Search sit above the feed, and the floating pencil
 // raises New Post, Bookmarks, Drafts and Scheduled (ui/action-menu.js). Profile's pencil is the same.
 // Wide windows keep the X-style rail, always open on the left, with the same sections and its Post
-// button. Muted and Blocked are in Settings > Posts.
+// button. Muted and Blocked are in Settings > Chats & Posts.
 
 const GEAR_SVG = `<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>`;
 // wallet.bifold, for the Wallet button beside Edit Profile (iOS 865c9ab).
@@ -8336,14 +8334,9 @@ function mountPhoneBar() {
   });
 }
 
-/** The notification settings, behind the cog at the top left of Notifications (iOS d37f64d,
- *  NotificationsHubPage). Desktop keeps the KaPosts switches in KaPosts Settings > Notifications,
- *  so that page opens. */
-function openKaPostsNotificationSettings() {
-  if (deps.openKaPostsNotificationSettings) { deps.openKaPostsNotificationSettings(); return; }
-  deps.openKaPostsSettings?.();
-  document.querySelector("[data-kaposts-settings-modal] [data-kaposts-open-notifications]")?.click();
-}
+/** The notification settings, behind the cog at the top left of Notifications (iOS d37f64d
+ *  NotificationsHubPage): Settings > Notifications, Posts' switches with the rest. */
+function openKaPostsNotificationSettings() { deps.openKaPostsNotificationSettings?.(); }
 
 let panelCogEl = null;
 function ensureNotificationSettingsButton() {

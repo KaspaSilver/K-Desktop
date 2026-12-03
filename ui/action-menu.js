@@ -1,8 +1,11 @@
-// The floating action button's panel (K db9dc228 FloatingActionMenu, owner 2026-12-02): a tap raises the
-// button's choices out of it in a glass panel, as More rises from the dock. Tap it and then a choice, or
-// hold it, slide to a choice and let go (it lights up under the finger or the pointer). Chats' +, Posts'
-// and Profile's pencil and Portfolio's + are it; use it for any new floating button with more than one
-// choice.
+// The app's one panel of choices (K db9dc228 FloatingActionMenu, K a512e744 FloatingActionPanel, owner
+// 2026-12-02): glass, a round icon and a name on each row. Four things raise it:
+//   - a floating button with more than one choice (Chats' +, Posts' and Profile's pencil, Portfolio's +,
+//     Wallet's Transact pill): tap it and then a choice, or hold it, slide to a choice and let go;
+//   - a title that is its screen's filter (ui/title-picker.js), the panel under it;
+//   - More on a phone's dock, held or slid up from (a tap is the dock's own);
+//   - a chat row or a pin, held or right-clicked: it lifts over the dimmed list with its menu
+//     (attachHoldMenu), as an app does on the Home Screen.
 //
 // No DOM at import time and no CSS import (ui/action-menu.css comes in through ui/app.js). Buttons are
 // matched by selector when they're pressed, so a screen may redraw its button freely.
@@ -10,20 +13,30 @@
 const menus = []; // [selector, config]
 const escapeHtml = (value) => String(value ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const XMARK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>';
+const CHECK = '<svg class="action-menu-check" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>';
 
 /** Held this long, or moved this far, a press opens the panel and letting go picks. */
 export const ACTION_HOLD_MS = 220;
 export const ACTION_SLIDE_PX = 10;
+/** A row or a pin: a little longer, as the list is also scrolled and swiped. */
+export const ROW_HOLD_MS = 380;
 
 /**
  * `selector`: the button. `config`: `label` (the panel's name), `width`, `items: () => [{ id, title,
- * hint, icon, startsGroup, action }]`, and `intercept: () => boolean`, run first on a press that would
- * open it: true when the screen handled it another way.
+ * hint, icon, startsGroup, destructive, checked, badge, action }]` (`checked` true or false makes the
+ * rows a choice, the true one with a check), `placement`: "button" (a round button at the bottom
+ * right, the default), "pill" (a wide one at the bottom center), "title" (under a title) or "dock"
+ * (over More), and `intercept: () => boolean`, run first on a press that would open it: true when the
+ * screen handled it another way. `holdOnly`: a tap is the button's own; only holding or sliding up
+ * opens the panel, while `canHold()`. `onRowContext(id)`: a right-click on a row.
  */
 export function registerActionMenu(selector, config) { menus.push([selector, config]); }
 
 export function actionMenuRowsHtml(items) {
-  return items.map((item) => `${item.startsGroup ? '<span class="action-menu-divider" role="separator"></span>' : ""}<button type="button" class="action-menu-row" role="menuitem" data-action-menu-item="${escapeHtml(item.id)}"${item.hint ? ` title="${escapeHtml(item.hint)}" aria-description="${escapeHtml(item.hint)}"` : ""}><span class="action-menu-icon" aria-hidden="true">${item.icon || ""}</span><span class="action-menu-name">${escapeHtml(item.title)}</span></button>`).join("");
+  return items.map((item) => {
+    const choice = typeof item.checked === "boolean";
+    return `${item.startsGroup ? '<span class="action-menu-divider" role="separator"></span>' : ""}<button type="button" class="action-menu-row${item.destructive ? " destructive" : ""}" role="${choice ? "menuitemradio" : "menuitem"}"${choice ? ` aria-checked="${item.checked}"` : ""} data-action-menu-item="${escapeHtml(item.id)}"${item.hint ? ` title="${escapeHtml(item.hint)}" aria-description="${escapeHtml(item.hint)}"` : ""}><span class="action-menu-icon" aria-hidden="true">${item.icon || ""}</span><span class="action-menu-name">${escapeHtml(item.title)}</span>${item.badge ? `<span class="action-menu-badge">${escapeHtml(item.badge)}</span>` : ""}${item.checked ? CHECK : ""}</button>`;
+  }).join("");
 }
 
 /** The choice at a height, for a finger a little wide of the panel too (K item(at:)). `rows` are
@@ -33,43 +46,182 @@ export function actionItemAt({ x, y }, rows, panel) {
   return rows.find((row) => y >= row.top - 1 && y <= row.bottom + 1)?.id ?? null;
 }
 
-let open = null; // { root, panel, items, button }
-let press = null; // { id, x, y, sliding, openedByPress, timer, button, config }
+/** Where a held row's or pin's panel goes (K ChatHoldOverlay): below it, or above when there's no
+ *  room; a row is wide, so its panel comes out under the finger, a pin's under its middle. `area`: the list's own
+ *  sides, which it keeps to when there's room. */
+export function holdPanelPlace({ source, point, isRow, width, height, viewport, area = null, gap = isRow ? 10 : 6 }) {
+  const fits = area && area.right - area.left >= width + 24;
+  const min = fits ? area.left + 12 : 12;
+  const max = (fits ? area.right : viewport.width) - width - 12;
+  const from = isRow ? point.x : source.left + source.width / 2;
+  const left = Math.min(Math.max(from - width / 2, min), Math.max(min, max));
+  const below = source.bottom + gap;
+  const fitsBelow = below + height <= viewport.height - 8;
+  const top = fitsBelow ? below : Math.max(8, source.top - gap - height);
+  return { left, top, originX: Math.round(from - left), originY: fitsBelow ? 0 : height };
+}
+
+let open = null; // { root, panel, items, button, config, release }
+let press = null; // { id, x, y, sliding, timer, button, config }
 let suppressClick = false;
 
 export function closeActionMenu({ focus = false } = {}) {
   if (!open) return;
-  const { root, button } = open;
+  const { root, button, release } = open;
   open = null;
   root.remove();
-  button.setAttribute("aria-expanded", "false");
-  if (focus && button.isConnected) button.focus({ preventScroll: true });
+  release?.();
+  if (button) {
+    button.setAttribute("aria-expanded", "false");
+    if (focus && button.isConnected) button.focus({ preventScroll: true });
+  }
 }
-export function actionMenuIsOpen() { return Boolean(open); }
+/** Whether a panel is up (`button`: that button's own). */
+export function actionMenuIsOpen(button = null) { return Boolean(open) && (!button || open.button === button); }
+
+function mountPanel(items, label, extra = "") {
+  const root = document.createElement("div");
+  root.className = "action-menu-root";
+  root.setAttribute("data-action-menu", "");
+  root.innerHTML = `<div class="action-menu-dim"></div>${extra}
+    <div class="action-menu" role="menu" aria-label="${escapeHtml(label)}">${actionMenuRowsHtml(items)}</div>`;
+  document.body.appendChild(root);
+  return { root, panel: root.querySelector(".action-menu") };
+}
 
 function openActionMenu(button, config, { focus = false } = {}) {
   closeActionMenu();
   const items = config.items();
   if (!items.length) return;
-  const root = document.createElement("div");
-  root.className = "action-menu-root";
-  root.setAttribute("data-action-menu", "");
-  root.innerHTML = `<div class="action-menu-dim"></div>
-    <div class="action-menu" role="menu" aria-label="${escapeHtml(config.label)}">${actionMenuRowsHtml(items)}</div>
-    <button type="button" class="action-menu-close" data-action-menu-close aria-label="Close">${XMARK}</button>`;
-  document.body.appendChild(root);
+  const placement = config.placement || "button";
+  const { root, panel } = mountPanel(items, config.label);
+  root.classList.add(`at-${placement}`);
   const at = button.getBoundingClientRect();
-  const panel = root.querySelector(".action-menu");
-  const close = root.querySelector("[data-action-menu-close]");
-  const right = Math.max(8, window.innerWidth - at.right);
-  panel.style.width = `${Math.min(config.width || 220, window.innerWidth - right - 8)}px`;
-  panel.style.right = `${right}px`;
-  panel.style.bottom = `${window.innerHeight - at.top + 12}px`;
-  panel.style.maxHeight = `${Math.max(120, at.top - 24)}px`;
-  Object.assign(close.style, { left: `${at.left}px`, top: `${at.top}px`, width: `${at.width}px`, height: `${at.height}px` });
+  const width = config.width || 220;
+  if (placement === "title") {
+    panel.style.width = `${Math.min(width, window.innerWidth - 16)}px`;
+    panel.style.left = `${Math.max(8, Math.min(at.left, window.innerWidth - panel.offsetWidth - 8))}px`;
+    panel.style.top = `${at.bottom + 6}px`;
+    panel.style.maxHeight = `${Math.max(120, window.innerHeight - at.bottom - 14)}px`;
+  } else if (placement === "dock") {
+    const dockTop = (button.closest("nav") || button).getBoundingClientRect().top;
+    panel.style.left = "16px";
+    panel.style.width = `${Math.min(window.innerWidth * 0.64, 300)}px`;
+    panel.style.bottom = `${Math.max(8, window.innerHeight - dockTop + 8)}px`;
+    panel.style.maxHeight = `${Math.round(window.innerHeight * 0.5)}px`;
+  } else {
+    if (placement === "pill") {
+      const fit = Math.min(width, window.innerWidth - 16);
+      panel.style.width = `${fit}px`;
+      panel.style.left = `${Math.max(8, Math.min(at.left + (at.width - fit) / 2, window.innerWidth - fit - 8))}px`;
+    } else {
+      const right = Math.max(8, window.innerWidth - at.right);
+      panel.style.width = `${Math.min(width, window.innerWidth - right - 8)}px`;
+      panel.style.right = `${right}px`;
+    }
+    panel.style.bottom = `${window.innerHeight - at.top + 12}px`;
+    panel.style.maxHeight = `${Math.max(120, at.top - 24)}px`;
+    // the button itself, an X while its panel is up
+    const close = document.createElement("button");
+    close.type = "button";
+    close.className = "action-menu-close";
+    close.setAttribute("data-action-menu-close", "");
+    close.setAttribute("aria-label", "Close");
+    close.innerHTML = placement === "pill" ? `${XMARK}<span>Close</span>` : XMARK;
+    Object.assign(close.style, { left: `${at.left}px`, top: `${at.top}px`, width: `${at.width}px`, height: `${at.height}px` });
+    root.appendChild(close);
+  }
   button.setAttribute("aria-expanded", "true");
-  open = { root, panel, items, button };
-  if (focus) panel.querySelector("[data-action-menu-item]")?.focus({ preventScroll: true });
+  open = { root, panel, items, button, config };
+  if (focus) (panel.querySelector('[aria-checked="true"]') || panel.querySelector("[data-action-menu-item]"))?.focus({ preventScroll: true });
+}
+
+/** Lifts `source` over the dimmed page with its menu. `follow`: the pointer still down on it, whose
+ *  slide picks. */
+function openHoldMenu(source, { items, label, isRow }, point, follow = null) {
+  closeActionMenu();
+  if (!items.length) return;
+  const at = source.getBoundingClientRect();
+  // A copy, in a copy of its list so the list's styles hold; without what the page finds elements by.
+  const host = source.parentElement ? source.parentElement.cloneNode(false) : document.createElement("div");
+  const copy = source.cloneNode(true);
+  for (const el of [host, copy, ...copy.querySelectorAll("*")]) {
+    for (const { name } of [...el.attributes]) if (name.startsWith("data-") || name === "id" || name === "hidden" || name === "tabindex") el.removeAttribute(name);
+  }
+  host.removeAttribute("style");
+  host.className += " action-menu-lifted-host";
+  host.setAttribute("aria-hidden", "true");
+  copy.classList.add("action-menu-lifted", isRow ? "lifted-row" : "lifted-circle");
+  copy.classList.remove("active", "hold-sinking");
+  copy.style.transform = "";
+  Object.assign(host.style, { left: `${at.left}px`, top: `${at.top}px`, width: `${at.width}px`, height: `${at.height}px` });
+  host.append(copy);
+  const { root, panel } = mountPanel(items, label);
+  root.classList.add("at-hold");
+  root.insertBefore(host, panel);
+  panel.style.width = "220px";
+  const place = holdPanelPlace({ source: at, point, isRow, width: 220, height: panel.offsetHeight, area: source.parentElement?.getBoundingClientRect(), viewport: { width: window.innerWidth, height: window.innerHeight } });
+  Object.assign(panel.style, { left: `${place.left}px`, top: `${place.top}px`, transformOrigin: `${place.originX}px ${place.originY}px`, maxHeight: `${window.innerHeight - 16}px` });
+  source.classList.add("action-menu-lifted-source");
+  open = { root, panel, items, button: null, config: null, release: () => source.classList.remove("action-menu-lifted-source") };
+  if (follow != null) press = { id: follow, x: point.x, y: point.y, sliding: true, timer: 0, button: null, config: null };
+  else panel.querySelector("[data-action-menu-item]")?.focus({ preventScroll: true });
+}
+
+/**
+ * Rows or circles of `listEl` that lift with their menu: right-click, or hold on touch, then slide to a
+ * choice and let go, or let go and tap one (K a512e744 RowHoldProbe, HoldableCircle). `menuFor(el)`
+ * gives `{ items, label }` or null; `enabled()` false while the list is in Select. `onHold()`: the
+ * finger is the menu's from here (a row's swipe lets go of it).
+ */
+export function attachHoldMenu(listEl, { selector, isRow = true, menuFor, enabled = () => true, onHold = null, ignoreStart = null }) {
+  if (!listEl) return;
+  let hold = null; // { id, x, y, el, timer }
+  let touching = false;
+  const drop = () => {
+    if (!hold) return;
+    window.clearTimeout(hold.timer);
+    hold.el.classList.remove("hold-sinking");
+    hold = null;
+  };
+  listEl.addEventListener("pointerdown", (event) => {
+    touching = event.pointerType === "touch" || event.pointerType === "pen";
+    drop();
+    if (!touching || !event.isPrimary || !enabled() || ignoreStart?.(event.clientX)) return;
+    const el = event.target.closest?.(selector);
+    if (!el || !listEl.contains(el)) return;
+    hold = { id: event.pointerId, x: event.clientX, y: event.clientY, el, timer: 0 };
+    el.classList.add("hold-sinking");
+    hold.timer = window.setTimeout(() => {
+      const held = hold;
+      const menu = held && held.el.isConnected && enabled() ? menuFor(held.el) : null;
+      drop();
+      if (!menu?.items?.length) return;
+      try { navigator.vibrate?.(10); } catch { /* no haptics */ }
+      onHold?.();
+      suppressClick = true;
+      openHoldMenu(held.el, { ...menu, isRow }, { x: held.x, y: held.y }, held.id);
+    }, ROW_HOLD_MS);
+  }, { passive: true });
+  listEl.addEventListener("pointermove", (event) => {
+    if (hold && event.pointerId === hold.id && Math.hypot(event.clientX - hold.x, event.clientY - hold.y) > ACTION_SLIDE_PX) drop();
+  }, { passive: true });
+  for (const type of ["pointerup", "pointercancel"]) listEl.addEventListener(type, (event) => { if (hold && event.pointerId === hold.id) drop(); }, { passive: true });
+  // once it's lifted the finger slides over the menu, not the page
+  listEl.addEventListener("touchmove", (event) => { if (open && press?.sliding && event.cancelable) event.preventDefault(); }, { passive: false });
+  listEl.addEventListener("contextmenu", (event) => {
+    const el = event.target.closest?.(selector);
+    if (!el || !enabled()) return;
+    event.preventDefault();
+    // Android raises this for a hold too: the hold above has it.
+    if (touching || event.pointerType === "touch" || event.pointerType === "pen") return;
+    const menu = menuFor(el);
+    if (!menu?.items?.length) return;
+    const at = el.getBoundingClientRect();
+    // the keyboard's menu key has no pointer
+    const point = event.clientX || event.clientY ? { x: event.clientX, y: event.clientY } : { x: at.left + at.width / 2, y: at.bottom };
+    openHoldMenu(el, { ...menu, isRow }, point);
+  });
 }
 
 function pick(id) {
@@ -117,7 +269,7 @@ if (typeof document !== "undefined" && typeof document.addEventListener === "fun
     suppressClick = false;
     if (event.button !== 0 || open) return;
     const found = configFor(event.target);
-    if (!found || found.button.disabled) return;
+    if (!found || found.button.disabled || (found.config.holdOnly && !found.config.canHold())) return;
     press = { id: event.pointerId, x: event.clientX, y: event.clientY, sliding: false, ...found };
     press.timer = window.setTimeout(beginSliding, ACTION_HOLD_MS);
     try { found.button.setPointerCapture(event.pointerId); } catch { /* the pointer already went */ }
@@ -145,9 +297,16 @@ if (typeof document !== "undefined" && typeof document.addEventListener === "fun
   document.addEventListener("pointerup", (event) => end(event, false));
   document.addEventListener("pointercancel", (event) => end(event, true));
   // Holding the button is ours: no long-press menu of the browser's.
-  document.addEventListener("contextmenu", (event) => { if (press || event.target?.closest?.("[data-action-menu]")) event.preventDefault(); });
+  document.addEventListener("contextmenu", (event) => {
+    const inMenu = event.target?.closest?.("[data-action-menu]");
+    if (press || inMenu) event.preventDefault();
+    const row = inMenu && !press ? event.target.closest("[data-action-menu-item]") : null;
+    const onRowContext = open?.config?.onRowContext;
+    if (row && onRowContext) { closeActionMenu(); onRowContext(row.dataset.actionMenuItem); }
+  });
   document.addEventListener("click", (event) => {
-    if (suppressClick) { suppressClick = false; if (configFor(event.target)) { event.preventDefault(); event.stopPropagation(); return; } }
+    // the click a hold or a slide ends with is not a tap on anything
+    if (suppressClick) { suppressClick = false; event.preventDefault(); event.stopPropagation(); return; }
     if (open && event.target?.closest?.("[data-action-menu]")) {
       event.stopPropagation();
       const row = event.target.closest("[data-action-menu-item]");
@@ -156,7 +315,7 @@ if (typeof document !== "undefined" && typeof document.addEventListener === "fun
       return;
     }
     const found = configFor(event.target);
-    if (!found) return;
+    if (!found || found.config.holdOnly) return;
     event.stopPropagation();
     if (found.config.intercept?.()) return;
     openActionMenu(found.button, found.config, { focus: event.detail === 0 });
@@ -170,7 +329,7 @@ if (typeof document !== "undefined" && typeof document.addEventListener === "fun
     else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault();
       rows[index < 0 ? (event.key === "ArrowDown" ? 0 : rows.length - 1) : (index + (event.key === "ArrowDown" ? 1 : -1) + rows.length) % rows.length]?.focus();
-    }
+    } else if (event.key === "Home" || event.key === "End") { event.preventDefault(); rows.at(event.key === "Home" ? 0 : -1)?.focus(); }
   }, true);
   window.addEventListener("resize", () => closeActionMenu(), { passive: true });
 }

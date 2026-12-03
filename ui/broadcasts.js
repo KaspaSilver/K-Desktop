@@ -18,11 +18,12 @@ import { registeredPushRooms } from "./web-push-core.js";
 import { jumpToLatest } from "./jump-to-latest.js";
 import { sompiFromUserText, kasTextFromSompi } from "../engine/amounts.js";
 import {
-  BROADCAST_RETENTION_MS,
+  BROADCAST_BACKFILL_WINDOW_MS,
   FEATURED_BROADCAST_CHANNELS,
   LANGUAGE_BROADCAST_CHANNELS,
   broadcastLanguageDisplayName,
   fetchBroadcastHistory,
+  olderPageCursor,
   hasBroadcastIndexer,
   isCuratedBroadcastChannel,
   isIndexerTrackedBroadcastChannel,
@@ -43,7 +44,7 @@ import {
 import { onTrackedRoomsAnswer } from "../engine/indexer-tracked-rooms.js";
 import { ROOM_PINS_KEY, parseRoomPins } from "./room-pins.js";
 import { setSettingItem, onSettingsStorageFull } from "./settings-storage.js";
-import { roomCacheForStorage, restoreTruncatedRow, pruneRoomEdits } from "./room-cache-budget.js";
+import { roomCacheForStorage, reactionsForStorage, restoreTruncatedRow, pruneRoomEdits } from "./room-cache-budget.js";
 import { isIndexerDown, onIndexerAvailabilityChange, indexerKey, INDEXER_RECOVERY_MARGIN_MS } from "../engine/indexer-health.js";
 import { getEndpoint } from "../engine/endpoints.js";
 import { confirmDialog, promptDialog, PROMPT_EXTRA, alertDialog, chooseDialog, userFacingError } from "./dialogs.js";
@@ -65,13 +66,8 @@ const CHANNELS_KEY = "kachat-broadcast-channels-v1";        // account-scoped: [
 const HIDDEN_KEY = "kachat-broadcast-hidden-v1";            // account-scoped: { [channel]: [address, ...] }
 const NOTIFY_KEY = "kachat-broadcast-notify-v1";            // account-scoped: { [channel]: true } — the bell
 const LISTEN_KEY = "kachat-broadcast-listen-v1";            // account-scoped: { [channel]: true } — always-listen
-const RETENTION_KEY = "kachat-broadcast-retention-v1";      // account-scoped: { [channel]: millis } (own channels only; absent = the 3h default)
 const INDEXER_KEY = "kachat-broadcast-indexer-v1";          // account-scoped: { [channel]: url } — per-room indexer override (Room Info)
 const JOINED_AT_KEY = "kachat-broadcast-joined-at-v1";      // account-scoped: { [channel]: ms } — when this device joined the room
-// Retention is bounded (iOS BroadcastStore.maxRetentionMillis): a room can hold at most three
-// days on this device, and a new room starts at three hours.
-const MAX_RETENTION_MS = 3 * 24 * 60 * 60 * 1000;
-const DEFAULT_RETENTION_MS = 3 * 60 * 60 * 1000;
 // A voice note that goes on-chain is capped hard (iOS BroadcastAudioRecording.maxDuration);
 // "Record via Nextcloud" runs to the app-wide Nextcloud cap instead.
 // On chain a room note runs as long as 1 KAS of fees allows, 2:50, as tagged parts (KaPost
@@ -120,7 +116,6 @@ let voicePanelEl, voiceBtn;
 let joinedChannels = [];
 let hiddenByRoom = {};
 let notifyByChannel = {};    // { [channel]: true } — the bell: OS pings for new messages
-let retentionByChannel = {}; // { [channel]: millis } — own channels only; indexed rooms are fixed 30-day
 let indexerByChannel = {};   // { [channel]: url } — Room Info's per-room indexer override
 let joinedAtByChannel = {};  // { [channel]: ms }
 let feeOverrideKas = null;   // the fee typed on the pill for the NEXT message
@@ -341,10 +336,10 @@ export function setBroadcastRoomsNotify(names, on) {
   renderChannelList();
   if (activeChannel && list.includes(activeChannel)) syncRoomBell();
 }
-/** Copies the room's kachat.app link. */
-export function copyBroadcastRoomLink(name) {
+/** Copies the room's invite with its link (Room Info's Share this room, and a held room's Share). */
+export async function shareBroadcastRoom(name) {
   if (!deps) return;
-  copyRoomLink(name);
+  await shareRoom(name);
 }
 
 // Service rooms (the chess arena) are scanned while their screen is up, on top of whatever the
@@ -436,9 +431,6 @@ function loadState({ caches = true } = {}) {
   // curated rooms included (iOS 1ea3c45). They used to be switched on once per wallet here.
   loadHiddenCurated();
   try {
-    retentionByChannel = JSON.parse(localStorage.getItem(deps.accountScopedKey(RETENTION_KEY)) || "{}") || {};
-  } catch { retentionByChannel = {}; }
-  try {
     listenByChannel = JSON.parse(localStorage.getItem(deps.accountScopedKey(LISTEN_KEY)) || "{}") || {};
   } catch { listenByChannel = {}; }
   try {
@@ -447,14 +439,6 @@ function loadState({ caches = true } = {}) {
   try {
     joinedAtByChannel = JSON.parse(localStorage.getItem(deps.accountScopedKey(JOINED_AT_KEY)) || "{}") || {};
   } catch { joinedAtByChannel = {}; }
-  // Older installs stored retention as a day count (0 = forever). Days become milliseconds,
-  // and everything is clamped to the three-day ceiling the app now has.
-  for (const channel of Object.keys(retentionByChannel)) {
-    const value = Number(retentionByChannel[channel] || 0);
-    if (!Number.isFinite(value) || value <= 0) { delete retentionByChannel[channel]; continue; }
-    const millis = value < 1000 ? value * 86_400_000 : value;
-    retentionByChannel[channel] = Math.min(MAX_RETENTION_MS, millis);
-  }
   // The message, reaction and edit caches are this module's own state: once read, the copy in
   // memory is the newer one. Re-reading them on every tab show cost a parse of every room.
   if (caches || !cachesLoaded) {
@@ -465,6 +449,7 @@ function loadState({ caches = true } = {}) {
       deepBackfillDone.clear();
       deepBackfillFloor.clear();
       deepBackfillResume.clear();
+      forgetHistoryEdges();
     }
     try {
       messageCache = JSON.parse(localStorage.getItem(CACHE_KEY) || "{}") || {};
@@ -676,6 +661,7 @@ function forgetRoom(name) {
   deepBackfillFloor.delete(name);
   deepBackfillDone.delete(name);
   deepBackfillResume.delete(name);
+  forgetHistoryEdges(name);
   roomNewestSeen.delete(name);
 }
 /** forgetRoom, and the room's pane closes (its poll stops) when it was the open one (audit
@@ -937,11 +923,6 @@ function roomIndexerBase(channel) {
   return indexerOverrideFor(channel) || String(getEndpoint("broadcastIndexer") || "").trim();
 }
 
-function retentionMillisFor(channel) {
-  const stored = Number(retentionByChannel[channel] || 0);
-  return stored > 0 ? Math.min(MAX_RETENTION_MS, stored) : DEFAULT_RETENTION_MS;
-}
-
 // The share text and link for a room (K KaChatInternalLink.publicChatRoomShareText): one human line
 // and the kachat.app link, which previews everywhere, opens K on a phone, and on a computer leads to
 // the room here (kachat.app's "Use K in your browser", app.js routeLaunchRoomLink).
@@ -1030,16 +1011,15 @@ function handleBroadcastBlockHits(hits) {
   if (touched) renderChannelList();
 }
 
-/** Effective retention cutoff for a channel: every room the indexer tracks (the curated rooms,
- *  and any the operator added on the indexer, iOS 21c480d) keeps the indexer's full 30 days,
- *  matching iOS; own channels use their configured retention, at most three days. */
+/** A room's messages are kept for good, like posts (K a512e744, owner 2026-12-02; 30 days for a room the
+ *  indexer tracks and 3 for the rest before): 0, no cutoff. Only a machinery room is pruned by age. The
+ *  copy in this browser's storage is still bounded (ui/room-cache-budget.js); the indexer has the rest. */
 function retentionCutoffMs(channel) {
-  if (isIndexerTrackedBroadcastChannel(channel)) return Date.now() - BROADCAST_RETENTION_MS;
-  return Date.now() - retentionMillisFor(channel);
+  return isServiceBroadcastChannel(channel) ? Date.now() - BROADCAST_BACKFILL_WINDOW_MS : 0;
 }
 
 // One JSON pass a beat after the last change (and on page hide), not one per merged page
-// or live block hit: the cache holds every indexed room's 30 days.
+// or live block hit: the cache holds every indexed room's history.
 let cacheSaveTimer = 0;
 function saveCache() {
   if (cacheSaveTimer) return;
@@ -1063,15 +1043,16 @@ onSettingsStorageFull(() => { localStorage.removeItem(CACHE_KEY); });
 
 // A quota error keeps the copy in memory (audit 2026-11-25 #24): emptying it lost every room's
 // reactions for the session, though they are still right; they are stored again on the next change.
+// Stored, a room the indexer tracks keeps 30 days of them: older ones come back with the page of
+// messages they belong to (loadOlderFromIndexer).
 function saveReactions() {
-  try { localStorage.setItem(REACTIONS_KEY, JSON.stringify(reactionsCache)); }
+  const cutoff = Date.now() - BROADCAST_BACKFILL_WINDOW_MS;
+  try { localStorage.setItem(REACTIONS_KEY, JSON.stringify(reactionsForStorage(reactionsCache, (channel) => (isIndexerTrackedBroadcastChannel(channel) ? cutoff : 0)))); }
   catch { /* kept in memory, stored on a later change */ }
 }
 
-/** Rolling retention, matching the indexed rooms' product rule. */
+/** What each room keeps (retentionCutoffMs; 0 = for good), and no edit without its message. */
 function pruneCache() {
-  // Per-channel retention (iOS parity): indexed rooms fixed 30-day, own channels use their
-  // configured retention (0 = keep forever).
   for (const channel of Object.keys(messageCache)) {
     const cutoff = retentionCutoffMs(channel);
     if (!cutoff) continue;
@@ -1538,7 +1519,7 @@ function dropRowsTheIndexerNoLongerHas(channel, page, before = null) {
   const needed = firstMissRemovesChannels.delete(channel) ? 1 : 2;
   const { gone } = rowsTheIndexerNoLongerHas({
     channel, page, before, held: rows, me: [deps.engine?.address || "", ...mine],
-    retentionMs: BROADCAST_RETENTION_MS, strikes: absenceStrikes, needed,
+    strikes: absenceStrikes, needed,
   });
   if (!gone.length) return 0;
   const removed = removeRoomRows(channel, rows, gone);
@@ -1570,6 +1551,50 @@ const deepBackfillDone = new Set();
 const deepBackfillResume = new Map();
 const BACKFILL_RESUME_TRIES = 3;
 
+// Where the indexer's history older than what was paged in starts (the next `before`), for the rooms
+// that have any (K a512e744 olderHistoryCursor). Not the oldest row held: a browser that was away for
+// months holds old rows with a gap after them, and paging from here fills it.
+const olderHistoryCursor = new Map();
+/** Rooms paged back to their first message this session. */
+const historyStartReached = new Set();
+const OLDER_PAGES_PER_LOAD = 5;
+/** Notes how far back the indexer's history has been read: `next` from olderPageCursor, null at its start. */
+function noteHistoryEdge(channel, next) {
+  if (isServiceBroadcastChannel(channel) || historyStartReached.has(channel)) return;
+  if (next == null) { historyStartReached.add(channel); olderHistoryCursor.delete(channel); return; }
+  olderHistoryCursor.set(channel, Math.min(next, olderHistoryCursor.get(channel) ?? next));
+}
+function forgetHistoryEdges(channel = null) {
+  if (channel == null) { olderHistoryCursor.clear(); historyStartReached.clear(); return; }
+  olderHistoryCursor.delete(channel);
+  historyStartReached.delete(channel);
+}
+/** Reads history older than what's held until the room has `wanted` rows to show or its first message
+ *  (K loadOlderMessages). False when the indexer didn't answer. */
+async function loadOlderFromIndexer(channel, wanted) {
+  const generation = roomAccountGeneration;
+  const baseUrl = indexerOverrideFor(channel) || null;
+  listRenderSuppressed = true;
+  try {
+    for (let page = 0; page < OLDER_PAGES_PER_LOAD; page += 1) {
+      const before = olderHistoryCursor.get(channel);
+      if (before == null) break;
+      const held = messageCache[channel] || [];
+      // enough held, with nothing older than what was read (`before` is the oldest row's own time, plus one)
+      if (held.length >= wanted && (Number(held[0]?.blockTime) || 0) >= before - 1) break;
+      const result = await fetchBroadcastHistory({ channel, limit: 500, before, baseUrl });
+      if (generation !== roomAccountGeneration) return true;
+      mergeMessages(channel, result.messages);
+      dropRowsTheIndexerNoLongerHas(channel, result.messages, before);
+      noteHistoryEdge(channel, olderPageCursor(result, before));
+    }
+    return true;
+  } catch (error) {
+    deps.appendEngineLog?.(`Older history for #${channel} failed: ${error.message}`);
+    return false;
+  } finally { listRenderSuppressed = false; }
+}
+
 /** Pages a room's history backwards from `before` (null: the newest) down to `cutoff`, up to 20
  *  pages of 500. Returns { added, stale }; a page that throws records where to resume and rethrows. */
 async function pageBackHistory(channel, { before, cutoff, baseUrl, generation }) {
@@ -1590,15 +1615,11 @@ async function pageBackHistory(channel, { before, cutoff, baseUrl, generation })
       added += mergeMessages(channel, result.messages);
       added += dropRowsTheIndexerNoLongerHas(channel, result.messages, before);
       noteRoomNewest(channel, result.messages);
-      if (!result.hasMore || !result.messages.length) break;
-      const oldest = result.messages.reduce(
-        (min, m) => Math.min(min, Number(m.blockTime) || Infinity), Infinity);
-      if (!Number.isFinite(oldest)) break;
-      if (cutoff && oldest < cutoff) break; // older pages would be pruned anyway
-      // Inclusive of the oldest millisecond (KaPost 369794e): rows sharing it past the page's
-      // end were skipped; the overlap dedupes by txid. A page all in one millisecond can't
-      // move on that way, so it steps past it.
-      before = oldest + 1 === before ? oldest : oldest + 1;
+      const next = olderPageCursor(result, before);
+      noteHistoryEdge(channel, next);
+      if (next == null) break;
+      before = next;
+      if (cutoff && next <= cutoff) break; // older history loads when it's asked for (loadOlderFromIndexer)
     }
   } finally { listRenderSuppressed = false; }
   deepBackfillResume.delete(channel);
@@ -1659,13 +1680,12 @@ async function backfillChannel(channel, { quiet = true } = {}) {
       }
     }
     if (!deepBackfilled.has(channel)) {
-      // First open this session: page backwards through the indexer's full history
-      // (newest-first, `before` = oldest blockTime seen) so the room shows every
-      // message still retained server-side, not just the newest page.
+      // First open this session: page backwards through the indexer's last 30 days (newest-first,
+      // `before` = oldest blockTime seen). Older history is read when it's asked for.
       deepBackfilled.add(channel);
       const outageFloor = deepBackfillFloor.get(channel);
       deepBackfillFloor.delete(channel);
-      const cutoff = Math.max(retentionCutoffMs(channel) || 0, outageFloor || 0) || retentionCutoffMs(channel);
+      const cutoff = Math.max(Date.now() - BROADCAST_BACKFILL_WINDOW_MS, outageFloor || 0);
       deepBackfillResume.delete(channel);
       const paged = await pageBackHistory(channel, { before: null, cutoff, baseUrl, generation });
       if (paged.stale) return 0;
@@ -2761,14 +2781,28 @@ function restoreRoomScrollPlace() {
   noteRoomScrollPlace();
   return true;
 }
-function loadEarlierRoomMessages() {
-  if (!roomBodyEl) return;
+let loadingEarlier = null; // the room whose older history is being read
+async function loadEarlierRoomMessages() {
+  const channel = activeChannel;
+  if (!roomBodyEl || !channel || loadingEarlier === channel) return;
+  const wanted = roomWindow + ROOM_WINDOW;
+  if (olderHistoryCursor.has(channel)) {
+    loadingEarlier = channel;
+    const button = roomBodyEl.querySelector(".broadcast-load-earlier");
+    if (button) { button.disabled = true; button.textContent = "Loading..."; }
+    const held = (messageCache[channel] || []).length;
+    const loaded = await loadOlderFromIndexer(channel, wanted);
+    loadingEarlier = null;
+    // closed, or another room opened meanwhile
+    if (activeChannel !== channel || !roomBodyEl) return;
+    if (!loaded && (messageCache[channel] || []).length === held) deps.showToast?.("Couldn't load more", { style: "error" });
+  }
   // The rows it adds go above the reader: the bottom pin (ui/app.js keepChatPinnedWhileGrowing)
   // lets this growth be, as it does for a click, whatever pressed the button - Enter or Space
   // included (audit 2026-11-29 #9).
   try { roomBodyEl.dispatchEvent(new Event("kachat:pin-hold")); } catch { /* no pin */ }
   keepInPlaceAfterOlderLoad = { height: roomBodyEl.scrollHeight, top: roomBodyEl.scrollTop };
-  roomWindow += ROOM_WINDOW;
+  roomWindow = wanted;
   renderRoom();
 }
 function renderRoom() {
@@ -2787,8 +2821,7 @@ function renderRoom() {
   if (aboutButton) aboutButton.hidden = isIndexerTrackedBroadcastChannel(activeChannel);
   syncRoomBell();
   if (composerInput) composerInput.placeholder = `Message #${activeChannel}`;
-  // No in-room retention banner: iOS removed it so the room reads clean. The 30-day rule is
-  // stated once, beside the Popular header in the channel list.
+  // No in-room retention banner: iOS removed it so the room reads clean.
   updateVoiceButtonVisibility();
   syncBroadcastFundingGate();
 
@@ -2809,11 +2842,12 @@ function renderRoom() {
     const laidOut = before.client > 0;
     if (!laidOut && roomScrollPlace?.channel === activeChannel) roomPlacePending = true;
     roomBodyEl.replaceChildren();
-    if (allMessages.length > messages.length) {
+    if (allMessages.length > messages.length || olderHistoryCursor.has(activeChannel)) {
       const earlier = document.createElement("button");
       earlier.type = "button";
       earlier.className = "broadcast-load-earlier";
-      earlier.textContent = "Load earlier messages";
+      earlier.disabled = loadingEarlier === activeChannel;
+      earlier.textContent = earlier.disabled ? "Loading..." : "Load earlier messages";
       earlier.addEventListener("click", loadEarlierRoomMessages);
       roomBodyEl.append(earlier);
     }
@@ -3582,10 +3616,6 @@ function renderRoomInfoPanel() {
   if (!panel || !activeChannel) return;
   const channel = activeChannel;
   const curated = isCuratedBroadcastChannel(channel);
-  // Only rooms the indexer tracks have history worth a number: the indexer keeps theirs, 30
-  // days, which is what this device keeps too (iOS 21c480d).
-  const keptDays = Math.round(BROADCAST_RETENTION_MS / 86_400_000);
-  const keptFor = isIndexerTrackedBroadcastChannel(channel) ? (keptDays === 1 ? "1 day" : `${keptDays} days`) : "";
   // What the room shows (iOS messages(forChannel:)): hidden senders are not counted.
   const hidden = hiddenIn(channel);
   const rows = (messageCache[channel] || []).filter((m) => !hidden.has(m.senderAddress) && !isOtherAccountsUnsentRow(m));
@@ -3628,7 +3658,7 @@ function renderRoomInfoPanel() {
       ${row("People who posted", String(people))}
       ${times.length ? row("Latest", fmt(Math.max(...times))) : ""}
       ${times.length ? row("Oldest held", fmt(Math.min(...times))) : ""}
-      ${keptFor ? row("Kept for", keptFor) : ""}
+      ${row("Kept for", "Forever")}
     </section>
     <section class="broadcast-info-section">
       <button type="button" class="broadcast-info-action" data-broadcast-share-room>
@@ -3667,6 +3697,7 @@ async function saveRoomIndexer(value) {
   deps.showToast?.(trimmed ? `Indexer updated for #${channel}.` : "This room follows the app's indexer again.");
   deepBackfilled.delete(channel);
   deepBackfillResume.delete(channel);
+  forgetHistoryEdges(channel);
   // Whichever one the room now reads from. Nothing to check when that is no indexer at all
   // (following the app-wide setting on a network without one).
   const target = trimmed || String(deps.appWideBroadcastIndexer?.() || "").trim();
@@ -3690,11 +3721,7 @@ async function saveRoomIndexer(value) {
 /** "Share this room": copies the invite, no share sheet (K 709ab132 copyInvite, owner 2026-12-02):
  *  paste it in a chat, a post, anywhere. */
 async function shareRoom(channel) {
-  try { await deps.copyText?.(roomShareText(channel)); deps.showToast?.("Copied to clipboard"); } catch { deps.showToast?.("Could not copy the link."); }
-}
-
-async function copyRoomLink(channel) {
-  try { await deps.copyText?.(roomShareLink(channel)); deps.showToast?.("Room link copied"); } catch { deps.showToast?.("Could not copy the link."); }
+  try { await deps.copyText?.(roomShareText(channel)); deps.showToast?.("Copied to clipboard"); } catch { deps.showToast?.("Could not copy the link.", { style: "error" }); }
 }
 
 // ---------------------------------------------------------------------------

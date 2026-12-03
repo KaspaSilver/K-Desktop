@@ -78,7 +78,7 @@ export const KUSDT_TEXT = Object.freeze({
   risk: "Not independently audited yet. Hold only what you can afford to lose.",
   aboutCoin: "Every kUSDT coin holds 1.5 KAS. It goes along with the kUSDT when you send it.",
   emptyTitle: "No kUSDT Yet",
-  emptyText: "Receive it on a fresh address, or sell KAS for it with Sell on the Wallet tab.",
+  emptyText: "Receive it on a fresh address, or swap Kaspa for it with Transact on the Wallet tab.",
   historyEmpty: "No kUSDT activity yet.",
   historyEmptyNote: "Sends, receives and combines on this computer show here from now on.",
   visibilityEmptyPage: "These addresses couldn't be derived right now. Go back a page or reopen this screen to retry.",
@@ -90,7 +90,7 @@ export const KUSDT_TEXT = Object.freeze({
   tipTitle: "Tip",
   tipQuestion: "What are you tipping in?",
   tipKusdtSubtitle: "Not counted on the post",
-  tipFootnote: "Set what Tip sends in Settings > Customization > Tipping.",
+  tipFootnote: "Set what Tip sends in Settings > Chats & Posts > Tipping.",
 });
 
 /** A "Not confirmed" send from a chat is looked up this often, this many times: if it landed, the
@@ -206,15 +206,18 @@ export function renderKusdtWalletCard() {
   const dollars = card.querySelector("[data-kusdt-card-dollars]");
   dollars.textContent = units == null ? "" : kusdtDollars(units);
   dollars.hidden = units == null;
+  deps.onKusdtTotal?.(); // the Assets row's figure
 }
 
-// A row per asset (K 09c9e601 WalletView.balanceList, owner 2026-11-28), replacing the cards swiped
-// between: Kaspa opens Manage Addresses, kUSDT Manage kUSDT.
+// Assets' rows (K a512e744 WalletAssetsView; on Wallet itself before): Kaspa opens Manage Addresses, kUSDT Manage kUSDT.
 function initWalletCards() {
   const kaspaIcon = document.querySelector("[data-wallet-kaspa-icon]");
   if (kaspaIcon) kaspaIcon.innerHTML = kaspaCoinIconHtml(36);
   const icon = document.querySelector("[data-kusdt-card-icon]");
   if (icon) icon.innerHTML = kusdtCoinIconHtml(36);
+  // the Assets row's two logos
+  const logos = [["[data-wallet-assets-kaspa]", kaspaCoinIconHtml], ["[data-wallet-assets-kusdt]", kusdtCoinIconHtml]];
+  for (const [selector, iconHtml] of logos) { const el = document.querySelector(selector); if (el) el.innerHTML = iconHtml(36); }
   document.querySelector("[data-kusdt-card]")?.addEventListener("click", () => openManageKusdt());
   document.querySelector("[data-wallet-kaspa-card]")?.addEventListener("click", () => deps.openManageAddresses?.());
   renderKusdtWalletCard(); // its total is looked up as the Wallet tab shows (app.js setActiveAppTab)
@@ -1585,7 +1588,7 @@ const GUIDE_CARDS = [
   { icon: "arrowUp", title: "Sending kUSDT", detail: "A send takes a little KAS from the same address for the network fee, plus 1.5 KAS for your change coin when you keep some kUSDT. If the address is short, Fund This Address tops it up from another of your addresses." },
   { icon: "merge", title: "Combine Coins", detail: "Each payment you receive is its own coin with its own 1.5 KAS. Combine Coins, in an address's menu, merges them into one and gives the extra KAS back." },
   // Desktop rewrite (owner, 2026-11-20): Trestly's own site, in a new tab, not inside the app.
-  { icon: "swap", title: "Swapping", detail: "To trade KAS and kUSDT, click Buy or Sell on the Wallet tab and choose kUSDT (Kaspa). K trades it through Trestly's pool with Trestly's own code, and asks you to approve each swap before anything is signed. To add to the pool, use Trestly's own site." },
+  { icon: "swap", title: "Swapping", detail: "To trade KAS and kUSDT, click Transact on the Wallet tab, then Swap, and choose Kaspa with kUSDT. K trades it through Trestly's pool with Trestly's own code, and asks you to approve each swap before anything is signed. To add to the pool, use Trestly's own site." },
   { icon: "clock", title: "History", detail: "kUSDT history is kept on this computer: sends, combines and payments received from now on. What happened before, or in another app, isn't shown." },
   { icon: "warning", title: "The Risks", detail: KUSDT_TEXT.risk, tone: "warn" },
 ];

@@ -29,13 +29,18 @@ export const PHONE_BAR = ["chats", "wallet", "profile", "settings", "hub"];
 /** Dock items only a computer's dock has: on a phone they are in neither the bar nor More. */
 export const WIDE_ONLY_TABS = Object.freeze(["public-chats"]);
 
+/** Screens reached from inside a dock tab (K a512e744 AppTab.insideTabs, owner 2026-12-02): Portfolio
+ *  and Cold Storage on Wallet, Contacts on Chats. On a phone they are in neither the bar nor More; a
+ *  computer's dock holds every screen (owner, 2026-11-12) and keeps its items for them. */
+export const INSIDE_TABS = Object.freeze({ portfolio: "wallet", "cold-storage": "wallet", "address-book": "chats" });
+
 /** What the dock holds for the window's width: `{dock, hub}`, the hub being More's list. */
 export function dockLayoutFor(wide) {
   if (wide) return { dock: [...RAIL_ORDER], hub: [] };
-  return { dock: [...PHONE_BAR], hub: RAIL_ORDER.filter((tab) => !PHONE_BAR.includes(tab) && !WIDE_ONLY_TABS.includes(tab)) };
+  return { dock: [...PHONE_BAR], hub: RAIL_ORDER.filter((tab) => !PHONE_BAR.includes(tab) && !WIDE_ONLY_TABS.includes(tab) && !Object.hasOwn(INSIDE_TABS, tab)) };
 }
 
-// --- Settings > Customization > Kaspa Hub (K 09c9e601, owner 2026-11-28) --------------------------
+// --- Settings > Appearance > Kaspa Hub (K 09c9e601, owner 2026-11-28) --------------------------
 // Each Hub section (what a phone keeps under More) can be switched off and the sections reordered,
 // saved with the screen's Save. Kept for the whole app, not per account, as K keeps them
 // (UserDefaults.standard). Desktop's call (lead, 2026-11-28): a section switched off is hidden
@@ -103,12 +108,13 @@ export function hubTapAction(visible) {
   return count === 0 ? "none" : count === 1 ? "open" : "menu";
 }
 
-/** The dock for the window's width with Settings > Customization > Kaspa Hub applied: `{dock, hub}`.
+/** The dock for the window's width with Settings > Appearance > Kaspa Hub applied: `{dock, hub}`.
  *  Wide: RAIL_ORDER without the sections switched off; once reordered, the Hub sections fill the Hub
  *  slots in that order (the other items keep their places). Narrow: the bar, with More only while a
  *  section is on, and More's sections in order. */
 export function hubAwareDockLayout(wide, { hidden = [], order = null, nameOf } = {}) {
-  const visible = visibleHubSections({ hidden, order, nameOf });
+  const all = visibleHubSections({ hidden, order, nameOf });
+  const visible = wide ? all : all.filter((tab) => !Object.hasOwn(INSIDE_TABS, tab));
   if (wide) {
     const savedOrder = order ? knownSections(order) : null;
     if (!savedOrder) return { dock: RAIL_ORDER.filter((tab) => !HUB_SECTIONS.includes(tab) || visible.includes(tab)), hub: [] };
@@ -123,7 +129,7 @@ export function hubAwareDockLayout(wide, { hidden = [], order = null, nameOf } =
   return { dock: PHONE_BAR.filter((tab) => tab !== "hub" || visible.length > 0), hub: visible };
 }
 /** `order` with `tab` moved `delta` places (clamped): the keyboard's Arrow Up / Arrow Down on a
- *  row's handle in Settings > Customization > Kaspa Hub. */
+ *  row's handle in Settings > Appearance > Kaspa Hub. */
 export function moveHubSection(order, tab, delta) {
   const list = [...order];
   const from = list.indexOf(tab);
@@ -134,14 +140,14 @@ export function moveHubSection(order, tab, delta) {
   list.splice(to, 0, tab);
   return list;
 }
-/** The order Settings > Customization > Kaspa Hub starts from: the saved one; never reordered,
+/** The order Settings > Appearance > Kaspa Hub starts from: the saved one; never reordered,
  *  what the person sees now - More's alphabetical list on a phone or narrow window, the left dock's
  *  own order (RAIL_ORDER's Hub sections) on a computer, so one drag there moves only what was
  *  dragged instead of saving the alphabetical list over the dock (audit 2026-11-29). */
 export function hubSettingsStartOrder(savedOrder, nameOf, { wide = false } = {}) {
   const saved = savedOrder ? knownSections(savedOrder) : [];
-  if (saved.length || !wide) return orderedHubSections(saved.length ? saved : null, nameOf);
-  return [...HUB_SECTIONS];
+  const list = saved.length || !wide ? orderedHubSections(saved.length ? saved : null, nameOf) : [...HUB_SECTIONS];
+  return wide ? list : list.filter((tab) => !Object.hasOwn(INSIDE_TABS, tab));
 }
 /** What Save writes for the order (K DockLayout.setHubOrder): the new order only when it differs
  *  from the one shown before (hubSettingsStartOrder, so `wide` as the screen opened), else what was
@@ -150,5 +156,8 @@ export function hubOrderToSave(draftOrder, savedOrder, nameOf, { wide = false } 
   const shown = hubSettingsStartOrder(savedOrder, nameOf, { wide });
   const next = Array.isArray(draftOrder) ? knownSections(draftOrder) : null;
   if (!next || next.length !== shown.length || next.every((tab, i) => tab === shown[i])) return savedOrder ? knownSections(savedOrder) : null;
-  return next;
+  if (wide) return next;
+  // A phone's list leaves out the screens inside Wallet and Chats: they keep their places in the order.
+  const queue = [...next];
+  return orderedHubSections(savedOrder, nameOf).map((tab) => (Object.hasOwn(INSIDE_TABS, tab) ? tab : queue.shift()));
 }

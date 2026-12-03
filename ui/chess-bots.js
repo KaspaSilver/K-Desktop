@@ -388,7 +388,7 @@ function notation(played) {
   return `${letter}${captured ? "x" : ""}${Chess.algebraic(move.to)}${promotion}`;
 }
 
-/** Posts is on (Settings > Customization): with it off a stamped win has no Share to KaPost, while
+/** Posts is on (Settings > Appearance): with it off a stamped win has no Share to KaPost, while
  *  stamping and its retry still show (K 46bde0ad, audit 2026-12-01-2 L13). */
 function postsOn() {
   try { return deps().postsOn?.() !== false; } catch { return true; }

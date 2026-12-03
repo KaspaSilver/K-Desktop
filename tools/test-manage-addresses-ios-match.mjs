@@ -3,7 +3,7 @@
 // ManagedAddressCard, ReceiveNotifyTag, QuantumProtectionTag, ContainsDomainTag):
 //  1. The Total Balance is K's balance card, the list's first row: worth under it, the Chatting /
 //     Spending parts under a divider, and "-- KAS" alone while unknown.
-//  2. Notify on receive is in Settings > Notifications > Wallet (off while Address Activity is), not here.
+//  2. Notify on receive is in Settings > Notifications (off while Address Activity is), not here.
 //  3. Amounts: cards and Total all eight decimals, grouped; the parts trimmed; an empty card "0 KAS".
 //  4. The cards: the Chatting Address's accent bubbles, filled bells, the tags' tones.
 //  5. The ⋮ sheet: the card's own name over the short address, icons, Hide in orange.
@@ -56,14 +56,14 @@ test("1: the Total Balance card scrolls with the list, worth and parts under it"
   assert.match(css, /\.spending-manage-screen \.spending-total \.spending-total-amount \{ font-size: 34px; font-weight: 700;/);
 });
 
-test("2: Notify on receive moved to Settings > Notifications > Wallet", () => {
+test("2: Notify on receive moved to Settings > Notifications", () => {
   assert.doesNotMatch(screenHtml(), /<strong>Notify on receive|data-pref-spending-receive|manage-address-notify/);
-  const wallet = html.slice(html.indexOf('data-settings-subscreen="notifications-wallet"'), html.indexOf('data-settings-subscreen="notifications-kaposts"'));
+  const wallet = html.slice(html.indexOf('<p class="settings-group-label" hidden>Notifications</p>'), html.indexOf("data-settings-chats-title"));
   assert.match(wallet, /<strong>Address Activity<\/strong>[\s\S]*<strong>Notify on receive<\/strong><small>When a spending address receives Kaspa from someone else\.<\/small>[\s\S]*data-pref-spending-receive/);
   const sync = fnOf(app, "syncSpendingReceiveToggle");
   assert.match(sync, /toggle\.checked = spendingReceiveNotifyEnabled\(\);/);
   assert.match(sync, /toggle\.disabled = \(accountShellPrefs\.addressActivityNotifications \?\? true\) === false;/);
-  assert.match(app, /if \(name === "notifications-wallet"\) syncSpendingReceiveToggle\(\);/);
+  assert.match(app, /if \(page\?\.querySelector\("\[data-pref-spending-receive\]"\)\) syncSpendingReceiveToggle\(\);/);
   assert.match(app, /if \(key === "addressActivityNotifications"\) syncSpendingReceiveToggle\(\);/);
   assert.doesNotMatch(fnOf(app, "openSpendingManageScreen"), /data-pref-spending-receive/);
 });

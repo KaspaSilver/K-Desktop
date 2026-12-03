@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
-import { titlePickerHtml, titlePickerMenuHtml } from "../ui/title-picker.js";
+import { titlePickerHtml, titlePickerItems } from "../ui/title-picker.js";
 import { actionItemAt, actionMenuRowsHtml } from "../ui/action-menu.js";
 import { growField } from "../ui/grow-field.js";
 
@@ -41,15 +41,19 @@ test("the filter lets through: All everything, the others their own kind", () =>
 
 test("the title picker: a heading with a menu button, its tab, and a check on the one showing", () => {
   const markup = titlePickerHtml({ name: "x", title: "Posts", choice: "<Feed>" });
-  assert.match(markup, /^<h1 class="title-picker-heading"><button type="button" class="title-picker" data-title-picker="x" aria-haspopup="menu" aria-expanded="false"/);
+  assert.match(markup, /^<h1 class="title-picker-heading"><button type="button" class="title-picker" data-title-picker="x" data-action-menu-button aria-haspopup="menu" aria-expanded="false"/);
   assert.match(markup, /title-picker-tab">&lt;Feed&gt;</);
-  const menu = titlePickerMenuHtml([{ id: "a", title: "A" }, { id: "b", title: "B" }], "b");
-  assert.match(menu, /aria-checked="false" data-title-picker-option="a"/);
-  assert.match(menu, /aria-checked="true" data-title-picker-option="b"/);
+  const picked = [];
+  const items = titlePickerItems({ options: [{ id: "a", title: "A" }, { id: "b", title: "B" }], value: () => "b", onPick: (id) => picked.push(id) });
+  const menu = actionMenuRowsHtml(items);
+  assert.match(menu, /role="menuitemradio" aria-checked="false" data-action-menu-item="a"/);
+  assert.match(menu, /role="menuitemradio" aria-checked="true" data-action-menu-item="b"/);
+  for (const item of items) item.action();
+  assert.deepEqual(picked, ["a"], "the one showing changes nothing");
   for (const name of ["chats-filter", "kaposts-feed"]) assert.match(html, new RegExp(`data-title-picker="${name}"`));
 });
 
-test("search is an icon at the top left; Cancel closes the field and shows everything", () => {
+test("search is an icon beside the title; Cancel closes the field and shows everything", () => {
   assert.match(html, /data-chats-search-toggle aria-label="Search"/);
   assert.match(html, /data-chats-search data-pinned-search-opens hidden>/);
   assert.match(fnSource(app, "setChatSearchOpen"), /if \(searchInput\?\.value\) \{ searchInput\.value = "";/);
@@ -151,10 +155,10 @@ test("what each floating button raises", () => {
 });
 
 // --- Posts -----------------------------------------------------------------------------------------
-test("Posts: the title picks the feed, no Muted or Blocked beside it; they're in Settings > Posts", () => {
+test("Posts: the title picks the feed, no Muted or Blocked beside it; they're in Settings > Chats & Posts", () => {
   assert.match(kaposts, /registerTitlePicker\("kaposts-feed", \{ title: "Posts", options: FEED_CHOICES/);
   assert.deepEqual([...html.matchAll(/data-kaposts-rail="([a-z]+)"/g)].map((m) => m[1]), ["feed", "search", "bookmarks", "drafts", "scheduled"]);
-  assert.match(app, /data-kaposts-open-moderation="\$\{kind\}"/);
+  for (const kind of ["muted", "blocked"]) assert.match(html, new RegExp(`data-settings-open-subscreen="posts-${kind}"`));
   const unhide = fnSource(kaposts, "kaPostsUnhide");
   const env = { deps: { onBlockedAccountsChanged: () => { env.blocked = true; }, onPushPreferencesChanged: () => { env.push = true; } }, prefs: { muted: ["a", "b"], blocked: ["c"] }, savePrefs() { env.saved = true; }, renderAll() {} };
   vm.runInNewContext(unhide, env);

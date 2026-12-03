@@ -1,4 +1,4 @@
-// Mainnet / testnet (iOS 5.2: Settings > Connection > Testnet).
+// Mainnet / testnet (iOS 5.2: Settings > Advanced > Testnet).
 //
 // The network is chosen in Settings and read ONCE, when the page loads: the node connection, the
 // wallet address, every endpoint and all per-account data are set up for it then, so a switch

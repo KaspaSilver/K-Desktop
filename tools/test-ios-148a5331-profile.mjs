@@ -51,9 +51,9 @@ test("KaPost's menu loses Profile, Notifications and Settings", () => {
   assert.doesNotMatch(kaposts, /data-kaposts-phone-section="(profile|notifications|settings)"/);
 });
 
-test("Settings has KaPost and Help; the topbar Help button is gone; Your Domains is on Wallet", () => {
-  assert.match(app, /data-settings-hub-kapost/);
-  assert.match(app, /data-settings-hub-help/);
+test("Settings has Posts' settings and the guides (K a512e744); the topbar Help button is gone; Your Domains is on Wallet", () => {
+  assert.match(html, /data-posts-cooldown/);
+  assert.match(html, /data-help-welcome/);
   assert.doesNotMatch(html, /data-open-help-screen/);
   const wallet = html.slice(html.indexOf('data-app-tab-screen="wallet"'));
   const next = wallet.indexOf("data-app-tab-screen=", 40);

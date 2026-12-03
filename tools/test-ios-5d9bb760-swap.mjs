@@ -495,13 +495,11 @@ await check("L8: a kUSDT amount keeps 6 decimals, typed or carried over", () => 
 // --- The wiring (ui/app.js, index.html) ------------------------------------------------------------
 const app = read("ui", "app.js");
 const html = read("index.html");
-await check("the Wallet's row: Send, Receive, Swap, Buy (Buy on the right); no Sell", () => {
-  const row = html.slice(html.indexOf('<div class="wallet-actions">'), html.indexOf("data-backup-hygiene-card"));
-  const order = ["data-wallet-send", "data-wallet-receive", "data-wallet-swap>", "data-wallet-buy"].map((m) => row.indexOf(m));
-  assert.ok(order.every((at, i) => at > 0 && (i === 0 || at > order[i - 1])), "Send, Receive, Swap, Buy");
-  assert.match(row, /data-wallet-swap>[\s\S]*?<span>Swap<\/span>[\s\S]*?data-wallet-buy>[\s\S]*?<span>Buy<\/span>/);
-  assert.doesNotMatch(row + app, /data-wallet-sell/);
-  assert.match(html, /<span>Buy\/Sell History<\/span>[\s\S]*?<span class="profile-domains-count" data-wallet-swap-history-count><\/span>/);
+await check("the Wallet's actions, out of Transact (K a512e744): Send, Receive, Request Payment, Swap, Buy; no Sell", () => {
+  const items = app.slice(app.indexOf("function walletActionItems()"), app.indexOf("registerActionMenu(\"[data-wallet-transact]\""));
+  assert.deepEqual([...items.matchAll(/title: "([^"]+)"/g)].map((m) => m[1]), ["Send", "Receive", "Request Payment", "Swap", "Buy with Debit Card"]);
+  assert.doesNotMatch(html + app, /data-wallet-sell|wallet-actions/);
+  assert.match(html, /data-wallet-swap-history>[\s\S]*?>Buy\/Sell History<\/span>\s*<span class="wallet-square-detail" data-wallet-swap-history-count><\/span>/);
 });
 await check("app.js: Swap and Buy ask first, then open what was picked", () => {
   assert.match(app, /import \{ initSwaps, refreshSwaps, resetSwapsForAccount, selectSwapCoin, openSwapFlow, chooseCardBuyAddress, chooseWalletSwap, chooseWalletBuy \} from "\.\/swaps\.js";/);

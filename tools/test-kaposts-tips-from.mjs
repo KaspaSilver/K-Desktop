@@ -55,7 +55,7 @@ test("the instant tip follows Tips From and goes privately from another address"
 });
 
 test("KaPost Settings has the Tips From page", () => {
-  const settings = body("openKaPostsSettings");
+  const settings = body("openTippingSettings");
   assert.match(settings, /data-kaposts-open-tips-from/);
   assert.match(settings, /data-kaposts-settings-page="tips-from"/);
   assert.match(settings, /setKaPostsTipSourceIndex\(index\)/);

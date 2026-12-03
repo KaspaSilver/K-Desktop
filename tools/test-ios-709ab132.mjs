@@ -84,12 +84,15 @@ test("a pinned bot is a circle above the rows, newest pin first; search lists it
   assert.deepEqual([...searching.visibleBots()].map((entry) => entry.bot.id), ["price"]);
 });
 
-test("a bot's sheet and swipes: the read state, Pin, Silence; only Pin for one never written to; never Delete", () => {
-  const sheet = fnSource(app, "openBotSheet");
-  assert.match(sheet, /id: "pin", title: "Pin to Top Row"/);
-  assert.match(sheet, /\.\.\.\(!chat \|\| !lastMessageFor\(chat\) \? \[\]/);
-  assert.match(sheet, /\.\.\.\(!chat \? \[\] : \[\{\n\s*id: "silence"/);
-  assert.doesNotMatch(sheet, /id: "(?:delete|address-book)"/);
+test("a bot's menu and swipes: the read state, Pin, Silence; only Pin for one never written to; never Delete", () => {
+  const items = (chat, said) => {
+    const env = { botEntries: () => [{ bot: { address: "b" }, conversation: chat }], lastMessageFor: () => (said ? {} : null), chatCirclePins: () => [], botPinId: () => "b:b", getContactNotifyOverride: () => null, runBotChoice() {}, ACTION_TILE_ICONS: {} };
+    vm.runInNewContext(`${["holdMenuReadItem", "holdMenuPinItem", "holdMenuSilenceItem", "botHoldMenu"].map((name) => fnSource(app, name)).join("\n")}; const runsChoice = (list) => list; this.menu = botHoldMenu({ address: "b", name: "Bot" });`, env);
+    return env.menu.items.map((item) => item.title);
+  };
+  assert.deepEqual([...items({ unreadCount: 2 }, true)], ["Mark as Read", "Pin", "Silence"]);
+  assert.deepEqual([...items({ unreadCount: 0 }, false)], ["Pin", "Silence"]);
+  assert.deepEqual([...items(null, false)], ["Pin"]);
   assert.match(app, /left: actions\.left\.filter\(\(action\) => action\.id !== "delete" && \(chat \|\| action\.id !== "silence"\)\)/);
   assert.match(fnSource(app, "runBotChoice"), /if \(chat && choice !== "delete"\)/);
 });

@@ -282,7 +282,7 @@ export function registeredPushRooms(channels) {
   return cappedUnique(channels, PUSH_ROOM_LIMIT, (v) => String(v || "").trim().toLowerCase()).sort();
 }
 
-/** `kaposts` for a registration while Posts is switched off (Settings > Customization > Kaspa Hub,
+/** `kaposts` for a registration while Posts is switched off (Settings > Appearance > Kaspa Hub,
  *  K 09c9e601 audit M3): no KaPost key AND every kind false, so a service that reads a missing key
  *  as "unchanged" still stops the KaPost pushes. No watched authors or blocked keys either. */
 export const KAPOSTS_REGISTRATION_OFF = Object.freeze({ pubkey: "", likes: false, dislikes: false, comments: false, reposts: false, follows: false, mentions: false });

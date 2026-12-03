@@ -136,7 +136,7 @@ export const indexerHealth = createIndexerHealth();
 export const onIndexerAvailabilityChange = (listener) => indexerHealth.subscribe(listener);
 export const isIndexerDown = (url) => indexerHealth.isDown(url);
 
-/** How the indexer at `url` is doing, for Settings > Connection Status (K 8cb4c88e
+/** How the indexer at `url` is doing, for Settings > Advanced > Connection Settings Status (K 8cb4c88e
  *  KasiaAPIClient.connectionState): "disconnected" once it's down (several failures in a row),
  *  "degraded" while a request failed within the last two minutes, else "connected"; "notSet" when
  *  Settings names none. Desktop has no suspected-DPI state, so nothing else reads as Degraded. */

@@ -1,4 +1,4 @@
-// Settings > Customization > Kaspa Hub (K 09c9e601 KaspaHubSettingsView, owner 2026-11-28): a switch
+// Settings > Appearance > Kaspa Hub (K 09c9e601 KaspaHubSettingsView, owner 2026-11-28): a switch
 // per Hub section, in More's order, dragged by its handle to reorder (Arrow Up / Arrow Down on a
 // focused handle does the same). Nothing changes until Save (top right), which applies everything
 // and closes the screen; Back leaves without saving. The rules (what is hidden where, the order on

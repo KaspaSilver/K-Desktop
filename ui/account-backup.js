@@ -426,7 +426,7 @@ function renderTips(body, foot) {
     ${pointHtml(ICONS.noCloud, "Never keep it online", "No photos, screenshots, cloud storage, notes apps, email or chats.")}
     ${pointHtml(ICONS.hand, "Never share it", "Nobody needs your words. K and real support will never ask for them. Anyone who asks is trying to take your funds.")}
     ${hasPassphrase() ? pointHtml(ICONS.split, "Keep your passphrase apart", "Store it away from your 12 or 24 words. You need both, and losing either one loses the account.") : ""}
-    ${pointHtml(ICONS.gear, "You can see it again", "Your 12 or 24 words stay available in Settings > Back Up Account.")}`));
+    ${pointHtml(ICONS.gear, "You can see it again", "Your 12 or 24 words stay available in Settings > Account.")}`));
   addFootButton(foot, "Finish Backup", {
     action: () => {
       confirmBackup();

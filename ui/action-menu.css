@@ -1,11 +1,14 @@
-/* The floating action button's panel (ui/action-menu.js, K db9dc228 FloatingActionMenu). */
+/* The app's panel of choices (ui/action-menu.js, K db9dc228 FloatingActionMenu, a512e744). */
 .action-menu-root { position: fixed; inset: 0; z-index: 1440; }
 .action-menu-dim { position: absolute; inset: 0; background: rgba(0,0,0,.35); animation: action-menu-fade .16s ease-out; }
 .action-menu {
   position: absolute; box-sizing: border-box; display: flex; flex-direction: column; gap: 2px; padding: 8px 6px; overflow-y: auto;
-  border-radius: 24px; border: 1px solid var(--glass-stroke, var(--line)); background: var(--sheet-bg, var(--panel));
+  border-radius: 24px; border: 1px solid var(--glass-stroke, var(--line)); background: var(--sheet-bg, var(--panel)); -webkit-backdrop-filter: blur(24px); backdrop-filter: blur(24px);
   box-shadow: 0 8px 36px rgba(0,0,0,.3); transform-origin: bottom right; animation: action-menu-rise .2s cubic-bezier(.2,.9,.3,1.1);
 }
+.at-pill .action-menu { transform-origin: bottom center; }
+.at-dock .action-menu { transform-origin: bottom left; }
+.at-title .action-menu { transform-origin: top left; }
 @keyframes action-menu-fade { from { opacity: 0; } to { opacity: 1; } }
 @keyframes action-menu-rise { from { opacity: 0; transform: scale(.4); } to { opacity: 1; transform: none; } }
 .action-menu-divider { flex: 0 0 1px; margin: 4px 10px; background: var(--line); }
@@ -21,7 +24,15 @@
   background: color-mix(in srgb, var(--kaspa-ink) 18%, transparent); color: var(--kaspa-ink);
 }
 .action-menu-icon svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-.action-menu-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.action-menu-row.destructive { color: var(--ios-red, #ff3b30); }
+.action-menu-row.destructive .action-menu-icon { color: inherit; background: color-mix(in srgb, currentColor 18%, transparent); }
+.action-menu-row.destructive.sliding-over { background: color-mix(in srgb, var(--ios-red, #ff3b30) 22%, transparent); }
+.action-menu-icon svg.tab-glyph-filled, .action-menu-icon svg.tab-glyph-solid { display: none; }
+.action-menu-icon svg.tab-glyph-controller { fill: currentColor; stroke: none; }
+.action-menu-icon svg.tab-glyph-solid:only-child { display: block; fill: currentColor; stroke: none; }
+.action-menu-check { flex: 0 0 18px; width: 18px; height: 18px; margin-right: 4px; fill: none; stroke: var(--kaspa-ink); stroke-width: 2.8; stroke-linecap: round; stroke-linejoin: round; }
+.action-menu-badge { flex: none; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; background: var(--ios-red, #ff3b30); color: #fff; font-size: 11px; font-weight: 700; line-height: 18px; text-align: center; }
+.action-menu-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* The button itself, an X while its panel is up, over the dim. */
 .action-menu-close {
   position: absolute; box-sizing: border-box; padding: 0; display: grid; place-items: center; border-radius: 50%;
@@ -29,6 +40,19 @@
 }
 .action-menu-close svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; }
 .action-menu-close:focus-visible { outline: 2px solid var(--kaspa-ink); outline-offset: 2px; }
+/* A pill's says Close beside it (Wallet's Transact). */
+.at-pill .action-menu-close { display: flex; align-items: center; justify-content: center; gap: 10px; border-radius: 999px; font: inherit; font-size: 17px; font-weight: 600; }
+/* A held row or pin: it sinks under the finger, then a copy lifts over the dimmed list with its menu. */
+.hold-sinking { transition: transform .25s ease-out .08s; }
+.chat-row.hold-sinking { transform: scale(.97); }
+.chat-circle.hold-sinking .chat-circle-avatar { transform: scale(.92); transition: transform .25s ease-out .08s; }
+.action-menu-lifted-source { opacity: 0; }
+.action-menu-lifted-host { position: absolute !important; display: block !important; margin: 0 !important; padding: 0 !important; overflow: visible !important; pointer-events: none; }
+.action-menu-lifted { box-sizing: border-box; width: 100% !important; height: 100% !important; margin: 0 !important; content-visibility: visible !important; animation: action-menu-lift .2s cubic-bezier(.2,.9,.3,1.2) both; }
+.action-menu-lifted.lifted-row { border-radius: 20px; background: var(--surface-1, var(--panel)); box-shadow: 0 6px 24px rgba(0,0,0,.35); --lift: 1.02; }
+.action-menu-lifted.lifted-row::after { display: none; }
+.action-menu-lifted.lifted-circle { --lift: 1.12; }
+@keyframes action-menu-lift { from { transform: scale(.95); } to { transform: scale(var(--lift, 1)); } }
 /* A press that slides must not scroll, select or raise the browser's own hold menu. */
 [data-action-menu-button] { touch-action: none; -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
-@media (prefers-reduced-motion: reduce) { .action-menu, .action-menu-dim { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .action-menu, .action-menu-dim, .action-menu-lifted { animation: none; } }

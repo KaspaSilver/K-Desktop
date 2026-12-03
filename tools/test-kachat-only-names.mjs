@@ -363,7 +363,7 @@ await test("no KNS, dotk or Kaspa Names code and no Other domains left", () => {
 
 await test("Usernames: the Wallet card, its screen, the dock item, empty state and fields", () => {
   const html = read("index.html");
-  assert.match(html, /data-open-domains-screen>[\s\S]*?<span>Your Usernames<\/span>/);
+  assert.match(html, /data-open-domains-screen>[\s\S]*?<span class="wallet-square-name">Your Usernames<\/span>/);
   assert.match(html, /<span class="chatting-address-balance">Your Usernames<\/span>/);
   assert.match(html, /data-domains-inscribe hidden>Claim a Username</);
   assert.match(html, /data-app-tab="kachat-names" hidden>[\s\S]*?<span>Usernames<\/span>/);

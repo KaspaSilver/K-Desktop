@@ -1,4 +1,4 @@
-// node tools/test-ios-09c9e601-hub.mjs - K 09c9e601 (owner, 2026-11-28): Settings > Customization >
+// node tools/test-ios-09c9e601-hub.mjs - K 09c9e601 (owner, 2026-11-28): Settings > Appearance >
 // Kaspa Hub switches each Hub section on or off and reorders them, applied on Save; Posts off turns
 // the feature off (no poll, no KaPost pushes, no bell rows or counts, nothing opens it, Profile keeps
 // only who you are); Show Profile Badge. Audit 2026-11-28 M1, M2, M3, L3, L4, L13.
@@ -10,6 +10,7 @@ import {
   RAIL_ORDER, PHONE_BAR, HUB_SECTIONS, HUB_HIDDEN_KEY, HUB_ORDER_KEY, parseHubHidden, parseHubOrder, serializeHubHidden,
   serializeHubOrder, orderedHubSections, visibleHubSections, hubSectionHidden, hubTapAction, hubAwareDockLayout,
   moveHubSection, hubOrderToSave, dockLayoutFor,
+  INSIDE_TABS, hubSettingsStartOrder,
 } from "../ui/dock-arrangement.js";
 import { buildRegistrationFields, registrationFingerprint, KAPOSTS_REGISTRATION_OFF } from "../ui/web-push-core.js";
 
@@ -30,9 +31,11 @@ const NAMES = {
 const nameOf = (tab) => NAMES[tab] || tab;
 // No Buy/Sell (owner, 2026-11-30: it is Wallet's, with no dock item or Hub section)
 const ALPHA = ["chess", "cold-storage", "address-book", "explorer", "apps", "kasshi", "portfolio", "kaposts", "kachat-names"];
+const PHONE_ALPHA = ALPHA.filter((tab) => !(tab in INSIDE_TABS));
 
 test("the Hub sections are what a phone keeps under More; kept for the whole app as K keys them", () => {
-  assert.deepEqual([...HUB_SECTIONS], dockLayoutFor(false).hub);
+  // (a phone's More leaves out the three inside Wallet and Chats, K a512e744)
+  assert.deepEqual(HUB_SECTIONS.filter((tab) => !(tab in INSIDE_TABS)), dockLayoutFor(false).hub);
   assert.ok(!HUB_SECTIONS.includes("public-chats") && !HUB_SECTIONS.some((tab) => PHONE_BAR.includes(tab)));
   assert.equal(HUB_HIDDEN_KEY, "kachat_hub_hidden_sections");
   assert.equal(HUB_ORDER_KEY, "kachat_hub_order_v1");
@@ -89,7 +92,7 @@ test("a computer's dock: hidden sections leave it; once reordered the Hub slots 
 test("a phone's bar: More holds the sections on, in order; with none More leaves the bar (L4)", () => {
   const narrow = hubAwareDockLayout(false, { nameOf });
   assert.deepEqual(narrow.dock, PHONE_BAR);
-  assert.deepEqual(narrow.hub, ALPHA);
+  assert.deepEqual(narrow.hub, PHONE_ALPHA);
   const one = hubAwareDockLayout(false, { hidden: HUB_SECTIONS.filter((t) => t !== "chess"), nameOf });
   assert.deepEqual(one.hub, ["chess"]);
   assert.deepEqual(one.dock, PHONE_BAR);
@@ -186,11 +189,11 @@ test("Save applies everything at once; a section now off closes and its kept sta
   const switched = fn(app, "postsFeatureSwitched");
   assert.match(switched, /kaPostsFeatureChanged\(\);/);
   assert.match(switched, /scheduleWebPushSync\(/);
-  assert.match(switched, /kapostRow\.hidden = settingsScreenEl\?\.classList\.contains\("app-only"\) \|\| !postsFeatureOn\(\);/, "Settings > Posts hides");
+  assert.match(switched, /syncPostsSettingsRows\(\);/, "Posts' parts of Settings hide");
   const changed = fn(kaposts, "kaPostsFeatureChanged");
   assert.match(changed, /stopKaPostsPolling\(\);\n\s*pendingComposeText = null;/, "a waiting compose is dropped");
   assert.match(changed, /keptProfilePanel = null;\n\s*keptNotificationsPanel = null;/);
-  assert.match(app, /if \(kapostRow\) kapostRow\.hidden = appOnly \|\| !postsFeatureOn\(\);/);
+  assert.match(fn(app, "syncPostsSettingsRows"), /for \(const el of document\.querySelectorAll\("\[data-posts-settings\]"\)\) el\.hidden = !on;/);
   // the screen: Save top right, which saves and goes back; Back drops the edits
   assert.match(hubSettingsJs, /deps\.save\(result\);\n\s*deps\.close\(\);/);
   assert.match(hubSettingsJs, /export function openHubSettings\(\) \{\n\s*if \(!deps\) return;\n\s*const saved = deps\.saved\(\);/);
@@ -203,8 +206,9 @@ test("reorder: drag by the handle, or Arrow Up / Arrow Down on it; saved only wh
   assert.deepEqual(moveHubSection(["a", "b", "c"], "a", -1), ["a", "b", "c"]);
   assert.deepEqual(moveHubSection(["a", "b", "c"], "a", 5), ["b", "c", "a"]);
   assert.equal(hubOrderToSave(orderedHubSections(null, nameOf), null, nameOf), null, "unchanged: still alphabetical");
-  const moved = moveHubSection(orderedHubSections(null, nameOf), "kasshi", -6);
-  assert.deepEqual(hubOrderToSave(moved, null, nameOf), moved);
+  // (on a phone, with the screens inside Wallet and Chats left out: tools/test-ios-a512e744.mjs)
+  const moved = moveHubSection(hubSettingsStartOrder(null, nameOf), "kasshi", -6);
+  assert.deepEqual(hubOrderToSave(moved, null, nameOf).filter((tab) => !(tab in INSIDE_TABS)), moved);
   assert.deepEqual(hubOrderToSave(orderedHubSections(["chess"], nameOf), ["chess"], nameOf), ["chess"]);
   assert.match(hubSettingsJs, /list\.addEventListener\("pointerdown", startDrag\);/);
   assert.match(hubSettingsJs, /handle\.setPointerCapture\(event\.pointerId\)/);
@@ -212,8 +216,8 @@ test("reorder: drag by the handle, or Arrow Up / Arrow Down on it; saved only wh
   assert.match(css, /\.hub-settings-handle \{[^}]*touch-action: none;/);
 });
 
-test("the screens: Settings > Customization > Kaspa Hub and Show Profile Badge", () => {
-  const custom = html.slice(html.indexOf('<p class="settings-group-label">Customization</p>'), html.indexOf('<p class="settings-group-label">Security</p>'));
+test("the screens: Settings > Appearance > Kaspa Hub and Show Profile Badge", () => {
+  const custom = html.slice(html.indexOf('<p class="settings-group-label" hidden>Appearance</p>'), html.indexOf('<p class="settings-group-label" hidden>Advanced</p>'));
   assert.match(custom, /data-pref-profile-badge checked/);
   assert.match(custom, /data-settings-open-subscreen="kaspa-hub"><span class="settings-row-icon settings-row-icon-kaspa" aria-hidden="true"><img src="\.\/ui\/assets\/kaspa-logo\.png"[^>]*\/><\/span><span class="settings-row-copy"><strong data-dock-settings-name>Kaspa Hub<\/strong>/);
   assert.match(custom, /Choose what Kaspa Hub shows\./);
@@ -236,5 +240,5 @@ test("on a computer the screen is called Dock; on a narrow window Kaspa Hub (own
   const app = read("ui/app.js");
   assert.match(app, /function dockSettingsName\(\) \{ return WIDE_DOCK_QUERY\.matches \? "Dock" : "Kaspa Hub"; \}/);
   assert.match(app, /applyDockSettingsName\(\);\nWIDE_DOCK_QUERY\.addEventListener\?\.\("change", \(\) => \{\n  applyDockSettingsName\(\);/);
-  assert.match(app, /is switched off in Settings > Customization > \$\{dockSettingsName\(\)\}\./);
+  assert.match(app, /is switched off in Settings > Appearance > \$\{dockSettingsName\(\)\}\./);
 });

@@ -14,6 +14,7 @@ import vm from "node:vm";
 import {
   RAIL_ORDER, HUB_SECTIONS, HUB_HIDDEN_KEY, HUB_ORDER_KEY, orderedHubSections, hubSettingsStartOrder, hubOrderToSave,
   moveHubSection, hubAwareDockLayout, parseHubHidden, parseHubOrder, serializeHubHidden, serializeHubOrder,
+  INSIDE_TABS,
 } from "../ui/dock-arrangement.js";
 
 const repo = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -88,12 +89,12 @@ test("#1 KaPlay links, KaPost notifications and .kachat rows stop on a refusal",
   assert.match(fnSource("openGlobalNotification"), /if \(!setActiveAppTab\("kaposts"\)\) return;/);
   assert.match(kaposts, /if \(deps\.openKaPostsTab\?\.\(\) === false\) return;\n\s*if \(target\) resolveAndOpenPost/);
   assert.match(fnSource("openKachatNameFromNotification", notifier), /try \{ if \(showTab\?\.\(\) === false\) return; \} catch/);
-  assert.match(fnSource("routeToOwnAddress"), /setActiveAppTab\(hubSectionSwitchedOff\("portfolio"\) \? "wallet" : "portfolio"\);/);
+  assert.match(fnSource("routeToOwnAddress"), /setActiveAppTab\("portfolio"\);/);
 });
 
 test("#2 a switched-off section opens from its own entry point, never from outside, never Posts", () => {
   const active = fnSource("setActiveAppTab");
-  assert.match(active, /const viaEntryPoint = isWalletOwnedScreen\(tab\) \|\| \(fromEntryPoint && tab !== "kaposts" && hubSectionSwitchedOff\(tab\)\);/);
+  assert.match(active, /const viaEntryPoint = Boolean\(home\) \|\| \(fromEntryPoint && tab !== "kaposts" && hubSectionSwitchedOff\(tab\)\);/);
   assert.match(active, /entryPointScreen = viaEntryPoint \? tab : null;/);
   assert.ok(active.indexOf("entryPointScreen = ") < active.indexOf("hubSection = tab;"));
   // Buy/Sell: Wallet's Buy, Sell, History; the fund button and a chat's funding card go through openBuyKaspa
@@ -118,17 +119,20 @@ test("#2 a switched-off section opens from its own entry point, never from outsi
 });
 
 test("#2 the entry point's screen isn't bounced by the dock, a resize or a Save", () => {
-  const ctx = { entryPointScreen: "cold-storage", currentAppTab: "cold-storage", off: new Set(["cold-storage"]) };
+  const ctx = { entryPointScreen: "kachat-names", currentAppTab: "kachat-names", off: new Set(["kachat-names"]), INSIDE_TABS, dockPrefs: { dock: ["chats", "wallet", "profile", "settings", "hub"] } };
   vm.createContext(ctx);
-  vm.runInContext(`function hubSectionSwitchedOff(tab) { return off.has(tab); } ${fnSource("isWalletOwnedScreen")} ${fnSource("onEntryPointScreen")}; this.on = onEntryPointScreen;`, ctx);
+  vm.runInContext(`function hubSectionSwitchedOff(tab) { return off.has(tab); } ${fnSource("screenHome")} ${fnSource("onEntryPointScreen")}; this.on = onEntryPointScreen;`, ctx);
   assert.equal(ctx.on(), true);
-  ctx.off.delete("cold-storage");
+  ctx.off.delete("kachat-names");
   assert.equal(ctx.on(), false, "switched back on: it's an ordinary section again");
-  ctx.off.add("cold-storage");
+  ctx.off.add("kachat-names");
   ctx.currentAppTab = "wallet";
   assert.equal(ctx.on(), false);
   // Buy/Sell is Wallet's (owner, 2026-11-30): always shown without a dock item of its own
   ctx.entryPointScreen = "swaps"; ctx.currentAppTab = "swaps"; ctx.off.clear();
+  assert.equal(ctx.on(), true);
+  // ...and on a phone Portfolio and Cold Storage are Wallet's too, Contacts is Chats' (K a512e744)
+  ctx.entryPointScreen = "portfolio"; ctx.currentAppTab = "portfolio";
   assert.equal(ctx.on(), true);
   assert.match(fnSource("applyDockLayout"), /if \(!visible\.includes\(currentAppTab\) && !onEntryPointScreen\(\)\) \{/);
   assert.match(app, /setActiveAppTab\(screen \|\| "chats", \{ fromEntryPoint: Boolean\(screen\) && screen === entryPointScreen \}\);/);
@@ -241,8 +245,9 @@ test("#4 another tab's Save: the cache resets and the apply half runs, nothing i
 test("#5 a computer's settings screen starts from the dock's own order, not alphabetical", () => {
   const railSections = RAIL_ORDER.filter((tab) => HUB_SECTIONS.includes(tab));
   assert.deepEqual(hubSettingsStartOrder(null, nameOf, { wide: true }), railSections);
-  assert.deepEqual(hubSettingsStartOrder(null, nameOf, { wide: false }), orderedHubSections(null, nameOf), "a phone's More: alphabetical");
-  assert.deepEqual(hubSettingsStartOrder(null, nameOf), orderedHubSections(null, nameOf));
+  const phone = orderedHubSections(null, nameOf).filter((tab) => !(tab in INSIDE_TABS)); // those are inside Wallet and Chats (K a512e744)
+  assert.deepEqual(hubSettingsStartOrder(null, nameOf, { wide: false }), phone, "a phone's More: alphabetical");
+  assert.deepEqual(hubSettingsStartOrder(null, nameOf), phone);
   assert.deepEqual(hubSettingsStartOrder(["kasshi"], nameOf, { wide: true }), orderedHubSections(["kasshi"], nameOf), "saved: the saved order either way");
   // opened and saved unchanged on a computer: nothing saved, the dock as it was
   assert.equal(hubOrderToSave(hubSettingsStartOrder(null, nameOf, { wide: true }), null, nameOf, { wide: true }), null);

@@ -2809,7 +2809,7 @@ export function initSwaps(dependencies) {
       if (flowPath.length) flowPath.pop();
       else {
         flowStart = "home";
-        // Buy/Sell switched off in Settings > Customization > Kaspa Hub: the flow came from Wallet (or
+        // Buy/Sell switched off in Settings > Appearance > Kaspa Hub: the flow came from Wallet (or
         // the fund button, a chat's funding card), and Back from its first step goes back there, not
         // to Buy/Sell's own home (audit 2026-11-29, K sectionWithoutHub)
         if (deps.sectionSwitchedOff?.()) deps.leaveSwap?.();

@@ -6,8 +6,8 @@
 //
 // Pure, so tools/test-kusdt-chat-tips.mjs checks it in Node.
 //
-// Since K 518fdc8c (2026-11-23) these are Settings > Customization > Tipping, and the same choice
-// drives Tip in a 1:1 chat's + (chatTipStep below). Settings > KaPost keeps the cool down.
+// Since K 518fdc8c (2026-11-23) these are Settings > Chats & Posts > Tipping, and the same choice
+// drives Tip in a 1:1 chat's + (chatTipStep below). That page keeps the cool down too.
 
 import { kapostsDefaultTipSompi, KAPOSTS_TIP_MIN_SOMPI } from "./kaposts-format.js";
 

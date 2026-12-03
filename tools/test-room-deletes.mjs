@@ -73,10 +73,9 @@ test("deletes for targets not held have a budget of their own (audit 2026-11-25 
 
 const DAY = 86_400_000;
 const now = 100 * DAY;
-const retentionMs = 30 * DAY;
 const row = (n, t, sender = "kaspa:alice", extra = {}) => ({ txId: tx(n), blockTime: t, senderAddress: sender, ...extra });
 function check(page, held, strikes, opts = {}) {
-  return rowsTheIndexerNoLongerHas({ channel: "kaspa", page, held, me: "kaspa:me", now, retentionMs, strikes, ...opts });
+  return rowsTheIndexerNoLongerHas({ channel: "kaspa", page, held, me: "kaspa:me", now, strikes, ...opts });
 }
 
 test("a row missing from the page's span goes on its second miss", () => {
@@ -98,7 +97,7 @@ test("back on a later page clears its strike", () => {
   assert.deepEqual(check([row(1, t0), row(3, t0 + 20 * 60_000)], held, strikes).gone, []);
 });
 
-test("never below the oldest row, a minute inside the lower edge, not the newest 90 seconds or the oldest day", () => {
+test("never below the oldest row, a minute inside the lower edge, not the newest 90 seconds", () => {
   const t0 = now - 2 * 3600_000;
   const page = [row(1, t0), row(3, t0 + 20 * 60_000)];
   const strikes = new Map();
@@ -112,10 +111,10 @@ test("never below the oldest row, a minute inside the lower edge, not the newest
   const fresh = [row(1, now - 10 * 60_000), row(3, now)];
   check(fresh, [row(20, now - 60_000)], strikes);
   assert.deepEqual(check(fresh, [row(20, now - 60_000)], strikes).gone, []);
-  // the oldest day of the 30
-  const old = [row(1, now - 30 * DAY + 1000), row(3, now - 28 * DAY)];
-  check(old, [row(21, now - 29.5 * DAY)], strikes);
-  assert.deepEqual(check(old, [row(21, now - 29.5 * DAY)], strikes).gone, []);
+  // a page of history months old answers for its span too (K a512e744: no 30-day edge)
+  const old = [row(1, now - 90 * DAY), row(3, now - 88 * DAY)];
+  check(old, [row(21, now - 89 * DAY)], strikes);
+  assert.deepEqual(check(old, [row(21, now - 89 * DAY)], strikes).gone, [tx(21)]);
 });
 
 test("your own messages only once 5 minutes old; never an unsettled send, never an empty page", () => {

@@ -220,6 +220,7 @@ export function alertDialog({ title, message = "", kicker = null, confirmLabel =
 /// CSS: stroke, no fill, currentColor. Trusted markup - callers pass these, never user text.
 const tileSvg = (paths) => `<svg viewBox="0 0 24 24" aria-hidden="true">${paths}</svg>`;
 export const ACTION_TILE_ICONS = {
+  share: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V4"/><path d="m8 8 4-4 4 4"/><path d="M5 12v6.5A1.5 1.5 0 0 0 6.5 20h11a1.5 1.5 0 0 0 1.5-1.5V12"/></svg>',
   envelopeOpen: tileSvg('<path d="M3 10.5 12 4l9 6.5V19a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 19z"/><path d="m3 10.5 9 6 9-6"/>'),
   envelopeBadge: tileSvg('<path d="M14 5.5H4.5A1.5 1.5 0 0 0 3 7v11a1.5 1.5 0 0 0 1.5 1.5h15A1.5 1.5 0 0 0 21 18v-7"/><path d="m3 7.5 9 6 3.2-2.1"/><circle cx="19" cy="5.5" r="2.5"/>'),
   bell: tileSvg('<path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 2h-15z"/><path d="M10 20.5a2 2 0 0 0 4 0"/>'),

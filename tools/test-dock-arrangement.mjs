@@ -1,6 +1,6 @@
 // The left dock and the phone bar (owner, 2026-11-12, Build 281): ui/dock-arrangement.js.
 import assert from "node:assert/strict";
-import { RAIL_ORDER, PHONE_BAR, WIDE_ONLY_TABS, dockLayoutFor } from "../ui/dock-arrangement.js";
+import { RAIL_ORDER, PHONE_BAR, WIDE_ONLY_TABS, INSIDE_TABS, dockLayoutFor } from "../ui/dock-arrangement.js";
 
 // On a computer every screen is in the dock, once, and More is not.
 const wide = dockLayoutFor(true);
@@ -19,6 +19,9 @@ assert.equal(narrow.dock.length, 5);
 assert.equal(narrow.dock.at(-1), "hub");
 for (const tab of RAIL_ORDER) {
   if (WIDE_ONLY_TABS.includes(tab)) continue;
+  // Portfolio and Cold Storage are inside Wallet, Contacts inside Chats (K a512e744): neither in the bar nor
+  // in More on a phone; a computer's dock keeps its items for them
+  if (tab in INSIDE_TABS) { assert.ok(!narrow.dock.includes(tab) && !narrow.hub.includes(tab) && wide.dock.includes(tab), tab); continue; }
   assert.ok(narrow.dock.includes(tab) !== narrow.hub.includes(tab), `${tab} is in exactly one place`);
 }
 

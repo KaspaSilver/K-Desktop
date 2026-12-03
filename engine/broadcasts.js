@@ -35,7 +35,7 @@ export function replacementBroadcastChannel(name) {
 }
 
 /// Curated per-language rooms, listed behind the collapsible "Other Languages" row under
-/// Popular. Indexer-tracked exactly like the featured rooms (30-day retention, indexer history,
+/// Popular. Indexer-tracked exactly like the featured rooms (indexer history,
 /// no retention gear, no Leave) but deliberately NOT auto-joined: the room is joined on first
 /// open or bell tap. Auto-joining a dozen more rooms would multiply per-room work for every
 /// user, including the vast majority who want none of them.
@@ -80,7 +80,9 @@ export function isServiceBroadcastChannel(name) {
   return SERVICE_BROADCAST_CHANNELS.includes(normalizeBroadcastChannel(name));
 }
 
-export const BROADCAST_RETENTION_MS = 30 * 24 * 60 * 60 * 1000; // fixed 30 days (indexed rooms)
+/// How much history a room loads by itself when it's opened (K a512e744 backfillWindowMillis). Older
+/// messages load on "Load earlier messages"; nothing in a room is removed for its age (owner, 2026-12-02).
+export const BROADCAST_BACKFILL_WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
 
 /// Native-language label for each curated language room, e.g. "kaspa-espanol" -> "Español".
 /// Native names (not English ones) so a speaker scanning the list finds their own language.
@@ -161,9 +163,9 @@ export const DROPPED_ROOM_GRACE_MS = 7 * 24 * 60 * 60 * 1000;
 // Rooms the indexer tracks (iOS 21c480d)
 //
 // Whether the indexer keeps a room's history: the curated rooms, and any other room the
-// indexer tracks - one the operator adds on the indexer (it then keeps 30 days of it) needs no
+// indexer tracks - one the operator adds on the indexer (it then keeps its history) needs no
 // app update. EVERYTHING that follows from "the indexer serves this room's history" keys off
-// `isIndexerTrackedBroadcastChannel` - the 30-day retention on this device, the closed-room
+// `isIndexerTrackedBroadcastChannel` - the history behind it, the closed-room
 // sweep behind the bell, no live block scan, the "even when the app is closed" wording and
 // "Kept for" in Room Info. Curated rooms alone still decide auto-join, Popular, switch-off
 // instead of Leave and "Popular" in Room Info: an added tracked room stays one you can leave.
@@ -1005,6 +1007,17 @@ export function wellFormedBroadcastRows(rows, channel, now = Date.now()) {
  * `{ txId, channel, senderAddress, content, blockTime }` — or throws; callers treat failures
  * as "no backfill" (nothing user-facing breaks, live sends still work).
  */
+/** Where the page after this one starts (its `before`), or null at the start of the room's history.
+ *  Inclusive of the oldest millisecond (KaPost 369794e): rows sharing it past the page's end were
+ *  skipped; the overlap dedupes by txid. A page all in one millisecond can't move on that way, so it
+ *  steps past it. */
+export function olderPageCursor(result, before = null) {
+  const times = (result?.messages || []).map((m) => Number(m?.blockTime)).filter((t) => Number.isFinite(t) && t > 0);
+  if (!result?.hasMore || !times.length) return null;
+  const oldest = Math.min(...times);
+  return oldest + 1 === before ? oldest : oldest + 1;
+}
+
 export async function fetchBroadcastHistory({ channel, limit = 200, before = null, baseUrl = null } = {}) {
   // A room may read from its own indexer (Room Info): any indexer watching the same network
   // serves the same room, so one room can point elsewhere without moving every other room.

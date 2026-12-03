@@ -54,7 +54,7 @@ await test("rooms: read up to the newest message, leaving a room clears it, pagi
   assert.match(rooms, /readMarkerByChannel\[channel\] = newest \? Math\.max\(newest,/);
   assert.match(rooms, /delete editsCache\[name\];\n\s+saveEdits\(\);/);
   assert.match(rooms, /roomNewestSeen\.delete\(name\);/);
-  assert.match(rooms, /before = oldest \+ 1 === before \? oldest : oldest \+ 1;/);
+  assert.match(readFileSync(new URL("../engine/broadcasts.js", import.meta.url), "utf8"), /return oldest \+ 1 === before \? oldest : oldest \+ 1;/);
   assert.match(rooms, /if \(isIndexerDown\(roomIndexerBase\(channel\)\) && settlePendingFromEarlierRuns\(channel\)\)/);
 });
 

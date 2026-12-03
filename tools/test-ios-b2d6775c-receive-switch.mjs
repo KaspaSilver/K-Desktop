@@ -107,7 +107,7 @@ test("the ⋮ has K's Turn Off / On Notifications with K's wording", () => {
   assert.match(option, /"Stops the notification when Kaspa arrives on this address\. It isn't listed in Notifications either\."/);
   assert.match(option, /"Stops the notification when Kaspa is sent to this address outside a chat\. It isn't listed in Notifications either\."/);
   assert.match(option, /"Notifies you when Kaspa arrives on this address\."/);
-  assert.match(option, /"Received notifications are off in Settings > Notifications > Wallet, so this address doesn't notify now\."/);
+  assert.match(option, /"Received notifications are off in Settings > Notifications, so this address doesn't notify now\."/);
   assert.match(option, /const appWideOff = on && !addressRingsOnReceive\(address, \{ isChatting \}\);/);
   // spending: Send to Chatting Address, the switch, Hide (K's order)
   const menu = between('const menuToggle = event.target.closest("[data-spending-menu-toggle]");', "\n  }\n");

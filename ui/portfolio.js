@@ -47,6 +47,7 @@ import kaspaLogoUrl from "./assets/kaspa-logo.png";
 import { fiatDecimalsFor } from "./wallet-balance.js";
 import "./portfolio-actions.css";
 import { registerActionMenu, showActionMenu } from "./action-menu.js";
+import { trendCardHtml } from "./trend-card.js";
 
 const PORTFOLIO_KEY = "kachat-portfolios-v1"; // account-scoped: { activeId, portfolios: [{id, name, transactions: [...] }] }
 // Network fees the portfolios' imported addresses paid (iOS PortfolioFeeRecord), stored per
@@ -93,6 +94,9 @@ let pairLoading = false;
 
 let deps = null;
 let rootEl = null;
+// Kaspa's price chart, a screen of Wallet's (K a512e744: it left Portfolio); shown while `priceShown`.
+let priceRootEl = null;
+let priceShown = false;
 let modalsEl = null;
 let state = { activeId: null, portfolios: [] };
 let fees = [];             // every portfolio's PortfolioFeeRecords for this account (FEES_KEY)
@@ -121,7 +125,7 @@ let addressImport = null;
 // The running background price backfill loop's token (null: none). An account switch clears it,
 // which retires that loop, so the next account's loop starts at once instead of waiting it out.
 let priceBackfillTimer = null;
-// "main" | "price" | "value" — which screen is showing. The hashrate screen and its card left for
+// "main" | "value" — which screen is showing. Kaspa's price chart is Wallet's (priceRootEl). The hashrate screen and its card left for
 // the Explorer's Hashrate chart, Mining Estimate included (K 961fc05a, owner 2026-11-25).
 let view = "main";
 
@@ -218,7 +222,7 @@ let converterFiat = "";
 // ---------------------------------------------------------------------------
 // Selected currency
 // ---------------------------------------------------------------------------
-// The preference itself lives in ui/app.js (Settings > Customization > Currency), which owns the
+// The preference itself lives in ui/app.js (Settings > Appearance > Currency), which owns the
 // picker, persists the choice under this key and fires `kachat:currency-changed` on every change.
 // Portfolio is handed `currencyCode`/`currencySymbol` accessors and prefers them; the direct
 // key read and the symbol table below stay as the fallback for wiring that predates them
@@ -953,49 +957,20 @@ function transactionRowHtml(tx, { preview = false } = {}) {
     </div>`;
 }
 
-// Two tappable squares (KAS price | portfolio value) that open the full-screen chart screens.
-function todayChange(transactions) {
-  const series = computeValueHistory(transactions, sevenDayHistory);
-  if (!series.length) return null;
-  const [latestTs, latestValue] = series[series.length - 1];
-  const dayAgo = latestTs - 86_400_000;
-  let base = null;
-  for (let i = series.length - 1; i >= 0; i -= 1) { if (series[i][0] <= dayAgo) { base = series[i]; break; } }
-  if (!base) return null;
-  const amount = latestValue - base[1];
-  return { amount, percent: base[1] === 0 ? 0 : (amount / base[1]) * 100 };
-}
-
-function squaresHtml(summary) {
-  const change = price?.change24h ?? null;
-  const pPos = (change ?? 0) >= 0;
-  // The last 24 hours, not all-time P&L: a number that only grows over the life of the
-  // portfolio says nothing about today, and it sat next to the Kaspa card's 24h figure.
-  const today = todayChange(activePortfolio()?.transactions || []);
-  const plPos = (today?.amount ?? 0) >= 0;
-  return `
-    <div class="portfolio-squares">
-      <button class="portfolio-square" type="button" data-portfolio-open="price">
-        <div class="portfolio-square-head">
-          <img src="${kaspaLogoUrl}" alt="" class="portfolio-square-logo"/>
-          <span class="portfolio-square-title">Kaspa</span>
-          <span class="portfolio-square-chev">›</span>
-        </div>
-        <div class="portfolio-square-value">${price ? fmtPrice(price.price) : "--"}</div>
-        ${change !== null ? `<div class="portfolio-square-change ${pPos ? "gain" : "loss"}">${pPos ? "↑" : "↓"} ${Math.abs(change).toFixed(2)}%</div>` : `<div class="portfolio-square-change muted">--</div>`}
-      </button>
-      <button class="portfolio-square" type="button" data-portfolio-open="value">
-        <div class="portfolio-square-head">
-          <svg class="portfolio-square-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 17 9 11 13 15 21 7"/><polyline points="16 7 21 7 21 12"/></svg>
-          <span class="portfolio-square-title">Value</span>
-          <span class="portfolio-square-chev">›</span>
-        </div>
-        <div class="portfolio-square-value">${fmtFiat(summary.currentValue)}</div>
-        ${today
-          ? `<div class="portfolio-square-change ${plPos ? "gain" : "loss"}">${plPos ? "↑" : "↓"} ${Math.abs(today.percent).toFixed(2)}%</div>`
-          : `<div class="portfolio-square-change muted">24h change not available yet</div>`}
-      </button>
-    </div>`;
+const TREND_UP_ICON = '<svg viewBox="0 0 24 24"><path d="M3.5 17 9 11l4 4 7.5-8"/><path d="M15.500 7h5v5"/></svg>';
+/** The portfolio's value over time, the whole width; it opens the full chart (K a512e744 valueCard).
+ *  Kaspa's price moved to the Wallet tab (owner, 2026-12-02). */
+function valueCardHtml(summary) {
+  return trendCardHtml({
+    attrs: 'data-portfolio-open="value"',
+    icon: TREND_UP_ICON,
+    title: "Value",
+    value: fmtFiat(summary.currentValue),
+    changePercent: rangeChange(valuePoints)?.percent ?? null,
+    rangeLabel: rangeLabel(),
+    points: valuePoints,
+    placeholder: "Not enough history yet. Check back after a few days of activity.",
+  });
 }
 
 /// The card settings overlay: rename, reorder and delete all happen HERE rather than each opening
@@ -1590,12 +1565,12 @@ function insightCardsHtml(portfolio) {
     </div>`;
 }
 
-/// A chart screen's top bar: back, the screen's title (iOS navigationTitle) and, on the two
-/// price-driven charts, the gear.
-function screenHeaderHtml(title, { gear = false } = {}) {
+/// A chart screen's top bar: back, the screen's title (iOS navigationTitle) and, on the price chart,
+/// the gear. The price chart's way back is the bar's, to Wallet (ui/app.js screenHome).
+function screenHeaderHtml(title, { gear = false, back = true } = {}) {
   return `
     <div class="portfolio-screen-header">
-      <button class="portfolio-back-btn" type="button" data-portfolio-back aria-label="Back">‹ Portfolio</button>
+      ${back ? '<button class="portfolio-back-btn" type="button" data-portfolio-back aria-label="Back">‹ Portfolio</button>' : '<span class="portfolio-screen-header-spacer" aria-hidden="true"></span>'}
       <strong class="portfolio-screen-title">${deps.escapeHtml(title)}</strong>
       ${gear ? pairGearHtml() : '<span class="portfolio-screen-header-spacer" aria-hidden="true"></span>'}
     </div>`;
@@ -1645,7 +1620,7 @@ function priceViewHtml() {
   const pPos = (ranged?.amount ?? 0) >= 0;
   const symbol = currencyCode() === "btc" ? "₿" : currencySymbol();
   return `
-    ${screenHeaderHtml("KAS Price", { gear: true })}
+    ${screenHeaderHtml("KAS Price", { gear: true, back: false })}
     <div class="profile-card">
       <div class="portfolio-detail-head">
         <img src="${kaspaLogoUrl}" alt="" class="portfolio-detail-logo"/>
@@ -1778,14 +1753,15 @@ function render() {
   const summary = computeSummary(scoped, price?.price || 0);
   valuePoints = cutValueToFirstTransaction(computeValueHistory(scoped, history), scoped);
 
-  if (view === "price") {
-    rootEl.innerHTML = priceViewHtml();
-    wireScrubbing();
-    return;
+  if (priceShown && priceRootEl) {
+    priceRootEl.innerHTML = priceViewHtml();
+    wirePriceScrubbing();
   }
+  renderWalletPriceCard();
+  deps.onRender?.();
   if (view === "value") {
     rootEl.innerHTML = valueViewHtml(summary);
-    wireScrubbing();
+    wireValueScrubbing();
     return;
   }
 
@@ -1815,7 +1791,7 @@ function render() {
         </button>` : ""}
     </div>
 
-    ${squaresHtml(summary)}
+    ${valueCardHtml(summary)}
 
     ${insightCardsHtml(portfolio)}
 
@@ -1862,10 +1838,10 @@ function rangeSummaryHtml(a, b, valueText) {
 /// One chart screen's live readout: a scrubbed point puts its date and value up and hides the
 /// range's change; a dragged span shows its summary above the big number instead (iOS
 /// KasPriceChartScreen / PortfolioValueChartScreen headers).
-function wireChartReadout({ chart, points, dateAttr, valueAttr, changeAttr, current, valueText, dateOptions }) {
-  const wrap = rootEl.querySelector(`[data-portfolio-chart="${chart}"]`);
-  const el = (attr) => (attr ? rootEl.querySelector(`[${attr}]`) : null);
-  const summary = () => rootEl.querySelector("[data-portfolio-range-summary]");
+function wireChartReadout({ root = rootEl, chart, points, dateAttr, valueAttr, changeAttr, current, valueText, dateOptions }) {
+  const wrap = root.querySelector(`[data-portfolio-chart="${chart}"]`);
+  const el = (attr) => (attr ? root.querySelector(`[${attr}]`) : null);
+  const summary = () => root.querySelector("[data-portfolio-range-summary]");
   const reset = () => {
     const date = el(dateAttr), value = el(valueAttr), change = el(changeAttr), span = summary();
     if (date) date.hidden = true;
@@ -1890,39 +1866,87 @@ function wireChartReadout({ chart, points, dateAttr, valueAttr, changeAttr, curr
   });
 }
 
-function wireScrubbing() {
-  const withTime = { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" };
-  const dateOnly = { month: "short", day: "numeric", year: "numeric" };
-  if (view === "price") {
-    // The chart, the big number and the scrub read the same series, so they can never disagree.
-    const inPair = pairHistory();
-    const flipped = pairActive && pairUnit();
-    wireChartReadout({
-      chart: "price",
-      points: flipped ? (inPair || []) : history,
-      dateAttr: "data-portfolio-price-date",
-      valueAttr: "data-portfolio-price-value",
-      changeAttr: "data-portfolio-price-24h",
-      current: () => priceBigNumber(inPair),
-      valueText: (v) => (flipped ? fmtPairAmount(v, { perKas: true }) : fmtPrice(v)),
-      dateOptions: withTime,
-    });
-    return;
-  }
-  if (view === "value") {
-    const readout = rootEl.querySelector("[data-portfolio-value-readout]");
-    const shown = readout?.textContent || "--";
-    wireChartReadout({
-      chart: "value",
-      points: valuePoints,
-      dateAttr: "data-portfolio-value-date",
-      valueAttr: "data-portfolio-value-readout",
-      changeAttr: "data-portfolio-value-change",
-      current: () => shown,
-      valueText: chartMoney,
-      dateOptions: dateOnly,
-    });
-  }
+function wirePriceScrubbing() {
+  // The chart, the big number and the scrub read the same series, so they can never disagree.
+  const inPair = pairHistory();
+  const flipped = pairActive && pairUnit();
+  wireChartReadout({
+    root: priceRootEl,
+    chart: "price",
+    points: flipped ? (inPair || []) : history,
+    dateAttr: "data-portfolio-price-date",
+    valueAttr: "data-portfolio-price-value",
+    changeAttr: "data-portfolio-price-24h",
+    current: () => priceBigNumber(inPair),
+    valueText: (v) => (flipped ? fmtPairAmount(v, { perKas: true }) : fmtPrice(v)),
+    dateOptions: { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" },
+  });
+}
+function wireValueScrubbing() {
+  const shown = rootEl.querySelector("[data-portfolio-value-readout]")?.textContent || "--";
+  wireChartReadout({
+    chart: "value",
+    points: valuePoints,
+    dateAttr: "data-portfolio-value-date",
+    valueAttr: "data-portfolio-value-readout",
+    changeAttr: "data-portfolio-value-change",
+    current: () => shown,
+    valueText: chartMoney,
+    dateOptions: { month: "short", day: "numeric", year: "numeric" },
+  });
+}
+
+// --- Wallet's part (K a512e744): the price card, the full chart it opens, and Portfolio's figure ---
+
+/** Kaspa's price on the Wallet tab: its figure, the move over the range its chart is on, and the line. */
+function renderWalletPriceCard() {
+  const host = document.querySelector("[data-wallet-price]");
+  if (!host) return;
+  const ranged = rangeChange(history)?.percent ?? null;
+  const html = trendCardHtml({
+    attrs: "data-wallet-price-open",
+    icon: `<img src="${kaspaLogoUrl}" alt="" width="36" height="36"/>`,
+    title: "Kaspa Price",
+    value: price ? fmtPrice(price.price) : "--",
+    changePercent: ranged ?? price?.change24h ?? null,
+    rangeLabel: history.length >= 2 ? rangeLabel() : "24h",
+    points: history,
+  });
+  if (host.dataset.painted === html) return;
+  host.dataset.painted = html;
+  host.innerHTML = html;
+}
+let walletChartAt = 0;
+/** The Wallet tab coming up: the price again when it's old, and the line too when it's a quarter of an
+ *  hour old. What's drawn stays until the new one lands. */
+export function refreshWalletPrice() {
+  if (!rootEl) return;
+  render();
+  const stale = !history.length || Date.now() - walletChartAt > 15 * 60_000;
+  if (stale) { walletChartAt = Date.now(); refreshData(); return; }
+  const currency = currencyCode();
+  fetchKasPrice({ currency }).then((result) => {
+    if (!result || currencyCode() !== currency || result.fetchedAt === price?.fetchedAt) return;
+    price = result;
+    render();
+  }).catch(() => {});
+}
+/** The full price chart on screen, or gone. */
+export function showKasPrice(on) {
+  if (priceShown === Boolean(on)) return;
+  priceShown = Boolean(on);
+  if (!priceShown) { if (priceRootEl) priceRootEl.replaceChildren(); return; }
+  render();
+  refreshData();
+  // best-effort: the screen stands without these figures
+  fetchKasMarketStats({ currency: deps.currencyCode?.().toLowerCase() || "usd" })
+    .then(() => { if (priceShown) render(); }).catch(() => {});
+}
+/** What every portfolio is worth together, for Wallet's square: dots while the eye hides amounts,
+ *  nothing with no portfolio or no price yet. */
+export function portfoliosTotalText() {
+  if (!state.portfolios.length || !price) return "";
+  return fmtFiat(state.portfolios.reduce((sum, portfolio) => sum + computeSummary(portfolio.transactions || [], price.price).currentValue, 0));
 }
 
 // ---------------------------------------------------------------------------
@@ -3243,6 +3267,9 @@ function closeCardMenus(except = null) {
 export function initPortfolio(dependencies) {
   deps = dependencies;
   rootEl = document.querySelector("[data-portfolio-root]");
+  priceRootEl = document.querySelector("[data-kas-price-root]");
+  // The two screens share what's clicked and typed on them: ranges, the pair, the converter.
+  const onBoth = (type, handler) => { for (const root of [rootEl, priceRootEl]) root?.addEventListener(type, handler); };
   loadState();
   ensureDefaultPortfolio();
   buildModals();
@@ -3252,7 +3279,7 @@ export function initPortfolio(dependencies) {
   // text and the caret started before the number ("|1"). Editing starts at the end instead (iOS
   // c130dc1 KasConverterCard). After the click has placed its caret, and only if the field still
   // has focus.
-  rootEl?.addEventListener("focusin", (event) => {
+  onBoth("focusin", (event) => {
     const target = event.target;
     if (!target?.matches?.("[data-portfolio-conv-kas], [data-portfolio-conv-fiat]")) return;
     window.setTimeout(() => {
@@ -3263,14 +3290,14 @@ export function initPortfolio(dependencies) {
   });
 
   // The converter writes into module state and refreshes only the DERIVED figure. Re-rendering the whole screen on each keystroke would take the caret with it.
-  rootEl?.addEventListener("input", (event) => {
+  onBoth("input", (event) => {
     const target = event.target;
     if (target.matches("[data-portfolio-conv-kas]") || target.matches("[data-portfolio-conv-fiat]")) {
       const typingKas = target.matches("[data-portfolio-conv-kas]");
       const rate = price?.price;
       regroupField(target);
       const amount = decimalInputValue(target.value);
-      const other = rootEl.querySelector(typingKas ? "[data-portfolio-conv-fiat]" : "[data-portfolio-conv-kas]");
+      const other = event.currentTarget.querySelector(typingKas ? "[data-portfolio-conv-fiat]" : "[data-portfolio-conv-kas]");
       if (typingKas) converterKas = target.value; else converterFiat = target.value;
       // Only the field being typed in is authoritative; the other is derived. Writing a rounded
       // value back through the rate is how a converter drifts.
@@ -3293,7 +3320,7 @@ export function initPortfolio(dependencies) {
     closeCardMenus();
   });
 
-  // Settings > Customization > Currency lives in ui/app.js, which fires this after persisting
+  // Settings > Appearance > Currency lives in ui/app.js, which fires this after persisting
   // the new choice. A currency switch while Portfolio is open must not merely reformat the
   // existing (wrong-currency) numbers, so every cached curve is dropped and refetched — iOS
   // does exactly this in PortfolioViewModel.handleSettingsChanged.
@@ -3307,7 +3334,7 @@ export function initPortfolio(dependencies) {
     refreshData({ force: true });
   });
 
-  rootEl?.addEventListener("click", async (event) => {
+  onBoth("click", async (event) => {
     const cardMenu = event.target.closest("[data-portfolio-card-menu]");
     if (cardMenu) {
       cardModalId = cardMenu.dataset.portfolioCardMenu;
@@ -3332,12 +3359,6 @@ export function initPortfolio(dependencies) {
       exitSelectMode();
       view = openSquare.dataset.portfolioOpen;
       render();
-      // Each screen pulls only what it needs, and repaints when it lands. Both are best-effort:
-      // the screen stands without them rather than showing an error for a figure nobody asked for.
-      if (view === "price") {
-        fetchKasMarketStats({ currency: deps.currencyCode?.().toLowerCase() || "usd" })
-          .then(() => { if (view === "price") render(); }).catch(() => {});
-      }
       return;
     }
 

@@ -1,0 +1,78 @@
+/* The Wallet tab (K a512e744 WalletView): the price card, one Assets row, four squares and Transact; and
+   the chart card Portfolio's Value shares with it (ui/trend-card.js). */
+.trend-card {
+  display: flex; flex-direction: column; gap: 10px; box-sizing: border-box; width: 100%; min-width: 0; margin: 0; padding: 14px 16px;
+  border: .8px solid var(--glass-stroke); border-radius: 18px; background: var(--glass-fill); box-shadow: var(--glass-shadow);
+  color: var(--text); font: inherit; text-align: left; cursor: pointer;
+}
+.trend-card-head { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.trend-card-icon { flex: 0 0 36px; width: 36px; height: 36px; display: grid; place-items: center; }
+.trend-card-icon img { width: 36px; height: 36px; border-radius: 50%; display: block; }
+.trend-card-icon svg { box-sizing: border-box; width: 36px; height: 36px; padding: 9px; border-radius: 50%; background: color-mix(in srgb, var(--kaspa-ink) 18%, transparent); fill: none; stroke: var(--kaspa-ink); stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.trend-card-title { flex: 0 1 auto; min-width: 0; font-size: 17px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.trend-card-figures { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; align-items: flex-end; gap: 2px; font-variant-numeric: tabular-nums; }
+.trend-card-value { max-width: 100%; font-size: 17px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.trend-card-change { font-size: 15px; font-weight: 600; white-space: nowrap; }
+.trend-card-change.gain { color: var(--ios-green); }
+.trend-card-change.loss { color: var(--ios-red); }
+.trend-card-change em { font-size: 12px; font-style: normal; color: var(--muted); }
+.trend-card-chevron, .wallet-assets-row > .wallet-balance-row-chevron { flex: 0 0 auto; width: 8px; height: 13px; fill: none; stroke: var(--muted); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.trend-card-chart { display: grid; place-items: center; height: 60px; width: 100%; }
+.trend-card-line { display: block; width: 100%; height: 60px; overflow: visible; }
+.trend-card-note { font-size: 12px; color: var(--muted); text-align: center; }
+
+/* One row for everything held: the two logos together and what it's worth. */
+.wallet-assets-row {
+  display: flex; align-items: center; gap: 14px; box-sizing: border-box; width: 100%; min-width: 0; margin: 0; padding: 14px 16px;
+  border: .8px solid var(--glass-stroke); border-radius: 18px; background: var(--glass-fill); box-shadow: var(--glass-shadow);
+  color: var(--text); font: inherit; text-align: left; cursor: pointer;
+}
+.wallet-assets-logos { display: inline-flex; flex: 0 0 auto; }
+.wallet-assets-logos > * { position: relative; width: 36px; height: 36px; }
+.wallet-assets-logos > * + * { margin-left: -12px; }
+.wallet-assets-logos > :first-child { z-index: 1; }
+.wallet-assets-name { font-size: 17px; font-weight: 600; }
+.wallet-assets-worth { flex: 1 1 auto; min-width: 0; text-align: right; font-size: 17px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.trend-card:focus-visible, .wallet-assets-row:focus-visible, .wallet-square:focus-visible { outline: 2px solid var(--kaspa-ink); outline-offset: 2px; }
+@media (hover: hover) { .trend-card:hover, .wallet-assets-row:hover, .wallet-square:hover { background-image: linear-gradient(color-mix(in srgb, var(--text) 4%, transparent) 0 100%); } }
+
+/* Portfolio, Cold Storage, Your Usernames and Buy/Sell History, two across: the icon at the top, the
+   name at the bottom and a figure under it. */
+.wallet-squares { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.wallet-square {
+  display: flex; flex-direction: column; align-items: flex-start; box-sizing: border-box; min-width: 0; min-height: 144px; margin: 0; padding: 14px;
+  border: .8px solid var(--glass-stroke); border-radius: 18px; background: var(--glass-fill); box-shadow: var(--glass-shadow);
+  color: var(--text); font: inherit; text-align: left; cursor: pointer;
+}
+.wallet-square-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 6px; width: 100%; margin-bottom: auto; }
+.wallet-square-icon { flex: 0 0 44px; width: 44px; height: 44px; display: grid; place-items: center; border-radius: 50%; background: color-mix(in srgb, var(--kaspa-ink) 18%, transparent); color: var(--kaspa-ink); }
+.wallet-square-icon svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+.wallet-square-icon svg.tab-glyph-filled, .wallet-square-icon svg.tab-glyph-solid { display: none; }
+.wallet-square-icon svg.tab-glyph-solid:only-child { display: block; fill: currentColor; stroke: none; }
+.wallet-square-name { margin-top: 14px; font-size: 17px; font-weight: 600; line-height: 1.25; }
+.wallet-square-detail { min-height: 20px; max-width: 100%; margin-top: 2px; font-size: 15px; line-height: 20px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* Transact: one wide pill at the bottom center, its choices rising over it (ui/action-menu.js). */
+.wallet-transact-bar { position: sticky; z-index: 5; bottom: 16px; display: flex; justify-content: center; margin-top: auto; pointer-events: none; }
+/* On a phone it stands just above the dock, as the round buttons do. */
+@media (max-width: 859px) {
+  .wallet-transact-bar { position: fixed; left: 0; right: 0; bottom: calc(var(--dock-inset, 84px) + 16px); }
+  /* room to scroll the last square clear of it */
+  .wallet-squares { margin-bottom: 88px; }
+}
+.wallet-transact {
+  pointer-events: auto; display: inline-flex; align-items: center; justify-content: center; gap: 10px; min-width: 200px; height: 56px; padding: 0 24px;
+  border: .8px solid var(--glass-stroke, var(--line)); border-radius: 999px; background: var(--sheet-bg, var(--panel)); box-shadow: 0 5px 18px rgba(0,0,0,.25);
+  color: var(--kaspa-ink); font: inherit; font-size: 17px; font-weight: 600; cursor: pointer;
+}
+.wallet-transact svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2.3; stroke-linecap: round; stroke-linejoin: round; }
+.wallet-transact:active { transform: scale(.95); }
+.wallet-transact:focus-visible { outline: 2px solid var(--kaspa-ink); outline-offset: 3px; }
+
+/* Back to the tab a screen opened from, at the bar's left: Portfolio, Cold Storage, the price and Buy/Sell
+   from Wallet, Contacts from Chats (ui/app.js screenHome). */
+.topbar-back { display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 12px 0 8px; border: 0; border-radius: 999px; background: transparent; color: var(--kaspa-ink); font: inherit; font-size: 15px; font-weight: 600; cursor: pointer; }
+.topbar-back[hidden] { display: none; }
+.topbar-back svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+@media (hover: hover) { .topbar-back:hover { background: var(--fill-tertiary, rgba(255,255,255,.06)); } }
+@media (max-width: 859px) { .topbar-back { border: 1px solid var(--bar-separator, var(--line)); background: var(--fill-tertiary, rgba(255,255,255,.06)); } }

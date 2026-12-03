@@ -618,21 +618,16 @@ await check("text: status names in words, whole sentences for Buy and Sell (#34,
   assert.doesNotMatch(read("ui", "swaps.js"), /\$\{prefill\.type === "buy" \? "Buy" : "Sell"\}/);
 });
 
-await check("the Wallet: Send, Receive, Swap, Buy (K 5d9bb760); Request Payment and Buy/Sell History are cards", () => {
+await check("the Wallet: Transact's choices (K a512e744); Buy/Sell History is a square", () => {
   const html = read("index.html");
   const app = read("ui", "app.js");
-  const row = html.slice(html.indexOf('<div class="wallet-actions">'), html.indexOf("data-backup-hygiene-card"));
-  const order = ["data-wallet-send", "data-wallet-receive", "data-wallet-swap>", "data-wallet-buy"].map((m) => row.indexOf(m));
-  assert.ok(order.every((at, i) => at > 0 && (i === 0 || at > order[i - 1])), "Send, Receive, Swap, Buy");
-  assert.doesNotMatch(row, /data-wallet-sell/);
-  assert.doesNotMatch(row, /data-wallet-request|data-wallet-swap-action/);
-  assert.match(html, /data-wallet-request>[\s\S]*?<span>Request Payment<\/span>/);
-  assert.match(html, /data-wallet-swap-history>[\s\S]*?<span>Buy\/Sell History<\/span>/);
+  const items = app.slice(app.indexOf("function walletActionItems()"), app.indexOf("registerActionMenu(\"[data-wallet-transact]\""));
+  assert.deepEqual([...items.matchAll(/title: "([^"]+)"/g)].map((m) => m[1]), ["Send", "Receive", "Request Payment", "Swap", "Buy with Debit Card"]);
+  assert.match(html, /data-wallet-swap-history>[\s\S]*?>Buy\/Sell History<\/span>/);
   assert.doesNotMatch(app, /walletSwapAction\.hidden|tabAllowed/);
   // each asks first in its step sheet (K 5d9bb760, tools/test-ios-5d9bb760-swap.mjs)
-  assert.match(app, /\[data-wallet-swap\]"\)\?\.addEventListener\("click", async \(\) => \{/);
-  assert.match(app, /\[data-wallet-buy\]"\)\?\.addEventListener\("click", async \(\) => \{/);
-  assert.doesNotMatch(app, /\[data-wallet-sell\]/);
+  assert.match(app, /async function walletSwap\(\) \{/);
+  assert.match(app, /async function walletBuy\(\) \{/);
   assert.equal(AM.sanitizeAmountInput("1,5"), "1.5");
 });
 

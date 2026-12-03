@@ -377,7 +377,7 @@ await check("exact strings: Send Dollars, its From step, the tip chooser", () =>
     'sendDollarsTitle: "Send Dollars"', 'sendDollarsQuestion: "Which stablecoin are you sending?"',
     'fromNone: "None of your addresses holds kUSDT yet."', 'fromChecking: "Checking your addresses for kUSDT…"',
     'tipTitle: "Tip"', 'tipQuestion: "What are you tipping in?"', 'tipKusdtSubtitle: "Not counted on the post"',
-    'tipFootnote: "Set what Tip sends in Settings > Customization > Tipping."',
+    'tipFootnote: "Set what Tip sends in Settings > Chats & Posts > Tipping."',
     'lockedChanged: "This send changed while the screen was open. Nothing was sent: check it again and swipe."',
     "<span>Swap for kUSDT</span>", // K 5.4: the Wallet's Swap with kUSDT picked (Swap Stablecoins went)
   ]) assert.ok(screens.includes(text), text);

@@ -307,7 +307,7 @@ export function attachRowSwipes(listEl, { rowAttr, actionsFor, iconFor, onAction
       paint(false);
     },
     close() { if (openRow) close(); },
-    /** A finger is on a row. An Android hold raises contextmenu with no other sign it was a touch. */
-    fingerIsDown: () => Boolean(gesture),
+    /** The finger on a row is another gesture's now (a hold raised its menu). */
+    letGo() { if (gesture && !gesture.locked) gesture = null; },
   };
 }

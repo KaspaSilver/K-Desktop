@@ -1232,7 +1232,7 @@ export const KAPOSTS_SCHEDULED_CANCELLED_ON_SERVER = "This post was cancelled on
 /** Added to a refused edit's message once its words are kept in Drafts (audit 2026-12-01-2 L12). */
 export const KAPOSTS_SCHEDULED_EDIT_KEPT = "Your changes are saved in Drafts.";
 export const KAPOSTS_SCHEDULED_EDIT_KEPT_ELSEWHERE = "Your changes are saved in that account's Drafts.";
-/** Settings > Customization > Kaspa Hub's Save, turning Posts off with posts still scheduled
+/** Settings > Appearance > Kaspa Hub's Save, turning Posts off with posts still scheduled
  *  (K 46bde0ad KaspaHubSettingsView, audit 2026-12-01-2 M6). */
 export const KAPOSTS_TURN_OFF_TITLE = "Turn Off Posts?";
 export const KAPOSTS_TURN_OFF_CONFIRM = "Turn Off Posts";

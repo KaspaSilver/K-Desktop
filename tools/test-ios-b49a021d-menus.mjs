@@ -20,7 +20,7 @@ test("More's menu lists its sections alphabetically by the name shown", () => {
   // sections in that order, alphabetical by tabFullName by default (ui/dock-arrangement.js)
   assert.match(app, /function hubMenuTabs\(\) \{\n\s+return hubVisibleTabs\(\);\n\}/);
   assert.match(app, /return hubAwareDockLayout\(WIDE_DOCK_QUERY\.matches, \{ \.\.\.hubSettings\(\), nameOf: tabFullName \}\);/);
-  assert.match(app, /querySelector\("\[data-hub-menu\]"\)\.innerHTML = hubMenuTabs\(\)\.map/);
+  assert.match(app, /return hubMenuTabs\(\)\.map\(\(tab\) => \{/);
 });
 test("a section left over a minute ago is forgotten", () => {
   assert.match(app, /const HUB_REMEMBER_FOR_MS = 60_000;/);

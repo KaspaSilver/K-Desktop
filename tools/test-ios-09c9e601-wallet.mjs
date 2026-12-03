@@ -170,15 +170,14 @@ test("Receive offers Fresh Address and Chatting Address, in K's words", () => {
     { id: "fresh", title: "Fresh Address" },
     { id: "chatting", title: "Chatting Address" },
   ]);
-  assert.match(app, /document\.querySelector\("\[data-wallet-receive\]"\)\?\.addEventListener\("click", \(\) => \{ openWalletReceive\(\); \}\);/);
+  assert.match(app, /title: "Receive", icon: [^\n]*action: openWalletReceive \}/);
   const receive = app.slice(app.indexOf("function showWalletReceivePage("), app.indexOf('document.querySelector("[data-receive-switcher-pills]")'));
   assert.match(receive, /if \(page === "fresh"\) \{ openReceiveKaspaScreen\(\{ switcher: "fresh" \}\); return; \}/);
   assert.match(receive, /openChattingAddressScreen\(\{ title: RECEIVE_SWITCHER\.title, switcher: "chatting",/);
 });
 
-test("index.html: a balance list (Kaspa, kUSDT), no pager or pills, no Chatting Address row", () => {
-  const start = html.indexOf('data-app-tab-screen="wallet"');
-  const wallet = html.slice(start, html.indexOf("</section>", start));
+test("index.html: Assets' balance list (Kaspa, kUSDT; its own screen since K a512e744), no pager or pills", () => {
+  const wallet = html.slice(html.indexOf("data-wallet-assets-screen"), html.indexOf("data-domains-screen hidden"));
   assert.match(wallet, /<div class="wallet-balance-list" data-wallet-balance-list>/);
   const kaspa = wallet.indexOf("data-wallet-kaspa-card");
   const kusdt = wallet.indexOf("data-kusdt-card ");
@@ -189,11 +188,6 @@ test("index.html: a balance list (Kaspa, kUSDT), no pager or pills, no Chatting 
   for (const gone of ["data-wallet-card-pager", "data-wallet-card-pill", "data-wallet-chatting", "data-wallet-spending", "Tap to Manage", "Held On", "data-open-chatting-address"]) {
     assert.ok(!wallet.includes(gone), gone);
   }
-  // K's order: list, actions (Send, Receive, Swap, Buy: K 5d9bb760), Backup Hygiene, Request Payment, Your Usernames, Buy/Sell History
-  const order = ["data-wallet-balance-list", "data-wallet-send", "data-wallet-receive", "data-wallet-swap>", "data-wallet-buy",
-    "data-backup-hygiene-card", "data-wallet-request", "data-open-domains-screen", "data-wallet-swap-history"].map((m) => wallet.indexOf(m));
-  assert.deepEqual([...order].sort((a, b) => a - b), order);
-  assert.ok(order.every((i) => i > 0));
   assert.match(css, /\.wallet-balance-row \{/);
   assert.doesNotMatch(css, /\.wallet-card-pager|\.wallet-card-pill|\.kusdt-balance-card/);
 });

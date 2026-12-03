@@ -1,6 +1,6 @@
 // What the public-chat message cache keeps in storage (audit 2026-11-25 #11).
 //
-// The cache is every indexed room's 30 days, shared by every account here, and a row's text can be
+// The cache is every indexed room's loaded history, shared by every account here, and a row's text can be
 // up to ~200 KB. Cheap spam of long messages could fill the site's storage, and then settings
 // writes (a block, a joined room) failed. The copy in memory stays whole for the session; the copy
 // written to storage is bounded:
@@ -73,6 +73,24 @@ export function roomCacheForStorage(messageCache, {
   for (const room of rooms) {
     const rows = room.stored.filter((_, i) => room.keep[i]);
     if (rows.length) out[room.channel] = rows;
+  }
+  return out;
+}
+
+/** Reactions as they are stored: without those older than `cutoffFor(channel)` (0: all of them).
+ *  `cache` ({ [channel]: { byTarget, lastEvent, txIds } }) is not changed. */
+export function reactionsForStorage(cache, cutoffFor = () => 0) {
+  const out = {};
+  for (const channel of Object.keys(cache || {})) {
+    const entry = cache[channel] || {};
+    const cutoff = Number(cutoffFor(channel)) || 0;
+    if (!cutoff) { out[channel] = entry; continue; }
+    const byTarget = {};
+    for (const [target, perReactor] of Object.entries(entry.byTarget || {})) {
+      const kept = Object.fromEntries(Object.entries(perReactor || {}).filter(([, reaction]) => Number(reaction?.blockTime || 0) >= cutoff));
+      if (Object.keys(kept).length) byTarget[target] = kept;
+    }
+    out[channel] = { ...entry, byTarget };
   }
   return out;
 }

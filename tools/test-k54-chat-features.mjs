@@ -242,19 +242,17 @@ await test("the 1:1 + order: Send Kaspa, Send Dollars, Tip, then the rest; Tip h
   const tip = html.indexOf("data-composer-tip title");
   const camera = html.indexOf('data-composer-media="camera"');
   assert.ok(pay > 0 && pay < dollars && dollars < tip && tip < camera);
-  assert.match(html, /<strong>Tip<\/strong><small>Tip this contact, as set in Settings > Customization > Tipping\.<\/small>/);
+  assert.match(html, /<strong>Tip<\/strong><small>Tip this contact, as set in Settings > Chats & Posts > Tipping\.<\/small>/);
   assert.match(app, /querySelectorAll\("\[data-composer-tip\]"\)\.forEach\(\(row\) => \{ row\.hidden = botChat \|\| selfChat; \}\)/);
 });
 
-await test("Tipping lives in Settings > Customization; Settings > KaPost keeps the cool down", () => {
+await test("Tipping is in Settings > Chats & Posts, beside the cool down", () => {
   assert.match(html, /data-settings-open-tipping>[\s\S]*?<strong>Tipping<\/strong>/);
   assert.match(html, /What Tip sends, on a post and in a chat\./);
-  assert.match(app, /addEventListener\("click", \(\) => openKaPostsSettings\(\{ part: "tipping" \}\)\)/);
-  const settings = fnSource(app, "openKaPostsSettings");
-  assert.match(settings, /const part = options\?\.part === "tipping" \? "tipping" : "kapost";/);
-  assert.match(settings, /<div data-kaposts-part="kapost">[\s\S]*data-kaposts-cooldown[\s\S]*<div data-kaposts-part="tipping">[\s\S]*data-kaposts-tip-in[\s\S]*data-kaposts-open-tips-from/);
-  assert.match(settings, /el\.hidden = el\.getAttribute\("data-kaposts-part"\) !== part;/);
-  assert.match(settings, /\$\{part === "tipping" \? "Tipping" : "Posts"\}/);
+  assert.match(app, /addEventListener\("click", \(\) => openTippingSettings\(\)\)/);
+  const settings = fnSource(app, "openTippingSettings");
+  assert.match(settings, /data-kaposts-tip-in[\s\S]*data-kaposts-open-tips-from/);
+  assert.doesNotMatch(settings, /data-kaposts-cooldown|data-kaposts-open-notifications/, "only tipping: the rest is on Settings' own pages");
   assert.match(settings, /\$\{INSTANT_TIP_LIMIT_FOOTER\}/);
 });
 
@@ -289,11 +287,9 @@ await test("a pinned room is a # circle above the list, out of the list but in s
   assert.match(list, /rooms\.filter\(\(room\) => !pinned\.has\(`r:\$\{room\.name\}`\)\)/);
   assert.match(fnSource(app, "resolvedChatPins"), /pinnedRoomsInOrder\(roomNames, chatListRooms\(\)\)/);
   assert.match(fnSource(app, "chatCirclesHtml"), /chat-circle-glyph chat-circle-room">#</);
-  // its hold: Mark as Read, Unpin, Mute and Delete
-  const sheet = fnSource(app, "openPinnedRoomSheet");
-  for (const title of ["Mark as Read", "Unpin", "Mute", "Delete"]) assert.ok(sheet.includes(`title: "${title}"`), title);
-  assert.match(app, /if \(circleId\.startsWith\("r:"\)\) \{ openPinnedRoomSheet\(circleId\.slice\(2\)\); return; \}/);
-  // the row swipes and sheet offer the pin
+  // its hold is its row's own menu (K a512e744, tools/test-ios-a512e744.mjs)
+  assert.match(app, /if \(id\.startsWith\("r:"\)\) return roomHoldMenu\(id\.slice\(2\)\);/);
+  // the row swipes offer the pin
   assert.match(app, /chatRowSwipeActions\(\{ unread: room\.unread, isSilent: !room\.notify, isPinned: chatRoomPins\(\)\.includes\(room\.name\) \}\)/);
   assert.match(fnSource(app, "runRoomRowChoice"), /else if \(choice === "pin"\) toggleChatRoomPin\(name\);/);
 });

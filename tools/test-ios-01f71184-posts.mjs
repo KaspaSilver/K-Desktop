@@ -241,7 +241,7 @@ test("Posts in the screen's own text; the Testnet note keeps Desktop's Settings 
   assert.match(engineKaposts, /throw new Error\("Posts isn't available on Testnet yet\."\);/);
   assert.doesNotMatch(kaposts, /title: "KaPost"/);
   assert.doesNotMatch(kaposts, /KaPost's server/);
-  assert.match(kaposts, /There is no Posts indexer for testnet\. Turn off Testnet in Settings > Connection to read and post on mainnet\./);
+  assert.match(kaposts, /There is no Posts indexer for testnet\. Turn off Testnet in Settings > Advanced to read and post on mainnet\./);
 });
 
 // --- 6. A new thread level opens at its top (P5) -------------------------------------------------------

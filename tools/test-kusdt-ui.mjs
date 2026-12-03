@@ -399,7 +399,7 @@ await check("exact strings (§1-§13)", () => {
     "KAS for a kUSDT send", "This address's key isn't available on this computer.",
     "Every kUSDT coin holds 1.5 KAS. Combining them into one coin gives the extra KAS back to this address as regular KAS, less the network fee. Your kUSDT stays the same.",
     "Not independently audited yet. Hold only what you can afford to lose.",
-    "Receive it on a fresh address, or sell KAS for it with Sell on the Wallet tab.",
+    "Receive it on a fresh address, or swap Kaspa for it with Transact on the Wallet tab.",
     "Sends, receives and combines on this computer show here from now on.",
     "These addresses couldn't be derived right now. Go back a page or reopen this screen to retry.",
     "Who are you sending to?", "Where are you sending from?", "How much?", "You're sending", "Goes With It",
@@ -460,7 +460,7 @@ await check("app.js hooks: Delete Account, Address Activity, Manage Addresses §
 await check("index.html: the balance list's kUSDT row, Swap, the Help row, the Trestly field, the CSS version", () => {
   // K 09c9e601: the pager and its pills became the balance list (tools/test-ios-09c9e601-wallet.mjs)
   for (const marker of ["data-wallet-balance-list", "data-kusdt-card", "data-kusdt-card-amount", "data-kusdt-card-dollars",
-    "data-wallet-buy", "data-help-kusdt", "kUSDT Guide",
+    "data-wallet-transact", "data-help-kusdt", "kUSDT Guide",
     "What kUSDT is, where it lives, and how sending and swapping work.", "data-endpoint=\"trestlyApi\"", "Trestly API URL",
     "data-chatting-address-notes", "data-spending-qr-notes"]) assert.ok(html.includes(marker), marker);
   // 417 came with kUSDT; later builds only move it up.

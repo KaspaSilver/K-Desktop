@@ -349,7 +349,7 @@ export async function checkKachatNamesNews() {
  */
 export async function openKachatNameFromNotification(name, { showTab = null } = {}) {
   const clean = String(name || "").trim().toLowerCase().replace(/\.kachat$/, "");
-  // false: the screen was refused (Usernames switched off in Settings > Customization > Kaspa Hub),
+  // false: the screen was refused (Usernames switched off in Settings > Appearance > Kaspa Hub),
   // so nothing opens behind it (audit 2026-11-29)
   try { if (showTab?.() === false) return; } catch { /* fine */ }
   if (!clean || !kachatNames()) return;

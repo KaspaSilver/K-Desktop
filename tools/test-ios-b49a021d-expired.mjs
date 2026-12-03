@@ -26,7 +26,7 @@ await test("Wallet's dock dot, from any tab, until the name is renewed", () => {
   assert.match(app, /\/\/ Your names in grace, from any tab \(K b49a021d DockBadgeSync\)[^\n]*\n[^\n]*\n\s+try \{ refreshKachatOwnedCount\(\); \}/);
 });
 await test("Your Usernames: \"1 Expired\" in red beside the count", () => {
-  assert.match(html, /<span class="profile-domains-expired" data-profile-domains-expired hidden><\/span>\s*<span class="profile-domains-count" data-profile-domains-count><\/span>/);
+  assert.match(html, /<span class="profile-domains-expired" data-profile-domains-expired hidden><\/span><\/span>\s*<span class="wallet-square-name">Your Usernames<\/span>\s*<span class="wallet-square-detail" data-profile-domains-count><\/span>/);
   assert.match(app, /expiredEl\.innerHTML = expired \? `<svg[^`]*<\/svg>\$\{expired\} Expired` : "";/);
   assert.match(app, /String\(Math\.max\(kachatOwnedCount, expired\)\)/);
 });

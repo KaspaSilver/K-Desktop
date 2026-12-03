@@ -560,7 +560,7 @@ function shareLineHtml(j) {
   return "";
 }
 
-/** Posts is on (Settings > Customization): with it off there's no Share to KaPost, while a failed
+/** Posts is on (Settings > Appearance): with it off there's no Share to KaPost, while a failed
  *  stamp still offers its retry (K 46bde0ad, audit 2026-12-01-2 L13). */
 function postsOn() {
   try { return deps().postsOn?.() !== false; } catch { return true; }

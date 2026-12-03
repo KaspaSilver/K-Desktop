@@ -105,21 +105,20 @@ await test("the chats tab is Chats (K 47631a48, was KaChat); the wallet tab is W
   assert.match(html, /data-app-tab="chess"[^>]*>[\s\S]*?<span>Arcade<\/span>/);
   assert.match(html, /<p class="settings-group-label">Posts<\/p>/);
   assert.match(app, /chess: "Arcade", "kachat-names": "Usernames"/);
-  assert.match(app, /<span class="settings-hub-label">Posts<\/span>/);
-  assert.match(app, /"Help", "Notifications", "Posts", "Security", "Storage"\]/);
+  assert.match(app, /const SETTINGS_HUB_ORDER = \["Account", "Notifications", "Chats & Posts", "Appearance", "Storage", "Advanced", "Help & About"\];/);
   assert.match(read("ui", "hub-links.js"), /label: "Posts"[\s\S]*label: "Arcade"/);
   assert.match(read("ui", "chess-tournaments.js"), /headerHtml\("Arcade", \{ home: true \}\)/);
   assert.match(read("ui", "chess-tournaments.js"), /`Play me at chess in K: open Arcade > Chess > /);
   assert.match(read("ui", "kaposts.js"), /registerTitlePicker\("kaposts-feed", \{ title: "Posts"/);
   assert.match(html, /<p class="settings-group-label">Wallet<\/p>/);
-  assert.match(html, /<p class="settings-group-label">Chats<\/p>/);
+  assert.match(html, /<p class="settings-group-label" hidden data-settings-chats-title>Chats &amp; Posts<\/p>/);
   assert.match(app, /wallet: "Wallet", kachat: ".kachat", mention: "Mention" \};/);
   const kusdt = read("ui", "kusdt-screens.js");
   assert.doesNotMatch(kusdt, /KaPay tab/);
   // K 5.4: Swap Stablecoins went; since K 824a30bb the Wallet's Buy and Sell are named instead.
   assert.doesNotMatch(kusdt, /Swap on the Wallet tab/);
-  assert.match(kusdt, /with Sell on the Wallet tab\./);
-  assert.match(kusdt, /click Buy or Sell on the Wallet tab/);
+  assert.match(kusdt, /with Transact on the Wallet tab\./);
+  assert.match(kusdt, /click Transact on the Wallet tab, then Swap/);
   assert.doesNotMatch(kusdt, /Swap Stablecoins on the Wallet tab/);
   assert.doesNotMatch(html, /KaPay<\/(span|h1)>/);
 });

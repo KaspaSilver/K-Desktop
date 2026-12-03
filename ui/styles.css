@@ -786,9 +786,9 @@ body.chats-tab .app-sidebar { padding-top: var(--topbar-h); }
   gap: 6px;
   justify-self: start;
 }
-/* Chats' search (K db9dc228): the icon at the top left, an accent toolbar icon like Select across the
-   bar. Chats only, and not while picking. */
-body:not(.chats-tab) .topbar-search, body:has(.app-sidebar.selecting-chats) .topbar-search { display: none; }
+/* Contacts at Chats' top left (K a512e744), an accent toolbar icon like Select across the bar. Chats
+   only, and not while picking. */
+body:not(.chats-tab) .topbar-search, body:has(.app-sidebar.selecting-chats) :is(.topbar-search, .chats-search-button) { display: none; }
 .topbar-search {
   width: 34px; height: 34px; padding: 0; flex: 0 0 auto;
   display: grid; place-items: center;
@@ -6057,24 +6057,6 @@ button.quick-reaction-slot { cursor: pointer; padding: 0; line-height: 1; }
 .portfolio-range.active { color: var(--kaspa-ink); border-color: var(--kaspa); }
 
 /* Two launcher squares (KAS price | portfolio value) on the main portfolio screen */
-.portfolio-squares { display: flex; gap: 12px; margin-bottom: 18px; }
-.portfolio-square {
-  flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; text-align: left;
-  border-radius: 18px; border: 1px solid var(--card-border); background: var(--surface-1);
-  backdrop-filter: blur(20px); box-shadow: 0 5px 16px rgba(0,0,0,.18);
-  padding: 14px; cursor: pointer; color: var(--text); min-height: 120px;
-}
-.portfolio-square:hover { border-color: var(--kaspa); }
-.portfolio-square-head { display: flex; align-items: center; gap: 8px; color: var(--muted); font-weight: 700; font-size: 13px; }
-.portfolio-square-logo { width: 22px; height: 22px; border-radius: 50%; }
-.portfolio-square-ico { width: 18px; height: 18px; }
-.portfolio-square-title { flex: 1; }
-.portfolio-square-chev { color: var(--muted); font-size: 18px; }
-.portfolio-square-value { font-size: 22px; font-weight: 800; margin-top: auto; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.portfolio-square-change { font-size: 13px; font-weight: 700; }
-.portfolio-square-change.gain { color: var(--kaspa-ink); }
-.portfolio-square-change.loss { color: var(--ios-red); }
-.portfolio-square-change.muted { color: var(--muted); }
 
 /* Full-screen chart screens (price / value) */
 .portfolio-screen-header { margin-bottom: 8px; }
@@ -6300,19 +6282,6 @@ button.quick-reaction-slot { cursor: pointer; padding: 0; line-height: 1; }
 .hub-tile-icon .chess-tab-glyph { font-size: 28px; }
 
 /* Profile > Help screen: guide rows (iOS ProfileHelpView.helpRow). */
-.help-guide-list { display: flex; flex-direction: column; padding: 4px 4px 14px; }
-.help-guide-row {
-  display: flex; align-items: center; gap: 14px;
-  width: 100%; padding: 12px; border: 0; border-radius: 14px;
-  background: transparent; color: var(--text); font: inherit; text-align: left; cursor: pointer;
-}
-.help-guide-row:hover { background: var(--surface-1); }
-.help-guide-icon { display: inline-flex; align-items: center; justify-content: center; width: 30px; flex: 0 0 auto; }
-.help-guide-icon svg { width: 22px; height: 22px; fill: none; stroke: var(--kaspa-ink); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
-.help-guide-copy { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
-.help-guide-copy strong { font-size: 14px; font-weight: 700; }
-.help-guide-copy small { color: var(--muted); font-size: 12px; line-height: 1.35; }
-.help-guide-row .settings-dropdown-chevron { width: 16px; height: 16px; flex: 0 0 auto; }
 
 /* X-style: the whole cell is a click target for its thread */
 .kaposts-cell.openable { cursor: pointer; transition: border-color .15s ease, background .15s ease; }
@@ -6633,8 +6602,8 @@ button.quick-reaction-slot { cursor: pointer; padding: 0; line-height: 1; }
 .portfolio-stat-row .portfolio-stat-value { font-size: 15px; font-weight: 700; text-align: right; }
 /* Sub-screens stack cards too - the chart, the converter, the stats, the blurb - and they were
    as tight as the main screen's. */
-[data-portfolio-root] > .profile-card { margin-bottom: 18px; }
-[data-portfolio-root] > .profile-card:last-child { margin-bottom: 0; }
+:is([data-portfolio-root], [data-kas-price-root]) > .profile-card, [data-portfolio-root] > .trend-card { margin-bottom: 18px; }
+:is([data-portfolio-root], [data-kas-price-root]) > .profile-card:last-child { margin-bottom: 0; }
 .portfolio-screen-header { margin-bottom: 14px; }
 .portfolio-reorder-list { display: flex; flex-direction: column; gap: 8px; margin-bottom: 4px; }
 .portfolio-reorder-row {
@@ -9940,12 +9909,6 @@ button.chess-t-row { cursor: pointer; }
 .portfolio-card-change { font-size: 12px; font-weight: 600; }
 .portfolio-card.portfolio-card-add { width: 80px; border: 1px dashed color-mix(in srgb, var(--muted) 40%, transparent); background: transparent; -webkit-backdrop-filter: none; backdrop-filter: none; border-radius: 16px; }
 .portfolio-card-add-plus { color: var(--kaspa-ink); font-size: 22px; }
-.portfolio-square { min-height: 156px; border: .8px solid var(--glass-stroke); background: var(--glass-fill); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); box-shadow: var(--glass-shadow); gap: 8px; }
-.portfolio-square:hover { border-color: var(--glass-stroke); background-color: var(--row-hover); }
-.portfolio-square-value { font-size: 22px; font-weight: 700; }
-.portfolio-square-change { font-size: 13px; font-weight: 600; }
-.portfolio-square-change.gain { color: var(--ios-green); }
-.portfolio-square-change.loss { color: var(--ios-red); }
 .portfolio-hashrate-card { padding: 14px; border: .8px solid var(--glass-stroke); background: var(--glass-fill); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); box-shadow: var(--glass-shadow); }
 .portfolio-hashrate-card:hover { background-color: var(--row-hover); }
 .portfolio-range { flex: 1; border: 0; border-radius: 10px; font-size: 15px; font-weight: 600; padding: 8px 0; color: var(--muted); background: transparent; }
@@ -11703,7 +11666,6 @@ button.kl-tile:focus-visible, .kl-tile-open:focus-visible { outline: 2px solid v
 .spending-address-row,
 .hub-tile,
 .portfolio-card,
-.portfolio-square,
 .kaposts-rail-post,
 .cold-action-row,
 .profile-card,
@@ -11890,7 +11852,11 @@ button.kl-tile:focus-visible, .kl-tile-open:focus-visible { outline: 2px solid v
 /* --- Chats list / Create chat / New Group / Add Members / Group Info / User Info (iOS parity) --- */
 /* The fixed "Chats" title over the fixed search field (iOS PinnedListHeader, KaChat-iPhone d063b897). */
 /* The Chats title, which is the list's filter (K db9dc228 TitlePicker, ui/title-picker.css). */
-.chats-title-row { display: flex; align-items: center; min-width: 0; margin: 6px 16px 4px; }
+.chats-title-row { display: flex; align-items: center; gap: 8px; min-width: 0; margin: 6px 16px 4px; }
+.chats-search-button { flex: 0 0 auto; width: 34px; height: 32px; padding: 0; display: grid; place-items: center; border: 0; border-radius: 999px; background: color-mix(in srgb, var(--kaspa-ink) 15%, transparent); color: var(--kaspa-ink); cursor: pointer; }
+.chats-search-button svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+.chats-search-button:focus-visible { outline: 2px solid var(--kaspa-ink); outline-offset: 2px; }
+@media (hover: hover) { .chats-search-button:hover { background: color-mix(in srgb, var(--kaspa-ink) 24%, transparent); } }
 /* The top bar is transparent and taller than its controls, and the title sits under its lower edge:
    only the bar's own controls take clicks, the rest falls through. */
 .app-topbar { pointer-events: none; }
@@ -12332,6 +12298,14 @@ button.kl-tile:focus-visible, .kl-tile-open:focus-visible { outline: 2px solid v
 /* A plain trailing value (iOS secondary Text in a row), at body size. */
 .settings-row-value { margin-left: auto; color: var(--muted); font-size: 17px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .settings-screen .settings-group-footer + .settings-list-card { margin-top: 24px; }
+/* Several sections on one page (K a512e744): each stands apart from what's above it, in a wrapper or not. */
+.settings-screen .settings-list-card + .settings-group-label { margin-top: 26px; }
+.settings-screen .settings-list-card[hidden] + .settings-list-card { margin-top: 0; }
+.settings-screen .settings-group > div:not([class]) + .settings-group-label,
+.settings-screen .settings-group > :not([hidden]) + [data-posts-settings] { margin-top: 26px; }
+.settings-screen .settings-group > :not([hidden]) + [data-settings-tipping-card] { margin-top: 32px; }
+.settings-screen [data-settings-account-only][hidden] { display: none; }
+.settings-delete-account-row .settings-row-icon svg { display: block; width: 24px; height: 24px; margin: 0 auto; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 /* iOS Button rows in a Form: the title in the accent colour. */
 .settings-action-row .settings-row-copy strong { color: var(--kaspa-ink); font-weight: 400; }
 .diagnostics-export-row { align-items: flex-start; flex-wrap: nowrap; }
@@ -12366,14 +12340,14 @@ button.kl-tile:focus-visible, .kl-tile-open:focus-visible { outline: 2px solid v
   /* The cards sit in an inset list: further in from the edges, with a section's gap between. */
   [data-portfolio-root] > .portfolio-cards { padding-left: 16px; }
   [data-portfolio-root] > .portfolio-hashrate-card { width: auto; box-sizing: border-box; }
-  [data-portfolio-root] > .portfolio-squares,
+  [data-portfolio-root] > .trend-card,
   [data-portfolio-root] > .portfolio-hashrate-card,
   [data-portfolio-root] > .portfolio-insights,
-  [data-portfolio-root] > .profile-card { margin-left: 12px; margin-right: 12px; }
-  [data-portfolio-root] > .portfolio-squares { margin-top: 30px; }
+  :is([data-portfolio-root], [data-kas-price-root]) > .profile-card { margin-left: 12px; margin-right: 12px; }
+  [data-portfolio-root] > .trend-card { width: auto; margin-top: 30px; }
   [data-portfolio-root] > .portfolio-hashrate-card,
   [data-portfolio-root] > .portfolio-insights,
-  [data-portfolio-root] > .profile-card { margin-top: 26px; }
+  :is([data-portfolio-root], [data-kas-price-root]) > .profile-card { margin-top: 26px; }
   [data-portfolio-root] > .portfolio-insights { gap: 26px; }
 }
 /* iOS "Add" card: plus.circle.fill in the accent. */
@@ -13107,7 +13081,11 @@ html.keyboard-open .chat-funding-gate { gap: 8px; margin-top: 8px; padding: 12px
 /* Profile's Send and Receive (iOS 7abc06e8): the up/down arrow in Contacts' + spot, and room
    under the screen so its last row clears it. */
 .profile-send-receive-fab svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
-.settings-logout-card { margin-top: 20px; }
+.settings-donate-card, .settings-delete-card, .settings-wipe-card { margin-top: 20px; }
+/* What KasSigner is, under Cold Storage's empty screen. */
+.cold-empty-video { display: inline-flex; align-items: center; gap: 8px; margin-top: 8px; padding: 10px 16px; border-radius: 999px; background: color-mix(in srgb, var(--kaspa-ink) 15%, transparent); color: var(--kaspa-ink); font-size: 15px; font-weight: 600; text-decoration: none; }
+.cold-empty-video svg { width: 18px; height: 18px; fill: currentColor; }
+.cold-empty-video svg path { fill: var(--bg-plain, var(--bg)); }
 /* Settings as a dock tab (iOS d54ea87c, KaPay 040f91a): the Settings page in place - under the dock,
    on the app's own background, a column like the other tabs - with no Done (it closes by picking
    another tab). */
@@ -13202,11 +13180,6 @@ body.settings-tab [data-account-overlay] .settings-done-button { visibility: hid
 .wallet-balance-row-worth { font-size: 15px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .wallet-balance-row-worth[hidden] { display: none; }
 .wallet-balance-row-chevron { flex: 0 0 auto; width: 8px; height: 13px; fill: none; stroke: var(--muted); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-/* Three 60pt accent circles with black icons. */
-.wallet-actions { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; } /* Send, Receive, Buy, Sell (K 824a30bb) */
-.wallet-action { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 0; border: 0; background: transparent; color: var(--text); font: inherit; font-size: 15px; cursor: pointer; }
-.wallet-action-circle { width: 60px; height: 60px; display: grid; place-items: center; border-radius: 50%; background: var(--kaspa); color: #000; }
-.wallet-action-circle svg { width: 26px; height: 26px; fill: none; stroke: currentColor; stroke-width: 2.3; stroke-linecap: round; stroke-linejoin: round; }
 
 /* ==== The backup strip, 1:1 with iOS AccountBackupBanner (bfe9f022) ==== */
 .account-backup-banner {
@@ -13672,7 +13645,6 @@ button.kusdt-activity-row:hover { background: var(--surface-1, rgba(255,255,255,
 }
 
 /* Wallet's rows (KaChat iOS WalletView): Chatting Address's QR glyph is filled, like SF qrcode. */
-.wallet-screen .profile-recovery-row > svg.qr-glyph { fill: currentColor; stroke: none; }
 
 /* Chat header chips (K bdf29425): Messages' look - a 60pt photo with a slim name pill tucked just
    under it - on the 1:1, group and room headers. Every click lands: the chip's hit area reaches
@@ -13918,24 +13890,10 @@ button.kusdt-activity-row:hover { background: var(--surface-1, rgba(255,255,255,
 
 /* More as a glass menu (K bfb902b7 KaspaHubMenu): a panel rising from the dock's left side, about
    three dock icons wide and up to half the window tall, every section in a scrollable list. */
-.hub-menu-backdrop { position: fixed; inset: 0; z-index: 1400; background: transparent; }
-.hub-menu-backdrop[hidden] { display: none; }
-.hub-menu {
-  position: absolute; left: 12px; bottom: var(--hub-menu-bottom, 88px);
-  width: min(240px, calc(100vw - 24px)); max-height: 50vh; overflow-y: auto; padding: 6px;
-  border-radius: 22px; border: .8px solid var(--glass-stroke, rgba(255,255,255,.14));
-  background: var(--material, rgba(30,30,32,.82)); -webkit-backdrop-filter: var(--material-blur, blur(24px)); backdrop-filter: var(--material-blur, blur(24px));
-  box-shadow: 0 12px 40px rgba(0,0,0,.35); animation: hub-menu-rise .18s ease-out;
-}
-@keyframes hub-menu-rise { from { opacity: 0; transform: translateY(10px) scale(.98); } to { opacity: 1; transform: none; } }
-.hub-menu-row { display: flex; align-items: center; gap: 12px; width: 100%; padding: 10px 12px; border: 0; border-radius: 14px; background: transparent; color: var(--text); font: inherit; font-size: 15px; font-weight: 500; text-align: left; cursor: pointer; }
-.hub-menu-row:hover, .hub-menu-row.current { background: var(--fill-tertiary, rgba(255,255,255,.08)); }
 .hub-menu-icon { width: 24px; height: 24px; flex: 0 0 auto; display: grid; place-items: center; color: var(--kaspa-ink); }
 .hub-menu-icon svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .hub-menu-icon svg.tab-glyph-filled, .hub-menu-icon svg.tab-glyph-solid { display: none; }
 .hub-menu-icon svg.tab-glyph-solid:only-child { display: block; fill: currentColor; stroke: none; }
-.hub-menu-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.hub-menu-badge { min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; background: var(--ios-red, #ff3b30); color: #fff; font-size: 11px; font-weight: 700; line-height: 18px; text-align: center; }
 
 /* Your Usernames while a name of yours is in grace (K b49a021d): "1 Expired" in red beside the count. */
 .profile-domains-expired { display: inline-flex; align-items: center; gap: 4px; padding: 3px 8px; border-radius: 999px; background: var(--ios-red); color: #fff; font-size: 12px; font-weight: 700; white-space: nowrap; }
@@ -13964,7 +13922,7 @@ button.kusdt-activity-row:hover { background: var(--surface-1, rgba(255,255,255,
 .toolbar-balance.toolbar-fund [data-toolbar-balance-value] { color: var(--kaspa-ink); font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .toolbar-balance.toolbar-fund:focus-visible { outline: 2px solid var(--kaspa-ink); outline-offset: 2px; }
 
-/* Settings > Customization > Kaspa Hub (K 09c9e601 KaspaHubSettingsView): a row per section - the
+/* Settings > Appearance > Kaspa Hub (K 09c9e601 KaspaHubSettingsView): a row per section - the
    drag handle, the section's dock glyph and name, its switch. The row being dragged lifts. */
 .hub-settings-head { margin-bottom: 4px; }
 .hub-settings-row { gap: 12px; padding-left: 6px; position: relative; touch-action: pan-y; }
@@ -14008,7 +13966,7 @@ button.kusdt-activity-row:hover { background: var(--surface-1, rgba(255,255,255,
   }
 }
 
-/* Settings > Customization's Dock / Kaspa Hub row wears the Kaspa logo, as K's does. */
+/* Settings > Appearance's Dock / Kaspa Hub row wears the Kaspa logo, as K's does. */
 .settings-row-icon-kaspa img { display: block; width: 22px; height: 22px; border-radius: 50%; }
 
 /* ==== Manage Addresses as K (owner 2026-11-30: "matches iPhone exactly"; K ManageAddressesView,
