@@ -236,14 +236,23 @@ await test("the Tip card: the send button sends it from Tips From, as an ordinar
   assert.match(fnSource(app, "syncComposerSlots"), /hasTip \? "Send Tip" : "Send"/);
 });
 
-await test("the 1:1 + order: Send Kaspa, Send Dollars, Tip, then the rest; Tip hidden in your own chat", () => {
-  const pay = html.indexOf("data-composer-pay title");
-  const dollars = html.indexOf("data-composer-dollars title");
-  const tip = html.indexOf("data-composer-tip title");
-  const camera = html.indexOf('data-composer-media="camera"');
-  assert.ok(pay > 0 && pay < dollars && dollars < tip && tip < camera);
-  assert.match(html, /<strong>Tip<\/strong><small>Tip this contact, as set in Settings > Chats & Posts > Tipping\.<\/small>/);
-  assert.match(app, /querySelectorAll\("\[data-composer-tip\]"\)\.forEach\(\(row\) => \{ row\.hidden = botChat \|\| selfChat; \}\)/);
+const plusItems = (over = {}) => {
+  const ctx = {
+    state: { conversations: [{ id: "c" }] }, activeConversationId: "c", contactForConversation: () => ({ address: "kaspa:q" }), isSelfConversation: () => false, isKachatBot: () => false,
+    kusdtWallet: {}, isNextcloudConnected: () => false, inboxSupportKnown: () => true, isPrivateChat: () => false, handshakeButtonLabel: () => "Send Handshake",
+    COMPOSER_PLUS_ICONS: {}, ACTION_TILE_ICONS: {}, KASPA_LOGO_PICTURE: "<img>", openComposerDollars() {}, pickComposerGif() {}, openComposerChess() {}, ...over,
+  };
+  return [...vm.runInNewContext(`${fnSource(app, "composerPlusItems")}; composerPlusItems()`, ctx)].map((item) => item.title);
+};
+await test("the 1:1 +'s panel (K 1de489f0 plusItems): its order, and what each chat leaves out", () => {
+  const all = ["Send Kaspa", "Send Dollars", "Tip", "Camera", "Photo", "GIF", "Voice Message", "Request Payment", "Play Chess"];
+  assert.deepEqual(plusItems(), all);
+  assert.deepEqual(plusItems({ isSelfConversation: () => true }), all.filter((t) => t !== "Tip"), "no tip to yourself");
+  assert.deepEqual(plusItems({ isKachatBot: () => true }), ["Send Kaspa"], "a bot only takes text and Kaspa");
+  assert.deepEqual(plusItems({ isNextcloudConnected: () => true })[7], "File");
+  assert.equal(plusItems({ inboxSupportKnown: () => false }).at(-1), "Send Handshake");
+  assert.deepEqual(plusItems({ inboxSupportKnown: () => false, isPrivateChat: () => true }), all);
+  assert.match(app, /hint: "Tip this contact, as set in Settings > Chats & Posts > Tipping\."/);
 });
 
 await test("Tipping is in Settings > Chats & Posts, beside the cool down", () => {

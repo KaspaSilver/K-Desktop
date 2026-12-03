@@ -912,14 +912,14 @@ export class KachatNamesRegistry {
     return KachatNamesRegistry.totals(this.chainState?.events ?? [], m.params, this._nowMs());
   }
 
-  /** What usernames have paid the network over the last 7 and 30 days and all time, sompi BigInt
+  /** What usernames have paid the network over the last 24 hours, 7 and 30 days and all time, sompi BigInt
    *  (the Usernames screen's stats button, K 30eefd5b `feeStats`). A name's price is paid to
    *  miners as fee. An indexer's `/names/activity/stats` fees (every .kachat transaction's inputs
-   *  minus outputs, once each) give 7 days and all time; 30 days is its `last30d` once served,
+   *  minus outputs, once each) give 24 hours, 7 days and all time; 30 days is its `last30d` once served,
    *  until then the registry prices of the last 30 days' activity, which leave out only the network
-   *  fee. Without an indexer, or one with no fee totals, all three from the chain copy: its walked
+   *  fee. Without an indexer, or one with no fee totals, all four from the chain copy: its walked
    *  events and its day totals, which unlike the events are never trimmed (K 5d9bb760, audit
-   *  2026-12-01 M10). -> `{ last7d, last30d, total }`, each null when this source can't tell (the
+   *  2026-12-01 M10). -> `{ last24h, last7d, last30d, total }`, each null when this source can't tell (the
    *  screen shows "–"). */
   async feeStats() {
     const m = await this.prepare();
@@ -941,10 +941,11 @@ export class KachatNamesRegistry {
       const fees = j && typeof j === "object" && j.fees && typeof j.fees === "object" ? j.fees : null;
       const read = (v) => (typeof v === "string" && /^[0-9]+$/.test(v) ? parseU64(v) : null);
       const total = read(fees?.total);
+      const today = read(fees?.last24h);
       const week = read(fees?.last7d);
       if (total != null && week != null) {
         const month = read(fees?.last30d);
-        if (month != null) return { last7d: week, last30d: month, total };
+        if (month != null) return { last24h: today, last7d: week, last30d: month, total };
         // Page the activity back past 30 days (200 events a page). A page that fails counts the 30
         // days from the chain copy instead, or leaves them "–" (L29).
         let paid = null;
@@ -966,7 +967,7 @@ export class KachatNamesRegistry {
           try { paid = (await this._feeChainCopy(m)).pricesPaid(now - 30n * day, params); } catch { paid = null; }
         }
         // never below the week's own total, which includes network fees
-        return { last7d: week, last30d: paid == null ? null : (paid > week ? paid : week), total };
+        return { last24h: today, last7d: week, last30d: paid == null ? null : (paid > week ? paid : week), total };
       }
       if (indexerError) this.deps.log("[KachatNames] the names indexer didn't answer for fee totals; counting them from the chain copy:", indexerError?.message ?? indexerError);
       else this.deps.log("[KachatNames] the names indexer sent no fee totals; counting them from the chain copy");
@@ -981,6 +982,7 @@ export class KachatNamesRegistry {
     // a copy saved before the day totals existed, its events trimmed: counted from the genesis
     if (total == null) this._rebuildFeeDaysIfNeeded(m);
     return {
+      last24h: state.pricesPaid(now - day, params),
       last7d: state.pricesPaid(now - 7n * day, params),
       last30d: state.pricesPaid(now - 30n * day, params),
       total,

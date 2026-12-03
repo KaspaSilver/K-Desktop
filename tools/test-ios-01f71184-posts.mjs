@@ -237,7 +237,6 @@ test("ui: the gates follow the Posts tab, the page's visibility and navigator.co
 
 test("Posts in the screen's own text; the Testnet note keeps Desktop's Settings path", () => {
   assert.match(kaposts, /"Posts' server isn't answering\. Showing saved posts and new ones from the network\."/);
-  assert.match(kaposts, /title="Opens Posts, where everyone's posts are\."/);
   assert.match(engineKaposts, /throw new Error\("Posts isn't available on Testnet yet\."\);/);
   assert.doesNotMatch(kaposts, /title: "KaPost"/);
   assert.doesNotMatch(kaposts, /KaPost's server/);

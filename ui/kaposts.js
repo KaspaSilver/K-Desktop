@@ -256,6 +256,8 @@ let savedFeedScroll = 0;
 // The KaPosts scroller's last position while it was on screen: a hidden tab can come back at the
 // top, and returning to the tab puts the reader back where they were (iOS c18fb77).
 let contentScrollTop = 0;
+// The feed as it was left for Profile, which is this same screen (setKaPostsRootMode).
+let leftFeed = { top: 0, thread: [] };
 
 // Endless-scroll state (see the "Endless scrolling" section below)
 let feedPager = null;
@@ -2416,7 +2418,7 @@ function replyParentAuthor(parentId) {
 
 const HUB_CARD_OPEN_SVG = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M9 7h8v8"/></svg>`;
 /// A Kaspa Hub card's link in a post (K 961fc05a KaspaHubLinkCard), in KaPost's own card style: the
-/// card's icon, "Kaspa Hub", its name and what it holds, and Open. A click opens that screen; a
+/// card's icon, where it lives, its name and what it holds, and Open. A click opens that screen; a
 /// right-click offers Copy Link and Open, as K's hold does. `pid` null draws it inert (the
 /// composer's preview: nothing opens or copies there).
 function hubLinkCardHtml(slug, pid) {
@@ -2425,7 +2427,7 @@ function hubLinkCardHtml(slug, pid) {
   const inner = `
       <span class="kaposts-hub-card-icon" aria-hidden="true">${info.iconHtml || ""}</span>
       <span class="kaposts-hub-card-copy">
-        <span class="kaposts-hub-card-eyebrow">Kaspa Hub</span>
+        <span class="kaposts-hub-card-eyebrow">${deps.escapeHtml(info.home)}</span>
         <span class="kaposts-hub-card-title">${deps.escapeHtml(info.label)}</span>
         <span class="kaposts-hub-card-blurb">${deps.escapeHtml(info.blurb)}</span>
       </span>
@@ -4346,9 +4348,8 @@ function removePostEverywhere(post) {
 // Panels (profile / notifications / engagement / bookmarks / muted / blocked / menu)
 // ---------------------------------------------------------------------------
 
-// newspaper, person.text.rectangle and rectangle.portrait.and.arrow.right:
+// person.text.rectangle and rectangle.portrait.and.arrow.right:
 // the Profile tab's header buttons (KaChat iOS 148a5331 profileHeaderButtonLabel).
-const NEWSPAPER_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 5.5h12v13a1.5 1.5 0 0 1-1.5 1.5H6a1.5 1.5 0 0 1-1.5-1.5Z"/><path d="M16.5 9h3v9.5a1.5 1.5 0 0 1-3 0M7.5 8.5h6M7.5 11.5h6M7.5 14.5h6M7.5 17h4"/></svg>';
 const LOGOUT_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 4H5.75A1.75 1.75 0 0 0 4 5.75v12.5C4 19.22 4.78 20 5.75 20H10"/><path d="M14 8l4 4-4 4"/><path d="M18 12H9"/></svg>';
 /** Edit Profile and Log Out under your name on the Profile tab (Log Out lived on the old Profile
  *  screen). Share Profile sits beside the Profile title (K 804cbcb7, index.html). */
@@ -4381,8 +4382,9 @@ function isRootProfilePanel(panel) {
 
 /**
  * The dock's Profile tab is your KaPost profile (KaChat iOS 148a5331, `KaPostsView(rootMode:
- * .myProfile)`): this screen with the profile as its root page; the KaPost tab is the feed. Each
- * switch starts the screen afresh: what one tab had open is not carried into the other.
+ * .myProfile)`): this screen with the profile as its root page; the KaPost tab is the feed. What one tab
+ * had open is not carried into the other, but coming back to Posts finds the feed where you left it, with
+ * the post you had open (K 1de489f0: two tabs there, each kept as it was).
  */
 export function setKaPostsRootMode(mode) {
   if (!deps) return;
@@ -4396,6 +4398,7 @@ export function setKaPostsRootMode(mode) {
     // Profile's bell shows: its count and banners catch up now (K 961fc05a pollForBell).
     pollKaPostNotificationsSoon();
     if (!changed && isRootProfilePanel(activePanel) && threadStack.length === 0) { renderPanel(); return; }
+    if (changed) leftFeed = { top: threadStack.length || activePanel ? savedFeedScroll : contentScrollTop, thread: [...threadStack] };
     threadStack = [];
     threadGeneration += 1;
     threadPagers.clear(); // as openKaPostsSection: no pager left loading by the thread we left
@@ -4409,7 +4412,10 @@ export function setKaPostsRootMode(mode) {
     return;
   }
   if (!changed) return;
-  threadStack = [];
+  threadStack = leftFeed.thread.filter((id) => findPost(id));
+  savedFeedScroll = leftFeed.top;
+  contentScrollTop = threadStack.length ? 0 : leftFeed.top; // refreshKaPostsFeed puts it back
+  leftFeed = { top: 0, thread: [] };
   threadGeneration += 1;
   threadPagers.clear();
   clearPagerSentinel("thread");
@@ -4422,6 +4428,8 @@ export function setKaPostsRootMode(mode) {
   renderThread();
   renderFeed();
   syncUnseenBadge();
+  if (threadStack.length > 0) resumeRevealedThread();
+  else restoreFeedScroll();
 }
 
 /** Everything unseen behind Profile's bell: KaPost activity and the wallet's (KaChat iOS 148a5331
@@ -4432,7 +4440,7 @@ function allNotificationsUnseen() {
 }
 
 let rootBellEl = null;
-/** Profile's bell, top right: every notification, KaPost's and the wallet's, in one list. A dot
+/** Profile's bell, top left (K 1de489f0; Settings' gear is top right): every notification, KaPost's and the wallet's, in one list. A dot
  *  while any is unseen. */
 function ensureRootBell() {
   if (rootBellEl || !panelEl) return rootBellEl;
@@ -4462,14 +4470,12 @@ export function syncKaPostsBell() {
   bell.setAttribute("aria-label", unseen ? "Notifications, unread" : "Notifications");
 }
 
-/** The action button (K createPostButton): over the feed and over Profile's own profile, not over a post
- *  (which has its reply bar) or any other page. */
+/** The action button (K createPostButton): over the feed only. Profile has none since Posts is on the dock
+ *  (K 1de489f0, owner 2026-12-03). */
 function syncComposeButton() {
   const button = document.querySelector("[data-kaposts-compose]");
   if (!button) return;
-  const onFeed = Boolean(feedEl && !feedEl.hidden);
-  // Posts switched off: Profile keeps only who you are, no compose (K 09c9e601)
-  button.hidden = !postsFeatureOn() || Boolean(threadEl && !threadEl.hidden) || !(onFeed || isRootProfilePanel(activePanel));
+  button.hidden = !feedEl || feedEl.hidden || !postsFeatureOn();
 }
 
 /**
@@ -4786,8 +4792,8 @@ function renderPanel() {
     const avatarHtml = !isMine && kachatCachedAvatarUrl(address)
       ? `<button class="kaposts-profile-photo-open" type="button" data-kaposts-profile-photo="avatar" aria-label="Avatar">${posterAvatarHtml(address)}</button>`
       : posterAvatarHtml(address);
-    // Posts switched off (K 09c9e601): Profile keeps only who you are - no follow counts, See All
-    // Posts, Posts / Replies or their rows.
+    // Posts switched off (K 09c9e601): Profile keeps only who you are - no follow counts,
+    // Posts / Replies or their rows.
     const bare = isRootProfilePanel(panel) && !postsFeatureOn();
     const isFollowing = prefs.following.includes(address);
     // Your own profile merges session posts the indexer has not stamped yet (still pending, or
@@ -4830,9 +4836,6 @@ function renderPanel() {
             ${isMine && !isRootProfilePanel(panel) ? `<span class="kaposts-profile-buttons"><button class="kaposts-edit-kns" type="button" data-kaposts-edit-profile><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${PANEL_ICONS.idCard}"/></svg>Edit KaChat Profile</button>${/* Beside it, Wallet (iOS 865c9ab): the chatting address's balance, history and coins -
                  Desktop's Manage Address screen. */ ""}${deps.openChattingWallet && deps.engine.address ? `<button class="kaposts-edit-kns kaposts-wallet-button" type="button" data-kaposts-wallet>${WALLET_SVG}Wallet</button>` : ""}${/* And Request (KaPost 9653c04): a payment request link to copy or share. */ ""}${deps.openRequestPayment && deps.engine.address ? `<button class="kaposts-edit-kns kaposts-wallet-button" type="button" data-kaposts-request aria-label="Request Payment">${REQUEST_SVG}Request</button>` : ""}</span>` : ""}
           </div>
-          ${isRootProfilePanel(panel) && !bare ? `<span class="kaposts-profile-actions">
-            <button class="kaposts-edit-kns kaposts-see-all" type="button" data-kaposts-see-all title="Opens Posts, where everyone's posts are.">${NEWSPAPER_SVG}See All Posts</button>
-          </span>` : ""}
         </div>
       </div>`;
     const pageHtml = bare ? "" : `
@@ -5712,20 +5715,17 @@ function markAllKaPostsNotificationsSeen() {
 export function kaPostsUnseenCount() {
   return deps && postsFeatureOn() ? loadUnseenKaPostsCount() : 0;
 }
-/** Posts as a feature (K 09c9e601 KaPostsFeature): switched off in Settings > Appearance >
- *  Kaspa Hub, nothing of it runs or counts - no poll, no bell rows or counts, nothing opens it -
+/** Posts as a feature (K 09c9e601 KaPostsFeature): switched off in Settings > Chats &
+ *  Posts, nothing of it runs or counts - no poll, no bell rows or counts, nothing opens it -
  *  and Profile keeps only who you are. */
 function postsFeatureOn() {
   try { return deps?.postsEnabled ? deps.postsEnabled() !== false : true; } catch { return true; }
 }
-/** Settings > Appearance > Kaspa Hub's Save, about to turn Posts off (K 46bde0ad
- *  KaspaHubSettingsView, audit 2026-12-01-2 M6): with posts of the open account still scheduled,
- *  asked first - they're cancelled and their text kept in Drafts. Other accounts' are cancelled when
- *  they next sign in. Resolves true to go on with the Save. */
+/** Settings > Chats & Posts' switch, about to turn Posts off (K 1de489f0 PostsSettingsSections): always
+ *  asked, and with posts of the open account still scheduled, how many are cancelled (their text kept in
+ *  Drafts). Other accounts' are cancelled when they next sign in. Resolves true to go on. */
 export async function confirmTurnOffPosts() {
-  if (!deps?.engine?.address) return true;
-  const count = scheduledPosts.filter((entry) => entry.status === "scheduled").length;
-  if (count === 0) return true;
+  const count = deps?.engine?.address ? scheduledPosts.filter((entry) => entry.status === "scheduled").length : 0;
   return confirmDialog({ title: KAPOSTS_TURN_OFF_TITLE, message: kaPostsTurnOffMessage(count), confirmLabel: KAPOSTS_TURN_OFF_CONFIRM, destructive: true });
 }
 
@@ -5747,6 +5747,7 @@ export function kaPostsFeatureChanged() {
   keptProfilePanel = null;
   keptNotificationsPanel = null;
   threadStack = [];
+  leftFeed = { top: 0, thread: [] };
   threadGeneration += 1;
   panelOverThread = false;
   activePanel = null;
@@ -8034,6 +8035,7 @@ export function resetKaPostsForAccount() {
   kapostDetecting.clear();
   myContentPosts = [];
   threadStack = [];
+  leftFeed = { top: 0, thread: [] };
   activePanel = null;
   // The kept profile and Notifications pages were the old account's.
   keptProfilePanel = null;
@@ -8231,16 +8233,13 @@ export function closeKaPostCovers() {
   if (threadStack.length || activePanel) openKaPostsSection("feed");
 }
 
-/** The KaPost tab tapped on the dock: the feed, at its top (KaPosts-iPhone
- *  45de945), whether it was already showing or you came from elsewhere. */
-export function kaPostsFeedToTop({ animated = true } = {}) {
+/** Posts clicked again on the dock: what's open over the feed closes, and the feed under it stays where it
+ *  was; with nothing over it, it goes to its top (K 1de489f0). */
+export function kaPostsFeedToTop() {
   if (!deps) return;
-  const covered = threadStack.length > 0 || Boolean(activePanel);
-  closeKaPostCovers();
+  if (threadStack.length > 0 || activePanel) { closeKaPostCovers(); return; }
   savedFeedScroll = 0;
-  requestAnimationFrame(() => {
-    kapostsScrollEl()?.scrollTo({ top: 0, behavior: animated && !covered ? "smooth" : "auto" });
-  });
+  requestAnimationFrame(() => { kapostsScrollEl()?.scrollTo({ top: 0, behavior: "smooth" }); });
 }
 
 // --- The header and the action button (K db9dc228, owner 2026-12-02: Posts has no menu) --------------
@@ -8260,12 +8259,9 @@ function composeNewPost() {
   if (deps.isChattingBalanceZero?.()) { deps.showFundingGate?.(); return; }
   openComposer();
 }
-/** The action button's choices (K SavedPage): each opens its own screen. From Profile they open on Posts. */
+/** The action button's choices (K SavedPage): each opens its own screen. */
 function postsActionItems() {
-  const open = (key) => () => {
-    if (rootMode === "myProfile") deps.openKaPostsTab?.();
-    openKaPostsSection(key);
-  };
+  const open = (key) => () => openKaPostsSection(key);
   return [
     { id: "post", title: "New Post", icon: actionIcon(PLUS_PATH), action: composeNewPost },
     { id: "bookmarks", title: "Bookmarks", icon: actionIcon(PANEL_ICONS.bookmark), action: open("bookmarks") },
@@ -8874,7 +8870,6 @@ export function initKaPosts(dependencies) {
       return;
     }
     if (event.target.closest("[data-kaposts-edit-profile]")) { deps.editProfile?.(); return; }
-    if (event.target.closest("[data-kaposts-see-all]")) { deps.openKaPostsTab?.(); return; }
     if (event.target.closest("[data-kaposts-share-profile]")) { deps.shareProfile?.(); return; }
     if (event.target.closest("[data-kaposts-log-out]")) { deps.logOut?.(); return; }
     if (event.target.closest("[data-kaposts-wallet]")) { deps.openChattingWallet?.(); return; }

@@ -154,8 +154,20 @@ await test("M11: a transaction from an address's history flags the portfolio hol
   assert.match(cold, /portfolioIdsHoldingKaspaTx\(coldSheet\.tx\.txId\)/);
 });
 
+/** A click on one of the Add Kaspa Address sheet's buttons. */
+const clickOn = (selector) => {
+  const event = { preventDefault() {}, stopPropagation() {}, target: { closest: (wanted) => (wanted === selector ? stubElement() : null) } };
+  for (const handler of [...clickHandlers]) handler(event);
+};
+/** + > Add Kaspa Address > Use My Chatting Address > Import (K 1de489f0). */
+const addChattingAddress = () => {
+  portfolio.portfolioActionItems().find((item) => item.id === "address").action();
+  clickOn("[data-portfolio-import-own]");
+  clickOn("[data-portfolio-import-start]");
+};
+
 await test("W2: Import Address leaves out a swap the portfolio already holds", async () => {
-  portfolio.portfolioActionItems().find((item) => item.id === "chatting").action();
+  addChattingAddress();
   for (let i = 0; i < 200 && rows().length < 2; i += 1) await sleep(10);
   await sleep(50);
   const ids = rows().map((t) => t.sourceTxId).sort();

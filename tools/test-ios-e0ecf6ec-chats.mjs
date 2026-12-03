@@ -1,7 +1,7 @@
 // K iOS e0ecf6ec (audit 2026-11-29, AUDIT_2026-11-29.md), the chats / groups / rooms / Posts side
 // that K Desktop's own Build 379 didn't already cover:
 //  - a pushed room is read on every beat until its message is in, about 30 s (35 s, 65 s on an
-//    expensive connection), its bell off too; a room just joined from Add Room reads its newest
+//    expensive connection), its bell off too; a room just joined from Add Public Chat reads its newest
 //    page at once;
 //  - groups: invite answers stop on an account switch; leftover sends settle as Not confirmed, not
 //    Failed, and a delivered copy still takes their place;
@@ -122,7 +122,7 @@ await test("the sweep reads a pushed room even with its bell off, and settles it
   assert.match(fnSource(rooms, "runRoomPushFetch"), /pushPollGate\.roomArrived\(name, arrived\);/);
 });
 
-await test("a room joined from Add Room reads its newest page at once, for that account, while joined", () => {
+await test("a room joined from Add Public Chat reads its newest page at once, for that account, while joined", () => {
   const join = fnSource(rooms, "joinBroadcastRoom");
   assert.match(join, /const isNew = !joinedChannels\.includes\(name\);\n\s*addJoinedChannel\(name\);/);
   assert.match(join, /if \(isNew\) readJoinedRoomNow\(name\);/);

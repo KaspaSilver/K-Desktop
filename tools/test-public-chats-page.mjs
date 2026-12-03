@@ -151,15 +151,15 @@ await test("every room /broadcast-channels lists is a default room, minus machin
   assert.deepEqual(indexerDefaultBroadcastChannels(), [], "nothing reported yet");
 });
 
-await test("a room the indexer adds is offered in Add Room, never joined for anyone (K 824a30bb)", () => {
+await test("a room the indexer adds is offered in Add Public Chat, never joined for anyone (K 824a30bb)", () => {
   setReportedBroadcastChannels(["kaspa", "dev-room", "quiet-room", "chess-arena"]);
   const listed = byName();
   assert.equal(listed.has("dev-room"), false, "not joined");
   const offered = rooms.addRoomChoices().rooms.map((room) => room.name);
-  assert.ok(offered.includes("dev-room") && offered.includes("quiet-room"), "offered in Add Room");
+  assert.ok(offered.includes("dev-room") && offered.includes("quiet-room"), "offered in Add Public Chat");
   assert.ok(!offered.includes("chess-arena"), "machinery stays out");
   assert.equal(rooms.joinBroadcastRoom("dev-room"), true);
-  assert.equal(byName().get("dev-room")?.joined, true, "joined from Add Room");
+  assert.equal(byName().get("dev-room")?.joined, true, "joined from Add Public Chat");
   assert.equal(byName().get("dev-room").notify, true, "with its bell on: you chose it");
   assert.equal(byName().get("dev-room").indexed, true, "a default room");
   assert.ok(stored("kachat-broadcast-channels-v1").includes("dev-room"), "saved as joined");
@@ -199,7 +199,7 @@ await test("any room the indexer listed goes after two answers lack it, even one
     rooms.joinBroadcastChannelFromSheet("never-listed"); // the indexer never had it: yours for good
     rooms.closeBroadcastRoom();
     setReportedBroadcastChannels(["kaspa", "brief-room", "kept-room"]);
-    rooms.joinBroadcastRoom("brief-room"); // Add Room's Join
+    rooms.joinBroadcastRoom("brief-room"); // Add Public Chat's Join
     assert.equal(localStorage.getItem(scoped("kachat-rooms-auto-joined-v1")), null, "the old list is gone");
     assert.ok(stored("kachat-rooms-indexer-listed-v1").includes("old-room"), "moved over");
     assert.ok(stored("kachat-rooms-indexer-listed-v1").includes("kept-room"));
@@ -228,7 +228,7 @@ await test("any room the indexer listed goes after two answers lack it, even one
   assert.doesNotMatch(roomsSource, /keepRoomAsOwn|recordAutoJoined/);
 });
 
-await test("Add Room asks the indexer within a minute and redraws when its list changes (K 824a30bb)", () => {
+await test("Add Public Chat asks the indexer within a minute and redraws when its list changes (K 824a30bb)", () => {
   const watch = fnSource(roomsSource, "watchAddRoomChoices");
   assert.match(watch, /refreshIndexerTrackedRooms\(\{ maxAgeMs: 60_000 \}\)/);
   assert.match(watch, /return onIndexerTrackedRoomsChange\(redraw\);/);
@@ -286,8 +286,8 @@ await test("the service worker holds a room push for the open app, at most 4 s",
 
 // --- one list, filtered by its title (K db9dc228; pages for a few days before) ------------------------
 // The list itself, its pins and Select are in tools/test-ios-db9dc228.mjs.
-await test("the rooms alone: Add Room, its empty card, and the rooms' counts", () => {
-  assert.match(html, /data-empty-rooms-state hidden>[\s\S]*?<h1>No public chats yet<\/h1>\s*<p>Add rooms the indexer keeps, like #kaspa, or create your own\. Nothing is added unless you choose it\.<\/p>\s*<button class="primary-button empty-rooms-add" type="button" data-empty-rooms-add>\+ Add Room<\/button>/);
+await test("the rooms alone: Add Public Chat, its empty card, and the rooms' counts", () => {
+  assert.match(html, /data-empty-rooms-state hidden>[\s\S]*?<h1>No public chats yet<\/h1>\s*<p>Add rooms the indexer keeps, like #kaspa, or create your own\. Nothing is added unless you choose it\.<\/p>\s*<button class="primary-button empty-rooms-add" type="button" data-empty-rooms-add>\+ Add Public Chat<\/button>/);
   assert.match(fnSource(app, "renderChats"), /emptyRoomsState\.hidden = !\(showsEmpty && chatListFilter === "publicChats"\);/);
   // Your Address stays first (owner, 2026-11-12)
   assert.match(fnSource(app, "renderChats"), /pinned: isSelfConversation\(conversationEntry\)/);
@@ -297,11 +297,11 @@ await test("the rooms alone: Add Room, its empty card, and the rooms' counts", (
   assert.match(fnSource(app, "renderChatCircles"), /scheduleAppBadgeUpdate\(\);\n  syncChatListFilterControls\(\);/);
 });
 
-await test("Add Room (K 824a30bb), no gear, room links and pushes bring the rooms up", () => {
+await test("Add Public Chat (K 824a30bb), no gear, room links and pushes bring the rooms up", () => {
   assert.match(app, /intercept: \(\) => \{ if \(chatListFilter !== "publicChats"\) return false; openAddRoomSheet\(\); return true; \}/);
   assert.match(app, /document\.querySelector\("\[data-empty-rooms-add\]"\)\?\.addEventListener\("click", \(\) => openAddRoomSheet\(\)\);/);
   const pages = fnSource(app, "addRoomPageHtml");
-  assert.match(pages, /addRoomNavHtml\("Add Room", \{ create: true \}\)/);
+  assert.match(pages, /addRoomNavHtml\("Add Public Chat", \{ create: true \}\)/);
   assert.match(pages, /How a Room You Create Works/);
   assert.match(pages, /addRoomNavHtml\("Other Languages", \{ back: true \}\)/);
   assert.match(pages, />Create Room<\/button>/);
@@ -315,7 +315,7 @@ await test("Add Room (K 824a30bb), no gear, room links and pushes bring the room
   assert.match(app, /if \(activeConversationId\) setActiveConversationId\(null\);\n[^\n]*\n\s*showInChatList\("rooms"\);\n\s*\}\n\s*syncPublicChatsPane\(\);/, "any room opening is in the list beside it");
   // the dock's Chats still goes back to the list on a phone (Build 336)
   assert.match(fnSource(app, "backToChatsListFromDock"), /if \(publicRoomOpen\) \{ try \{ closeBroadcastRoom\(\); \}/);
-  assert.match(app, /Rooms the indexer keeps can be added again from Add Room\. Rooms you made are deleted with their messages on this device\./);
+  assert.match(app, /Rooms the indexer keeps can be added again from Add Public Chat\. Rooms you made are deleted with their messages on this device\./);
 });
 
 await test("a row's preview shows its last message's newest edit (1:1, groups and rooms)", () => {

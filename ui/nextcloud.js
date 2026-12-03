@@ -1724,7 +1724,6 @@ function renderSettings() {
       <div class="settings-list-card nc-testnet-off">
         <div class="settings-page-form"><strong>Nextcloud is off while Testnet is on.</strong></div>
       </div>`;
-    updateComposerButton();
     return;
   }
   if (!nc && ncLocked) {
@@ -1744,7 +1743,6 @@ function renderSettings() {
       <div class="settings-list-card danger-list-card">
         <button class="settings-list-row danger-row" type="button" data-nc-disconnect><span class="settings-row-copy"><strong>Disconnect</strong></span></button>
       </div>`;
-    updateComposerButton();
     return;
   }
   if (!nc) {
@@ -1772,7 +1770,6 @@ function renderSettings() {
       if (old) revokeAppPassword(old);
       renderSettings();
     });
-    updateComposerButton();
     return;
   }
 
@@ -1809,7 +1806,6 @@ function renderSettings() {
     <div class="settings-list-card danger-list-card">
       <button class="settings-list-row danger-row" type="button" data-nc-disconnect><span class="settings-row-copy"><strong>Disconnect</strong></span></button>
     </div>`;
-  updateComposerButton();
   refreshBackupStatusLine();
 }
 
@@ -1845,11 +1841,6 @@ function setBackupResult(message, isError = false) {
   text.textContent = message || "";
   text.style.color = isError ? "var(--ios-red)" : "var(--ios-green)";
   row.hidden = !message;
-}
-
-function updateComposerButton() {
-  const button = document.querySelector("[data-nextcloud-pick]");
-  if (button) button.hidden = !nc;
 }
 
 // ---------------------------------------------------------------------------
@@ -2322,13 +2313,6 @@ export function initNextcloud(dependencies) {
   onKeyVaultStateChanged(() => handleVaultStateChanged());
   buildModals();
   wireSettings();
-
-  // "File" in the composer's + menu (hidden until connected): pick from Nextcloud.
-  document.querySelector("[data-nextcloud-pick]")?.addEventListener("click", () => {
-    document.querySelector("[data-composer-plus-menu]")?.setAttribute("hidden", "");
-    if (!nc) { deps.showToast?.("Connect Nextcloud in Settings → Storage first."); return; }
-    openPicker("media");
-  });
 
   // Tab-hide is the desktop "leaving" moment — mirror iOS's on-background backup, and stop the
   // change watcher entirely (a hidden tab has its timers throttled anyway, and polling a server

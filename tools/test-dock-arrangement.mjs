@@ -12,13 +12,13 @@ assert.ok(!wide.dock.includes("kachat-bots"), "no Bots screen: the bots are rows
 // Profile and Settings sit at the bottom.
 assert.deepEqual(wide.dock.slice(-2), ["profile", "settings"]);
 
-// On a phone: five in the bar, the last More, and every other screen under More.
+// On a phone: five in the bar, the first More, and every other screen under More.
 const narrow = dockLayoutFor(false);
 assert.deepEqual(narrow.dock, PHONE_BAR);
 assert.equal(narrow.dock.length, 5);
-assert.equal(narrow.dock.at(-1), "hub");
+assert.deepEqual(narrow.dock, ["hub", "wallet", "chats", "kaposts", "profile"], "K 1de489f0");
 for (const tab of RAIL_ORDER) {
-  // Portfolio and Cold Storage are inside Wallet, Contacts inside Chats (K a512e744): neither in the bar nor
+  // Portfolio and Cold Storage are inside Wallet, Contacts inside Chats, Settings inside Profile: neither in the bar nor
   // in More on a phone; a computer's dock keeps its items for them
   if (tab in INSIDE_TABS) { assert.ok(!narrow.dock.includes(tab) && !narrow.hub.includes(tab) && wide.dock.includes(tab), tab); continue; }
   assert.ok(narrow.dock.includes(tab) !== narrow.hub.includes(tab), `${tab} is in exactly one place`);

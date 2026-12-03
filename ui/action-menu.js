@@ -1,9 +1,11 @@
 // The app's one panel of choices (K db9dc228 FloatingActionMenu, K a512e744 FloatingActionPanel, owner
-// 2026-12-02): glass, a round icon and a name on each row. Four things raise it:
+// 2026-12-02): glass, a round icon and a name on each row. These raise it:
 //   - a floating button with more than one choice (Chats' +, Posts' and Profile's pencil, Portfolio's +,
-//     Wallet's Transact pill): tap it and then a choice, or hold it, slide to a choice and let go;
+//     Contacts' +, Wallet's Transact pill): tap it and then a choice, or hold it, slide to a choice and let go;
 //   - a title that is its screen's filter (ui/title-picker.js), the panel under it;
-//   - More on a phone's dock, held or slid up from (a tap is the dock's own);
+//   - a chat's + (K 1de489f0 panelMenuPress .above), the panel over it;
+//   - More on a phone's dock, and Profile on either dock (the saved accounts), held or slid up from (a tap
+//     is the dock's own);
 //   - a chat row or a pin, held or right-clicked: it lifts over the dimmed list with its menu
 //     (attachHoldMenu), as an app does on the Home Screen.
 //
@@ -18,15 +20,18 @@ const CHECK = '<svg class="action-menu-check" viewBox="0 0 24 24" aria-hidden="t
 /** Held this long, or moved this far, a press opens the panel and letting go picks. */
 export const ACTION_HOLD_MS = 220;
 export const ACTION_SLIDE_PX = 10;
+/** Nothing lights up until the pointer has moved this far: a panel can come to rest under it (K picksFrom). */
+export const ACTION_PICKS_FROM_PX = 16;
 /** A row or a pin: a little longer, as the list is also scrolled and swiped. */
 export const ROW_HOLD_MS = 380;
 
 /**
  * `selector`: the button. `config`: `label` (the panel's name), `width`, `items: () => [{ id, title,
- * hint, icon, startsGroup, destructive, checked, badge, action }]` (`checked` true or false makes the
- * rows a choice, the true one with a check), `placement`: "button" (a round button at the bottom
- * right, the default), "pill" (a wide one at the bottom center), "title" (under a title) or "dock"
- * (over More), and `intercept: () => boolean`, run first on a press that would open it: true when the
+ * hint, icon, picture, startsGroup, destructive, checked, badge, action }]` (`checked` true or false makes
+ * the rows a choice, the true one with a check; `picture` markup takes the round icon's place),
+ * `placement`: "button" (a round button at the bottom right, the default), "pill" (a wide one at the
+ * bottom center), "title" (under a title), "above" (a composer's +: over it, from its right edge,
+ * following it as the keyboard goes) or "dock" (over a dock item; `align: "end"` from the right), and `intercept: () => boolean`, run first on a press that would open it: true when the
  * screen handled it another way. `holdOnly`: a tap is the button's own; only holding or sliding up
  * opens the panel, while `canHold()`. `onRowContext(id)`: a right-click on a row.
  */
@@ -35,7 +40,7 @@ export function registerActionMenu(selector, config) { menus.push([selector, con
 export function actionMenuRowsHtml(items) {
   return items.map((item) => {
     const choice = typeof item.checked === "boolean";
-    return `${item.startsGroup ? '<span class="action-menu-divider" role="separator"></span>' : ""}<button type="button" class="action-menu-row${item.destructive ? " destructive" : ""}" role="${choice ? "menuitemradio" : "menuitem"}"${choice ? ` aria-checked="${item.checked}"` : ""} data-action-menu-item="${escapeHtml(item.id)}"${item.hint ? ` title="${escapeHtml(item.hint)}" aria-description="${escapeHtml(item.hint)}"` : ""}><span class="action-menu-icon" aria-hidden="true">${item.icon || ""}</span><span class="action-menu-name">${escapeHtml(item.title)}</span>${item.badge ? `<span class="action-menu-badge">${escapeHtml(item.badge)}</span>` : ""}${item.checked ? CHECK : ""}</button>`;
+    return `${item.startsGroup ? '<span class="action-menu-divider" role="separator"></span>' : ""}<button type="button" class="action-menu-row${item.destructive ? " destructive" : ""}" role="${choice ? "menuitemradio" : "menuitem"}"${choice ? ` aria-checked="${item.checked}"` : ""} data-action-menu-item="${escapeHtml(item.id)}"${item.hint ? ` title="${escapeHtml(item.hint)}" aria-description="${escapeHtml(item.hint)}"` : ""}><span class="action-menu-icon${item.picture ? " picture" : ""}" aria-hidden="true">${item.picture || item.icon || ""}</span><span class="action-menu-name">${escapeHtml(item.title)}</span>${item.badge ? `<span class="action-menu-badge">${escapeHtml(item.badge)}</span>` : ""}${item.checked ? CHECK : ""}</button>`;
   }).join("");
 }
 
@@ -89,10 +94,33 @@ function mountPanel(items, label, extra = "") {
   return { root, panel: root.querySelector(".action-menu") };
 }
 
+/** Over a composer's +, from its right edge; with more choices than fit, the rows close up, then scroll. */
+function placeAbove(panel, at) {
+  panel.style.right = `${Math.max(8, window.innerWidth - at.right)}px`;
+  panel.style.bottom = `${window.innerHeight - at.top + 8}px`;
+  const room = Math.max(120, at.top - 16);
+  panel.style.maxHeight = `${room}px`;
+  panel.classList.remove("close-rows");
+  if (panel.scrollHeight > room) panel.classList.add("close-rows");
+}
+/** The panel stays over its button while the page moves under it (a phone's keyboard going down). */
+function followButton(mine, at) {
+  let last = at;
+  const step = () => {
+    if (open !== mine) return;
+    const now = mine.button.getBoundingClientRect();
+    if (!now.width) { closeActionMenu(); return; }
+    if (now.top !== last.top || now.right !== last.right) { last = now; placeAbove(mine.panel, now); }
+    window.requestAnimationFrame(step);
+  };
+  window.requestAnimationFrame(step);
+}
+
 function openActionMenu(button, config, { focus = false } = {}) {
   closeActionMenu();
   const items = config.items();
   if (!items.length) return;
+  config.onOpen?.();
   const placement = config.placement || "button";
   const { root, panel } = mountPanel(items, config.label);
   root.classList.add(`at-${placement}`);
@@ -103,11 +131,23 @@ function openActionMenu(button, config, { focus = false } = {}) {
     panel.style.left = `${Math.max(8, Math.min(at.left, window.innerWidth - panel.offsetWidth - 8))}px`;
     panel.style.top = `${at.bottom + 6}px`;
     panel.style.maxHeight = `${Math.max(120, window.innerHeight - at.bottom - 14)}px`;
+  } else if (placement === "above") {
+    panel.style.width = `${Math.min(width, window.innerWidth - 16)}px`;
+    placeAbove(panel, at);
   } else if (placement === "dock") {
-    const dockTop = (button.closest("nav") || button).getBoundingClientRect().top;
-    panel.style.left = "16px";
-    panel.style.width = `${Math.min(window.innerWidth * 0.64, 300)}px`;
-    panel.style.bottom = `${Math.max(8, window.innerHeight - dockTop + 8)}px`;
+    const dock = (button.closest("nav") || button).getBoundingClientRect();
+    if (dock.height > dock.width) {
+      // a computer's dock, down the left side: over the item itself
+      root.classList.add("at-side-dock");
+      panel.style.left = `${at.left}px`;
+      panel.style.width = `${Math.min(width, window.innerWidth - at.left - 16)}px`;
+      panel.style.bottom = `${window.innerHeight - at.top + 8}px`;
+    } else {
+      panel.style[config.align === "end" ? "right" : "left"] = "16px";
+      panel.style.width = `${Math.min(window.innerWidth * (config.align === "end" ? 0.7 : 0.64), 300)}px`;
+      panel.style.bottom = `${Math.max(8, window.innerHeight - dock.top + 8)}px`;
+    }
+    root.classList.toggle("align-end", config.align === "end");
     panel.style.maxHeight = `${Math.round(window.innerHeight * 0.5)}px`;
   } else {
     if (placement === "pill") {
@@ -133,6 +173,7 @@ function openActionMenu(button, config, { focus = false } = {}) {
   }
   button.setAttribute("aria-expanded", "true");
   open = { root, panel, items, button, config };
+  if (placement === "above") followButton(open, at);
   if (focus) (panel.querySelector('[aria-checked="true"]') || panel.querySelector("[data-action-menu-item]"))?.focus({ preventScroll: true });
 }
 
@@ -230,9 +271,9 @@ function pick(id) {
   item?.action();
 }
 /** Opens the registered panel of a button, as a tap on it would (a screen asking by itself). */
-export function showActionMenu(button) {
+export function showActionMenu(button, { focus = false } = {}) {
   const entry = button && menus.find(([selector]) => button.matches(selector));
-  if (entry) openActionMenu(button, entry[1]);
+  if (entry) openActionMenu(button, entry[1], { focus });
 }
 function configFor(target) {
   for (const [selector, config] of menus) {
@@ -254,6 +295,11 @@ function itemUnder(point) {
     id: row.dataset.actionMenuItem, top: top + row.offsetTop, bottom: top + row.offsetTop + row.offsetHeight,
   }));
   return actionItemAt(point, rows, { left, right: left + panel.offsetWidth });
+}
+/** The choice a press is on, once it has moved far enough to be choosing. */
+function pickedBy(from, event) {
+  if (Math.hypot(event.clientX - from.x, event.clientY - from.y) <= ACTION_PICKS_FROM_PX) return null;
+  return itemUnder({ x: event.clientX, y: event.clientY });
 }
 function beginSliding() {
   if (!press || press.sliding) return;
@@ -277,7 +323,7 @@ if (typeof document !== "undefined" && typeof document.addEventListener === "fun
   document.addEventListener("pointermove", (event) => {
     if (!press || event.pointerId !== press.id) return;
     if (!press.sliding && Math.hypot(event.clientX - press.x, event.clientY - press.y) > ACTION_SLIDE_PX) beginSliding();
-    if (press?.sliding) highlight(itemUnder({ x: event.clientX, y: event.clientY }));
+    if (press?.sliding) highlight(pickedBy(press, event));
   });
   const end = (event, cancelled) => {
     if (!press || event.pointerId !== press.id) return;
@@ -289,7 +335,7 @@ if (typeof document !== "undefined" && typeof document.addEventListener === "fun
     window.setTimeout(() => { suppressClick = false; }, 60);
     highlight(null);
     if (cancelled) return;
-    const id = itemUnder({ x: event.clientX, y: event.clientY });
+    const id = pickedBy(current, event);
     if (id) pick(id);
     // let go away from every choice: closed. On the button itself it stays, to be tapped.
     else if (Math.hypot(event.clientX - current.x, event.clientY - current.y) > 40) closeActionMenu();
@@ -331,5 +377,6 @@ if (typeof document !== "undefined" && typeof document.addEventListener === "fun
       rows[index < 0 ? (event.key === "ArrowDown" ? 0 : rows.length - 1) : (index + (event.key === "ArrowDown" ? 1 : -1) + rows.length) % rows.length]?.focus();
     } else if (event.key === "Home" || event.key === "End") { event.preventDefault(); rows.at(event.key === "Home" ? 0 : -1)?.focus(); }
   }, true);
-  window.addEventListener("resize", () => closeActionMenu(), { passive: true });
+  // (a composer's panel follows its + instead: the keyboard going down resizes some phones' window)
+  window.addEventListener("resize", () => { if (open?.config?.placement !== "above") closeActionMenu(); }, { passive: true });
 }

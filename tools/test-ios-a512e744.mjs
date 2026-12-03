@@ -59,29 +59,31 @@ await test("the price left Portfolio for Wallet; Portfolio's Value is the whole 
 });
 
 // --- screens inside Wallet and Chats -------------------------------------------------------------------
-await test("Portfolio and Cold Storage open from Wallet, Contacts from Chats: that tab lit, a way back", () => {
-  assert.deepEqual({ ...INSIDE_TABS }, { portfolio: "wallet", "cold-storage": "wallet", "address-book": "chats" });
+await test("Portfolio and Cold Storage open from Wallet, Contacts from Chats, Settings from Profile: that tab lit, a way back", () => {
+  assert.deepEqual({ ...INSIDE_TABS }, { portfolio: "wallet", "cold-storage": "wallet", "address-book": "chats", settings: "profile" });
   const home = (tab, dock) => vm.runInNewContext(`${fnSource(app, "screenHome")}; screenHome(${JSON.stringify(tab)})`, { INSIDE_TABS, dockPrefs: { dock } });
   const phone = dockLayoutFor(false).dock, computer = dockLayoutFor(true).dock;
   assert.equal(home("portfolio", phone), "wallet");
   assert.equal(home("address-book", phone), "chats");
+  assert.equal(home("settings", phone), "profile");
+  assert.equal(home("settings", computer), null);
   assert.equal(home("portfolio", computer), null, "a computer's dock has its own item");
   for (const dock of [phone, computer]) { assert.equal(home("swaps", dock), "wallet"); assert.equal(home("kas-price", dock), "wallet"); assert.equal(home("explorer", dock), null); }
   // switched off in Settings, they only leave a computer's dock: Wallet and Chats still open them
   assert.match(fnSource(app, "hubSectionSwitchedOff"), /!Object\.hasOwn\(INSIDE_TABS, tab\) && hubSectionHidden/);
 });
-await test("More and its settings leave the three out on a phone, and keep their places for a computer", () => {
+await test("More and its settings leave them out on a phone, and keep their places for a computer", () => {
   const nameOf = (tab) => tab;
   for (const tab of Object.keys(INSIDE_TABS)) {
     assert.ok(!hubAwareDockLayout(false, { nameOf }).hub.includes(tab));
     assert.ok(hubAwareDockLayout(true, { nameOf }).dock.includes(tab));
     assert.ok(!hubSettingsStartOrder(null, nameOf).includes(tab));
   }
-  const saved = ["portfolio", "chess", "cold-storage", "kaposts", "address-book", "explorer", "apps", "kasshi", "kachat-names"];
+  const saved = ["portfolio", "chess", "cold-storage", "explorer", "address-book", "apps", "kasshi", "kachat-names"];
   const shown = hubSettingsStartOrder(saved, nameOf);
-  assert.deepEqual(shown, ["chess", "kaposts", "explorer", "apps", "kasshi", "kachat-names"]);
-  const draft = ["kaposts", "chess", ...shown.slice(2)];
-  assert.deepEqual(hubOrderToSave(draft, saved, nameOf), ["portfolio", "kaposts", "cold-storage", "chess", "address-book", "explorer", "apps", "kasshi", "kachat-names"]);
+  assert.deepEqual(shown, ["chess", "explorer", "apps", "kasshi", "kachat-names"]);
+  const draft = ["explorer", "chess", ...shown.slice(2)];
+  assert.deepEqual(hubOrderToSave(draft, saved, nameOf), ["portfolio", "explorer", "cold-storage", "chess", "address-book", "apps", "kasshi", "kachat-names"]);
   assert.deepEqual(hubOrderToSave(shown, saved, nameOf), saved, "nothing moved");
 });
 

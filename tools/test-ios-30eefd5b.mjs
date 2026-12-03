@@ -58,8 +58,8 @@ function registry(answers) {
 }
 
 test("indexer: last30d served is used as is", async () => {
-  const { reg, asked } = registry(() => ({ fees: { total: "900", last7d: "100", last30d: "400" } }));
-  assert.deepEqual(await reg.feeStats(), { last7d: 100n, last30d: 400n, total: 900n });
+  const { reg, asked } = registry(() => ({ fees: { total: "900", last24h: "30", last7d: "100", last30d: "400" } }));
+  assert.deepEqual(await reg.feeStats(), { last24h: 30n, last7d: 100n, last30d: 400n, total: 900n });
   assert.deepEqual(asked, ["/names/activity/stats"]);
 });
 
@@ -70,7 +70,7 @@ test("indexer: no last30d - the activity is paged back past 30 days and priced, 
   };
   const { reg, asked } = registry((path) => (path === "/names/activity/stats" ? { fees: { total: "99999999999", last7d: "100" } } : pages[path]));
   const stats = await reg.feeStats();
-  assert.deepEqual(stats, { last7d: 100n, last30d: 5n * KAS, total: 99999999999n });
+  assert.deepEqual(stats, { last24h: null, last7d: 100n, last30d: 5n * KAS, total: 99999999999n });
   // stops once the oldest event read is past 30 days
   assert.deepEqual(asked, ["/names/activity/stats", "/names/activity?length=200", "/names/activity?length=200&cursor=p2"]);
   const { reg: reg2 } = registry((path) => (path === "/names/activity/stats" ? { fees: { total: "9", last7d: String(50n * KAS) } } : { events: [], next: null }));
@@ -84,14 +84,14 @@ test("indexer: no fee totals and no chain copy read to the tip is a failure (K 5
   await assert.rejects(reg.feeStats(), /no fee totals/);
 });
 
-test("chain: all three from the walked events", async () => {
+test("chain: all four from the walked events", async () => {
   const { reg } = registry(() => { throw new Error("not asked"); });
   reg.source = { kind: "chain" };
   reg.chainState = new RegistryState({
     network: undefined, registryCovenantId: "00", reachedTip: true, verifiedAt: NOW,
     events: [ev("a", "register", "alice", 1), ev("b", "register", "ab", 20), ev("c", "register", "abc", 60)],
   });
-  assert.deepEqual(await reg.feeStats(), { last7d: 5n * KAS, last30d: 55n * KAS, total: 75n * KAS });
+  assert.deepEqual(await reg.feeStats(), { last24h: 0n, last7d: 5n * KAS, last30d: 55n * KAS, total: 75n * KAS });
 });
 
 test("the screen: stats button while live, the three cards, fiat from the app, Try Again", () => {

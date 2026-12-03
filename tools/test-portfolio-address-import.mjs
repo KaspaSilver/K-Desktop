@@ -101,8 +101,17 @@ portfolio.initPortfolio({
   escapeHtml: (s) => String(s ?? ""), showToast: (text) => toasts.push(text), currencyCode: () => "usd",
   addressCardHtml: () => "", engine: { address: CHATTING }, appendEngineLog() {},
 });
-/** The +'s "Add Chatting Address" choice. */
-const addChattingAddress = () => portfolio.portfolioActionItems().find((item) => item.id === "chatting").action();
+/** A click on one of the Add Kaspa Address sheet's buttons. */
+const clickOn = (selector) => {
+  const event = { preventDefault() {}, stopPropagation() {}, target: { closest: (wanted) => (wanted === selector ? stubElement() : null) } };
+  for (const handler of [...clickHandlers]) handler(event);
+};
+/** + > Add Kaspa Address > Use My Chatting Address > Import (K 1de489f0). */
+const addChattingAddress = () => {
+  portfolio.portfolioActionItems().find((item) => item.id === "address").action();
+  clickOn("[data-portfolio-import-own]");
+  clickOn("[data-portfolio-import-start]");
+};
 const waitFor = async (check) => { for (let i = 0; i < 200 && !check(); i += 1) await sleep(10); };
 
 let failed = 0;

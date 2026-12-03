@@ -68,7 +68,7 @@ test("Chat Info's Notifications takes effect as it's picked", () => {
   assert.match(listener, /refreshChatBellButton\(\);/);
 });
 
-test("no gear for Public Chats any more (K 824a30bb): rooms come from Add Room", () => {
+test("no gear for Public Chats any more (K 824a30bb): rooms come from Add Public Chat", () => {
   const cluster = between(html, '<div class="toolbar-health-cluster">', '<div class="toolbar-balance"');
   assert.doesNotMatch(cluster, /data-chats-public-settings/);
   assert.doesNotMatch(app, /syncChatsPublicSettingsGear|openPublicChatsSettings/);

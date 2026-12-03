@@ -5,6 +5,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
+import { INSIDE_TABS, PHONE_BAR } from "../ui/dock-arrangement.js";
 import { HUB_LINK_SLUGS, hubCardForSlug, hubSlugForAppTab, hubLinkUrl, parseHubLink, hubLinkIn } from "../ui/hub-links.js";
 import { kapostsPaymentRequestIn, kapostsPreviewLinkIn } from "../ui/kaposts-format.js";
 
@@ -100,6 +101,7 @@ function openSandbox({ dock = ["chats", "kaposts", "chess", "address-book"], hub
     calls,
     hubCardForSlug,
     dockPrefs: { dock, hub },
+    INSIDE_TABS,
     // Settings > Customization > Kaspa Hub (K 09c9e601): nothing switched off here
     hubSectionSwitchedOff: () => false,
     showHubSectionOffToast: (tab) => calls.push(`off:${tab}`),
@@ -123,6 +125,18 @@ test("a Hub link opens that screen from the dock", () => {
   const narrow = openSandbox({ dock: ["chats"], hub: ["kaposts"] });
   narrow.open({ kind: "hub", slug: "kapost" });
   assert.ok(narrow.calls.includes("setActiveAppTab:kaposts"));
+});
+
+test("a screen inside Wallet, Chats or Profile opens on a phone too, with no dock item of its own (K 1de489f0)", () => {
+  const phone = openSandbox({ dock: ["hub", "wallet", "chats", "kaposts", "profile"], hub: ["chess"], screens: ["portfolio", "address-book"] });
+  phone.open({ kind: "hub", slug: "portfolio" });
+  phone.open({ kind: "hub", slug: "contacts" });
+  assert.deepEqual(phone.calls.filter((c) => c.startsWith("set") || c.startsWith("toast")), ["setActiveAppTab:portfolio", "setActiveAppTab:address-book"]);
+});
+
+test("a card says where its screen lives: Wallet, Chats, K for a dock tab, else Kaspa Hub (K 1de489f0)", () => {
+  const info = vm.runInNewContext(`${fnSource(app, "hubCardInfo")}; hubCardInfo`, { hubCardForSlug, INSIDE_TABS, PHONE_BAR, tabIconMarkup: () => "", tabDockLabel: (tab) => ({ wallet: "Wallet", chats: "Chats" })[tab] });
+  assert.deepEqual(["portfolio", "contacts", "kapost", "explorer"].map((slug) => info(slug).home), ["Wallet", "Chats", "K", "Kaspa Hub"]);
 });
 
 test("a screen this build doesn't have fails safely: a toast, no tab switch", () => {
@@ -158,7 +172,7 @@ test("chats draw it as their internal link card with the card's own icon", () =>
   assert.match(fnSource(app, "buildInternalLinkCard"), /if \(link\?\.kind === "hub"\) return buildHubLinkCard\(link\);/);
   const card = fnSource(app, "buildHubLinkCard");
   assert.match(card, /internal-link-icon hub-link-icon">\$\{info\.iconHtml \|\| ""\}/);
-  assert.match(card, /Kaspa Hub<\/span>/);
+  assert.match(card, /<span class="message-link-card-site">\$\{escapeHtml\(info\.home\)\}<\/span>/);
   assert.match(card, /\$\{escapeHtml\(info\.blurb\)\}<br>Tap to open it in K\./);
   assert.match(fnSource(app, "hubCardInfo"), /const iconHtml = tabIconMarkup\(card\.tab\)\n\s*\|\| '<svg/);
   // the chats list's line: "Kaspa Hub: KaPlay"
@@ -183,7 +197,7 @@ test("KaPost draws a Hub link as its card, opening and copying it", () => {
   assert.match(cell, /const hubLink = hubLinkIn\(textBeforeHub\);/);
   assert.match(cell, /\$\{hubLink \? hubLinkCardHtml\(hubLink\.slug, pid\) : ""\}/);
   const card = fnSource(kaposts, "hubLinkCardHtml");
-  assert.match(card, /kaposts-hub-card-eyebrow">Kaspa Hub</);
+  assert.match(card, /kaposts-hub-card-eyebrow">\$\{deps\.escapeHtml\(info\.home\)\}</);
   assert.match(card, /data-kaposts-hub-card="\$\{deps\.escapeHtml\(info\.slug\)\}"/);
   assert.match(card, /pid == null\s*\?\s*`<div class="kaposts-hub-card" inert>/);
   // a click opens it through the app's link router; a right-click offers Copy Link and Open

@@ -383,18 +383,11 @@ await check("exact strings: Send Dollars, its From step, the tip chooser", () =>
   ]) assert.ok(screens.includes(text), text);
 });
 
-await check("the + sheet: Send Dollars right after Send Kaspa, then its second step with Back", () => {
-  const pay = html.indexOf("data-composer-pay title");
-  const dollars = html.indexOf("data-composer-dollars title");
-  const camera = html.indexOf('data-composer-media="camera"');
-  assert.ok(pay > 0 && pay < dollars && dollars < camera, "Send Kaspa, Send Dollars, Camera");
-  assert.ok(html.includes('title="Send dollars (kUSDT) to this contact."'));
-  assert.ok(html.includes("<strong>Send Dollars</strong><small>Send dollars (kUSDT) to this contact.</small>"));
-  const step = html.slice(html.indexOf("data-composer-dollars-menu"), html.indexOf("data-composer-dollars-back") + 60);
+await check("the + panel's Send Dollars (its place: tools/test-k54-chat-features.mjs), then its card with Cancel", () => {
+  assert.ok(app.includes('title: "Send Dollars", hint: "Send dollars (kUSDT) to this contact."'));
+  const step = html.slice(html.indexOf("data-composer-dollars-menu"), html.indexOf("data-composer-media-route-menu"));
   for (const text of ['<p class="composer-plus-title">Send Dollars</p>', '<p class="composer-plus-caption">Which stablecoin are you sending?</p>',
-    "<strong>kUSDT</strong><small>Bridged USDT</small>", ">Back</button>"]) assert.ok(step.includes(text), text);
-  // hidden for bots by the rule that hides every tile but Send Kaspa
-  assert.ok(app.includes('composerPlusMenu.querySelectorAll("button").forEach((row) => { if (!row.hasAttribute("data-composer-pay")) row.hidden = botChat; });'));
+    "<strong>kUSDT</strong><small>Bridged USDT</small>", "data-composer-step-cancel>Cancel</button>"]) assert.ok(step.includes(text), text);
 });
 
 await check("app.js hooks: notice routing, the notification, the payer's record, the payee's check, Tip In", () => {

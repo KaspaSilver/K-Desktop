@@ -5,7 +5,7 @@ import { SEND_ACCOUNT_CHANGED } from "../engine/messages.js";
 import { installBannerImageFit } from "./banner-fit.js";
 import { installGroupedAmountInputs } from "./grouped-amount.js";
 import { contractPurgePlan, contractSuppressionRecovery } from "./contract-purge.js";
-import { RAIL_ORDER, currentTabId } from "./dock-arrangement.js";
+import { RAIL_ORDER, PHONE_BAR, currentTabId } from "./dock-arrangement.js";
 // Settings > Appearance > Kaspa Hub (K 09c9e601): sections on or off, and their order.
 import { HUB_HIDDEN_KEY, HUB_ORDER_KEY, parseHubHidden, parseHubOrder, serializeHubHidden, serializeHubOrder, hubSectionHidden, hubTapAction, hubAwareDockLayout, INSIDE_TABS } from "./dock-arrangement.js";
 import { kaPostsFeatureChanged, confirmTurnOffPosts } from "./kaposts.js";
@@ -163,7 +163,7 @@ import {
 } from "../engine/conversations.js";
 import { onIndexerAvailabilityChange, indexerKey, isIndexerDown, INDEXER_RECOVERY_MARGIN_MS, indexerConnectionState, checkIndexerNow } from "../engine/indexer-health.js";
 import { createSavedAccountAvatars, savedAvatarSourceFor } from "./saved-account-avatars.js";
-import { accountChipLabel, switcherAccounts, hasKeysOnThisDevice, runAccountSwitch } from "./account-switcher.js";
+import { switcherAccounts, hasKeysOnThisDevice, runAccountSwitch } from "./account-switcher.js";
 import { getEndpoint, getEndpoints, getEndpointOverride, setEndpoint, ENDPOINT_DEFAULTS, DEFAULT_TRUSTED_NODE, DEFAULT_MAINNET_INDEXER, setVerboseApiLogging, isProxyAvailable, proxiedUrl } from "../engine/endpoints.js";
 import { isBip39Word, bip39Matches } from "./bip39-english.js";
 import { createAccountBackupStatus, nextDefaultAccountName, accountHasFunds } from "./account-backup-status.js";
@@ -2334,8 +2334,8 @@ utxoRenameModal?.addEventListener("click", (event) => {
 });
 
 /** The connection dot's colour (K 518fdc8c ConnectionHealth): "ready" green connected, "busy" orange
- *  connecting, "error" red after 8 s disconnected. Drawn only at the top of Settings and on the
- *  dock's Settings icon (left dock and phone bottom bar alike), on no other screen. */
+ *  connecting, "error" red after 8 s disconnected. Drawn only at the top of Settings, on a computer's
+ *  Settings item and on Profile's gear (K 1de489f0), on no other screen. */
 let connectionDotState = "busy";
 let connectionDotLabel = "Connecting";
 let latestServiceStatusText = "Starting services";
@@ -2546,10 +2546,10 @@ function openHubCardLink(link) {
   setActiveAppTab(card.tab);
   applyDockLayout();
 }
-/** True when `tab` is a screen this build has: in the dock or under More, with its screen in the
- *  page. setActiveAppTab would otherwise switch to a tab with nothing to show. */
+/** True when `tab` is a screen this build has: in the dock, under More or inside a dock tab, with its
+ *  screen in the page. setActiveAppTab would otherwise switch to a tab with nothing to show. */
 function appTabExists(tab) {
-  if (!tab || !(dockPrefs.dock.includes(tab) || dockPrefs.hub.includes(tab))) return false;
+  if (!tab || !(dockPrefs.dock.includes(tab) || dockPrefs.hub.includes(tab) || Object.hasOwn(INSIDE_TABS, tab))) return false;
   try { return Boolean(document.querySelector(`[data-app-tab-screen="${CSS.escape(tab)}"]`)); } catch { return false; }
 }
 /** A Hub card's name, line and icon for its card: K's name for the card (the link is shared between
@@ -2562,7 +2562,9 @@ function hubCardInfo(slug) {
   // A screen with no dock item yet (the Explorer before it lands) wears the Hub's own grid.
   const iconHtml = tabIconMarkup(card.tab)
     || '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="7" height="7" rx="1.8"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.8"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.8"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.8"/></svg>';
-  return { slug: card.slug, tab: card.tab, label: card.label, blurb: card.blurb, iconHtml };
+  // what the card says above its name: where it lives on K (K 1de489f0 AppTab.homeName), whatever this window's dock
+  const home = Object.hasOwn(INSIDE_TABS, card.tab) ? tabDockLabel(INSIDE_TABS[card.tab]) : PHONE_BAR.includes(card.tab) ? "K" : "Kaspa Hub";
+  return { slug: card.slug, tab: card.tab, label: card.label, blurb: card.blurb, home, iconHtml };
 }
 /** Right-click on a dock item or a More tile that is a Hub card on K: Copy Link and Open (K
  *  961fc05a: a hold on a Hub card opens that half sheet). Nothing for the other items. */
@@ -2776,7 +2778,7 @@ function buildHubLinkCard(link) {
   card.className = "message-link-card internal-link-card hub-link-card";
   card.innerHTML = `<span class="internal-link-icon hub-link-icon">${info.iconHtml || ""}</span>
     <span class="message-link-card-meta">
-      <span class="message-link-card-site">Kaspa Hub</span>
+      <span class="message-link-card-site">${escapeHtml(info.home)}</span>
       <strong>${escapeHtml(info.label)}</strong>
       <small>${escapeHtml(info.blurb)}<br>Tap to open it in K.</small>
     </span>`;
@@ -4518,9 +4520,8 @@ function selfAvatarHtml(className = "chat-avatar") {
 /** The Profile dock item wears your own picture (owner, 2026-11-12), the person glyph while you have
  *  none. Redrawn only when the picture changes, so the many callers cost nothing. */
 function refreshDockProfileAvatar() {
-  // the same picture for Saved Accounts and the account switcher, and the Profile chip (K 8cb4c88e)
+  // the same picture for Saved Accounts and the accounts menu (K 8cb4c88e)
   try { rememberSignedInAvatar(); } catch { /* not started */ }
-  try { refreshProfileAccountChip(); } catch { /* not started */ }
   const icon = document.querySelector('.sidebar-tab[data-app-tab="profile"] .sidebar-tab-icon');
   if (!icon) return;
   if (refreshDockProfileAvatar.glyph === undefined) refreshDockProfileAvatar.glyph = icon.innerHTML;
@@ -5126,15 +5127,12 @@ const syncStatus = document.querySelector("[data-sync-status]");
 const messageArea = document.querySelector("[data-message-area]");
 const messageEmpty = document.querySelector("[data-message-empty]");
 const composer = document.querySelector("[data-composer]");
-const composerPlusButton = document.querySelector("[data-composer-plus]");
-const composerPlusMenu = document.querySelector("[data-composer-plus-menu]");
 const photoFileInput = document.querySelector("[data-photo-file-input]");
 const pendingPhotoPreview = document.querySelector("[data-pending-photo-preview]");
 const pendingPhotoThumb = document.querySelector("[data-pending-photo-thumb]");
 const pendingPhotoMeta = document.querySelector("[data-pending-photo-meta]");
 const pendingPhotoRemove = document.querySelector("[data-pending-photo-remove]");
 let pendingPhotoAttachment = null;
-const composerModeButtons = Array.from(document.querySelectorAll("[data-composer-mode]"));
 const feeEstimateBanner = document.querySelector("[data-fee-estimate-banner]");
 const handshakeWarningBanner = document.querySelector("[data-handshake-warning-banner]");
 let feeEstimateDebounceTimer = null;
@@ -6346,9 +6344,6 @@ function updateMessageRequestUi(conversationEntry) {
     const text = notice.querySelector("[data-private-chat-notice-text]");
     if (text && contact) text.textContent = `Private chat - nothing links you two on chain, so ${displayNameForAddress(contact)} isn't notified. They'll see your messages once they start a private chat with your address too.`;
   }
-  const handshakeOffered = inboxSupportKnown() !== true && !(contact && isPrivateChat(contact.address));
-  const plusHandshake = document.querySelector("[data-composer-handshake]");
-  if (plusHandshake) plusHandshake.hidden = !handshakeOffered;
   if (inboxSupportKnown() === undefined && engine.address) inboxSupported().catch(() => {});
   // A declined chat shows "Conversation declined" in the composer's place.
   syncComposerSlots();
@@ -7561,8 +7556,8 @@ function paintConnectionDots() {
     settingsButton.title = connectionDotLabel;
   }
   // The dock's Settings item says the state too (the dot itself is drawn, not read).
-  const dockSettings = document.querySelector('.sidebar-tab[data-app-tab="settings"]');
-  if (dockSettings) dockSettings.setAttribute("aria-label", `Settings, ${connectionDotLabel}`);
+  // (Profile's gear too, a phone's way in: K 1de489f0)
+  document.querySelectorAll('.sidebar-tab[data-app-tab="settings"], [data-profile-settings]').forEach((el) => el.setAttribute("aria-label", `Settings, ${connectionDotLabel}`));
 }
 
 function updateGlobalHealthIndicator() {
@@ -14258,7 +14253,7 @@ function onEntryPointScreen() {
 /** The dock tab a screen is inside, or null when it's reached from the dock or More: Buy/Sell (owner,
  *  2026-11-30: "buy and sell should not be its own icon, this activity is in wallet alone") and the
  *  price chart are Wallet's; Portfolio and Cold Storage are Wallet's and Contacts Chats' (K a512e744
- *  AppTab.insideTabs, owner 2026-12-02) wherever the dock has no item for them. That tab is lit, and
+ *  AppTab.insideTabs, owner 2026-12-02) and Settings Profile's (K 1de489f0) wherever the dock has no item for them. That tab is lit, and
  *  the bar has a way back to it. */
 function screenHome(tab) {
   if (tab === "swaps" || tab === "kas-price") return "wallet";
@@ -14276,6 +14271,7 @@ function syncInsideBack(home) {
 }
 document.querySelector("[data-inside-back]")?.addEventListener("click", (event) => { setActiveAppTab(event.currentTarget.dataset.insideBack || "wallet"); });
 document.querySelector("[data-chats-contacts]")?.addEventListener("click", () => { setActiveAppTab("address-book"); });
+document.querySelector("[data-profile-settings]")?.addEventListener("click", () => { setActiveAppTab("settings"); });
 /** Shows `tab`. False when it was refused (a Kaspa Hub section switched off), true once shown:
  *  callers stop on false, so nothing works behind a screen that never came up. `fromEntryPoint`:
  *  the section's own in-app entry point asks, which still opens it when switched off (never Posts,
@@ -14396,8 +14392,9 @@ function setActiveAppTab(tab, { fromEntryPoint = false } = {}) {
 // the Settings page in place, under the dock, and picking any other tab closes it again.
 function syncSettingsTab(on) {
   const was = document.body.classList.contains("settings-tab");
-  if (on === was) { if (on && accountOverlay?.hidden) openAccountOverlay(); return; }
+  if (on === was) { if (on && accountOverlay?.hidden) openAccountOverlay(); syncSettingsInside(); return; }
   document.body.classList.toggle("settings-tab", on);
+  syncSettingsInside();
   if (on) {
     try { showSettingsCategory(null); } catch { /* not built yet */ }
     openAccountOverlay();
@@ -14430,8 +14427,9 @@ sidebarTabButtons.forEach((button) => {
     }
     // Explorer on the dock, clicked again from a transaction, block, address or chart, goes home.
     if (wasOnExplorer) { try { explorerToHome(); } catch { /* not started */ } }
-    // KaPost on the dock takes the feed back to its top (KaPosts-iPhone 45de945).
-    if (tab === "kaposts" && currentAppTab === "kaposts") { try { kaPostsFeedToTop({ animated: wasOnKaPost }); } catch { /* not started */ } }
+    // Posts clicked again: the feed back to its top, or whatever was open over it closed. From another tab
+    // it's as you left it (K 1de489f0).
+    if (wasOnKaPost) { try { kaPostsFeedToTop(); } catch { /* not started */ } }
   });
 });
 
@@ -14514,16 +14512,17 @@ function hubSettings() {
 /** A Hub section switched off: hidden everywhere (More and a computer's dock) and nothing opens it
  *  (lead's call for Desktop, 2026-11-28). */
 function hubSectionSwitchedOff(tab) {
-  // Inside Wallet or Chats (INSIDE_TABS): its switch only takes it off a computer's dock
+  // Inside Wallet, Chats or Profile (INSIDE_TABS): its switch only takes it off a computer's dock
   return !Object.hasOwn(INSIDE_TABS, tab) && hubSectionHidden(tab, hubSettings().hidden);
 }
-/** Posts as a feature (K KaPostsFeature.isEnabled): off with its Hub section. */
+/** Posts as a feature (K KaPostsFeature.isEnabled): its switch in Settings > Chats & Posts. */
 function postsFeatureOn() {
   return !hubSectionSwitchedOff("kaposts");
 }
 /** A link to a section switched off says why nothing opened. */
 function showHubSectionOffToast(tab) {
-  try { showCopyToast(`${tabFullName(tab)} is switched off in Settings > Appearance > ${dockSettingsName()}.`); } catch { /* not started */ }
+  const where = tab === "kaposts" ? "Chats" : `Appearance > ${dockSettingsName()}`;
+  try { showCopyToast(`${tabFullName(tab)} is switched off in Settings > ${where}.`); } catch { /* not started */ }
 }
 /** What Settings calls the section switches: on a computer they choose what the left dock shows,
  *  so it's "Dock" there; on a phone or narrow window they choose Kaspa Hub's (More's) sections, as
@@ -14541,8 +14540,8 @@ function applyDockSettingsName() {
     screen.querySelector("[data-hub-settings-list]")?.setAttribute("aria-label", wide ? "Dock sections" : "Kaspa Hub sections");
     const footer = screen.querySelector("[data-dock-settings-footer]");
     if (footer) footer.textContent = wide
-      ? "A section switched off leaves the dock. Turning Posts off turns the whole feature off: it leaves Profile, and its notifications stop."
-      : "A section switched off leaves More and the dock. With one section on, More opens it straight away; with none, More leaves the bar. Turning Posts off turns the whole feature off: it leaves Profile, and its notifications stop.";
+      ? "A section switched off leaves the dock."
+      : "A section switched off leaves More and the dock. With one section on, More opens it straight away; with none, More leaves the bar.";
   }
 }
 /** The dock for this window with the Hub settings applied (ui/dock-arrangement.js). */
@@ -15410,10 +15409,10 @@ document.querySelector("[data-help-kusdt]")?.addEventListener("click", () => { o
 const APP_VERSION = "5.5";
 // The build shown: "5.5 (1)". Bumped by one on every push, so About says exactly which build is
 // running; it started over at 1 for the Beta-5.5 test site (after 5.5 (390) on desktop.kachat.app).
-const APP_DISPLAY_BUILD = 14;
+const APP_DISPLAY_BUILD = 15;
 // Never shown, never reset: bumped by one on every push too, so an open K compares builds in order
 // (ui/app-update.js reads version.json's build) - a reset count would leave everyone on 390 behind.
-const APP_BUILD = 404;
+const APP_BUILD = 405;
 // "5.2.2 (194)", as iOS AppVersion.display writes it.
 const APP_VERSION_LABEL = `${APP_VERSION} (${APP_DISPLAY_BUILD})`;
 // Stay on the newest build without a manual reload (ui/app-update.js): never while a message of
@@ -19720,7 +19719,7 @@ function syncChatListFilterControls() {
   const sidebar = document.querySelector("[data-app-sidebar]");
   if (sidebar) sidebar.dataset.chatListFilter = chatListFilter;
   const fab = document.querySelector("[data-new-chat-fab]");
-  const fabLabel = chatListFilter === "publicChats" ? "Add Room" : "New";
+  const fabLabel = chatListFilter === "publicChats" ? "Add Public Chat" : "New";
   if (fab && fab.getAttribute("aria-label") !== fabLabel) { fab.title = fabLabel; fab.setAttribute("aria-label", fabLabel); }
 }
 /** Shows what `filter` lets through. Select ends on any change of it (its own selection), the list
@@ -19832,7 +19831,7 @@ function renderChats() {
 
   // No chats and no search: the empty state, under the circles and the requests row. A search
   // with no match shows nothing at all (iOS has no "no results" card).
-  // Each filter has its own: no chats, no public chats (with Add Room), or no bots on testnet.
+  // Each filter has its own: no chats, no public chats (with Add Public Chat), or no bots on testnet.
   let anyPinned = false;
   try { anyPinned = visibleChatCircles().length > 0; } catch { anyPinned = false; }
   const showsEmpty = noRows && !anyPinned && !searching;
@@ -23405,9 +23404,23 @@ function setSettingsBackBar(visible, label, title = "") {
   const back = header.querySelector("[data-settings-nav-back]");
   const titleEl = header.querySelector("[data-settings-nav-title]");
   if (back) back.hidden = !visible;
+  syncSettingsInside();
   if (titleEl) { titleEl.hidden = !visible; titleEl.textContent = visible ? title : ""; }
 }
+/** Settings' first page on a phone, where it's opened from Profile (K 1de489f0 SettingsView(embedded:)): the way
+ *  back at the left, the connection dot at the right. On a computer it's its own dock item, with neither. */
+function syncSettingsInside() {
+  const header = document.querySelector(".settings-overlay-header");
+  const back = header?.querySelector("[data-settings-nav-back]");
+  if (!back) return;
+  const pushed = header.classList.contains("settings-pushed");
+  const home = document.body.classList.contains("settings-tab") && !pushed ? screenHome("settings") : null;
+  header.classList.toggle("settings-inside", Boolean(home));
+  if (!pushed) back.hidden = !home;
+  back.setAttribute("aria-label", home ? `Back to ${tabDockLabel(home)}` : "Back");
+}
 document.querySelector("[data-settings-nav-back]")?.addEventListener("click", () => {
+  if (document.querySelector(".settings-overlay-header.settings-inside")) { setActiveAppTab(screenHome("settings") || "profile"); return; }
   if (connectionPageBack()) return;
   showSettingsCategory(settingsSubscreenParentIndex != null ? settingsSubscreenParentIndex : null);
 });
@@ -23443,10 +23456,26 @@ function paintPostsSettings() {
   }
 }
 document.querySelector("[data-posts-cooldown]")?.addEventListener("change", (event) => { setKaPostsCooldownEnabled(event.target.checked); paintPostsSettings(); });
-/** Posts' parts of Settings follow its switch (Appearance > Kaspa Hub): off, they're gone, and Chats &
- *  Posts is Chats. */
+// Posts on or off as a whole (K 1de489f0 PostsSettingsSections): turning it off always asks, with how many
+// scheduled posts that cancels. It's kept with the Hub's switches, so nothing saved before changes.
+document.querySelector("[data-posts-switch]")?.addEventListener("change", async (event) => {
+  const on = event.target.checked;
+  if (on === postsFeatureOn()) return;
+  if (!on && !(await confirmTurnOffPosts().catch(() => false))) { syncPostsSettingsRows(); return; }
+  const { hidden, order } = hubSettings();
+  applyHubSettings({ hidden: on ? hidden.filter((tab) => tab !== "kaposts") : [...hidden, "kaposts"], order }, "Posts");
+  syncPostsSettingsRows();
+  if (on) paintPostsSettings();
+});
+/** Posts' parts of Settings follow its switch: off, only the switch is left, and Chats & Posts is Chats. */
 function syncPostsSettingsRows() {
   const on = postsFeatureOn();
+  const toggle = document.querySelector("[data-posts-switch]");
+  if (toggle) toggle.checked = on;
+  const icon = document.querySelector("[data-posts-switch-icon]");
+  if (icon && !icon.firstChild) icon.innerHTML = tabIconMarkup("kaposts");
+  const page = toggle?.closest(".settings-group");
+  if (page && !page.hidden) setSettingsBackBar(true, "Settings", settingsPageTitle(page));
   for (const el of document.querySelectorAll("[data-posts-settings]")) el.hidden = !on;
   const label = settingsHubEl?.querySelector('[data-settings-hub-name="Chats & Posts"] .settings-hub-label');
   if (label) label.textContent = on ? "Chats & Posts" : "Chats";
@@ -23785,13 +23814,11 @@ initHubSettings({
   save: applyHubSettings,
   wide: () => WIDE_DOCK_QUERY.matches,
   close: () => showSettingsCategory(settingsSubscreenParentIndex != null ? settingsSubscreenParentIndex : null),
-  // Turning Posts off with posts scheduled asks first (K 46bde0ad, audit 2026-12-01-2 M6).
-  confirmSave: (result) => (postsFeatureOn() && hubSectionHidden("kaposts", result.hidden) ? confirmTurnOffPosts() : true),
 });
-/** Save on Settings > Appearance > Kaspa Hub. A section now off closes if it's open, and what was
+/** Save on Settings > Appearance > Kaspa Hub, and Posts' switch. A section now off closes if it's open, and what was
  *  kept of it goes (K 09c9e601 audit M1): More's remembered section, the Explorer's page, and for
  *  Posts the whole feature (KaPostsFeature.didChange). */
-function applyHubSettings({ hidden, order }) {
+function applyHubSettings({ hidden, order }, what = dockSettingsName()) {
   const before = hubSettingsBefore();
   // Through setSettingItem (audit 2026-11-29): a full storage gives a cache's space back first. If
   // it still can't be stored, the settings hold in memory for this session and a toast says so.
@@ -23801,7 +23828,7 @@ function applyHubSettings({ hidden, order }) {
   if (orderText) stored = setSettingItem(HUB_ORDER_KEY, orderText) && stored;
   else { try { localStorage.removeItem(HUB_ORDER_KEY); } catch { stored = false; } }
   hubSettings.value = stored ? null : { hidden: parseHubHidden(hiddenText), order: parseHubOrder(orderText) };
-  if (!stored) showCopyToast("Kaspa Hub couldn't be saved on this device: it's set until K closes.");
+  if (!stored) showCopyToast(`${what} couldn't be saved on this device: it's set until K closes.`);
   hubSettingsChanged(before);
 }
 /** What hubSettingsChanged compares against: read before the settings change. */
@@ -24541,11 +24568,11 @@ async function runRoomRowChoice(name, choice) {
   else if (choice === "pin") toggleChatRoomPin(name);
   else if (choice === "silence") setBroadcastRoomNotify(name, !room.notify);
   else if (choice === "share") shareBroadcastRoom(name);
-  // One the indexer keeps leaves at once (Add Room brings it back, history and all); a room you
+  // One the indexer keeps leaves at once (Add Public Chat brings it back, history and all); a room you
   // made asks first: its messages on this device go (K 824a30bb).
   else if (choice === "delete" && room.tracked) {
     removeBroadcastRooms([name]);
-    showCopyToast(`#${name} removed. Add it again anytime from Add Room.`);
+    showCopyToast(`#${name} removed. Add it again anytime from Add Public Chat.`);
   } else if (choice === "delete" && room.joined) {
     const ok = await confirmDialog({
       title: "Delete Room?",
@@ -24732,7 +24759,7 @@ document.querySelector("[data-chat-delete-selected]")?.addEventListener("click",
   const parts = [];
   if (deletable.length) parts.push("This permanently deletes every message in each selected chat from this device. This cannot be undone.");
   if (groups.length) parts.push(`This removes each selected group and its messages from this device. This cannot be undone. ${groupDeleteMembersLine(groups.map((g) => g.groupId))}`);
-  if (rooms.length) parts.push("Rooms the indexer keeps can be added again from Add Room. Rooms you made are deleted with their messages on this device.");
+  if (rooms.length) parts.push("Rooms the indexer keeps can be added again from Add Public Chat. Rooms you made are deleted with their messages on this device.");
   if (!await confirmDialog({ title, message: parts.join("\n\n"), confirmLabel: "Delete", destructive: true })) return;
   const groupIds = groups.map((g) => g.groupId);
   // iOS shows the chats toast, then the groups one over it; rooms have none.
@@ -25364,16 +25391,9 @@ function queueOneToOneParts(conversationId, texts) {
   window.setTimeout(persistState, 0);
 }
 
+/** Puts away whatever a choice from the + asked next. */
 function closeComposerMenu() {
-  if (composerPlusMenu) composerPlusMenu.hidden = true;
-  // The chess time-control menu and the on-chain-or-Nextcloud step are second steps of the same
-  // plus menu, anchored the same way. Looked up per call: this can run before their consts exist.
-  const tcMenu = document.querySelector("[data-chess-tc-menu]");
-  if (tcMenu) tcMenu.hidden = true;
-  const routeMenu = document.querySelector("[data-composer-media-route-menu]");
-  if (routeMenu) routeMenu.hidden = true;
-  const dollarsMenu = document.querySelector("[data-composer-dollars-menu]");
-  if (dollarsMenu) dollarsMenu.hidden = true;
+  for (const menu of composerStepMenus()) menu.hidden = true;
 }
 
 function setComposerHint(message) {
@@ -26851,35 +26871,68 @@ async function sendKasPayment(conversationId, rawAmount, { note = "", onSubmitte
   }
 }
 
-// The "+" sheet (iOS composerPlusSheet). Reopens on its first step, never on the chess or
-// on-chain-or-Nextcloud step it was closed from.
+// The "+" (K 1de489f0 plusItems, owner 2026-12-03; a sheet of tiles before): the app's panel over it, tapped or
+// held and slid to a choice. What a choice asks next (which dollars, on chain or Nextcloud, a chess time
+// control) is a card in its place, with Cancel.
 const composerMediaRouteMenu = document.querySelector("[data-composer-media-route-menu]");
-if (composerPlusButton && composerPlusMenu) {
-  composerPlusButton.addEventListener("click", () => {
-    const tcMenu = document.querySelector("[data-chess-tc-menu]");
-    const dollarsMenu = document.querySelector("[data-composer-dollars-menu]");
-    const secondStepOpen = (tcMenu && !tcMenu.hidden) || (composerMediaRouteMenu && !composerMediaRouteMenu.hidden) || (dollarsMenu && !dollarsMenu.hidden);
-    if (secondStepOpen) { closeComposerMenu(); return; }
-    const conversationEntry = state.conversations.find((entry) => entry.id === activeConversationId);
-    // In your own chat there is no one to shake hands with. The handshake row is only
-    // there where first contact still needs one (iOS: canSendRequestToCommunicate && !inboxSupported).
-    const selfChat = isSelfConversation(conversationEntry);
-    // A bot only takes text and Kaspa (iOS d1844582), so its sheet offers just the payment.
-    const botChat = isKachatBot(contactForConversation(conversationEntry)?.address);
-    composerPlusMenu.querySelectorAll("button").forEach((row) => { if (!row.hasAttribute("data-composer-pay")) row.hidden = botChat; });
-    // Tip: not in your own chat (K 518fdc8c).
-    composerPlusMenu.querySelectorAll("[data-composer-tip]").forEach((row) => { row.hidden = botChat || selfChat; });
-    // Play Chess is always offered (iOS composerPlusOptions has no condition on it).
-    composerPlusMenu.querySelectorAll("[data-composer-handshake]").forEach((row) => { row.hidden = botChat || selfChat || inboxSupportKnown() === true; });
-    // File appears with a connected Nextcloud (nextcloud.js keeps it in step too).
-    composerPlusMenu.querySelectorAll("[data-nextcloud-pick]").forEach((row) => { row.hidden = botChat || !isNextcloudConnected(); });
-    composerPlusMenu.hidden = !composerPlusMenu.hidden;
-  });
+const COMPOSER_PLUS_ICONS = {
+  dollars: `<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.2"/><path d="M14.8 9.2c-.4-1-1.5-1.6-2.8-1.6-1.6 0-2.8.8-2.8 2.1 0 2.8 5.8 1.5 5.8 4.4 0 1.3-1.3 2.2-3 2.2-1.4 0-2.6-.7-3-1.8M12 6v1.6M12 16.3V18"/></svg>`,
+  tip: `<svg viewBox="0 0 24 24"><rect x="3.5" y="8" width="17" height="4.5" rx="1"/><path d="M5 12.5v7a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-7M12 8v12.5"/><path d="M12 8c-1.2-2.6-4.6-3.6-5.4-1.6C6 8 9 8 12 8Zm0 0c1.2-2.6 4.6-3.6 5.4-1.6C18 8 15 8 12 8Z"/></svg>`,
+  request: `<svg viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/></svg>`,
+  // checkerboard.rectangle: a rounded rectangle, alternate squares filled
+  chess: `<svg viewBox="0 0 24 24"><defs><clipPath id="chess-tile-board-clip"><rect x="2.5" y="4.5" width="19" height="15" rx="3"/></clipPath></defs><g clip-path="url(#chess-tile-board-clip)" fill="currentColor" stroke="none"><rect x="2.5" y="4.5" width="4.75" height="5"/><rect x="12" y="4.5" width="4.75" height="5"/><rect x="7.25" y="9.5" width="4.75" height="5"/><rect x="16.75" y="9.5" width="4.75" height="5"/><rect x="2.5" y="14.5" width="4.75" height="5"/><rect x="12" y="14.5" width="4.75" height="5"/></g><rect x="2.5" y="4.5" width="19" height="15" rx="3"/></svg>`,
+  handshake: `<svg viewBox="0 0 24 24"><path d="M7 11.5 3.5 15a2 2 0 0 0 2.83 2.83L9.5 14.7"/><path d="m9.5 14.7 1.5 1.5a2 2 0 0 0 2.83-2.83l-3.9-3.9a3 3 0 0 0-4.24 0L4.5 11.5"/><path d="M13.5 8.5 16 6a2 2 0 0 1 2.83 0l1.67 1.67a2 2 0 0 1 0 2.83L18 13"/><path d="M11 6.5 12.5 5a2 2 0 0 1 2.83 0"/></svg>`,
+};
+const KASPA_LOGO_PICTURE = '<img src="./ui/assets/kaspa-logo.png" alt="" draggable="false" />';
+function composerPlusItems() {
+  const conversationEntry = state.conversations.find((entry) => entry.id === activeConversationId);
+  if (!conversationEntry) return [];
+  const contact = contactForConversation(conversationEntry);
+  const selfChat = isSelfConversation(conversationEntry);
+  const items = [{ id: "pay", title: "Send Kaspa", hint: "Send Kaspa to this contact.", picture: KASPA_LOGO_PICTURE, action: () => openPaymentSheet() }];
+  // A bot only takes text and Kaspa (iOS d1844582).
+  if (isKachatBot(contact?.address)) return items;
+  if (kusdtWallet) items.push({ id: "dollars", title: "Send Dollars", hint: "Send dollars (kUSDT) to this contact.", icon: COMPOSER_PLUS_ICONS.dollars, action: openComposerDollars });
+  // Tip (K 518fdc8c): what Settings > Chats & Posts > Tipping sets, as on a post.
+  if (!selfChat) {
+    items.push({ id: "tip", title: "Tip", hint: "Tip this contact, as set in Settings > Chats & Posts > Tipping.", icon: COMPOSER_PLUS_ICONS.tip,
+      action: () => { tipFromChat().catch((error) => showCopyToast(userFacingError(error) || "Couldn't open Tip.", { style: "error" })); } });
+  }
+  items.push(
+    { id: "camera", title: "Camera", hint: "Take a photo and send it.", icon: ACTION_TILE_ICONS.camera, action: () => chooseComposerMedia("camera") },
+    { id: "photo", title: "Photo", hint: "Pick an image from your library and send it.", icon: ACTION_TILE_ICONS.photo, action: () => chooseComposerMedia("photo") },
+    // GIF (KaChat iOS d7c56280): always on chain, so no on-chain-or-Nextcloud step.
+    { id: "gif", title: "GIF", hint: "Send an animated GIF from your library.", icon: ACTION_TILE_ICONS.gif, action: pickComposerGif },
+    { id: "voice", title: "Voice Message", hint: "Record a voice message and send it.", icon: ACTION_TILE_ICONS.mic, action: () => chooseComposerMedia("voice") },
+  );
+  if (isNextcloudConnected()) items.push({ id: "file", title: "File", hint: "Send any file from your Nextcloud. It shows as a preview.", icon: ACTION_TILE_ICONS.file, action: () => openNextcloudMediaPicker() });
+  items.push(
+    { id: "request", title: "Request Payment", hint: "Ask this contact for an exact amount, with what it's for.", icon: COMPOSER_PLUS_ICONS.request,
+      action: () => { if (activeConversationId) openCreatePaymentRequest({ conversationId: activeConversationId }); } },
+    { id: "chess", title: "Play Chess", hint: "Invite this contact to a game on chain.", icon: COMPOSER_PLUS_ICONS.chess, action: openComposerChess },
+  );
+  // Only where first contact still needs one (iOS: canSendRequestToCommunicate && !inboxSupported).
+  if (!selfChat && inboxSupportKnown() !== true && !isPrivateChat(contact?.address)) {
+    // once a request is out it says so, so a second tap reads as a deliberate re-send
+    items.push({ id: "handshake", title: handshakeButtonLabel(conversationEntry), hint: "Asks to open an encrypted conversation.", icon: COMPOSER_PLUS_ICONS.handshake, action: () => sendHandshakeFromComposer() });
+  }
+  return items;
 }
-composerPlusMenu?.querySelector("[data-composer-pay]")?.addEventListener("click", () => {
-  closeComposerMenu();
-  openPaymentSheet();
+/** The keyboard goes down first on a phone (K isMessageFocused = false). */
+function putComposerKeyboardAway() {
+  const field = document.activeElement;
+  if (field instanceof HTMLElement && field.matches("textarea, input")) field.blur();
+}
+registerActionMenu("[data-composer-plus]", {
+  label: "Send", placement: "above", width: 236, items: composerPlusItems, onOpen: putComposerKeyboardAway,
+  // the card a choice opened is put away by the + again
+  intercept: () => { const open = composerStepOpen(); if (open) closeComposerMenu(); return open; },
 });
+function composerStepMenus() {
+  return [...document.querySelectorAll("[data-chess-tc-menu], [data-composer-media-route-menu], [data-composer-dollars-menu]")];
+}
+function composerStepOpen() { return composerStepMenus().some((menu) => !menu.hidden); }
+document.querySelectorAll("[data-composer-step-cancel]").forEach((button) => button.addEventListener("click", () => closeComposerMenu()));
 // Send Dollars (KaChat iOS 5b7c772c): which stablecoin (kUSDT today), then the kUSDT send with the
 // recipient locked to this chat's address. Opening the step runs Discover unless one ran in the
 // last 5 minutes for this account, so kUSDT that arrived anywhere since is found on the spot.
@@ -26892,22 +26945,17 @@ function paintComposerDollars() {
   if (balance) balance.textContent = kusdtTotalText();
 }
 let composerDollarsSubscribed = false;
-composerPlusMenu?.querySelector("[data-composer-dollars]")?.addEventListener("click", () => {
+function openComposerDollars() {
   if (!composerDollarsMenu || !kusdtWallet) return;
   const icon = composerDollarsMenu.querySelector("[data-composer-dollars-icon]");
   if (icon && !icon.firstChild) icon.innerHTML = kusdtCoinIconHtml(40);
   if (!composerDollarsSubscribed) { composerDollarsSubscribed = true; kusdtWallet.subscribe(paintComposerDollars); }
-  if (composerPlusMenu) composerPlusMenu.hidden = true;
   composerDollarsMenu.hidden = false;
   paintComposerDollars();
   // Not tied to this step: picking closes it, and the From step after it waits on the same check.
   kusdtWallet.discoverIfStale().catch(() => {});
   composerDollarsMenu.querySelector("[data-composer-dollars-token]")?.focus();
-});
-composerDollarsMenu?.querySelector("[data-composer-dollars-back]")?.addEventListener("click", () => {
-  composerDollarsMenu.hidden = true;
-  if (composerPlusMenu) composerPlusMenu.hidden = false;
-});
+}
 composerDollarsMenu?.querySelector("[data-composer-dollars-token]")?.addEventListener("click", () => {
   closeComposerMenu();
   openChatDollarSend();
@@ -27035,27 +27083,13 @@ async function sendPendingChatTip() {
     renderPendingChatTip();
   }
 }
-composerPlusMenu?.querySelector("[data-composer-tip]")?.addEventListener("click", () => {
-  closeComposerMenu();
-  tipFromChat().catch((error) => showCopyToast(userFacingError(error) || "Couldn't open Tip.", { style: "error" }));
-});
-// Request Payment (iOS 6594936): a request for this contact, sent into this chat.
-composerPlusMenu?.querySelector("[data-composer-request-payment]")?.addEventListener("click", () => {
-  closeComposerMenu();
-  if (activeConversationId) openCreatePaymentRequest({ conversationId: activeConversationId });
-});
-composerPlusMenu?.querySelectorAll("[data-composer-media]").forEach((row) => {
-  row.addEventListener("click", () => chooseComposerMedia(row.dataset.composerMedia));
-});
-// GIF (KaChat iOS d7c56280): always on chain, so no on-chain-or-Nextcloud step.
-composerPlusMenu?.querySelector("[data-composer-gif]")?.addEventListener("click", () => {
-  closeComposerMenu();
+function pickComposerGif() {
   if (!activeConversationId || !photoFileInput) return;
   photoViaNextcloud = false;
   chatGifPick = true;
   photoFileInput.accept = "image/gif";
   photoFileInput.click();
-});
+}
 
 // What each media row asks in its second step (iOS ComposerMediaRouteStep, a890102).
 const COMPOSER_MEDIA_ROUTE_COPY = {
@@ -27082,13 +27116,13 @@ const COMPOSER_MEDIA_ROUTE_COPY = {
 const NEXTCLOUD_VOICE_MAX_SECONDS = 300;
 
 /** The on-chain-or-Nextcloud question as a sheet, for the composers whose "+" is a sheet (groups)
- *  and for public chats' mic. Resolves "chain", "nextcloud", "back" or null (dismissed). */
+ *  and for public chats' mic. Resolves "chain", "nextcloud", "cancel" or null (dismissed). */
 /** "Up to 2:50, sent on chain." for a voice note on this path (iOS "Up to %@, sent on chain."). */
 function voiceChainSubtitle(path) {
   if (!VoiceNotes.longVoiceNotesSupported()) return null;
   return `Up to ${VoiceNotes.formatLimit(VOICE_PATHS[path].maxSeconds)}, sent on chain.`;
 }
-async function chooseMediaRouteDialog(kind, { backLabel = "Back", voicePath = "group" } = {}) {
+async function chooseMediaRouteDialog(kind, { voicePath = "group" } = {}) {
   const copy = COMPOSER_MEDIA_ROUTE_COPY[kind];
   if (!copy) return null;
   const chainSubtitle = (kind === "voice" && voiceChainSubtitle(voicePath)) || copy.chainSubtitle;
@@ -27097,7 +27131,7 @@ async function chooseMediaRouteDialog(kind, { backLabel = "Back", voicePath = "g
     options: [
       { id: "chain", title: copy.chainTitle, subtitle: chainSubtitle },
       { id: "nextcloud", title: copy.nextcloudTitle, subtitle: copy.nextcloudSubtitle },
-      { id: "back", title: backLabel },
+      { id: "cancel", title: "Cancel" },
     ],
   });
 }
@@ -27120,7 +27154,6 @@ function chooseComposerMedia(kind) {
   set("[data-media-route-chain-subtitle]", (kind === "voice" && voiceChainSubtitle("oneToOne")) || copy.directChainSubtitle || copy.chainSubtitle);
   set("[data-media-route-nextcloud-title]", copy.nextcloudTitle);
   set("[data-media-route-nextcloud-subtitle]", copy.nextcloudSubtitle);
-  if (composerPlusMenu) composerPlusMenu.hidden = true;
   composerMediaRouteMenu.hidden = false;
   composerMediaRouteMenu.querySelector("[data-media-route]")?.focus();
 }
@@ -27130,10 +27163,6 @@ composerMediaRouteMenu?.querySelectorAll("[data-media-route]").forEach((row) => 
     closeComposerMenu();
     if (kind) startComposerMedia(kind, row.dataset.mediaRoute === "nextcloud");
   });
-});
-composerMediaRouteMenu?.querySelector("[data-media-route-back]")?.addEventListener("click", () => {
-  composerMediaRouteMenu.hidden = true;
-  if (composerPlusMenu) composerPlusMenu.hidden = false;
 });
 
 const cameraFileInput = document.querySelector("[data-camera-file-input]");
@@ -27856,11 +27885,10 @@ function refreshChessOverlay() {
 // "Play Chess" opens a second menu to pick a time control first (matching iOS's second
 // confirmation dialog). The blitz presets put tcMinutes/tcIncSeconds on the invite; "Casual"
 // omits them entirely, which is the exact legacy wire shape.
-document.querySelectorAll("[data-chess-open]").forEach((btn) => btn.addEventListener("click", () => {
-  if (composerPlusMenu) composerPlusMenu.hidden = true;
+function openComposerChess() {
   if (chessTcMenu) chessTcMenu.hidden = false;
   else openChessGame();
-}));
+}
 chessTcMenu?.querySelectorAll("[data-chess-tc]").forEach((btn) => btn.addEventListener("click", () => {
   chessTcMenu.hidden = true;
   const raw = String(btn.dataset.chessTc || "").trim();
@@ -27870,11 +27898,6 @@ chessTcMenu?.querySelectorAll("[data-chess-tc]").forEach((btn) => btn.addEventLi
     ? { minutes, incSeconds: Number.isFinite(inc) ? inc : 0 }
     : null);
 }));
-// Back returns to the "+" options (iOS chessTimeControlSheet's Back).
-chessTcMenu?.querySelector("[data-chess-tc-back]")?.addEventListener("click", () => {
-  chessTcMenu.hidden = true;
-  if (composerPlusMenu) composerPlusMenu.hidden = false;
-});
 // iOS ChatDetailView.startChessGame: a new game always supersedes whichever one is active
 // against this contact (Casual included) - it is resigned first - and the invite goes out without
 // opening the board; the invite bubble in the chat is where it shows.
@@ -30144,23 +30167,8 @@ document.querySelector("[data-composer-emoji]")?.addEventListener("click", (even
   });
 });
 
-composerModeButtons.forEach((button) => {
-  button.addEventListener("click", () => {
-    const mode = button.dataset.composerMode;
-    closeComposerMenu();
-    if (mode === "handshake") sendHandshakeFromComposer();
-  });
-});
-
 document.addEventListener("click", (event) => {
-  const plusOpen = !!composerPlusMenu && !composerPlusMenu.hidden;
-  const tcOpen = !!chessTcMenu && !chessTcMenu.hidden;
-  const routeOpen = !!composerMediaRouteMenu && !composerMediaRouteMenu.hidden;
-  const dollarsOpen = !!composerDollarsMenu && !composerDollarsMenu.hidden;
-  if (!plusOpen && !tcOpen && !routeOpen && !dollarsOpen) return;
-  if (composerPlusMenu?.contains(event.target) || chessTcMenu?.contains(event.target) || composerMediaRouteMenu?.contains(event.target)
-    || composerDollarsMenu?.contains(event.target)) return;
-  if (composerPlusButton?.contains(event.target)) return;
+  if (!composerStepOpen() || composerStepMenus().some((menu) => menu.contains(event.target))) return;
   closeComposerMenu();
 });
 
@@ -30201,6 +30209,12 @@ const HANDSHAKE_WARNING_STATES = new Set(["legacy-manual", "outgoing-request", "
 // Only ever applies to 1:1 chats: this banner lives in the direct-conversation
 // composer, which group chats (placeholder only), Broadcasts and KaPosts never
 // use — they are separate tab screens with their own composers.
+/** An unanswered handshake of ours: the button says so, here and in the + (iOS). */
+function handshakeButtonLabel(conversationEntry) {
+  const shook = (way) => (conversationEntry?.messages || []).some((message) => message?.direction === way && message?.messageType === "handshake"
+    && (way === "incoming" || message?.status !== MESSAGE_STATUSES.FAILED));
+  return shook("outgoing") && !shook("incoming") ? "Handshake sent - send again" : "Send Handshake";
+}
 function updateHandshakeWarningBanner() {
   if (!handshakeWarningBanner) return;
   // Payment mode stacks the Available/fee pills over the composer; keep the
@@ -30225,13 +30239,7 @@ function updateHandshakeWarningBanner() {
   const theirHandshake = (conversationEntry.messages || []).some((message) =>
     message?.direction === "incoming" && message?.messageType === "handshake"
   );
-  // An unanswered handshake of ours: the button says so, here and in the plus menu (iOS).
-  const oursOut = (conversationEntry.messages || []).some((message) =>
-    message?.direction === "outgoing" && message?.messageType === "handshake" && message?.status !== MESSAGE_STATUSES.FAILED);
-  const handshakeLabel = oursOut && !theirHandshake ? "Handshake sent - send again" : "Send Handshake";
-  if (handshakeWarningSendButton && !handshakeWarningSendButton.disabled) handshakeWarningSendButton.textContent = handshakeLabel;
-  const plusRow = document.querySelector("[data-composer-handshake] strong");
-  if (plusRow) plusRow.textContent = handshakeLabel;
+  if (handshakeWarningSendButton && !handshakeWarningSendButton.disabled) handshakeWarningSendButton.textContent = handshakeButtonLabel(conversationEntry);
   if (theirHandshake) {
     hideHandshakeWarningBanner();
     return;
@@ -32571,77 +32579,49 @@ async function openLogoutModal() {
 
 document.querySelectorAll('[data-shell-action="logout"]').forEach((button) => button.addEventListener("click", openLogoutModal));
 
-// --- Switching accounts (K 8cb4c88e AccountSwitcher.swift, owner 2026-11-24) ---------------------
-// The glass chip beside Profile's title (your picture and username, or your short address) opens
-// the Accounts sheet: the accounts saved on this device, the signed-in one first and marked Signed
-// in. Tapping another runs Log Out, then the sign-in screen's own sign-in (its password included);
-// one whose keys aren't on this device says so instead. Add Another Account logs out to the
-// sign-in screen. Every picture is the one saved while that account was signed in.
-const profileAccountChip = document.querySelector("[data-profile-account-chip]");
-
-function refreshProfileAccountChip() {
-  if (!profileAccountChip) return;
-  const address = String(engine.address || "");
-  profileAccountChip.hidden = !address;
-  if (!address) { delete profileAccountChip.dataset.drawn; return; }
-  let username = "";
-  try { const name = mentionUsernameOf(address); username = name ? kachatNameDisplay(name) : ""; } catch { username = ""; }
-  const label = accountChipLabel({ username, address });
-  let avatar = "";
-  try { avatar = selfAvatarHtml("profile-account-chip-avatar"); } catch { avatar = ""; }
-  const drawn = `${label}\n${avatar}`;
-  if (profileAccountChip.dataset.drawn === drawn) return;
-  profileAccountChip.dataset.drawn = drawn;
-  const avatarHost = profileAccountChip.querySelector("[data-profile-account-chip-avatar]");
-  if (avatarHost) avatarHost.innerHTML = avatar;
-  const labelEl = profileAccountChip.querySelector("[data-profile-account-chip-label]");
-  if (labelEl) labelEl.textContent = label;
-  profileAccountChip.setAttribute("aria-label", label);
-}
-
-const ACCOUNT_SWITCHER_CHECK_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="currentColor"/><path d="m7.5 12.3 3 3 6-6.3" fill="none" stroke="var(--on-accent, #000)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
-const ACCOUNT_SWITCHER_ADD_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.25"/><path d="M12 8v8M8 12h8"/></svg>';
-
-let accountSwitcherOpen = false;
-async function openAccountSwitcher() {
-  if (accountSwitcherOpen || savedAccountActionRunning || !engine.address) return;
-  accountSwitcherOpen = true;
+// --- Switching accounts (K 1de489f0 AccountMenu, owner 2026-12-03) -------------------------------
+// Hold the dock's Profile and slide to one of the accounts saved on this device, or let go and click one;
+// a right-click opens it too. The signed-in one is first, with a check. Picking another runs Log Out, then
+// the sign-in screen's own sign-in (its password included); one whose keys aren't on this device says so
+// instead. Add Another Account logs out to the sign-in screen. Every picture is the one saved while that
+// account was signed in.
+function accountMenuItems() {
+  if (savedAccountActionRunning || !engine.address) return [];
   const isCurrent = (account) => sameStoredAccountAddress(account?.address, engine.address);
-  let accounts = [];
-  let choice = null;
-  try {
-    // only what the rows need: no keys held by the sheet
-    accounts = switcherAccounts(savedAccountSummaries(), isCurrent).map((account) => ({
-      address: account.address, name: account.name, current: isCurrent(account), hasKeys: hasKeysOnThisDevice(account),
-    }));
-    choice = await chooseDialog({
-      title: "Accounts",
-      options: [
-        ...accounts.map((account, index) => ({
-          id: `account:${index}`,
-          title: account.name,
-          subtitle: savedAccountShortAddress(account.address),
-          className: account.current ? "account-switcher-row is-current" : "account-switcher-row",
-          leadingHtml: savedAccountAvatarHtml(account.address),
-          trailingHtml: account.current ? `<span class="account-switcher-current" role="img" aria-label="Signed in" title="Signed in" data-account-switcher-signed-in>${ACCOUNT_SWITCHER_CHECK_SVG}</span>` : "",
-        })),
-        { id: "add", title: "Add Another Account", className: "account-switcher-add", leadingHtml: `<span class="account-switcher-add-icon" aria-hidden="true">${ACCOUNT_SWITCHER_ADD_SVG}</span>` },
-      ],
-    });
-  } finally {
-    accountSwitcherOpen = false;
-  }
-  if (!choice) return;
-  if (choice === "add") {
-    const ok = await confirmDialog({
-      title: "Add Another Account?",
-      message: "You'll go to the accounts screen to create or import one. This account stays saved on this device.",
-      confirmLabel: "Log Out",
-    });
-    if (ok && !savedAccountActionRunning) await performLogout();
-    return;
-  }
-  const account = accounts[Number(String(choice).replace(/^account:/, ""))];
+  // only what the rows need: no keys held by the menu
+  const rows = switcherAccounts(savedAccountSummaries(), isCurrent).map((account) => ({
+    address: account.address, name: account.name, current: isCurrent(account), hasKeys: hasKeysOnThisDevice(account),
+  }));
+  return [
+    ...rows.map((account) => ({
+      id: `account:${account.address}`, title: account.name, hint: savedAccountShortAddress(account.address),
+      picture: savedAccountAvatarHtml(account.address), checked: account.current, action: () => pickAccount(account),
+    })),
+    { id: "add", title: "Add Another Account", startsGroup: true, action: addAnotherAccount,
+      icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>' },
+  ];
+}
+const dockProfileButton = document.querySelector('.sidebar-tab[data-app-tab="profile"]');
+registerActionMenu('.sidebar-tab[data-app-tab="profile"]', {
+  label: "Accounts", placement: "dock", align: "end", width: 280,
+  // a tap is Profile's own
+  holdOnly: true, canHold: () => Boolean(engine.address) && !savedAccountActionRunning,
+  items: accountMenuItems,
+});
+dockProfileButton?.addEventListener("contextmenu", (event) => {
+  event.preventDefault();
+  // a finger's hold is the menu's already
+  if (!actionMenuIsOpen()) showActionMenu(dockProfileButton, { focus: true });
+});
+async function addAnotherAccount() {
+  const ok = await confirmDialog({
+    title: "Add Another Account?",
+    message: "You'll go to the accounts screen to create or import one. This account stays saved on this device.",
+    confirmLabel: "Log Out",
+  });
+  if (ok && !savedAccountActionRunning) await performLogout();
+}
+async function pickAccount(account) {
   if (!account || account.current) return;
   if (!account.hasKeys) {
     alertDialog({
@@ -32650,6 +32630,8 @@ async function openAccountSwitcher() {
     });
     return;
   }
+  // Chess Online holds the dock while a seat waits or a game is on: it asks before this leaves it too
+  if (!(await chessTournamentsMayLeave().catch(() => true))) return;
   await switchToSavedAccount(account);
 }
 
@@ -32678,8 +32660,6 @@ function setAccountSwitching(on) {
   if (accountSwitchBackstop) { window.clearTimeout(accountSwitchBackstop); accountSwitchBackstop = 0; }
   if (on) accountSwitchBackstop = window.setTimeout(() => { accountSwitchBackstop = 0; setAccountSwitching(false); }, 60_000);
 }
-
-profileAccountChip?.addEventListener("click", () => { openAccountSwitcher(); });
 
 /** Log Out. `fromAnotherTab`: another tab logged out (the storage listener above) - the flag is
  *  already set and that tab removed this browser's push registration, and nothing here may stop
@@ -35576,7 +35556,7 @@ function setChatToolRowsForGroupsTab(isGroups) {
   if (selectRow) selectRow.hidden = !document.body.classList.contains("chats-tab");
 }
 // No gear for Public Chats any more (K 824a30bb, owner 2026-11-26): nothing is added by default, so
-// there's nothing to switch off. Rooms come from Add Room (the + on that page).
+// there's nothing to switch off. Rooms come from Add Public Chat (the + on that page).
 // The Chats title is its filter (K db9dc228 TitlePicker): All, Private Chats, Public Chats or Bots.
 registerTitlePicker("chats-filter", { title: "Chats", options: chatListFilterOptions(), value: () => chatListFilter, onPick: setChatListFilter });
 paintTitlePickers("chats-filter");
@@ -35898,7 +35878,7 @@ function openGroupChat(groupId) {
   // 360e5d2): what was typed comes back when the group reopens.
   if (switching) try {
     if (groupVoiceBusy() || groupVoiceStartToken) cancelGroupVoice(); // a recording belongs to its group
-    cancelGroupReply(); closeGroupMentions(); closeGroupPlusMenu(); clearGroupPendingPhoto();
+    cancelGroupReply(); closeGroupMentions(); clearGroupPendingPhoto();
     if (groupComposerInput) { groupComposerInput.value = readDraft(`group:${groupId}`); autoGrowGroupComposer(); }
     // whose draft it is: leaving after an account switch must not file it under the new account
     // (K audit 2026-11-24 #16)
@@ -35920,7 +35900,7 @@ function closeGroupChat({ keepDraft = true } = {}) {
     else { groupComposerInput.value = ""; try { autoGrowGroupComposer(); } catch { /* fine */ } }
   }
   if (groupSelectionMode) { groupSelectionMode = false; selectedGroupMessageKeys.clear(); updateGroupSelectionUi(); }
-  try { cancelGroupVoice(); cancelGroupReply(); closeGroupMentions(); closeGroupPlusMenu(); clearGroupPendingPhoto(); } catch { /* not ready */ }
+  try { cancelGroupVoice(); cancelGroupReply(); closeGroupMentions(); clearGroupPendingPhoto(); } catch { /* not ready */ }
   activeGroupId = null;
   if (groupChatScreen) groupChatScreen.hidden = true;
   // Restore the detail pane to its empty state (or nothing, off the Chats tab).
@@ -37902,7 +37882,7 @@ groupMembersList?.addEventListener("click", (event) => {
 // bfe9f022); Desktop keeps New Group Chat and New Public Chat here, having no Groups tab.
 // - New Chat / New Group Chat swap the sheet for the existing create modals; their Cancel (or a
 //   backdrop click / Escape) comes back to this menu, and a chat or group made lands on its tab.
-// - Rooms aren't here: the Public Chats page's + is Add Room (K 824a30bb, openAddRoomSheet).
+// - Rooms aren't here: the Public Chats page's + is Add Public Chat (K 824a30bb, openAddRoomSheet).
 // - Chatting Address closes the sheet and brings up Profile's QR page.
 // No state lives outside the DOM: the sheet is built per open (like the payment detail sheet), and
 // "came from the sheet" is a data attribute on the create modal, so nothing here is read at load.
@@ -37937,20 +37917,20 @@ function closeNewChatSheet() {
   document.querySelector("[data-new-chat-sheet]")?.closeSheet?.();
 }
 
-// Chats' + raises New Chat, New Group Chat and Add Room out of itself (K db9dc228 newButton); with only
-// the public chats showing it's Add Room. Nothing to add to the bots (ui/styles.css hides it).
+// Chats' + raises New Chat, New Group Chat and Add Public Chat out of itself (K db9dc228 newButton); with only
+// the public chats showing it's Add Public Chat. Nothing to add to the bots (ui/styles.css hides it).
 registerActionMenu("[data-new-chat-fab]", {
   label: "New",
   intercept: () => { if (chatListFilter !== "publicChats") return false; openAddRoomSheet(); return true; },
   items: () => [
     { id: "chat", title: "New Chat", hint: "Message someone by their address or name.", icon: newChatSheetIcon("chat"), action: () => showContactModal() },
     { id: "group", title: "New Group Chat", hint: "Start a group with the people you choose.", icon: newChatSheetIcon("group"), action: () => openGroupCreate() },
-    { id: "room", title: "Add Room", hint: "Join a public chat, or create your own.", icon: newChatSheetIcon("public"), action: () => openAddRoomSheet() },
+    { id: "room", title: "Add Public Chat", hint: "Join a public chat, or create your own.", icon: newChatSheetIcon("public"), action: () => openAddRoomSheet() },
   ],
 });
 document.querySelector("[data-empty-rooms-add]")?.addEventListener("click", () => openAddRoomSheet());
 
-// Add Room (K 824a30bb PublicRoomBrowserView, owner 2026-11-26): Public Chats starts empty, so this is
+// Add Public Chat (K 824a30bb PublicRoomBrowserView, owner 2026-11-26): Public Chats starts empty, so this is
 // how a room gets there. Every room the indexer keeps (the featured rooms, then whatever the indexer
 // reports, so the list grows with it), each with Join, or Open once joined; the language rooms behind
 // Other Languages; and Create at the top right, which first says how a room nobody indexes works,
@@ -37997,7 +37977,7 @@ function addRoomPageHtml(page) {
       <p class="new-chat-sheet-error" data-new-chat-room-error role="alert" hidden></p>
       <button class="primary-button new-chat-sheet-join" type="button" data-new-chat-room-join disabled>Create Room</button>`;
   }
-  return `${addRoomNavHtml("Add Room", { create: true })}
+  return `${addRoomNavHtml("Add Public Chat", { create: true })}
     <div class="add-room-list">${choices.rooms.map((room) => addRoomRowHtml(room)).join("")}</div>
     <p class="add-room-footer">Rooms the indexer keeps: their history is saved and they can notify you even when K is closed.</p>
     <div class="add-room-list">
@@ -38009,7 +37989,7 @@ function openAddRoomSheet() {
   const backdrop = document.createElement("div");
   backdrop.className = "modal-backdrop new-chat-sheet-backdrop";
   backdrop.setAttribute("data-new-chat-sheet", "");
-  backdrop.innerHTML = `<section class="contact-modal new-chat-sheet add-room-sheet" role="dialog" aria-modal="true" aria-label="Add Room"></section>`;
+  backdrop.innerHTML = `<section class="contact-modal new-chat-sheet add-room-sheet" role="dialog" aria-modal="true" aria-label="Add Public Chat"></section>`;
   const sheet = backdrop.querySelector(".add-room-sheet");
   const trail = [];
   let page = "main";
@@ -38285,8 +38265,6 @@ document.querySelector(".group-chat-header")?.addEventListener("click", (event) 
 document.querySelector("[data-group-manage-back]")?.addEventListener("click", closeGroupManage);
 
 // --- group composer: reply, @mentions, photo, voice (mirrors the 1:1 composer) ---
-const groupPlusButton = document.querySelector("[data-group-plus]");
-const groupPlusMenu = document.querySelector("[data-group-plus-menu]");
 const groupPhotoInput = document.querySelector("[data-group-photo-input]");
 const groupVoicePanel = document.querySelector("[data-group-voice-panel]");
 const groupReplyBanner = document.querySelector("[data-group-reply-banner]");
@@ -38717,17 +38695,6 @@ groupCancelReplyBtn?.addEventListener("click", () => {
   autoGrowGroupComposer();
 });
 
-// Plus-menu (Photo / Voice).
-function closeGroupPlusMenu() { if (groupPlusMenu) groupPlusMenu.hidden = true; }
-// The old dropdown is retired in favour of the Send sheet below; the markup stays for the
-// data-group-compose rows that other code may still target. Its rows go on chain.
-groupPlusMenu?.addEventListener("click", (event) => {
-  const btn = event.target.closest("[data-group-compose]");
-  if (!btn) return;
-  closeGroupPlusMenu();
-  if (btn.dataset.groupCompose === "photo") startGroupMedia("photo", false);
-  else if (btn.dataset.groupCompose === "voice") startGroupMedia("voice", false);
-});
 const groupCameraInput = document.querySelector("[data-group-camera-input]");
 // iOS GroupChatDetailView.startMedia: the camera, the library or a recording, on chain or via
 // Nextcloud as chosen. Videos only go via Nextcloud.
@@ -38754,48 +38721,40 @@ function startGroupMedia(kind, viaNextcloud) {
     startGroupVoice();
   }
 }
-// The "+" (iOS plusSheet): a sheet titled Send - Camera, Photo, Voice Message, and File once a
-// Nextcloud server is connected. No Send Kaspa or chess: a group has no single recipient. With
-// Nextcloud connected, Camera / Photo / Voice Message ask on chain or via Nextcloud (Back returns
-// to this sheet); without it they go straight on chain.
-groupPlusButton?.addEventListener("click", async (event) => {
-  event.stopPropagation();
-  closeGroupPlusMenu();
-  for (;;) {
-    const connected = isNextcloudConnected();
-    const options = [
-      { id: "camera", title: "Camera", subtitle: "Take a photo and send it to the group.", icon: ACTION_TILE_ICONS.camera },
-      { id: "photo", title: "Photo", subtitle: "Pick an image from your library and send it to the group.", icon: ACTION_TILE_ICONS.photo },
-      // KaChat iOS d7c56280: always on chain, so no on-chain-or-Nextcloud step.
-      { id: "gif", title: "GIF", subtitle: "Send an animated GIF from your library to the group.", icon: ACTION_TILE_ICONS.gif },
-      { id: "voice", title: "Voice Message", subtitle: "Record a voice message and send it to the group.", icon: ACTION_TILE_ICONS.mic },
-    ];
-    if (connected) options.push({ id: "nextcloud", title: "File", subtitle: "Send any file from your Nextcloud. It shows as a preview.", icon: ACTION_TILE_ICONS.file });
-    // Square tiles, three to a row (iOS d645d78); the on-chain-or-Nextcloud step stays rows.
-    const choice = await chooseDialog({ title: "Send", layout: "tiles", options });
-    if (choice === "gif") { startGroupMedia("gif", false); return; }
-    if (choice === "camera" || choice === "photo" || choice === "voice") {
-      if (!connected) { startGroupMedia(choice, false); return; }
-      const route = await chooseMediaRouteDialog(choice);
-      if (route === "back") continue;
-      if (route === "chain" || route === "nextcloud") startGroupMedia(choice, route === "nextcloud");
-      return;
-    }
-    if (choice === "nextcloud") {
-      openNextcloudMediaPicker({
-        onPicked: (url) => {
-          // The share link lands in the group composer for review; Send is still yours to press.
-          if (!groupComposerInput) return;
-          const current = groupComposerInput.value;
-          groupComposerInput.value = current ? `${current.replace(/\s+$/, "")} ${url}` : url;
-          groupComposerInput.focus();
-          groupComposerInput.dispatchEvent(new Event("input", { bubbles: true }));
-        },
-      });
-    }
-    return;
-  }
-});
+// The "+" (K 1de489f0 plusItems): the panel over it, as a 1:1 chat's - Camera, Photo, GIF, Voice Message, and
+// File once a Nextcloud server is connected. No Send Kaspa or chess: a group has no single recipient. With
+// Nextcloud connected, Camera / Photo / Voice Message ask on chain or via Nextcloud; without it they go
+// straight on chain.
+async function chooseGroupMedia(kind) {
+  if (!isNextcloudConnected()) { startGroupMedia(kind, false); return; }
+  const route = await chooseMediaRouteDialog(kind);
+  if (route === "chain" || route === "nextcloud") startGroupMedia(kind, route === "nextcloud");
+}
+function groupPlusItems() {
+  if (!activeGroupId) return [];
+  const items = [
+    { id: "camera", title: "Camera", hint: "Take a photo and send it to the group.", icon: ACTION_TILE_ICONS.camera, action: () => chooseGroupMedia("camera") },
+    { id: "photo", title: "Photo", hint: "Pick an image from your library and send it to the group.", icon: ACTION_TILE_ICONS.photo, action: () => chooseGroupMedia("photo") },
+    // KaChat iOS d7c56280: always on chain, so no on-chain-or-Nextcloud step.
+    { id: "gif", title: "GIF", hint: "Send an animated GIF from your library to the group.", icon: ACTION_TILE_ICONS.gif, action: () => startGroupMedia("gif", false) },
+    { id: "voice", title: "Voice Message", hint: "Record a voice message and send it to the group.", icon: ACTION_TILE_ICONS.mic, action: () => chooseGroupMedia("voice") },
+  ];
+  if (isNextcloudConnected()) items.push({ id: "file", title: "File", hint: "Send any file from your Nextcloud. It shows as a preview.", icon: ACTION_TILE_ICONS.file, action: pickGroupFile });
+  return items;
+}
+function pickGroupFile() {
+  openNextcloudMediaPicker({
+    onPicked: (url) => {
+      // The share link lands in the group composer for review; Send is still yours to press.
+      if (!groupComposerInput) return;
+      const current = groupComposerInput.value;
+      groupComposerInput.value = current ? `${current.replace(/\s+$/, "")} ${url}` : url;
+      groupComposerInput.focus();
+      groupComposerInput.dispatchEvent(new Event("input", { bubbles: true }));
+    },
+  });
+}
+registerActionMenu("[data-group-plus]", { label: "Send", placement: "above", width: 236, items: groupPlusItems, onOpen: putComposerKeyboardAway });
 
 // Photo send.
 // Group pending-photo staging: selecting a photo stages it in the composer (with a preview)
@@ -38901,7 +38860,6 @@ groupPendingPhotoRemove?.addEventListener("click", clearGroupPendingPhoto);
 wireComposerPayPreview(document.querySelector("[data-group-composer-pay-preview]"), groupComposerInput, () => scheduleGroupFeeEstimate());
 // The emoji button in the group composer too (iOS d1844582 ComposerEmojiButton).
 document.querySelector("[data-group-composer-emoji]")?.addEventListener("click", (event) => {
-  closeGroupPlusMenu();
   if (!groupComposerInput) return;
   openComposerEmojiPopover({
     anchor: event.currentTarget,

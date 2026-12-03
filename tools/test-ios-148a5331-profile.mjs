@@ -1,5 +1,5 @@
 // KaChat iOS 148a5331: the dock's Profile tab is your KaPost profile (KaPostsView rootMode
-// .myProfile) with Edit / Share / Log Out, See All Posts, a compose button and one bell holding
+// .myProfile) with Edit / Share / Log Out and one bell holding
 // KaPost's notifications and the wallet's. KaPost's menu loses Profile, Notifications and Settings;
 // Settings gains KaPost and Help; Your Domains moves to Wallet.
 import assert from "node:assert/strict";
@@ -31,8 +31,9 @@ test("your profile is the root page: no back, closes back to it", () => {
   assert.match(kaposts, /panelEl\?\.toggleAttribute\("data-kaposts-panel-root", show && isRootProfilePanel\(activePanel\)\);/);
 });
 
-test("Edit Profile, Log Out and See All Posts; Share Profile in the header, top left since K 8cb4c88e", () => {
-  for (const label of ["Edit Profile", "Log Out", "See All Posts"]) assert.ok(kaposts.includes(`${label}</button>`), label);
+test("Edit Profile and Log Out; Share Profile in the header; no See All Posts (K 1de489f0)", () => {
+  for (const label of ["Edit Profile", "Log Out"]) assert.ok(kaposts.includes(`${label}</button>`), label);
+  assert.doesNotMatch(kaposts, /data-kaposts-see-all/, "no See All Posts");
   assert.doesNotMatch(kaposts, /Share Profile<\/button>/);
   const html = readFileSync(new URL("../index.html", import.meta.url), "utf8");
   assert.match(html, /<strong data-kaposts-panel-title>Panel<\/strong>[\s\S]{0,600}<button class="kaposts-edit-kns kaposts-title-share" type="button" data-kaposts-share-profile aria-label="Share Profile"/);

@@ -4,10 +4,11 @@
 // button; Saved Accounts and the sheet show each account's own picture, saved in this browser while
 // it was signed in and removed with the account.
 import assert from "node:assert/strict";
+import vm from "node:vm";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { accountChipLabel, switcherAccounts, hasKeysOnThisDevice } from "../ui/account-switcher.js";
+import { switcherAccounts, hasKeysOnThisDevice } from "../ui/account-switcher.js";
 import {
   createSavedAccountAvatars, savedAvatarSourceFor, isStorableAvatarSrc, coverRect,
   SAVED_ACCOUNT_AVATARS_KEY, SAVED_ACCOUNT_AVATAR_MAX_CHARS,
@@ -40,15 +41,7 @@ class MemoryStorage {
 
 const PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
 
-await test("the chip says your username, a long one cut in the middle, else your short address", () => {
-  assert.equal(accountChipLabel({ username: "alice.kachat", address: "kaspa:qzvrabcdefghijkl9ug" }), "alice.kachat");
-  assert.equal(accountChipLabel({ username: "averyveryverylongname.kachat" }), "averyvery….kachat");
-  assert.equal(accountChipLabel({ address: "kaspa:qzvrabcdefghijkl9ug" }), "qzvr…l9ug");
-  assert.equal(accountChipLabel({ address: "kaspatest:qpxyz" }), "qpxyz");
-  assert.equal(accountChipLabel({}), "");
-});
-
-await test("the sheet lists the signed-in account first, then the rest in the sign-in screen's order", () => {
+await test("the menu lists the signed-in account first, then the rest in the sign-in screen's order", () => {
   const list = [{ address: "a" }, { address: "b" }, { address: "c" }];
   assert.deepEqual(switcherAccounts(list, (account) => account.address === "b").map((a) => a.address), ["b", "a", "c"]);
   assert.deepEqual(switcherAccounts(null, () => false), []);
@@ -95,36 +88,44 @@ await test("a picture is copied small; one that can't be copied keeps its https 
   assert.deepEqual(coverRect(200, 100, 96), { x: -48, y: 0, width: 192, height: 96 });
 });
 
-await test("the switcher is the top-left button (your picture and a switch symbol), Share Profile beside the title (K 824a30bb)", () => {
-  assert.match(html, /<button class="kaposts-edit-kns kaposts-title-share" type="button" data-kaposts-share-profile aria-label="Share Profile"[^>]*>\s*<svg[\s\S]*?<\/svg>Share Profile\s*<\/button>/);
-  assert.match(html, /<button class="profile-account-chip" type="button" data-profile-account-chip aria-haspopup="dialog"[^>]*title="Switch Account"/);
-  assert.match(html, /data-profile-account-chip-avatar/);
-  assert.match(html, /<span class="profile-account-chip-label visually-hidden" data-profile-account-chip-label><\/span>/, "the name is for screen readers only");
-  assert.match(html, /class="profile-account-chip-switch"/);
-  assert.doesNotMatch(html, /profile-account-chip-chevron/);
-  assert.match(drawerCss, /grid-template-areas: "chip \. \. refresh bell" "title share \. \. \.";/);
-  assert.match(drawerCss, /\[data-kaposts-panel\]:not\(\[data-kaposts-panel-root\]\) \.profile-account-chip \{ display: none; \}/);
-  assert.match(app, /profileAccountChip\?\.addEventListener\("click", \(\) => \{ openAccountSwitcher\(\); \}\);/);
+await test("held from the dock's Profile, or right-clicked: the saved accounts, then Add Another Account (K 1de489f0)", () => {
+  assert.match(html, /<button class="sidebar-tab" type="button" data-app-tab="profile" data-action-menu-button/);
+  assert.doesNotMatch(html + app + drawerCss, /account-chip/);
+  const menu = between(app, "registerActionMenu('.sidebar-tab[data-app-tab=\"profile\"]'", "async function addAnotherAccount()");
+  assert.match(menu, /placement: "dock", align: "end"/);
+  assert.match(menu, /holdOnly: true, canHold: \(\) => Boolean\(engine\.address\) && !savedAccountActionRunning/);
+  assert.match(menu, /addEventListener\("contextmenu"[\s\S]*showActionMenu\(dockProfileButton, \{ focus: true \}\)/);
+  const saved = [{ address: "b", name: "Bo" }, { address: "a", name: "Al", privateKeyHex: "ab" }];
+  const items = (over) => {
+    const ctx = { savedAccountActionRunning: false, engine: { address: "a" }, sameStoredAccountAddress: (x, y) => x === y, switcherAccounts, hasKeysOnThisDevice,
+      savedAccountSummaries: () => saved, savedAccountShortAddress: (a) => a, savedAccountAvatarHtml: (a) => `<i>${a}</i>`, pickAccount: () => {}, addAnotherAccount: () => {}, ...over };
+    return vm.runInNewContext(`${between(app, "function accountMenuItems()", "const dockProfileButton")}; accountMenuItems()`, ctx);
+  };
+  const rows = items();
+  assert.deepEqual([...rows].map((r) => [r.title, r.checked, Boolean(r.startsGroup)]), [["Al", true, false], ["Bo", false, false], ["Add Another Account", undefined, true]]);
+  assert.equal(rows[1].picture, "<i>b</i>");
+  assert.ok(!JSON.stringify([...rows]).includes('"ab"'), "the menu holds no keys");
+  assert.deepEqual([...items({ engine: {} })], []);
 });
 
-await test("the Accounts sheet: Signed in, Recovery Phrase Needed, Add Another Account?", () => {
-  const sheet = between(app, "async function openAccountSwitcher()", "async function switchToSavedAccount(");
-  assert.match(sheet, /title: "Accounts"/);
-  assert.match(sheet, /aria-label="Signed in"/);
-  assert.match(sheet, /title: "Add Another Account"/);
-  assert.match(sheet, /title: "Add Another Account\?",\n\s+message: "You'll go to the accounts screen to create or import one\. This account stays saved on this device\.",\n\s+confirmLabel: "Log Out"/);
-  assert.match(sheet, /if \(ok && !savedAccountActionRunning\) await performLogout\(\);/);
-  assert.match(sheet, /title: "Recovery Phrase Needed",\n\s+message: "This account's keys aren't on this device\. Log out, then sign in to it from the accounts screen with its recovery phrase\."/);
-  assert.match(sheet, /if \(!account \|\| account\.current\) return;/);
-  assert.match(sheet, /leadingHtml: savedAccountAvatarHtml\(account\.address\)/);
-  // the sheet holds no keys
-  assert.match(sheet, /address: account\.address, name: account\.name, current: isCurrent\(account\), hasKeys: hasKeysOnThisDevice\(account\),/);
-  assert.match(dialogs, /\$\{option\.leadingHtml \? `<span class="cold-action-leading">\$\{option\.leadingHtml\}<\/span>` : ""\}/);
-  assert.match(dialogs, /\$\{option\.trailingHtml \|\| ""\}/);
+await test("picking one: nothing for yours, Recovery Phrase Needed without its keys, else the switch; Add Another asks first", async () => {
+  const add = between(app, "async function addAnotherAccount()", "async function pickAccount(");
+  assert.match(add, /title: "Add Another Account\?",\n\s+message: "You'll go to the accounts screen to create or import one\. This account stays saved on this device\.",\n\s+confirmLabel: "Log Out"/);
+  assert.match(add, /if \(ok && !savedAccountActionRunning\) await performLogout\(\);/);
+  const calls = [];
+  const pick = vm.runInNewContext(`${between(app, "async function pickAccount(", "/** Log Out, then sign in")}; pickAccount`, {
+    alertDialog: ({ title, message }) => calls.push([title, message]), chessTournamentsMayLeave: async () => calls.push("may leave") > 0, switchToSavedAccount: async (a) => calls.push(a.address),
+  });
+  await pick({ address: "a", current: true });
+  assert.deepEqual(calls, []);
+  await pick({ address: "b", hasKeys: false });
+  assert.deepEqual(calls.splice(0), [["Recovery Phrase Needed", "This account's keys aren't on this device. Log out, then sign in to it from the accounts screen with its recovery phrase."]]);
+  await pick({ address: "c", hasKeys: true });
+  assert.deepEqual(calls, ["may leave", "c"]);
 });
 
 await test("switching is Log Out, then the sign-in screen's own sign-in, password and all", () => {
-  const sw = between(app, "async function switchToSavedAccount(", "profileAccountChip?.addEventListener");
+  const sw = between(app, "async function switchToSavedAccount(", "/** Log Out. `fromAnotherTab`");
   // through runAccountSwitch (K 961fc05a, tools/test-account-switch-no-flash.mjs): Log Out, then the sign-in
   assert.ok(sw.indexOf("logOut: () => performLogout()") >= 0 && sw.indexOf("logOut: () => performLogout()") < sw.indexOf("signInToSavedAccount("), "logs out first");
   assert.match(sw, /signedOut: \(\) => !engine\.address,/);
@@ -144,7 +145,6 @@ await test("Saved Accounts show each account's saved picture; it's written while
   assert.match(remember, /savedAccountAvatars\.save\(address, kept\)/);
   const dock = between(app, "function refreshDockProfileAvatar()", "const icon = document.querySelector");
   assert.match(dock, /rememberSignedInAvatar\(\)/);
-  assert.match(dock, /refreshProfileAccountChip\(\)/);
   const removal = between(app, "function removeSavedAccountFromDevice(", "let pendingSavedAccountRename");
   assert.match(removal, /savedAccountAvatars\.remove\(address\)/);
   // never looked up: the row reads only the saved copy

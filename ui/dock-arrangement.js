@@ -1,7 +1,7 @@
 // The left dock (owner, 2026-11-12): on a computer the dock runs down the left side and holds every
 // screen, grouped by the iOS app each comes from (KaChat, KaPost, KaPay, KaPlay, then the extras),
 // with Profile and Settings at the bottom. There is no Kaspa Hub and nothing to customize. Phones
-// and narrow windows keep a bottom bar of five, the last of which is More, holding the rest.
+// and narrow windows keep a bottom bar of five, the first of which is More, holding the rest.
 // The old saved arrangement (Kaspa Hub and its Customize Dock moves) was removed in Build 289.
 export const RAIL_ORDER = [
   // No Public Chats item (owner, 2026-12-02) and no Bots item: they're rows of the Chats list, and the
@@ -23,12 +23,14 @@ export const RETIRED_TABS = Object.freeze({ "kachat-stats": "explorer" });
 export function currentTabId(tab) {
   return Object.hasOwn(RETIRED_TABS, tab) ? RETIRED_TABS[tab] : tab;
 }
-// iOS's default dock (KaChat 148a5331): Wallet, Chats, Profile, Settings, with More for the Hub.
-export const PHONE_BAR = ["chats", "wallet", "profile", "settings", "hub"];
+// K's dock, in its order (K 1de489f0 AppTab.defaultDock, owner 2026-12-03): Kaspa Hub (More here), Wallet,
+// Chats, Posts, Profile. Posts came out of the Hub, and Settings is behind Profile's gear.
+export const PHONE_BAR = ["hub", "wallet", "chats", "kaposts", "profile"];
 /** Screens reached from inside a dock tab (K a512e744 AppTab.insideTabs, owner 2026-12-02): Portfolio
- *  and Cold Storage on Wallet, Contacts on Chats. On a phone they are in neither the bar nor More; a
- *  computer's dock holds every screen (owner, 2026-11-12) and keeps its items for them. */
-export const INSIDE_TABS = Object.freeze({ portfolio: "wallet", "cold-storage": "wallet", "address-book": "chats" });
+ *  and Cold Storage on Wallet, Contacts on Chats, Settings on Profile (K 1de489f0). On a phone they are in
+ *  neither the bar nor More; a computer's dock holds every screen (owner, 2026-11-12) and keeps its items
+ *  for them. */
+export const INSIDE_TABS = Object.freeze({ portfolio: "wallet", "cold-storage": "wallet", "address-book": "chats", settings: "profile" });
 
 /** What the dock holds for the window's width: `{dock, hub}`, the hub being More's list. */
 export function dockLayoutFor(wide) {
@@ -41,21 +43,27 @@ export function dockLayoutFor(wide) {
 // saved with the screen's Save. Kept for the whole app, not per account, as K keeps them
 // (UserDefaults.standard). Desktop's call (lead, 2026-11-28): a section switched off is hidden
 // everywhere, under More and in a computer's left dock; the order is More's, and on a computer the
-// Hub sections take the dock's Hub slots in that order while Chats, Wallet, Profile, Settings and
-// Public Chats stay where they are.
+// Hub sections take the dock's Hub slots in that order while Chats, Posts, Wallet, Profile and Settings
+// stay where they are.
 export const HUB_HIDDEN_KEY = "kachat_hub_hidden_sections";
 export const HUB_ORDER_KEY = "kachat_hub_order_v1";
-/** Every Hub section, in the left dock's order: the screens a phone keeps under More. */
-export const HUB_SECTIONS = Object.freeze(RAIL_ORDER.filter((tab) => !PHONE_BAR.includes(tab)));
+/** Every Hub section, in the left dock's order: the screens a phone keeps under More. Settings is never
+ *  one: it can't be switched off. */
+export const HUB_SECTIONS = Object.freeze(RAIL_ORDER.filter((tab) => !PHONE_BAR.includes(tab) && tab !== "settings"));
+/** What can be switched off: the sections, and Posts, whose switch is in Settings > Chats & Posts (K
+ *  1de489f0 DockLayout.hidden) and which then leaves the dock. */
+const SWITCHED = Object.freeze([...HUB_SECTIONS, "kaposts"]);
 
-function knownSections(list) {
+function knownTabs(list, known) {
   const out = [];
   for (const raw of Array.isArray(list) ? list : []) {
     const tab = currentTabId(String(raw || "").trim());
-    if (HUB_SECTIONS.includes(tab) && !out.includes(tab)) out.push(tab);
+    if (known.includes(tab) && !out.includes(tab)) out.push(tab);
   }
   return out;
 }
+const knownSections = (list) => knownTabs(list, HUB_SECTIONS);
+const knownSwitched = (list) => knownTabs(list, SWITCHED);
 function parseList(raw) {
   if (Array.isArray(raw)) return raw;
   const text = String(raw ?? "").trim();
@@ -64,9 +72,9 @@ function parseList(raw) {
   return text.split(",");
 }
 /** The sections switched off, from what was saved: a JSON array (or K's comma-separated form);
- *  anything not a Hub section is dropped. */
+ *  anything that can't be switched off is dropped. */
 export function parseHubHidden(raw) {
-  return knownSections(parseList(raw)).sort();
+  return knownSwitched(parseList(raw)).sort();
 }
 /** The saved order, or null when the person never reordered (alphabetical then). */
 export function parseHubOrder(raw) {
@@ -76,7 +84,7 @@ export function parseHubOrder(raw) {
 }
 /** What Save writes: the hidden list, sorted (so the same switches save the same text). */
 export function serializeHubHidden(hidden) {
-  return JSON.stringify(knownSections(hidden).sort());
+  return JSON.stringify(knownSwitched(hidden).sort());
 }
 export function serializeHubOrder(order) {
   return JSON.stringify(knownSections(order));
@@ -93,9 +101,9 @@ export function visibleHubSections({ hidden = [], order = null, nameOf } = {}) {
   const off = new Set(knownSections(hidden));
   return orderedHubSections(order, nameOf).filter((tab) => !off.has(tab));
 }
-/** Whether a screen is a Hub section switched off. */
+/** Whether a screen is switched off: a Hub section, or Posts. */
 export function hubSectionHidden(tab, hidden = []) {
-  return knownSections(hidden).includes(currentTabId(tab));
+  return knownSwitched(hidden).includes(currentTabId(tab));
 }
 /** What More does when tapped (K hubTapped): "none" (no More at all), "open" (one section on:
  *  it opens, no menu) or "menu". */
@@ -107,22 +115,24 @@ export function hubTapAction(visible) {
 /** The dock for the window's width with Settings > Appearance > Kaspa Hub applied: `{dock, hub}`.
  *  Wide: RAIL_ORDER without the sections switched off; once reordered, the Hub sections fill the Hub
  *  slots in that order (the other items keep their places). Narrow: the bar, with More only while a
- *  section is on, and More's sections in order. */
+ *  section is on, and More's sections in order. Posts switched off leaves both. */
 export function hubAwareDockLayout(wide, { hidden = [], order = null, nameOf } = {}) {
   const all = visibleHubSections({ hidden, order, nameOf });
   const visible = wide ? all : all.filter((tab) => !Object.hasOwn(INSIDE_TABS, tab));
+  const posts = !hubSectionHidden("kaposts", hidden);
   if (wide) {
     const savedOrder = order ? knownSections(order) : null;
-    if (!savedOrder) return { dock: RAIL_ORDER.filter((tab) => !HUB_SECTIONS.includes(tab) || visible.includes(tab)), hub: [] };
+    const rail = RAIL_ORDER.filter((tab) => posts || tab !== "kaposts");
+    if (!savedOrder) return { dock: rail.filter((tab) => !HUB_SECTIONS.includes(tab) || visible.includes(tab)), hub: [] };
     const queue = [...visible];
     const dock = [];
-    for (const tab of RAIL_ORDER) {
+    for (const tab of rail) {
       if (!HUB_SECTIONS.includes(tab)) { dock.push(tab); continue; }
       if (queue.length) dock.push(queue.shift());
     }
     return { dock, hub: [] };
   }
-  return { dock: PHONE_BAR.filter((tab) => tab !== "hub" || visible.length > 0), hub: visible };
+  return { dock: PHONE_BAR.filter((tab) => (tab === "hub" ? visible.length > 0 : tab !== "kaposts" || posts)), hub: visible };
 }
 /** `order` with `tab` moved `delta` places (clamped): the keyboard's Arrow Up / Arrow Down on a
  *  row's handle in Settings > Appearance > Kaspa Hub. */

@@ -16,7 +16,7 @@
        fetched again once and the page reloads; see public/asset-repair.js. -->
   <script src="/asset-repair.js"></script>
   <title>K</title>
-  <link rel="stylesheet" href="./ui/styles.css?v=480" />
+  <link rel="stylesheet" href="./ui/styles.css?v=481" />
   <meta name="theme-color" content="#000000" />
   <link rel="manifest" href="manifest.json" />
   <!-- The app icon (K's globe, dark only since K b0f0a4e6) is the tab icon too. -->
@@ -83,8 +83,8 @@
       <button class="guest-explorer-open" type="button" data-guest-explorer-open>Open K</button>
     </div>
     <header class="app-topbar">
-      <!-- No connection dot here (K 518fdc8c): it is only at the top of Settings and on the dock's
-           Settings icon. The cluster stays as the bar's leading spacer. -->
+      <!-- No connection dot here (K 518fdc8c): it is only at the top of Settings, on a computer's
+           Settings item and on Profile's gear. The cluster stays as the bar's leading spacer. -->
       <div class="toolbar-health-cluster">
         <!-- Back to the tab this screen opened from (ui/app.js screenHome). -->
         <button type="button" class="topbar-back" data-inside-back aria-label="Back to Wallet" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5 8 12l7 7"/></svg><span data-inside-back-name>Wallet</span></button>
@@ -148,14 +148,14 @@
             <p>Start a new chat by adding a contact</p>
           </div>
           <!-- The Public Chats page with no rooms: how it starts since K 824a30bb (owner 2026-11-26),
-               laid out as Contacts' empty page: what goes here, and Add Room. -->
+               laid out as Contacts' empty page: what goes here, and Add Public Chat. -->
           <div class="empty-state-card empty-rooms-card" data-empty-rooms-state hidden>
             <div class="empty-icon" aria-hidden="true">
               <svg viewBox="0 0 24 24" focusable="false" aria-hidden="true"><path d="M9.5 4 7.5 20M16.5 4l-2 16M4.5 9h15.5M4 15h15.5"/></svg>
             </div>
             <h1>No public chats yet</h1>
             <p>Add rooms the indexer keeps, like #kaspa, or create your own. Nothing is added unless you choose it.</p>
-            <button class="primary-button empty-rooms-add" type="button" data-empty-rooms-add>+ Add Room</button>
+            <button class="primary-button empty-rooms-add" type="button" data-empty-rooms-add>+ Add Public Chat</button>
           </div>
           <!-- Group chats and public rooms have no list of their own: they are rows in the one list
                above. New ones come from the New sheet (+). -->
@@ -181,7 +181,7 @@
           </button>
         </div>
 
-        <!-- The glass + raises New Chat, New Group Chat and Add Room (K db9dc228, ui/action-menu.js). -->
+        <!-- The glass + raises New Chat, New Group Chat and Add Public Chat (K db9dc228, ui/action-menu.js). -->
         <button class="new-chat-fab" type="button" data-new-chat-fab data-action-menu-button aria-haspopup="menu" aria-expanded="false" aria-label="New" title="New">
           <svg class="new-chat-fab-plus" viewBox="0 0 24 24" focusable="false" aria-hidden="true">
             <path d="M12 5v14M5 12h14"/>
@@ -324,67 +324,11 @@
                 <span>The recipient won't see your messages until they message you or you ping them with a handshake. Handshakes cost 0.2 KAS and are returned to you if they accept. You lose privacy if you ping them.</span>
                 <button type="button" data-handshake-warning-send>Send Handshake</button>
               </div>
-              <!-- The "+" sheet (iOS composerPlusSheet, 8b13460): the input bubble is the text field
-                   only, everything else is here - Send Kaspa (iOS c8b93a6), Camera, Photo, Voice Message, File
-                   (Nextcloud only), Play Chess, and Send Handshake where it is still needed.
-                   Square tiles, three to a row (iOS d645d78): each line under a title is the
-                   tooltip / accessible description, its <small> hidden by .composer-plus-tiles. -->
-              <div class="composer-plus-menu composer-plus-sheet composer-plus-tiles" data-composer-plus-menu hidden>
-                <p class="composer-plus-title">Send</p>
-                <button type="button" data-composer-pay title="Send Kaspa to this contact." aria-description="Send Kaspa to this contact.">
-                  <span class="mode-icon mode-icon-kaspa" aria-hidden="true"><img src="./ui/assets/kaspa-logo.png" alt="" /></span>
-                  <span class="composer-plus-copy"><strong>Send Kaspa</strong><small>Send Kaspa to this contact.</small></span>
-                </button>
-                <!-- KaChat iOS 5b7c772c Send Dollars: which stablecoin (kUSDT today), then the kUSDT
-                     send to this chat's address. Hidden for bots like every tile but Send Kaspa. -->
-                <button type="button" data-composer-dollars title="Send dollars (kUSDT) to this contact." aria-description="Send dollars (kUSDT) to this contact.">
-                  <span class="mode-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.2"/><path d="M14.8 9.2c-.4-1-1.5-1.6-2.8-1.6-1.6 0-2.8.8-2.8 2.1 0 2.8 5.8 1.5 5.8 4.4 0 1.3-1.3 2.2-3 2.2-1.4 0-2.6-.7-3-1.8M12 6v1.6M12 16.3V18"/></svg></span>
-                  <span class="composer-plus-copy"><strong>Send Dollars</strong><small>Send dollars (kUSDT) to this contact.</small></span>
-                </button>
-                <!-- K 518fdc8c Tip: what Settings > Chats & Posts > Tipping sets, as on a KaPost. Not in
-                     your own chat (nor a bot's, like every tile but Send Kaspa). -->
-                <button type="button" data-composer-tip title="Tip this contact, as set in Settings > Chats & Posts > Tipping." aria-description="Tip this contact, as set in Settings > Chats & Posts > Tipping.">
-                  <span class="mode-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3.5" y="8" width="17" height="4.5" rx="1"/><path d="M5 12.5v7a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-7M12 8v12.5"/><path d="M12 8c-1.2-2.6-4.6-3.6-5.4-1.6C6 8 9 8 12 8Zm0 0c1.2-2.6 4.6-3.6 5.4-1.6C18 8 15 8 12 8Z"/></svg></span>
-                  <span class="composer-plus-copy"><strong>Tip</strong><small>Tip this contact, as set in Settings > Chats & Posts > Tipping.</small></span>
-                </button>
-                <button type="button" data-composer-media="camera" title="Take a photo and send it." aria-description="Take a photo and send it.">
-                  <span class="mode-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 8.5A2.5 2.5 0 0 1 6.5 6h1.2l1.1-1.6A1 1 0 0 1 9.6 4h4.8a1 1 0 0 1 .8.4L16.3 6h1.2A2.5 2.5 0 0 1 20 8.5v8A2.5 2.5 0 0 1 17.5 19h-11A2.5 2.5 0 0 1 4 16.5z"/><circle cx="12" cy="12.5" r="3.2"/></svg></span>
-                  <span class="composer-plus-copy"><strong>Camera</strong><small>Take a photo and send it.</small></span>
-                </button>
-                <button type="button" data-composer-media="photo" title="Pick an image from your library and send it." aria-description="Pick an image from your library and send it.">
-                  <span class="mode-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="m5 17 4.5-4.5 3.2 3.2 2.3-2.3L19 17"/></svg></span>
-                  <span class="composer-plus-copy"><strong>Photo</strong><small>Pick an image from your library and send it.</small></span>
-                </button>
-                <!-- KaChat iOS d7c56280: always on chain, made to fit the quality picked. -->
-                <button type="button" data-composer-gif title="Send an animated GIF from your library." aria-description="Send an animated GIF from your library.">
-                  <span class="mode-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="7.5" y="7.5" width="13.5" height="11.5" rx="2"/><path d="M3.5 15V6a2 2 0 0 1 2-2h11"/><path d="M12.5 10.8v5.4l4.3-2.7z"/></svg></span>
-                  <span class="composer-plus-copy"><strong>GIF</strong><small>Send an animated GIF from your library.</small></span>
-                </button>
-                <button type="button" data-composer-media="voice" title="Record a voice message and send it." aria-description="Record a voice message and send it.">
-                  <span class="mode-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M6.5 11.5a5.5 5.5 0 0 0 11 0M12 17v4M9 21h6"/></svg></span>
-                  <span class="composer-plus-copy"><strong>Voice Message</strong><small>Record a voice message and send it.</small></span>
-                </button>
-                <button type="button" data-nextcloud-pick hidden title="Send any file from your Nextcloud. It shows as a preview." aria-description="Send any file from your Nextcloud. It shows as a preview.">
-                  <span class="mode-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/></svg></span>
-                  <span class="composer-plus-copy"><strong>File</strong><small>Send any file from your Nextcloud. It shows as a preview.</small></span>
-                </button>
-                <!-- iOS 6594936: a payment request made for this contact, sent into this chat. -->
-                <button type="button" data-composer-request-payment title="Ask this contact for an exact amount, with what it's for." aria-description="Ask this contact for an exact amount, with what it's for.">
-                  <span class="mode-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/></svg></span>
-                  <span class="composer-plus-copy"><strong>Request Payment</strong><small>Ask this contact for an exact amount, with what it's for.</small></span>
-                </button>
-                <button type="button" data-chess-open title="Invite this contact to a game on chain." aria-description="Invite this contact to a game on chain.">
-                  <!-- iOS checkerboard.rectangle: a rounded rectangle, alternate squares filled. -->
-                  <span class="mode-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><defs><clipPath id="chess-tile-board-clip"><rect x="2.5" y="4.5" width="19" height="15" rx="3"/></clipPath></defs><g clip-path="url(#chess-tile-board-clip)" fill="currentColor" stroke="none"><rect x="2.5" y="4.5" width="4.75" height="5"/><rect x="12" y="4.5" width="4.75" height="5"/><rect x="7.25" y="9.5" width="4.75" height="5"/><rect x="16.75" y="9.5" width="4.75" height="5"/><rect x="2.5" y="14.5" width="4.75" height="5"/><rect x="12" y="14.5" width="4.75" height="5"/></g><rect x="2.5" y="4.5" width="19" height="15" rx="3"/></svg></span>
-                  <span class="composer-plus-copy"><strong>Play Chess</strong><small>Invite this contact to a game on chain.</small></span>
-                </button>
-                <button type="button" data-composer-mode="handshake" data-composer-handshake title="Asks to open an encrypted conversation." aria-description="Asks to open an encrypted conversation.">
-                  <span class="mode-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M7 11.5 3.5 15a2 2 0 0 0 2.83 2.83L9.5 14.7"/><path d="m9.5 14.7 1.5 1.5a2 2 0 0 0 2.83-2.83l-3.9-3.9a3 3 0 0 0-4.24 0L4.5 11.5"/><path d="M13.5 8.5 16 6a2 2 0 0 1 2.83 0l1.67 1.67a2 2 0 0 1 0 2.83L18 13"/><path d="M11 6.5 12.5 5a2 2 0 0 1 2.83 0"/></svg></span>
-                  <span class="composer-plus-copy"><strong>Send Handshake</strong><small>Asks to open an encrypted conversation.</small></span>
-                </button>
-              </div>
+              <!-- The "+" opens the app's panel over it (K 1de489f0, ui/app.js composerPlusItems). What a choice
+                   asks next - which dollars, on chain or Nextcloud, a chess time control - is one of the
+                   cards below, with Cancel. -->
               <!-- Second step after Send Dollars (KaChat iOS 5b7c772c DollarTokenChooser): each dollar
-                   token with its balance (kUSDT today), and Back to the "+" options. Opening it runs
+                   token with its balance (kUSDT today), and Cancel. Opening it runs
                    Discover unless one ran in the last 5 minutes. Filled in by app.js. -->
               <div class="composer-plus-menu composer-plus-sheet composer-dollars-menu" data-composer-dollars-menu hidden>
                 <p class="composer-plus-title">Send Dollars</p>
@@ -395,7 +339,7 @@
                   <span class="composer-dollars-trailing"><span class="sk-spinner" data-composer-dollars-spinner hidden aria-hidden="true"></span><span class="composer-dollars-balance" data-composer-dollars-balance>--</span></span>
                   <span class="composer-dollars-chevron" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg></span>
                 </button>
-                <button type="button" class="composer-plus-back" data-composer-dollars-back>Back</button>
+                <button type="button" class="composer-plus-back" data-composer-step-cancel>Cancel</button>
               </div>
               <!-- Second step after Camera / Photo / Voice Message while a Nextcloud server is
                    connected (iOS ComposerMediaRouteStep): on chain, or via Nextcloud. Filled in by
@@ -410,7 +354,7 @@
                   <span class="mode-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M17.5 18.5h-11a4 4 0 0 1-.6-7.96 5.5 5.5 0 0 1 10.7-1.4 4.5 4.5 0 0 1 .9 9.36Z"/></svg></span>
                   <span class="composer-plus-copy"><strong data-media-route-nextcloud-title></strong><small data-media-route-nextcloud-subtitle></small></span>
                 </button>
-                <button type="button" class="composer-plus-back" data-media-route-back>Back</button>
+                <button type="button" class="composer-plus-back" data-composer-step-cancel>Cancel</button>
               </div>
               <!-- Second step after "Play Chess": pick a time control. The blitz presets put
                    tcMinutes/tcIncSeconds on the invite; "Casual" omits them entirely, which is
@@ -418,7 +362,7 @@
                    byte-compatible. Reuses the plus-menu class so it is anchored and styled
                    identically. -->
               <!-- iOS chessTimeControlSheet: "Play Chess", a caption, the presets with a line each,
-                   and Back to the "+" options. -->
+                   and Cancel. -->
               <div class="composer-plus-menu composer-plus-sheet" data-chess-tc-menu hidden>
                 <p class="composer-plus-title">Play Chess</p>
                 <p class="composer-plus-caption">Timed games count down only while the board is open on your turn.</p>
@@ -438,7 +382,7 @@
                   <span class="mode-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="1.5"/><path d="M3 9h18M3 15h18M9 3v18M15 3v18"/></svg></span>
                   <span class="composer-plus-copy"><strong>Casual</strong><small>No timer.</small></span>
                 </button>
-                <button type="button" class="composer-plus-back" data-chess-tc-back>Back</button>
+                <button type="button" class="composer-plus-back" data-composer-step-cancel>Cancel</button>
               </div>
 
               <input type="file" accept="image/*" hidden data-photo-file-input />
@@ -487,7 +431,7 @@
                     <div class="voice-recording-panel composer-field-row" data-voice-recording-panel hidden></div>
                     <span class="composer-declined-field" data-composer-declined hidden>Conversation declined</span>
                   </div>
-                  <button class="composer-tool composer-plus" type="button" data-composer-plus aria-label="More options">+</button>
+                  <button class="composer-tool composer-plus" type="button" data-composer-plus data-action-menu-button aria-haspopup="menu" aria-expanded="false" aria-label="More options">+</button>
                   <button class="composer-send" type="submit" aria-label="Send">
                     <svg viewBox="0 0 24 24" aria-hidden="true" data-composer-send-icon><path d="M12 19V5m0 0-5.5 5.5M12 5l5.5 5.5"/></svg>
                   </button>
@@ -530,17 +474,6 @@
                 </div>
                 <div class="broadcast-fee-row"><span class="fee-pill" data-group-fee hidden>fee: -- KAS</span></div>
 
-                <div class="composer-plus-menu" data-group-plus-menu hidden>
-                  <button type="button" data-group-compose="photo">
-                    <span class="mode-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="m5 17 4.5-4.5 3.2 3.2 2.3-2.3L19 17"/></svg></span>
-                    <strong>Send Photo</strong>
-                  </button>
-                  <button type="button" data-group-compose="voice">
-                    <span class="mode-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M6.5 11.5a5.5 5.5 0 0 0 11 0M12 17v4M9 21h6"/></svg></span>
-                    <strong>Send Voice Recording</strong>
-                  </button>
-                </div>
-
                 <!-- iOS bottomComposeArea: a send error in red, above the banners and the bar. -->
                 <p class="group-send-error" data-group-send-error hidden></p>
 
@@ -573,7 +506,7 @@
                     </div>
                     <div class="voice-recording-panel composer-field-row" data-group-voice-panel hidden></div>
                   </div>
-                  <button class="composer-tool composer-plus" type="button" data-group-plus aria-label="More options">+</button>
+                  <button class="composer-tool composer-plus" type="button" data-group-plus data-action-menu-button aria-haspopup="menu" aria-expanded="false" aria-label="More options">+</button>
                   <button class="composer-send" type="submit" aria-label="Send">
                     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5m0 0-5.5 5.5M12 5l5.5 5.5"/></svg>
                   </button>
@@ -715,20 +648,15 @@
                 <span class="kaposts-panel-done">Done</span>
               </button>
               <strong data-kaposts-panel-title>Panel</strong>
-              <!-- Share Profile beside Profile's title, in glass (K 824a30bb ProfileShareChip, owner
-                   2026-11-26: swapped back with the account switcher). The Profile tab only (CSS hides
-                   it on every other page). -->
+              <!-- Share Profile beside Profile's title, in glass (K 824a30bb ProfileShareChip). The Profile
+                   tab only (CSS hides it on every other page). -->
               <button class="kaposts-edit-kns kaposts-title-share" type="button" data-kaposts-share-profile aria-label="Share Profile" title="Share Profile">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V4"/><path d="m8 8 4-4 4 4"/><path d="M5 12v6.5A1.5 1.5 0 0 0 6.5 20h11a1.5 1.5 0 0 0 1.5-1.5V12"/></svg>Share Profile
               </button>
-              <!-- The account switcher at Profile's top left (K 824a30bb ProfileAccountChip): your
-                   picture with a switch symbol, in glass; opens the Accounts sheet (ui/app.js
-                   openAccountSwitcher). Screen readers hear your username or short address. -->
-              <button class="profile-account-chip" type="button" data-profile-account-chip aria-haspopup="dialog" aria-description="Switch Account" title="Switch Account" hidden>
-                <span class="profile-account-chip-avatar-host" data-profile-account-chip-avatar aria-hidden="true"></span>
-                <span class="profile-account-chip-label visually-hidden" data-profile-account-chip-label></span>
-                <svg class="profile-account-chip-switch" viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 10a7.5 7.5 0 0 1 13-4.2L20 8.5"/><path d="M20 4v4.5h-4.5"/><path d="M19.5 14a7.5 7.5 0 0 1-13 4.2L4 15.5"/><path d="M4 20v-4.5h4.5"/></svg>
-              </button>
+              <!-- Settings, top right (K 1de489f0 ProfileSettingsButton, owner 2026-12-03: it left a phone's dock
+                   for Posts), with the connection dot. Profile only. Switching accounts is a hold on the
+                   dock's Profile (ui/app.js accountMenuItems). -->
+              <button class="kaposts-icon-button profile-settings-button" type="button" data-profile-settings aria-label="Settings" title="Settings"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M9.594 3.94c.09-.542.56-.94 1.11-.94h2.593c.55 0 1.02.398 1.11.94l.213 1.281c.063.374.313.686.645.87.074.04.147.083.22.127.325.196.72.257 1.075.124l1.217-.456a1.125 1.125 0 0 1 1.37.49l1.296 2.247a1.125 1.125 0 0 1-.26 1.431l-1.003.827c-.293.24-.438.613-.431.992a6.759 6.759 0 0 1 0 .255c-.007.378.138.75.43.99l1.005.828c.424.35.534.954.26 1.43l-1.298 2.247a1.125 1.125 0 0 1-1.369.491l-1.217-.456c-.355-.133-.75-.072-1.076.124a6.57 6.57 0 0 1-.22.128c-.331.183-.581.495-.644.869l-.213 1.281c-.09.543-.56.94-1.11.94h-2.594c-.55 0-1.02-.398-1.11-.94l-.213-1.281c-.062-.374-.312-.686-.644-.87a6.52 6.52 0 0 1-.22-.127c-.325-.196-.72-.257-1.076-.124l-1.217.456a1.125 1.125 0 0 1-1.369-.49l-1.297-2.247a1.125 1.125 0 0 1 .26-1.431l1.004-.827c.292-.24.437-.613.43-.992a6.932 6.932 0 0 1 0-.255c.007-.378-.138-.75-.43-.99l-1.004-.828a1.125 1.125 0 0 1-.26-1.43l1.297-2.247a1.125 1.125 0 0 1 1.369-.491l1.217.456c.355.133.75.072 1.076-.124.072-.044.146-.087.22-.128.332-.183.582-.495.644-.869l.214-1.281Z"/> <path d="M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z"/></svg><span class="profile-settings-dot busy" data-dock-connection-dot aria-hidden="true"></span></button>
             </div>
             <div class="kaposts-panel-body" data-kaposts-panel-body></div>
           </div>
@@ -969,17 +897,17 @@
              in place with no Done. -->
         <span class="sidebar-tab-icon" aria-hidden="true"><svg class="tab-glyph-gear" viewBox="0 0 24 24"><path d="M9.594 3.94c.09-.542.56-.94 1.11-.94h2.593c.55 0 1.02.398 1.11.94l.213 1.281c.063.374.313.686.645.87.074.04.147.083.22.127.325.196.72.257 1.075.124l1.217-.456a1.125 1.125 0 0 1 1.37.49l1.296 2.247a1.125 1.125 0 0 1-.26 1.431l-1.003.827c-.293.24-.438.613-.431.992a6.759 6.759 0 0 1 0 .255c-.007.378.138.75.43.99l1.005.828c.424.35.534.954.26 1.43l-1.298 2.247a1.125 1.125 0 0 1-1.369.491l-1.217-.456c-.355-.133-.75-.072-1.076.124a6.57 6.57 0 0 1-.22.128c-.331.183-.581.495-.644.869l-.213 1.281c-.09.543-.56.94-1.11.94h-2.594c-.55 0-1.02-.398-1.11-.94l-.213-1.281c-.062-.374-.312-.686-.644-.87a6.52 6.52 0 0 1-.22-.127c-.325-.196-.72-.257-1.076-.124l-1.217.456a1.125 1.125 0 0 1-1.369-.49l-1.297-2.247a1.125 1.125 0 0 1 .26-1.431l1.004-.827c.292-.24.437-.613.43-.992a6.932 6.932 0 0 1 0-.255c.007-.378-.138-.75-.43-.99l-1.004-.828a1.125 1.125 0 0 1-.26-1.43l1.297-2.247a1.125 1.125 0 0 1 1.369-.491l1.217.456c.355.133.75.072 1.076-.124.072-.044.146-.087.22-.128.332-.183.582-.495.644-.869l.214-1.281Z"/> <path d="M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z"/></svg></span>
         <!-- The connection dot on the gear (K 518fdc8c SettingsDockIcon): green connected, orange
-             connecting, red after 8 s disconnected. The same button is the phone bottom bar's. -->
+             connecting, red after 8 s disconnected. A phone has it on Profile's gear. -->
         <span class="sidebar-tab-badge dot dock-connection-dot busy" data-dock-connection-dot aria-hidden="true"></span>
         <span>Settings</span>
       </button>
-      <button class="sidebar-tab" type="button" data-app-tab="hub">
+      <button class="sidebar-tab" type="button" data-app-tab="hub" data-action-menu-button>
         <!-- Phones only (owner, 2026-11-12): the bottom bar holds five, and More holds the rest. On a
              computer the left dock holds every screen and there is no More. -->
         <span class="sidebar-tab-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="4.8" cy="12" r="2.2"/><circle cx="12" cy="12" r="2.2"/><circle cx="19.2" cy="12" r="2.2"/></svg></span>
         <span>More</span>
       </button>
-      <button class="sidebar-tab" type="button" data-app-tab="profile">
+      <button class="sidebar-tab" type="button" data-app-tab="profile" data-action-menu-button title="Hold or right-click to switch accounts">
         <span class="sidebar-tab-icon" aria-hidden="true"><svg class="tab-glyph-outline" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.25"/><circle cx="12" cy="8.35" r="3.35"/><path d="M5.8 18.75c1.2-3.15 3.35-4.7 6.2-4.7s5 1.55 6.2 4.7"/></svg><svg class="tab-glyph-filled" viewBox="0 0 24 24"><defs><mask id="kc-dock-cut-profile" maskUnits="userSpaceOnUse" x="0" y="0" width="24" height="24"><rect width="24" height="24" fill="#fff"/><circle cx="12" cy="9.3" r="3.7" fill="#000"/><path d="M5.1 19.2c1.5-2.8 3.9-4.2 6.9-4.2s5.4 1.4 6.9 4.2V24H5.1Z" fill="#000"/></mask></defs><circle mask="url(#kc-dock-cut-profile)" cx="12" cy="12" r="10"/></svg></span>
         <span>Profile</span>
       </button>
@@ -1159,7 +1087,7 @@
             </div>
             <p class="settings-group-label">Drag to reorder.</p>
             <div class="settings-list-card hub-settings-list" role="list" aria-label="Kaspa Hub sections" data-hub-settings-list></div>
-            <p class="settings-group-footer field-hint" data-dock-settings-footer>A section switched off leaves More and the dock. With one section on, More opens it straight away; with none, More leaves the bar. Turning Posts off turns the whole feature off: it leaves Profile, and its notifications stop.</p>
+            <p class="settings-group-footer field-hint" data-dock-settings-footer>A section switched off leaves More and the dock. With one section on, More opens it straight away; with none, More leaves the bar.</p>
           </section>
 
           <!-- Connection sub-screens. -->
@@ -1360,13 +1288,15 @@
               </div>
               <p class="settings-group-footer field-hint">What Tip sends, on a post and in a chat.</p>
             </div>
-            <!-- Posts' own: the cool down, and who's muted or blocked (K a512e744 PostsSettingsSections); gone
-                 while Posts is switched off, and the page is Chats. -->
+            <!-- Posts: the switch for the whole feature (K 1de489f0, owner 2026-12-03: in Kaspa Hub's list until
+                 Posts came to the dock), the cool down, and who's muted or blocked (PostsSettingsSections).
+                 Off, only the switch is left, and the page is Chats. -->
+            <p class="settings-group-label">Posts</p>
+            <div class="settings-list-card">
+              <div class="settings-toggle-row"><span class="posts-switch-name"><span class="settings-row-icon settings-row-icon-accent" aria-hidden="true" data-posts-switch-icon></span><strong>Posts</strong></span><label class="switch-control"><input type="checkbox" data-posts-switch aria-label="Posts" checked><span></span></label></div>
+              <div class="settings-toggle-row" data-posts-settings><span><strong>Cool down before post</strong></span><label class="switch-control"><input type="checkbox" data-posts-cooldown aria-label="Cool down before post"><span></span></label></div>
+            </div>
             <div data-posts-settings>
-              <p class="settings-group-label">Posts</p>
-              <div class="settings-list-card">
-                <div class="settings-toggle-row"><span><strong>Cool down before post</strong></span><label class="switch-control"><input type="checkbox" data-posts-cooldown aria-label="Cool down before post"><span></span></label></div>
-              </div>
               <p class="settings-group-footer" data-posts-cooldown-footer></p>
               <div class="settings-list-card">
                 <button class="settings-list-row" type="button" data-settings-open-subscreen="posts-muted"><span class="settings-row-icon settings-row-icon-accent" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 9.5v5h3.2L12 18.5v-13L7.2 9.5z"/><path d="m16 9.5 5 5m0-5-5 5"/></svg></span><span class="settings-row-copy"><strong>Muted</strong></span><span class="settings-row-value" data-posts-muted-count>0</span><svg class="settings-dropdown-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>

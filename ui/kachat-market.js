@@ -437,6 +437,7 @@ function feesBodyHtml() {
         <strong class="kmkt-fees-kas">${esc(feeKasOrDash(s.total))}</strong>
         ${allFiat ? `<span class="kmkt-fees-fiat">${esc(allFiat)}</span>` : ""}
       </div>
+      ${period("Last 24 Hours", s.last24h)}
       <div class="kmkt-fees-periods">${period("Last 7 Days", s.last7d)}${period("Last 30 Days", s.last30d)}</div>
       <p class="kmkt-fees-note">A username's price is paid to Kaspa miners as the network fee. K takes nothing.</p>`;
   }

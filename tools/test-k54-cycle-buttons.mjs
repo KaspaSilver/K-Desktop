@@ -208,14 +208,15 @@ await test("Chess's screen: a Play card whose Play opens 1v1, Tournament or Bots
 
 // --- The connection dot ---------------------------------------------------------------------------
 
-await test("the connection dot is only at the top of Settings and on the dock's Settings icon", () => {
+await test("the connection dot is only at the top of Settings, on a computer's Settings item and on Profile's gear", () => {
   assert.doesNotMatch(html, /data-service-health-led|data-mirror-health-led|data-mirror-health-button|data-service-health-button/);
   assert.equal((html.match(/data-settings-health-led/g) || []).length, 1, "the top of Settings");
   const settingsTab = html.slice(html.indexOf('<button class="sidebar-tab" type="button" data-app-tab="settings"'));
   const settingsButton = settingsTab.slice(0, settingsTab.indexOf("</button>"));
   assert.match(settingsButton, /<span class="sidebar-tab-badge dot dock-connection-dot busy" data-dock-connection-dot aria-hidden="true"><\/span>/,
-    "on the Settings dock button: the left dock and the phone bottom bar are the same buttons");
-  assert.equal((html.match(/data-dock-connection-dot/g) || []).length, 1);
+    "on the Settings dock button");
+  assert.equal((html.match(/data-dock-connection-dot/g) || []).length, 2);
+  assert.match(html, /data-profile-settings aria-label="Settings"[^>]*>[\s\S]*?<span class="profile-settings-dot busy" data-dock-connection-dot aria-hidden="true"><\/span><\/button>/);
   assert.match(fnSource(app, "paintConnectionDots"), /querySelectorAll\("\[data-settings-health-led\], \[data-dock-connection-dot\]"\)/);
   for (const [file, src] of uiJs) assert.doesNotMatch(src, /service-health-led busy|mirror-health/, file);
 });

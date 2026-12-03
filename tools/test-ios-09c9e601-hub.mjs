@@ -30,7 +30,8 @@ const NAMES = {
 };
 const nameOf = (tab) => NAMES[tab] || tab;
 // No Buy/Sell (owner, 2026-11-30: it is Wallet's, with no dock item or Hub section)
-const ALPHA = ["chess", "cold-storage", "address-book", "explorer", "apps", "kasshi", "portfolio", "kaposts", "kachat-names"];
+// nor Posts (K 1de489f0: it's on the dock)
+const ALPHA = ["chess", "cold-storage", "address-book", "explorer", "apps", "kasshi", "portfolio", "kachat-names"];
 const PHONE_ALPHA = ALPHA.filter((tab) => !(tab in INSIDE_TABS));
 
 test("the Hub sections are what a phone keeps under More; kept for the whole app as K keys them", () => {
@@ -61,11 +62,11 @@ test("saved values: JSON or K's comma form, unknown and retired names handled, s
 
 test("order: alphabetical by the name shown until reordered, then the saved order and the rest", () => {
   assert.deepEqual(orderedHubSections(null, nameOf), ALPHA);
-  const saved = ["kasshi", "kaposts"];
+  const saved = ["kasshi", "explorer"];
   const ordered = orderedHubSections(saved, nameOf);
   assert.deepEqual(ordered.slice(0, 2), saved);
   assert.deepEqual(ordered.slice(2), ALPHA.filter((tab) => !saved.includes(tab)));
-  assert.deepEqual(visibleHubSections({ hidden: ["kaposts", "chess"], order: null, nameOf }), ALPHA.filter((t) => t !== "kaposts" && t !== "chess"));
+  assert.deepEqual(visibleHubSections({ hidden: ["kaposts", "chess"], order: null, nameOf }), ALPHA.filter((t) => t !== "chess"));
   assert.ok(hubSectionHidden("kaposts", ["kaposts"]));
   assert.ok(!hubSectionHidden("chats", ["kaposts"]));
 });
@@ -78,7 +79,7 @@ test("a computer's dock: hidden sections leave it; once reordered the Hub slots 
   const order = ["kasshi", "chess", "address-book"];
   // the other items keep their places (Profile and Settings stay the last two)
   const all = hubAwareDockLayout(true, { order, nameOf }).dock;
-  for (const core of ["chats", "wallet", "profile", "settings"]) assert.equal(all.indexOf(core), RAIL_ORDER.indexOf(core), core);
+  for (const core of ["chats", "kaposts", "wallet", "profile", "settings"]) assert.equal(all.indexOf(core), RAIL_ORDER.indexOf(core), core);
   const reordered = hubAwareDockLayout(true, { hidden: ["portfolio"], order, nameOf }).dock;
   for (const core of ["chats", "wallet"]) assert.equal(reordered.indexOf(core), RAIL_ORDER.indexOf(core), core);
   assert.deepEqual(reordered.slice(-2), ["profile", "settings"]);
@@ -86,7 +87,8 @@ test("a computer's dock: hidden sections leave it; once reordered the Hub slots 
   assert.deepEqual(sections, visibleHubSections({ hidden: ["portfolio"], order, nameOf }));
   assert.equal(reordered.length, RAIL_ORDER.length - 1);
   // every section off: only the core items
-  assert.deepEqual(hubAwareDockLayout(true, { hidden: HUB_SECTIONS, order, nameOf }).dock, ["chats", "wallet", "profile", "settings"]);
+  assert.deepEqual(hubAwareDockLayout(true, { hidden: HUB_SECTIONS, order, nameOf }).dock, ["chats", "kaposts", "wallet", "profile", "settings"]);
+  assert.deepEqual(hubAwareDockLayout(true, { hidden: ["kaposts"], order, nameOf }).dock, all.filter((t) => t !== "kaposts"));
 });
 
 test("a phone's bar: More holds the sections on, in order; with none More leaves the bar (L4)", () => {
@@ -98,7 +100,8 @@ test("a phone's bar: More holds the sections on, in order; with none More leaves
   assert.deepEqual(one.dock, PHONE_BAR);
   const none = hubAwareDockLayout(false, { hidden: HUB_SECTIONS, nameOf });
   assert.deepEqual(none.hub, []);
-  assert.deepEqual(none.dock, ["chats", "wallet", "profile", "settings"]);
+  assert.deepEqual(none.dock, ["wallet", "chats", "kaposts", "profile"]);
+  assert.deepEqual(hubAwareDockLayout(false, { hidden: ["kaposts"], nameOf }).dock, ["hub", "wallet", "chats", "profile"], "Posts switched off leaves the bar");
   assert.equal(hubTapAction([]), "none");
   assert.equal(hubTapAction(["chess"]), "open");
   assert.equal(hubTapAction(["chess", "kasshi"]), "menu");
@@ -151,9 +154,9 @@ test("Posts off: no poll, no Posts rows or counts in the bell, dock or icon (L13
 test("Posts off: Profile keeps only who you are", () => {
   assert.match(kaposts, /const bare = isRootProfilePanel\(panel\) && !postsFeatureOn\(\);/);
   assert.match(kaposts, /\$\{bare \? "" : `<span class="kaposts-profile-counts">/);
-  assert.match(kaposts, /\$\{isRootProfilePanel\(panel\) && !bare \? `<span class="kaposts-profile-actions">/, "no See All Posts");
+  assert.doesNotMatch(kaposts, /data-kaposts-see-all/, "no See All Posts");
   assert.match(kaposts, /const pageHtml = bare \? "" : `/, "no Posts / Replies or rows");
-  assert.match(fn(kaposts, "syncComposeButton"), /button\.hidden = !postsFeatureOn\(\) \|\|/);
+  assert.match(fn(kaposts, "syncComposeButton"), /button\.hidden = !feedEl \|\| feedEl\.hidden \|\| !postsFeatureOn\(\);/);
   assert.match(fn(kaposts, "openPosterProfile"), /if \(isRootProfilePanel\(panel\) && !postsFeatureOn\(\)\) \{\n\s*panel\.loading = false;/, "nothing of Posts loads");
   // Edit Profile and Log Out stay
   assert.match(fn(kaposts, "rootProfileButtonsHtml"), /data-kaposts-edit-profile[\s\S]*data-kaposts-log-out/);
@@ -240,5 +243,5 @@ test("on a computer the screen is called Dock; on a narrow window Kaspa Hub (own
   const app = read("ui/app.js");
   assert.match(app, /function dockSettingsName\(\) \{ return WIDE_DOCK_QUERY\.matches \? "Dock" : "Kaspa Hub"; \}/);
   assert.match(app, /applyDockSettingsName\(\);\nWIDE_DOCK_QUERY\.addEventListener\?\.\("change", \(\) => \{\n  applyDockSettingsName\(\);/);
-  assert.match(app, /is switched off in Settings > Appearance > \$\{dockSettingsName\(\)\}\./);
+  assert.match(app, /const where = tab === "kaposts" \? "Chats" : `Appearance > \$\{dockSettingsName\(\)\}`;/);
 });

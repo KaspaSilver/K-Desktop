@@ -154,6 +154,7 @@ function saveHarness({ storageWorks }) {
     showCopyToast: (text) => calls.toasts.push(text),
     hubSettingsChanged: (before) => calls.changed.push(before),
     postsFeatureOn: () => true,
+    dockSettingsName: () => "Dock",
   };
   ctx.setSettingItem = (k, v) => { try { ctx.localStorage.setItem(k, v); return true; } catch { return false; } };
   vm.createContext(ctx);

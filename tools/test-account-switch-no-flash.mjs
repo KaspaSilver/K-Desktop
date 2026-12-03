@@ -66,7 +66,7 @@ await test("a Log Out that didn't finish changes nothing else", async () => {
 });
 
 await test("the switcher's switch runs through it, the globe a class on <html>", () => {
-  const sw = between(app, "async function switchToSavedAccount(", "profileAccountChip?.addEventListener");
+  const sw = between(app, "async function switchToSavedAccount(", "/** Log Out. `fromAnotherTab`");
   assert.match(sw, /return runAccountSwitch\(\{\n\s*setSwitching: setAccountSwitching,\n\s*logOut: \(\) => performLogout\(\),\n\s*signedOut: \(\) => !engine\.address,/);
   assert.match(sw, /signIn: \(\) => signInToSavedAccount\(\{ address: account\.address, name: account\.name \}\),/);
   assert.match(sw, /document\.documentElement\.classList\.toggle\("account-switching", Boolean\(on\)\);/);

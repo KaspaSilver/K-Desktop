@@ -91,7 +91,7 @@ await test("the emoji button is inside the message field, in 1:1 chats and group
   }
 });
 await test("Play Chess draws a checkerboard in a rounded rectangle", () => {
-  assert.match(html, /clipPath id="chess-tile-board-clip"><rect x="2\.5" y="4\.5" width="19" height="15" rx="3"\/>/);
+  assert.match(app, /clipPath id="chess-tile-board-clip"><rect x="2\.5" y="4\.5" width="19" height="15" rx="3"\/>/);
 });
 
 if (failures) { console.log(`${failures} failed`); process.exit(1); }

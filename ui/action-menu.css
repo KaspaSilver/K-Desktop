@@ -8,6 +8,8 @@
 }
 .at-pill .action-menu { transform-origin: bottom center; }
 .at-dock .action-menu { transform-origin: bottom left; }
+.at-dock.align-end .action-menu { transform-origin: bottom right; }
+.at-dock.at-side-dock .action-menu { transform-origin: bottom left; }
 .at-title .action-menu { transform-origin: top left; }
 @keyframes action-menu-fade { from { opacity: 0; } to { opacity: 1; } }
 @keyframes action-menu-rise { from { opacity: 0; transform: scale(.4); } to { opacity: 1; transform: none; } }
@@ -23,6 +25,11 @@
   flex: 0 0 34px; width: 34px; height: 34px; display: grid; place-items: center; border-radius: 50%;
   background: color-mix(in srgb, var(--kaspa-ink) 18%, transparent); color: var(--kaspa-ink);
 }
+/* A picture in the round icon's place: the Kaspa logo, an account's avatar. */
+.action-menu-icon.picture { background: none; overflow: hidden; }
+.action-menu-icon.picture > * { width: 34px; height: 34px; flex: none; border-radius: 50%; object-fit: cover; }
+/* More choices than fit over a composer's +: the rows close up before the list scrolls. */
+.action-menu.close-rows .action-menu-row { padding-top: 2px; padding-bottom: 2px; }
 .action-menu-icon svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .action-menu-row.destructive { color: var(--ios-red, #ff3b30); }
 .action-menu-row.destructive .action-menu-icon { color: inherit; background: color-mix(in srgb, currentColor 18%, transparent); }

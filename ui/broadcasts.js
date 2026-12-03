@@ -236,7 +236,7 @@ export function broadcastNotifyingUnreadTotal() {
 }
 // --- Select mode (iOS e08c4cc): rooms picked in bulk for Mark as Read / Unread / Delete --------
 /** "Delete" from the room list: the room is left, default rooms too (K 824a30bb, owner 2026-11-26).
- *  One the indexer keeps can be added again from Add Room. */
+ *  One the indexer keeps can be added again from Add Public Chat. */
 function removeFromList(name) {
   leaveChannel(name);
 }
@@ -275,7 +275,7 @@ export function chatListRooms() {
     lastMessageAt: Number(lastVisibleMessage(name)?.blockTime || 0),
     preview: roomPreviewLine(name),
     notify: Boolean(notifyByChannel[name]),
-    indexed: isCuratedBroadcastChannel(name), // a default room (Add Room lists it)
+    indexed: isCuratedBroadcastChannel(name), // a default room (Add Public Chat lists it)
     // the indexer keeps it, so the bell covers it with the room closed (iOS 21c480d)
     tracked: isIndexerTrackedBroadcastChannel(name),
     joined: joinedChannels.includes(name),
@@ -360,9 +360,9 @@ function loadHiddenCurated() {
 }
 function curatedShown(name) { return !hiddenCurated.has(name); }
 // Edit Default Public Chats is gone (K 824a30bb, owner 2026-11-26): nothing is added by default, so
-// there's nothing to switch off. Rooms come from Add Room (addRoomChoices, joinBroadcastRoom).
+// there's nothing to switch off. Rooms come from Add Public Chat (addRoomChoices, joinBroadcastRoom).
 
-/** Add Room's lists (K 824a30bb PublicRoomBrowserView): the featured rooms, then every room the
+/** Add Public Chat's lists (K 824a30bb PublicRoomBrowserView): the featured rooms, then every room the
  *  indexer reports, then the language rooms (Other Languages), each with whether it's joined. */
 export function addRoomChoices() {
   const joined = new Set(deps ? joinedChannels : []);
@@ -373,7 +373,7 @@ export function addRoomChoices() {
     languages: LANGUAGE_BROADCAST_CHANNELS.map((name) => ({ name, label: broadcastLanguageDisplayName(name), joined: joined.has(name) })),
   };
 }
-/** Add Room's Join: the room joins the list (bell on) without opening; false if it can't. */
+/** Add Public Chat's Join: the room joins the list (bell on) without opening; false if it can't. */
 export function joinBroadcastRoom(rawName) {
   if (!deps) return false;
   const name = replacementBroadcastChannel(rawName);
@@ -384,7 +384,7 @@ export function joinBroadcastRoom(rawName) {
   if (isNew) readJoinedRoomNow(name);
   return true;
 }
-/** A room just joined from Add Room reads its newest page at once (K e0ecf6ec E3): nothing read
+/** A room just joined from Add Public Chat reads its newest page at once (K e0ecf6ec E3): nothing read
  *  it until the next sweep, so its row said "No messages yet" meanwhile. For the account that
  *  joined it, and only while it's still joined. */
 function readJoinedRoomNow(name) {
@@ -400,7 +400,7 @@ function readJoinedRoomNow(name) {
     })
     .catch(() => { /* the sweep reads it */ });
 }
-/** Add Room asks the indexer for its rooms within a minute (K: maxAge 60) and redraws when the list
+/** Add Public Chat asks the indexer for its rooms within a minute (K: maxAge 60) and redraws when the list
  *  changes; returns the stop function. */
 export function watchAddRoomChoices(redraw) {
   refreshIndexerTrackedRooms({ maxAgeMs: 60_000 }).catch(() => {});

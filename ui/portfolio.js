@@ -1190,35 +1190,26 @@ function chattingAddress() {
   return address.startsWith(ADDRESS_PREFIX) ? address : null;
 }
 
-/// `presetAddress` is "Add Chatting Address": no field to fill - the import of that address
-/// starts as the sheet opens, and the sheet shows only its progress (iOS 61eff0f).
-function openAddressImport(presetAddress = null) {
+function openAddressImport() {
   addressImport = {
     busy: false, progress: "", input: "",
     resolving: false, resolvedAddress: null, resolvedDomain: null, notFound: false,
-    preset: presetAddress || null,
   };
   nameResolveSeq += 1; // abandon any lookup left over from a previous open
   modalsEl.querySelector("[data-portfolio-import-address]").value = "";
-  const preset = Boolean(presetAddress);
-  const title = modalsEl.querySelector("[data-portfolio-import-title]");
-  if (title) title.textContent = preset ? "Add Chatting Address" : "Add Kaspa Address";
-  modalsEl.querySelectorAll("[data-portfolio-import-manual]").forEach((el) => { el.hidden = preset; });
   setImportProgress("");
   syncImportModal();
   modalsEl.querySelector("[data-portfolio-import-modal]").hidden = false;
-  if (preset) runAddressImport(presetAddress);
 }
 
 // The floating +'s choices (K db9dc228 actionItems, owner 2026-12-02; a full sheet before): every way to
 // add to, import into or export this portfolio rises out of it (ui/action-menu.js).
 const ACTION_ICON = (paths) => `<svg viewBox="0 0 24 24" aria-hidden="true">${paths}</svg>`;
 const PORTFOLIO_ACTION_ICONS = {
-  // SF Symbols pencil, arrow.left.arrow.right, bubble.left.and.bubble.right, square.and.arrow.down/up,
+  // SF Symbols pencil, arrow.left.arrow.right, square.and.arrow.down/up,
   // icloud.and.arrow.down/up - the iOS rows' images.
   pencil: ACTION_ICON('<path d="M4 20h4L18.5 9.5a2.1 2.1 0 0 0-4-4L4 16z"/><path d="m13.5 6.5 4 4"/>'),
   arrows: ACTION_ICON('<path d="M4 8h15m0 0-3.5-3.5M19 8l-3.5 3.5"/><path d="M20 16H5m0 0 3.5-3.5M5 16l3.5 3.5"/>'),
-  bubbles: ACTION_ICON('<path d="M14.5 4h-9A2.5 2.5 0 0 0 3 6.5v5A2.5 2.5 0 0 0 5.5 14H6v3l3.5-3h5a2.5 2.5 0 0 0 2.5-2.5v-5A2.5 2.5 0 0 0 14.5 4z"/><path d="M17 8.5h1.5A2.5 2.5 0 0 1 21 11v4.5a2.5 2.5 0 0 1-2.5 2.5H18v2.5L15 18h-3.5a2.5 2.5 0 0 1-2.4-1.8"/>'),
   fileIn: ACTION_ICON('<path d="M12 4v10"/><path d="m8 10 4 4 4-4"/><path d="M5 15v3.5A1.5 1.5 0 0 0 6.5 20h11a1.5 1.5 0 0 0 1.5-1.5V15"/>'),
   fileOut: ACTION_ICON('<path d="M12 15V4"/><path d="m8 8 4-4 4 4"/><path d="M5 12v6.5A1.5 1.5 0 0 0 6.5 20h11a1.5 1.5 0 0 0 1.5-1.5V12"/>'),
   cloudIn: ACTION_ICON('<path d="M7 18a4.5 4.5 0 0 1-.6-8.96A6 6 0 0 1 17.8 8.6 4.2 4.2 0 0 1 17.5 17"/><path d="M12 11v9"/><path d="m9 17 3 3 3-3"/>'),
@@ -1230,12 +1221,8 @@ export function portfolioActionItems() {
   const item = (id, icon, title, hint, action, startsGroup = false) => ({ id, icon: PORTFOLIO_ACTION_ICONS[icon], title, hint, action, startsGroup });
   return [
     item("tx", "pencil", "Add Transaction", "Record a buy or a sell by hand.", () => openTxEditor(null)),
+    // your own chatting address too, with the button on that screen (K 1de489f0, owner 2026-12-03)
     item("address", "arrows", "Add Kaspa Address", "Track an address's balance as part of this portfolio.", () => openAddressImport()),
-    // One click for the address KaChat itself spends from: its buys and sells, and every
-    // network fee it paid (messages, handshakes, payments) for the Fees Spent card.
-    ...(chattingAddress() ? [
-      item("chatting", "bubbles", "Add Chatting Address", "Your chatting address's buys and sells, and every network fee it has paid.", () => { const own = chattingAddress(); if (own) openAddressImport(own); }),
-    ] : []),
     item("import", "fileIn", "Import CSV", "Read transactions in from a file.", () => modalsEl.querySelector("[data-portfolio-csv-input]")?.click(), true),
     item("export", "fileOut", "Export CSV", "Write this portfolio's transactions out to a file.", () => exportCsv()),
     // With a Nextcloud account connected (iOS aa5d783).
@@ -1514,7 +1501,7 @@ function fmtFeeKas(value) {
 /// - Realized P&L <year>: this calendar year's sells against the cost of the KAS they sold,
 ///   oldest buys first (FIFO, computeRealizedPL). Masked with the eye.
 /// - Fees Spent: network fees the portfolio's imported addresses paid, in KAS and in the app
-///   currency at each day's price. Fed by Add Chatting Address (and Add Kaspa Address).
+///   currency at each day's price. Fed by Add Kaspa Address.
 function insightCardsHtml(portfolio) {
   const pl = computeRealizedPL(portfolio?.transactions || [], new Date().getFullYear());
   const notes = [];
@@ -2252,6 +2239,12 @@ function syncImportModal() {
   if (startBtn) startBtn.disabled = !canImportAddress();
   if (pasteBtn) pasteBtn.disabled = Boolean(addressImport?.busy);
   if (scanBtn) scanBtn.disabled = Boolean(addressImport?.busy);
+  const ownBtn = modalsEl.querySelector("[data-portfolio-import-own]");
+  if (ownBtn) {
+    const own = chattingAddress();
+    ownBtn.hidden = !own || String(addressImport?.input || "").trim() === own;
+    ownBtn.disabled = Boolean(addressImport?.busy);
+  }
   if (!status) return;
 
   const input = addressImport?.input || "";
@@ -2769,20 +2762,21 @@ function buildModals() {
     <div class="modal-backdrop" data-portfolio-import-modal hidden>
       <div class="contact-modal portfolio-editor-modal" role="dialog" aria-modal="true" aria-label="Add Kaspa Address">
         <div class="modal-header">
-          <div><h2 data-portfolio-import-title>Add Kaspa Address</h2></div>
+          <div><h2>Add Kaspa Address</h2></div>
           <button class="modal-close" type="button" data-portfolio-import-close aria-label="Close">×</button>
         </div>
         <div class="portfolio-editor-body">
-          <input class="field-input portfolio-import-address" type="text" placeholder="kaspa:qr... or username" aria-label="Kaspa address or username" data-portfolio-import-address data-portfolio-import-manual spellcheck="false" autocomplete="off" autocapitalize="off" />
-          <p class="portfolio-editor-hint" data-portfolio-import-status data-portfolio-import-manual></p>
-          <div class="portfolio-import-buttons" data-portfolio-import-manual>
+          <input class="field-input portfolio-import-address" type="text" placeholder="kaspa:qr... or username" aria-label="Kaspa address or username" data-portfolio-import-address spellcheck="false" autocomplete="off" autocapitalize="off" />
+          <p class="portfolio-editor-hint" data-portfolio-import-status></p>
+          <div class="portfolio-import-buttons">
             <button class="cold-inline-link" type="button" data-portfolio-import-paste>Paste</button>
             <button class="cold-inline-link" type="button" data-portfolio-import-scan>Scan QR</button>
+            <button class="cold-inline-link" type="button" data-portfolio-import-own>Use My Chatting Address</button>
           </div>
-          <p class="portfolio-import-note" data-portfolio-import-manual>Enter a Kaspa address or a username like @alice. Every received transaction on this address becomes a buy, every sent transaction becomes a sell, priced at that day's historical KAS price. Re-adding the same address later only imports transactions found since the last import.</p>
+          <p class="portfolio-import-note">Enter a Kaspa address or a username like @alice. Every received transaction on this address becomes a buy, every sent transaction becomes a sell, priced at that day's historical KAS price. Re-adding the same address later only imports transactions found since the last import.</p>
           <p class="portfolio-import-progress" data-portfolio-import-progress></p>
         </div>
-        <div class="modal-actions" data-portfolio-import-manual>
+        <div class="modal-actions">
           <button class="primary-button" type="button" data-portfolio-import-start>Import</button>
         </div>
       </div>
@@ -2915,6 +2909,12 @@ function buildModals() {
     }
     if (event.target.closest("[data-portfolio-import-scan]")) {
       scanIntoImportField();
+      return;
+    }
+    // the address this account spends from: its buys and sells, and every network fee it paid
+    if (event.target.closest("[data-portfolio-import-own]")) {
+      const own = chattingAddress();
+      if (own && addressImport && !addressImport.busy) fillImportField(own);
       return;
     }
     if (event.target.closest("[data-portfolio-import-start]")) {

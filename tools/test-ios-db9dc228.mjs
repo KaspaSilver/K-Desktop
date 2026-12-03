@@ -146,20 +146,18 @@ test("the action panel: a finger a little wide of it still picks; off it, nothin
 });
 test("what each floating button raises", () => {
   const chats = app.slice(app.indexOf('registerActionMenu("[data-new-chat-fab]"'), app.indexOf("});", app.indexOf('registerActionMenu("[data-new-chat-fab]"')));
-  assert.deepEqual([...chats.matchAll(/title: "([^"]+)"/g)].map((m) => m[1]), ["New Chat", "New Group Chat", "Add Room"]);
+  assert.deepEqual([...chats.matchAll(/title: "([^"]+)"/g)].map((m) => m[1]), ["New Chat", "New Group Chat", "Add Public Chat"]);
   const posts = fnSource(kaposts, "postsActionItems");
   assert.deepEqual([...posts.matchAll(/title: "([^"]+)"/g)].map((m) => m[1]), ["New Post", "Bookmarks", "Drafts", "Scheduled"]);
-  // the same button on Posts and on Profile, at every width (owner, 2026-12-02)
+  // on the feed only, at every width: Profile has none since Posts is on the dock (K 1de489f0)
   assert.match(kaposts, /registerActionMenu\("\[data-kaposts-compose\]", \{ label: "New Post", items: postsActionItems \}\);/);
   const shown = (over) => {
     const button = {};
-    vm.runInNewContext(`${fnSource(kaposts, "syncComposeButton")}; syncComposeButton();`, { document: { querySelector: () => button }, postsFeatureOn: () => true, feedEl: { hidden: false }, threadEl: { hidden: true }, isRootProfilePanel: () => false, activePanel: null, ...over });
+    vm.runInNewContext(`${fnSource(kaposts, "syncComposeButton")}; syncComposeButton();`, { document: { querySelector: () => button }, postsFeatureOn: () => true, feedEl: { hidden: false }  , ...over });
     return !button.hidden;
   };
   assert.equal(shown({}), true, "the feed");
-  assert.equal(shown({ feedEl: { hidden: true }, isRootProfilePanel: () => true }), true, "your own Profile");
-  assert.equal(shown({ feedEl: { hidden: true } }), false, "Bookmarks, Search, someone's profile");
-  assert.equal(shown({ feedEl: { hidden: true }, threadEl: { hidden: false }, isRootProfilePanel: () => true }), false, "an open post has its reply bar");
+  assert.equal(shown({ feedEl: { hidden: true } }), false, "Profile, Bookmarks, Search, an open post");
   assert.equal(shown({ postsFeatureOn: () => false }), false);
   assert.match(read("ui/portfolio.js"), /registerActionMenu\("\[data-portfolio-actions\]"/);
 });

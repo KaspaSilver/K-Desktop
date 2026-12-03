@@ -111,10 +111,10 @@ await test("M10: an indexer with no fee totals (or none at all) falls back to th
   const feeDays = new Map([[Number((NOW - DAY) / DAY), 5n * KAS], [Number((NOW - 400n * DAY) / DAY), 20n * KAS]]);
   const reg = registry(() => ({ activity: {} }));
   reg.chainState = state({ events: full, feeDays });
-  assert.deepEqual(await reg.feeStats(), { last7d: 5n * KAS, last30d: 5n * KAS, total: 25n * KAS });
+  assert.deepEqual(await reg.feeStats(), { last24h: 0n, last7d: 5n * KAS, last30d: 5n * KAS, total: 25n * KAS });
   const down = registry(() => { throw new Error("the names indexer answered 500"); });
   down.chainState = state({ events: full });
-  assert.deepEqual(await down.feeStats(), { last7d: null, last30d: null, total: null });
+  assert.deepEqual(await down.feeStats(), { last24h: 0n, last7d: null, last30d: null, total: null });
   const notYet = registry(() => ({}));
   notYet.chainState = state({ events: [], reachedTip: false });
   await assert.rejects(notYet.feeStats(), /no fee totals and the chain copy isn't read yet/);

@@ -20,7 +20,8 @@ import { onContextGesture } from "./touch.js";
 import { attachPinnedSearch } from "./pinned-search.js";
 import { userFacingError } from "./dialogs.js";
 import { saveFile } from "./save-file.js";
-import { isNextcloudConnected, nextcloudUnavailableReason, uploadToKaChatFolder, downloadNextcloudText, openNextcloudFilePicker } from "./nextcloud.js";
+import { registerActionMenu, closeActionMenu } from "./action-menu.js";
+import { isNextcloudConnected, uploadToKaChatFolder, downloadNextcloudText, openNextcloudFilePicker } from "./nextcloud.js";
 import { nameNotFoundText } from "./send-kaspa-components.js";
 
 const svg = (body, extra = "") => `<svg viewBox="0 0 24 24" aria-hidden="true"${extra}>${body}</svg>`;
@@ -152,7 +153,7 @@ function listHtml() {
     <div class="kaposts-header ab-header ab-list-header">
       <h1 class="kaposts-title">Contacts</h1>
     </div>
-    <button class="new-chat-fab ab-fab" type="button" data-ab-import-export aria-label="Contacts actions" title="Contacts actions">${ICONS.plus}</button>
+    <button class="new-chat-fab ab-fab" type="button" data-ab-actions data-action-menu-button aria-haspopup="menu" aria-expanded="false" aria-label="Add, import or export" title="Add, import or export">${ICONS.plus}</button>
     ${empty ? emptyStateHtml() : `
       <div class="pinned-search ab-pinned-search">
         <span class="ab-search-field">
@@ -254,7 +255,6 @@ async function onScreenClick(event) {
   const target = event.target instanceof Element ? event.target : null;
   if (!target) return;
   if (target.closest("[data-ab-add]")) { openAddressBookEditor({ address: null }); return; }
-  if (target.closest("[data-ab-import-export]")) { openImportExportSheet(); return; }
   const open = target.closest("[data-ab-open]");
   if (open) { detailAddress = open.getAttribute("data-ab-open"); render(); screenEl.scrollTop = 0; return; }
   if (target.closest("[data-ab-back]")) { detailAddress = null; render(); return; }
@@ -350,97 +350,46 @@ export function resetAddressBookForAccount() {
   searchText = "";
   closePicker(null);
   closeEditor(null);
-  closeImportExportSheet();
+  closeActionMenu();
   if (active) window.setTimeout(render, 0);
 }
 
 // ---------------------------------------------------------------------------------------------
-// Contacts + sheet (was iOS AddressBookView importExportSheet, 87b2a0b, behind a toolbar button)
+// The floating + (K 1de489f0 actionItems, owner 2026-12-02; a sheet before)
 // ---------------------------------------------------------------------------------------------
 //
-// The list's glass + opens it, as the Chats + opens New (owner, 2026-10-24): Add Contact, Import File / Export File, and with Nextcloud connected Import from Nextcloud / Export to
-// Nextcloud (else a line saying where to connect it). The file is the store's export JSON; Export
-// to Nextcloud puts it in the K folder with its spaces kept, one new file per tap
+// The app's panel of choices rises out of it (ui/action-menu.js): Add Contact, Import File / Export File,
+// and with Nextcloud connected Import from Nextcloud / Export to Nextcloud. The file is the store's export
+// JSON; Export to Nextcloud puts it in the K folder with its spaces kept, one new file per tap
 // (NEXTCLOUD_SYNC.md §1), and Import from Nextcloud picks a .json starting in that folder.
 
-let ioSheetEl = null;
 let ioFileInput = null;
-
-function ensureImportExportSheet() {
-  if (ioSheetEl) return ioSheetEl;
-  ioSheetEl = document.createElement("div");
-  ioSheetEl.className = "modal-backdrop ab-backdrop ab-io-backdrop";
-  ioSheetEl.hidden = true;
-  ioSheetEl.innerHTML = `<div class="contact-modal portfolio-editor-modal ab-io-sheet" role="dialog" aria-modal="true" aria-label="Contacts" data-ab-io-body></div>`;
-  document.body.appendChild(ioSheetEl);
-  ioSheetEl.addEventListener("mousedown", (event) => { if (event.target === ioSheetEl) closeImportExportSheet(); });
-  ioSheetEl.addEventListener("keydown", (event) => { if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); closeImportExportSheet(); } });
-  ioSheetEl.addEventListener("click", onImportExportClick);
-  ioFileInput = document.createElement("input");
-  ioFileInput.type = "file";
-  ioFileInput.accept = ".json,application/json";
-  ioFileInput.hidden = true;
-  ioFileInput.setAttribute("data-ab-io-file", "");
-  document.body.appendChild(ioFileInput);
-  ioFileInput.addEventListener("change", onImportFileChosen);
-  return ioSheetEl;
+function chooseImportFile() {
+  if (!ioFileInput) {
+    ioFileInput = document.createElement("input");
+    ioFileInput.type = "file";
+    ioFileInput.accept = ".json,application/json";
+    ioFileInput.hidden = true;
+    ioFileInput.setAttribute("data-ab-io-file", "");
+    document.body.appendChild(ioFileInput);
+    ioFileInput.addEventListener("change", onImportFileChosen);
+  }
+  ioFileInput.value = "";
+  ioFileInput.click();
 }
 
-function ioRowHtml({ action, icon, title, subtitle }) {
-  return `
-    <button type="button" class="cold-action-row" data-ab-io="${esc(action)}">
-      <span class="cold-action-icon" aria-hidden="true">${icon}</span>
-      <span class="cold-action-copy"><strong>${esc(title)}</strong><small>${esc(subtitle)}</small></span>
-    </button>`;
-}
-
-function renderImportExportSheet() {
-  const body = ioSheetEl?.querySelector("[data-ab-io-body]");
-  if (!body) return;
-  const connected = isNextcloudConnected();
-  const rows = [
-    { action: "add", icon: ICONS.plus, title: "Add Contact", subtitle: "Save a Kaspa address with a name you'll recognize." },
-    { action: "import", icon: ICONS.fileIn, title: "Import File", subtitle: "Add contacts from a contacts export." },
-    { action: "export", icon: ICONS.fileOut, title: "Export File", subtitle: "Save your contacts, with their photos, to a file." },
-    ...(connected ? [
-      { action: "nc-import", icon: ICONS.cloudIn, title: "Import from Nextcloud", subtitle: "Pick a contacts export from your Nextcloud." },
-      { action: "nc-export", icon: ICONS.cloudOut, title: "Export to Nextcloud", subtitle: "Save it to the K folder in your Nextcloud, to import on any device." },
+export function contactsActionItems() {
+  return [
+    { id: "add", icon: ICONS.plus, title: "Add Contact", hint: "Save a Kaspa address with a name you'll recognize.", action: () => openAddressBookEditor({ address: null }) },
+    { id: "import", icon: ICONS.fileIn, title: "Import File", hint: "Add contacts from a contacts export.", startsGroup: true, action: chooseImportFile },
+    { id: "export", icon: ICONS.fileOut, title: "Export File", hint: "Save your contacts, with their photos, to a file.", action: () => exportToFile() },
+    ...(isNextcloudConnected() ? [
+      { id: "nc-import", icon: ICONS.cloudIn, title: "Import from Nextcloud", hint: "Pick a contacts export from your Nextcloud.", action: () => importFromNextcloud() },
+      { id: "nc-export", icon: ICONS.cloudOut, title: "Export to Nextcloud", hint: "Save it to the K folder in your Nextcloud, to import on any device.", action: () => exportToNextcloud() },
     ] : []),
   ];
-  body.innerHTML = `
-    <div class="modal-header">
-      <div><h2>Contacts</h2></div>
-      <button class="modal-close" type="button" data-ab-io-close aria-label="Close">×</button>
-    </div>
-    <div class="cold-action-rows">${rows.map(ioRowHtml).join("")}</div>
-    ${connected || nextcloudUnavailableReason() ? "" : `<p class="create-chat-help ab-io-note">${esc("Connect Nextcloud in Settings > Storage to also save it there and import it on another device.")}</p>`}`;
 }
-
-function openImportExportSheet() {
-  ensureImportExportSheet();
-  renderImportExportSheet();
-  ioSheetEl.hidden = false;
-  window.setTimeout(() => ioSheetEl?.querySelector("[data-ab-io]")?.focus(), 0);
-}
-
-function closeImportExportSheet() {
-  if (ioSheetEl) ioSheetEl.hidden = true;
-}
-
-function onImportExportClick(event) {
-  const target = event.target instanceof Element ? event.target : null;
-  if (!target) return;
-  if (target.closest("[data-ab-io-close]")) { closeImportExportSheet(); return; }
-  const row = target.closest("[data-ab-io]");
-  if (!row) return;
-  closeImportExportSheet();
-  const action = row.getAttribute("data-ab-io");
-  if (action === "add") openAddressBookEditor({ address: null });
-  else if (action === "import") { ioFileInput.value = ""; ioFileInput.click(); }
-  else if (action === "export") exportToFile();
-  else if (action === "nc-import") importFromNextcloud();
-  else if (action === "nc-export") exportToNextcloud();
-}
+registerActionMenu("[data-ab-actions]", { label: "Add, import or export", width: 272, items: contactsActionItems });
 
 // iOS shows failures as .error toasts; `style` asks the host for that look.
 const toast = (message, style = "success") => { try { deps?.showToast?.(message, { style }); } catch { /* no toast */ } };

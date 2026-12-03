@@ -1,5 +1,5 @@
-// Profile's header as K's (K 8cb4c88e kaPostsFixedTitle + ProfileAccountChip): Share in plain text
-// top left with refresh and the bell on the right, then the large title with the account chip; and
+// Profile's header as K's (K 1de489f0): the bell top left, refresh and Settings' gear top right, then the
+// large title with Share Profile; and
 // switching Posts / Replies keeps the banner, picture and name on screen (owner, 2026-11-24: the
 // whole screen jumped, since the banner was drawn again and sizes itself when it loads).
 import assert from "node:assert/strict";
@@ -12,11 +12,12 @@ function test(name, fn) {
   try { fn(); passed += 1; console.log(`ok - ${name}`); } catch (error) { console.error(`not ok - ${name}`); throw error; }
 }
 
-test("the header is two rows: the switcher / refresh / bell, then the title and Share Profile (K 824a30bb)", () => {
-  assert.match(css, /grid-template-areas: "chip \. \. refresh bell" "title share \. \. \.";/);
+test("the header is two rows: the bell / refresh / Settings' gear, then the title and Share Profile (K 1de489f0)", () => {
+  assert.match(css, /grid-template-areas: "bell \. \. refresh gear" "title share share share share";/);
   assert.match(css, /\.kaposts-title-share \{\n\s*grid-area: share;[^}]*border-radius: 999px;/);
   assert.match(css, /\[data-kaposts-panel-title\] \{\n\s*grid-area: title;[^}]*font-size: 34px; font-weight: 700;/);
-  assert.match(css, /> \.profile-account-chip \{\n\s*grid-area: chip;/);
+  assert.match(css, /> \.kaposts-root-bell \{ grid-area: bell;/);
+  assert.match(css, /> \.profile-settings-button \{ grid-area: gear;/);
 });
 
 test("a redraw that leaves the hero as it was keeps the one on screen", () => {

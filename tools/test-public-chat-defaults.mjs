@@ -1,5 +1,5 @@
 // Public Chats starts empty (K 824a30bb, owner 2026-11-26: nothing may feel added without the
-// person's say): no room is joined for anyone, Add Room offers the featured rooms, the indexer's
+// person's say): no room is joined for anyone, Add Public Chat offers the featured rooms, the indexer's
 // rooms and the language rooms, a room you join starts with its bell ON, Delete leaves any room, and
 // an account from an older build is cleared once, keeping only the rooms it showed it wants (a bell it
 // turned on, or a pin). Drives ui/broadcasts.js with the DOM stubbed out. Run from the repo root:
@@ -74,7 +74,7 @@ const notifyStore = () => JSON.parse(localStorage.getItem(scoped("kachat-broadca
   r.eq(byName().has("report-bugs"), false, "nothing comes back on the next load");
 }
 
-// --- Add Room: the featured rooms, then the language rooms; Join adds with the bell on ------------
+// --- Add Public Chat: the featured rooms, then the language rooms; Join adds with the bell on ------------
 {
   const choices = rooms.addRoomChoices();
   r.eq(choices.rooms.slice(0, FEATURED_BROADCAST_CHANNELS.length).map((room) => room.name).join(","), FEATURED_BROADCAST_CHANNELS.join(","), "featured first");

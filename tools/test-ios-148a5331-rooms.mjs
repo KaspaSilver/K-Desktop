@@ -19,7 +19,7 @@ function test(name, fn) {
 test("no Public Chats item in either dock", () => {
   assert.ok(!RAIL_ORDER.includes("broadcasts"));
   assert.ok(!PHONE_BAR.includes("broadcasts"));
-  assert.deepEqual(PHONE_BAR, ["chats", "wallet", "profile", "settings", "hub"]);
+  assert.deepEqual(PHONE_BAR, ["hub", "wallet", "chats", "kaposts", "profile"]);
   assert.ok(!dockLayoutFor(false).hub.includes("broadcasts"));
   assert.doesNotMatch(html + app, /data-app-tab="?(?:broadcasts|public-chats)|data-app-tab=\\"public-chats/);
   // Chats on the dock, clicked again, shows everything again, on a computer too
