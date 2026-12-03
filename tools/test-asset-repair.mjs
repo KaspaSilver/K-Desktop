@@ -2,7 +2,8 @@
 // file it doesn't have yet (just after a deploy) with the app's page (200, text/html), and
 // public/_headers marks /assets/* immutable, so the browser and the service worker kept the page
 // under the stylesheet's name. The worker never keeps or serves a page as a built file, and the
-// page repairs itself once when its styles are missing.
+// page repairs itself when its styles are missing: it waits until the files have really arrived, then
+// reloads (owner, 2026-12-02: it reloaded once too early and stayed bare).
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
@@ -79,75 +80,140 @@ await test("a page already kept under a built file's name (an older worker's) is
   assert.match(store.get(url).headers.get("content-type"), /text\/css/);
 });
 
-await test("the page repairs missing styles once: caches emptied first, files asked for past the cache, then a reload", async () => {
-  const order = [];
-  const session = new Map();
-  let onLoad = null;
+/** public/asset-repair.js in a page, with a clock it can be moved along by. `serve(path)` answers
+ *  "page:<files>" for the page, "ok" for a file that's there, anything else for one that isn't. */
+function loadRepair({ own, serve, styles = false, session = new Map(), readyState = "complete", now = { t: 1_000_000_000 }, cacheNames = [] }) {
+  const log = [], timers = [], listeners = {}, said = [];
+  const el = () => ({ style: {}, children: [], setAttribute() {}, appendChild(c) { this.children.push(c); }, get firstChild() { return this.children[0]; }, get lastChild() { return this.children.at(-1); }, set textContent(v) { this.text = v; said.push(v); } });
+  const origin = "https://desktop.kachat.app";
   const sandbox = {
-    URL, Promise, Number, String, Date,
-    location: { href: "https://desktop.kachat.app/", origin: "https://desktop.kachat.app", reload: () => order.push("reload") },
+    URL, Promise, Number, String, JSON, Math, console,
+    Date: { now: () => now.t },
+    location: { href: `${origin}/?room=dev#x`, origin, reload: () => log.push("reload") },
     document: {
-      documentElement: {},
-      querySelectorAll: () => [
-        { href: "https://desktop.kachat.app/assets/index-abc.css" },
-        { src: "https://desktop.kachat.app/assets/index-abc.js" },
-        { src: "https://desktop.kachat.app/browser-check.js" },
-      ],
+      documentElement: {}, readyState, body: el(), createElement: el,
+      querySelectorAll: () => own.map((path) => (path.endsWith(".js") ? { src: origin + path } : { href: origin + path })),
     },
-    getComputedStyle: () => ({ getPropertyValue: () => "" }),
+    getComputedStyle: () => ({ getPropertyValue: () => (styles ? " 124px" : "") }),
     sessionStorage: { getItem: (k) => session.get(k) ?? null, setItem: (k, v) => session.set(k, v) },
-    caches: { keys: async () => ["kachat-shell-v2"], delete: async (name) => { order.push(`delete ${name}`); return true; } },
-    fetch: async (url, init) => { order.push(`fetch ${new URL(url).pathname} ${init.cache}`); return css(); },
-    setTimeout: (fn) => fn(),
-  };
-  sandbox.window = { addEventListener: (type, fn) => { if (type === "load") onLoad = fn; }, caches: sandbox.caches };
-  vm.runInNewContext(read("public", "asset-repair.js"), sandbox);
-  onLoad();
-  await new Promise((r) => setTimeout(r, 20));
-  assert.deepEqual(order, [
-    "delete kachat-shell-v2",
-    "fetch /assets/index-abc.css reload",
-    "fetch /assets/index-abc.js reload",
-    "reload",
-  ]);
-  // never a loop: within the minute, a second load does nothing
-  order.length = 0;
-  onLoad();
-  await new Promise((r) => setTimeout(r, 20));
-  assert.deepEqual(order, []);
-  // styles present: nothing at all
-  session.clear();
-  sandbox.getComputedStyle = () => ({ getPropertyValue: () => " 124px" });
-  onLoad();
-  await new Promise((r) => setTimeout(r, 20));
-  assert.deepEqual(order, []);
-});
-
-await test("a built script that fails to load (the app's script arriving as a page) repairs too", async () => {
-  const order = [];
-  const session = new Map();
-  const listeners = {};
-  const sandbox = {
-    URL, Promise, Number, String, Date,
-    location: { href: "https://desktop.kachat.app/", origin: "https://desktop.kachat.app", reload: () => order.push("reload") },
-    document: { documentElement: {}, querySelectorAll: () => [{ src: "https://desktop.kachat.app/assets/index-new.js" }] },
-    getComputedStyle: () => ({ getPropertyValue: () => "124px" }), // styles fine
-    sessionStorage: { getItem: (k) => session.get(k) ?? null, setItem: (k, v) => session.set(k, v) },
-    caches: { keys: async () => [], delete: async () => true },
-    fetch: async (url, init) => { order.push(`fetch ${new URL(url).pathname} ${init.cache}`); return css(); },
-    setTimeout: (fn) => fn(),
+    caches: { keys: async () => cacheNames, delete: async (name) => { log.push(`delete ${name}`); return true; } },
+    fetch: async (url, init) => {
+      const path = new URL(url).pathname;
+      log.push(`${path} ${init.cache}`);
+      const answer = serve(path);
+      if (answer.startsWith("page:")) return new Response(answer.slice(5).split(",").map((f) => `<link href="${f}">`).join(""), { headers: { "content-type": "text/html" } });
+      return answer === "ok" ? css() : answer === "html" ? page() : new Response("Not found", { status: 404, headers: { "content-type": "text/plain" } });
+    },
+    setTimeout: (fn, ms) => { timers.push({ fn, at: now.t + (ms || 0) }); },
   };
   sandbox.window = { addEventListener: (type, fn, capture) => { listeners[type] = { fn, capture }; }, caches: sandbox.caches };
   vm.runInNewContext(read("public", "asset-repair.js"), sandbox);
-  assert.equal(listeners.error.capture, true, "caught on the way down: resource errors don't bubble");
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 5));
+  /** Runs what's due within `ms`, one timer at a time. */
+  const run = async (ms) => {
+    const until = now.t + ms;
+    await settle();
+    for (;;) {
+      timers.sort((a, b) => a.at - b.at);
+      if (!timers.length || timers[0].at > until) break;
+      const next = timers.shift();
+      now.t = Math.max(now.t, next.at);
+      next.fn();
+      await settle();
+    }
+    now.t = until;
+  };
+  return { log, listeners, said, session, now, run, reloads: () => log.filter((line) => line === "reload").length };
+}
+const CSS = "/assets/index-abc.css", JS = "/assets/index-abc.js";
+
+await test("missing styles: caches emptied first, the page and its files fetched past the cache, then one reload", async () => {
+  const env = loadRepair({ own: [CSS, JS], cacheNames: ["kachat-shell-v2"], serve: (path) => (path === "/" ? `page:${CSS},${JS}` : "ok") });
+  env.listeners.load.fn();
+  await env.run(100);
+  assert.deepEqual(env.log, ["delete kachat-shell-v2", "/ no-store", `${CSS} reload`, `${JS} reload`, "reload"]);
+  // styles present: nothing at all
+  const fine = loadRepair({ own: [CSS], styles: true, serve: () => "ok" });
+  fine.listeners.load.fn();
+  await fine.run(60_000);
+  assert.deepEqual(fine.log, []);
+});
+
+await test("the file not there yet: it keeps looking, says K is updating, and reloads only once it has arrived (2026-12-02)", async () => {
+  let ready = false;
+  const env = loadRepair({ own: [CSS, JS], serve: (path) => (path === "/" ? `page:${CSS},${JS}` : path === CSS && !ready ? "404" : "ok") });
+  env.listeners.load.fn();
+  await env.run(15_000);
+  assert.equal(env.reloads(), 0, "never a reload into the same missing file");
+  assert.ok(env.log.filter((line) => line === `${CSS} reload`).length >= 5, "asked for again every couple of seconds");
+  assert.equal(env.log.filter((line) => line === `${JS} reload`).length, 1, "a file that arrived isn't downloaded again");
+  assert.equal(env.said[0], "K is updating");
+  ready = true;
+  await env.run(3000);
+  assert.equal(env.reloads(), 1);
+  // the app's page under the file's name is not the file
+  const html = loadRepair({ own: [CSS], serve: (path) => (path === "/" ? `page:${CSS}` : "html") });
+  html.listeners.load.fn();
+  await html.run(10_000);
+  assert.equal(html.reloads(), 0);
+});
+
+await test("a newer release's page: its own files count, not the ones this page asked for", async () => {
+  const env = loadRepair({ own: ["/assets/old.css"], serve: (path) => (path === "/" ? `page:${CSS},${JS}` : path === "/assets/old.css" ? "404" : "ok") });
+  env.listeners.error.fn({ target: { tagName: "LINK", href: "https://desktop.kachat.app/assets/old.css" } });
+  await env.run(100);
+  assert.equal(env.reloads(), 1);
+  assert.ok(!env.log.includes("/assets/old.css reload"));
+});
+
+await test("never a reload loop: longer and longer between reloads, six at most, then it says so", async () => {
+  const session = new Map(), now = { t: 1_000_000_000 };
+  const waits = [];
+  let last = null, env = null;
+  for (let i = 0; i < 8; i += 1) {
+    env = loadRepair({ own: [CSS], session, now, serve: (path) => (path === "/" ? `page:${CSS}` : "ok") });
+    env.listeners.load.fn();
+    const before = now.t;
+    while (!env.reloads() && now.t - before < 120_000) await env.run(1000);
+    if (!env.reloads()) break;
+    if (last !== null) waits.push(Math.round((now.t - last) / 1000));
+    last = now.t;
+  }
+  assert.equal(waits.length, 5, "six reloads");
+  waits.forEach((wait, i) => assert.ok(Math.abs(wait - [5, 15, 45, 60, 60][i]) <= 1, `${waits}`));
+  assert.equal(env.said.at(-2), "K couldn't load");
+  // with nowhere to count them there are none
+  const blocked = loadRepair({ own: [CSS], session: { get() { throw new Error("blocked"); }, set() { throw new Error("blocked"); } }, serve: () => "ok" });
+  blocked.listeners.load.fn();
+  await blocked.run(60_000);
+  assert.deepEqual(blocked.log, []);
+});
+
+await test("it stops looking after ten minutes and says so", async () => {
+  const env = loadRepair({ own: [CSS], serve: (path) => (path === "/" ? `page:${CSS}` : "404") });
+  env.listeners.load.fn();
+  await env.run(11 * 60_000);
+  assert.equal(env.reloads(), 0);
+  assert.equal(env.said.at(-2), "K couldn't load");
+  const asked = env.log.length;
+  await env.run(60_000);
+  assert.equal(env.log.length, asked);
+});
+
+await test("a built script that fails to load repairs too, with no note over K in use", async () => {
+  const env = loadRepair({ own: [JS], styles: true, serve: (path) => (path === "/" ? `page:${JS}` : "ok") });
+  assert.equal(env.listeners.error.capture, true, "caught on the way down: resource errors don't bubble");
   // someone else's script, or not a built file: nothing
-  listeners.error.fn({ target: { tagName: "SCRIPT", src: "https://desktop.kachat.app/browser-check.js" } });
-  listeners.error.fn({ target: { tagName: "IMG", src: "https://desktop.kachat.app/assets/x.png" } });
-  await new Promise((r) => setTimeout(r, 20));
-  assert.deepEqual(order, []);
-  listeners.error.fn({ target: { tagName: "SCRIPT", src: "https://desktop.kachat.app/assets/index-new.js" } });
-  await new Promise((r) => setTimeout(r, 20));
-  assert.deepEqual(order, ["fetch /assets/index-new.js reload", "reload"]);
+  env.listeners.error.fn({ target: { tagName: "SCRIPT", src: "https://desktop.kachat.app/browser-check.js" } });
+  env.listeners.error.fn({ target: { tagName: "SCRIPT", src: "https://elsewhere.example/assets/a.js" } });
+  env.listeners.error.fn({ target: { tagName: "IMG", src: "https://desktop.kachat.app/assets/x.png" } });
+  await env.run(1000);
+  assert.deepEqual(env.log, []);
+  // a file the app loads later on counts as well as the page's own
+  env.listeners.error.fn({ target: { tagName: "LINK", href: "https://desktop.kachat.app/assets/later.js" } });
+  await env.run(1000);
+  assert.deepEqual(env.log, ["/ no-store", `${JS} reload`, "/assets/later.js reload", "reload"]);
+  assert.deepEqual(env.said, []);
 });
 
 await test("Cloudflare: a built file that isn't there is a 404 nothing keeps, never the page", async () => {
