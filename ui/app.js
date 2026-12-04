@@ -2952,8 +2952,9 @@ function paymentRequestSummaryHtml(request) {
 function renderSendKaspaPaymentRequest() {
   // On the amount step and the review (KaPay 05db583).
   sendKaspaModal?.querySelectorAll("[data-send-kaspa-request-summary]").forEach((host) => {
-    host.hidden = !sendKaspaPaymentRequest;
-    host.innerHTML = sendKaspaPaymentRequest ? paymentRequestSummaryHtml(sendKaspaPaymentRequest) : "";
+    const request = sendKaspaSwapDeposit ? null : sendKaspaPaymentRequest;
+    host.hidden = !request;
+    host.innerHTML = request ? paymentRequestSummaryHtml(sendKaspaPaymentRequest) : "";
   });
 }
 /** Fills Send Kaspa in from a request (iOS WithdrawKaspaView.apply): the address (locked), the
@@ -13694,6 +13695,9 @@ function swapKusdtDeps() {
     // From address's plain KAS (kUSDT coins sit at the token's own script, so they aren't in it;
     // covenant-bound, just-spent and held coins can't go either) and its kUSDT, in units.
     // `kasOnly`: a ChangeNOW sale checks the address's Kaspa only (K 09c9e601, audit 2026-11-28 L5).
+    // the most one transaction can send from there after its fee (a sale's Max, K readSaleMax). Any address prices
+    // the same, so its own stands in for ChangeNOW's, which isn't known until the exchange is made.
+    saleMax: async (address) => { await ensureRuntimes({ quiet: true }); return BigInt((await engine.estimateMaxSend({ sourceAddress: address, destinationAddress: address })).amountSompi); },
     balancesOf: async (address, { kasOnly = false } = {}) => {
       const owner = engine.address;
       let kasSompi = null;
@@ -15545,10 +15549,10 @@ document.querySelector("[data-help-kusdt]")?.addEventListener("click", () => { o
 const APP_VERSION = "5.5";
 // The build shown: "5.5 (1)". Bumped by one on every push, so About says exactly which build is
 // running; it started over at 1 for the Beta-5.5 test site (after 5.5 (390) on desktop.kachat.app).
-const APP_DISPLAY_BUILD = 19;
+const APP_DISPLAY_BUILD = 20;
 // Never shown, never reset: bumped by one on every push too, so an open K compares builds in order
 // (ui/app-update.js reads version.json's build) - a reset count would leave everyone on 390 behind.
-const APP_BUILD = 409;
+const APP_BUILD = 410;
 // "5.2.2 (194)", as iOS AppVersion.display writes it.
 const APP_VERSION_LABEL = `${APP_VERSION} (${APP_DISPLAY_BUILD})`;
 // Stay on the newest build without a manual reload (ui/app-update.js): never while a message of
@@ -16071,6 +16075,9 @@ const sendKaspaSteps = createStepFlow(sendKaspaModal?.querySelector(".send-kaspa
 sendKaspaSteps.setOrder(["to", "from", "amount", "review", "fee"]);
 // Opened to pay a request (a link, a scan): its address is fixed, so there is no To step.
 let sendKaspaRequestFromLink = false;
+// A swap's deposit to ChangeNOW (K bbb15042 isSwapDeposit): address, amount and From were all settled on the order,
+// so it opens on the Review, with no request said over it.
+let sendKaspaSwapDeposit = false;
 
 function sendKaspaAfterRecipient() { return sendKaspaSourceLocked ? "amount" : "from"; }
 /** Where Back goes from a step (iOS backStep(from:)); null for the first one. */
@@ -16080,7 +16087,7 @@ function sendKaspaBackFrom(step) {
     if (!sendKaspaSourceLocked) return "from";
     return sendKaspaCompound || sendKaspaRequestFromLink ? null : "to";
   }
-  if (step === "review") return sendKaspaCompound ? null : "amount";
+  if (step === "review") return sendKaspaCompound || sendKaspaSwapDeposit ? null : "amount";
   return null;
 }
 function goSendKaspaStep(step, options = {}) {
@@ -17053,7 +17060,7 @@ function applySendKaspaCompoundUi() {
   // "Send Kaspa" - which address pays is the From section's to say (iOS 6333dd3). An address's own
   // Send is "Send Kaspa from Address #N" (iOS 59593af SpendingAddressWithdrawView).
   // In steps (KaPay 05db583) the steps carry that title and the swipe-up screen is the Review.
-  sendKaspaSteps?.setTitle(sendKaspaCompound ? "Compound UTXOs" : (sendKaspaPaymentRequest ? "Payment Request" : "Send Kaspa"));
+  sendKaspaSteps?.setTitle(sendKaspaCompound ? "Compound UTXOs" : (sendKaspaPaymentRequest && !sendKaspaSwapDeposit ? "Payment Request" : "Send Kaspa"));
   sendKaspaSwipe.setScreenTitle(sendKaspaCompound ? "Compound UTXOs" : "Review");
   // From on every send but Compound UTXOs, whose balance shows in the Available pill instead.
   const from = sendKaspaModal?.querySelector("[data-send-kaspa-from]");
@@ -17224,6 +17231,7 @@ function openSendKaspaModal(options = {}) {
   sendKaspaPaymentRequest = null;
   sendKaspaPaidAsChatPayment = false;
   sendKaspaRequestFromLink = Boolean(options?.paymentRequest) && !sendKaspaCompound;
+  sendKaspaSwapDeposit = sendKaspaRequestFromLink && Boolean(options?.swapDeposit);
   sendKaspaChoosingFrom = false;
   renderSendKaspaPaymentRequest();
   sendKaspaSwipe.reset();
@@ -17246,7 +17254,7 @@ function openSendKaspaModal(options = {}) {
   }
   // The step it opens on (iOS initialStep): Compound UTXOs on the review, a request or a pre-filled
   // recipient past To, everything else on To.
-  goSendKaspaStep(sendKaspaCompound ? "review"
+  goSendKaspaStep(sendKaspaCompound || sendKaspaSwapDeposit ? "review"
     : (sendKaspaPaymentRequest || prefill ? sendKaspaAfterRecipient() : "to"), { instant: true });
   return opened;
 }
@@ -34140,7 +34148,7 @@ queueMicrotask(async () => {
         if (!address || amountSompi == null) return;
         const locked = source?.locked === true;
         openSendKaspaModal({
-          paymentRequest: makePaymentRequest({ address, amountSompi }), onClosed, onSubmitted, onOutcomeUnknown,
+          paymentRequest: makePaymentRequest({ address, amountSompi }), swapDeposit: true, prefillAddress: address, prefillName: "ChangeNOW", onClosed, onSubmitted, onOutcomeUnknown,
           ...(locked ? { spendingIndex: source.spendingIndex, lockSource: true, sourceAddress: source.address } : {}),
         });
       },

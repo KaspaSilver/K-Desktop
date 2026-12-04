@@ -103,7 +103,7 @@ const css = read("ui", "swaps.css");
 
 test("the order: Buy Kaspa off, the note in the note slot, Buy kUSDT", () => {
   assert.match(swaps, /const lacksKusdt = lacksKusdtNow\(\);/);
-  assert.match(swaps, /const canSwap = [^\n]*&& !lacksKusdt(?: && hasPayout)?;/);
+  assert.match(swaps, /const canSwap = [^\n]*&& !lacksKusdt(?: && hasPayout)?\n/);
   assert.match(swaps, /lacksKusdt \? `<div class="swap-no-kusdt"/);
   assert.match(swaps, /noKusdtNoteText\(\{ failed: kusdtHoldingsState\(\)\.failed \}\)/);
   assert.match(swaps, /data-swap-buy-kusdt-first>\$\{esc\(NO_KUSDT_TEXT\.buyKusdt\)\}/);

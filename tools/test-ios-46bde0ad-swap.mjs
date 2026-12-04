@@ -83,18 +83,12 @@ await check("M11: a swap is held under its swap key or its own Kaspa transaction
   assert.deepEqual([...P.swapPortfolioIdsHolding(trestly, holding([TX(1)]))], ["p1"]);
 });
 
-await check("L6: an address short of the sale says so, can't make it, and isn't the default", () => {
-  const row = (address, kas) => ({ target: { label: address, address, spendingIndex: 1 }, kasSompi: kas, blocked: false });
-  const choices = [row("kaspa:qa", 2n * 100_000_000n), row("kaspa:qb", 9n * 100_000_000n)];
-  const sale = 5n * 100_000_000n;
-  assert.equal(SF.isShortForSale(choices[0], sale), true);
-  assert.equal(SF.isShortForSale(choices[0], null), false, "nothing to check off this step");
-  assert.equal(SF.saleShortText("Address #2", 2n * 100_000_000n), "Address #2 has 2 KAS, less than this sale.");
-  assert.equal(SF.hasValidSellPick({ target: choices[0].target, choices, saleSompi: sale }), false);
-  assert.equal(SF.hasValidSellPick({ target: choices[1].target, choices, saleSompi: sale }), true);
-  assert.equal(SF.defaultSellPick({ anyCoin: true, target: null, choices, saleSompi: sale }).address, "kaspa:qb");
-  assert.equal(SF.defaultSellPick({ anyCoin: true, target: choices[0].target, picked: true, choices, saleSompi: sale }), null,
-    "a pick the person made stays theirs, its row saying why");
+await check("L6, since K bbb15042 on the order: what the From address can send, else what it holds", () => {
+  const KAS1 = 100_000_000n;
+  assert.equal(SF.saleIsShort({ typedSompi: 5n * KAS1, maxSompi: 2n * KAS1, heldSompi: 9n * KAS1 }), true);
+  assert.equal(SF.saleIsShort({ typedSompi: 5n * KAS1, maxSompi: null, heldSompi: 9n * KAS1 }), false);
+  assert.equal(SF.saleIsShort({ typedSompi: 5n * KAS1 }), false, "nothing known, nothing said");
+  assert.equal(SF.saleMostText("Address #2", 2n * KAS1), "The most Address #2 can send is 2 KAS, after the network fee.");
 });
 
 await check("kUSDT Address Visibility: kUSDT when held, else Used / Unused; no KAS (owner 2026-12-01)", () => {
@@ -270,7 +264,7 @@ const deps = {
   account: () => account,
   leaveSwap: () => {},
   sectionSwitchedOff: () => false,
-  sendKasTo: () => { throw new Error("nothing is sent here"); },
+  sendKasTo: () => {},
   cardBuyOffered: () => true,
   addressChoices: { saved: () => listed, live: async () => listed, kusdtUnitsOf: () => 0n, refreshKusdt: async () => {}, quantumSpent: () => false },
   kusdt: {
@@ -366,6 +360,9 @@ await check("M1 + L5: a sale for another coin needs its payout address; a new ne
   await click("data-swap-flip"); // Kaspa for USD Coin (Polygon)
   await type("3");
   assert.match(root.innerHTML, /data-swap-create disabled/, "no payout address: Swap stays off");
+  await click("data-swap-sale-from");
+  await sheetClick("sale-source", "data-swap-sale-pick", { swapSalePick: "other" });
+  assert.match(root.innerHTML, /data-swap-create disabled/, "From settled, still no payout address");
   await typePayout("0x52908400098527886E0F7030069857D2E4169EE7");
   assert.doesNotMatch(root.innerHTML, /data-swap-create disabled/);
   await click("data-swap-pick-side", { swapPickSide: "get" });
@@ -377,23 +374,21 @@ await check("M1 + L5: a sale for another coin needs its payout address; a new ne
   assert.match(root.innerHTML, /value="0x52908400098527886E0F7030069857D2E4169EE7"/, "same network: the address stays");
 });
 
-await check("L6 + L8: Where are you selling from? marks an address short of the sale, and can't make it from there", async () => {
-  // still Kaspa for USDT on Ethereum, 3 KAS
+await check("L6 + L8, since K bbb15042: the order says an address can't cover the sale, and keeps it as asked while the exchange is made", async () => {
+  // still Kaspa for USDT on Ethereum
+  await type("11");
+  await click("data-swap-sale-from");
+  await sheetClick("sale-source", "data-swap-sale-pick", { swapSalePick: "1" });
+  assert.match(root.innerHTML, /The most Address #2 can send is 10 KAS, after the network fee\./);
+  assert.match(root.innerHTML, /data-swap-create disabled/);
   await type("5");
-  await click("data-swap-create");
-  assert.match(root.innerHTML, /Where are you selling from\?/);
-  assert.match(root.innerHTML, /Chatting Address has 2 KAS, less than this sale\./);
-  assert.doesNotMatch(root.innerHTML, /Address #2 has/);
-  assert.match(root.innerHTML, /data-swap-sell-from="1" aria-pressed="true"/, "the address that covers it is picked");
-  await click("data-swap-sell-from", { swapSellFrom: "0" });
-  assert.match(root.innerHTML, /data-swap-sell-continue disabled/, "the person's short pick can't make the exchange");
-  await click("data-swap-sell-from", { swapSellFrom: "1" });
   let answer;
   createReply = (body) => new Promise((resolve) => { answer = () => resolve({ id: "ex-sale", payinAddress: "kaspa:qdeposit", payoutAddress: body.address, fromAmount: body.fromAmount, toAmount: 1, status: "waiting" }); });
-  const going = click("data-swap-sell-continue");
+  const going = click("data-swap-create");
   await settle();
-  assert.match(root.innerHTML, /data-swap-sell-from="0"[^>]* disabled/, "rows locked while the exchange is made");
-  await click("data-swap-sell-from", { swapSellFrom: "0" });
+  assert.match(root.innerHTML, /data-swap-sale-from disabled/, "From is locked while the exchange is made");
+  await click("data-swap-flip");
+  assert.match(root.innerHTML, /data-swap-sale-from disabled/, "nor does the direction change");
   answer();
   await going;
   await settle();

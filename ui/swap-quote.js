@@ -303,6 +303,14 @@ export class SwapUnavailableError extends Error {
   }
 }
 
+/** The minimum in ChangeNOW's refusal of too small an amount, or null (K bbb15042 changeNowMessage). */
+export function leastAmountIn(body) {
+  try {
+    const answer = JSON.parse(String(body || ""));
+    const least = Number(answer?.error === "deposit_too_small" ? answer.payload?.range?.minAmount : NaN);
+    return Number.isFinite(least) && least > 0 ? least : null;
+  } catch { return null; }
+}
 /** iOS ChangeNowError.httpError: ChangeNOW's 4xx bodies carry the real reason, so the first 300
  *  characters of the body go into the message rather than a bare status code. */
 export class ChangeNowError extends Error {
@@ -311,6 +319,7 @@ export class ChangeNowError extends Error {
     super(text ? `ChangeNOW error (${status}): ${text}` : `ChangeNOW error (${status}).`);
     this.name = "ChangeNowError";
     this.status = status;
+    this.leastAmount = leastAmountIn(text);
   }
 }
 

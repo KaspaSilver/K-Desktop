@@ -127,7 +127,7 @@ await check("#2 the app: the opener hears the txid as the node takes it, and SEN
   assert.match(app, /sendFn: \(\{ destination, amountKas, feeKas, selectedOutpoints \}\) => \{\n\s+\/\/[^\n]*\n\s+sendKaspaSubmitHooks = sendKaspaSendHooks;/, "taken per send");
   assert.match(app, /if \(txid\) \{ try \{ sendKaspaSubmitHooks\?\.onSubmitted\?\.\(String\(txid\)\); \} catch/);
   assert.match(app, /if \(error\?\.code !== SEND_OUTCOME_UNKNOWN\) return;\n\s+try \{ sendKaspaSubmitHooks\?\.onOutcomeUnknown\?\.\(error\.txid \? String\(error\.txid\) : null\); \} catch/);
-  assert.match(app, /paymentRequest: makePaymentRequest\(\{ address, amountSompi \}\), onClosed, onSubmitted, onOutcomeUnknown,/);
+  assert.match(app, /paymentRequest: makePaymentRequest\(\{ address, amountSompi \}\), swapDeposit: true, prefillAddress: address, prefillName: "ChangeNOW", onClosed, onSubmitted, onOutcomeUnknown,/);
 });
 
 await check("#6 Cold Storage: the unit switch pins the KAS, Max fills the exact sompi", () => {
@@ -369,7 +369,8 @@ await check("#2 SEND_OUTCOME_UNKNOWN: the deposit is pending, its status to chec
   assert.match(html, /<code>e{64}<\/code>/);
   assert.match(html, /data-swap-refresh="ex-2">Check Status<\/button>/);
   assert.doesNotMatch(html, /data-swap-send-kas=/, "no second payment offered");
-  // a click on a stale button does nothing either
+  // a click on a stale button does nothing either (its Review had opened by itself, K bbb15042)
+  sends.length = 0;
   await click("data-swap-send-kas", { swapSendKas: "ex-2" });
   assert.equal(sends.length, 0);
 });

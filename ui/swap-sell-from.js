@@ -35,8 +35,12 @@ export const SELL_FROM_TEXT = Object.freeze({
   // asked as the address the swap is made on, either way round
   kusdtSwapQuestion: "Which address do you want to swap with?",
   kusdtSwapNote: "Your Kaspa and kUSDT both come from and land on this address.",
-  // Swap > Kaspa with Other Cryptos (K 5d9bb760 executes:): the step's button makes the exchange
-  swap: "Swap",
+  // Swap > Kaspa with Other Cryptos selling Kaspa: From is a row on the order (K bbb15042, owner 2026-12-04)
+  from: "From",
+  choose: "Choose an Address",
+  anotherWallet: "Another Wallet",
+  anotherWalletHint: "The Kaspa is in a wallet outside K. You pay an address and QR code from there.",
+  anotherWalletNote: "Swap gives you an address and QR code to pay from your other wallet. If ChangeNOW has to send the Kaspa back, it goes to your Chatting Address.",
 });
 
 const big = (value) => {
@@ -88,39 +92,33 @@ export function sellFromChoices({ anyCoin = false, chatting = null, entries = []
   return list;
 }
 
-/** The row holds less Kaspa than the sale it would make (K 46bde0ad SwapSellFromStep.isShort, audit
- *  2026-12-01-2 L6): Swap > Other Cryptos selling Kaspa, whose step makes the exchange. `saleSompi`
- *  null anywhere else (nothing to check). */
-export function isShortForSale(choice, saleSompi = null) {
-  if (saleSompi == null || !choice) return false;
-  return big(choice.kasSompi) < big(saleSompi);
+/** The From address can't send what's typed (K bbb15042 saleIsShort): more than its Max (what one transaction can
+ *  send after the network fee), or than it holds while Max isn't known. Null figures: nothing is said. */
+export function saleIsShort({ typedSompi = null, maxSompi = null, heldSompi = null } = {}) {
+  const most = maxSompi ?? heldSompi;
+  return typedSompi != null && most != null && big(typedSompi) > big(most);
 }
-
-/** "Address #2 has 3 KAS, less than this sale." under a row that can't cover the sale (L6). */
-export function saleShortText(label, kasSompi) {
-  return `${label || "This address"} has ${kasAmountLabel(big(kasSompi))}, less than this sale.`;
+/** "The most Address #2 can send is 3 KAS, after the network fee." */
+export function saleMostText(label, sompi) {
+  return `The most ${label || "this address"} can send is ${kasAmountLabel(big(sompi))}, after the network fee.`;
 }
 
 /** A pick that can go on: one of the listed addresses, not a blocked (quantum) one (`target` is the
- *  swap's address, the Chatting Address when nothing is picked), and for a sale one that holds the
- *  Kaspa being sold (`saleSompi`, K 46bde0ad, L6). */
-export function hasValidSellPick({ target = null, choices = [], saleSompi = null } = {}) {
+ *  swap's address, the Chatting Address when nothing is picked). */
+export function hasValidSellPick({ target = null, choices = [] } = {}) {
   if (!target?.address) return false;
-  return choices.some((c) => c.target.address === target.address && !c.blocked && !isShortForSale(c, saleSompi));
+  return choices.some((c) => c.target.address === target.address && !c.blocked);
 }
 
 /** Nothing picked yet, or a pick no longer listed: the first address that can buy (more than a buy
  *  keeps back), else the first one that can be picked. For Buy kUSDT that's another address before
  *  the Chatting Address (listed last), which is kept only once the person `picked` it or when
- *  nothing else can pay (K efebfbf2). A sale (`saleSompi`) defaults to an address that covers it, but
- *  a pick the person made that can't stays theirs, its row saying why (K 46bde0ad, L6). null: keep
- *  the pick as it is. */
-export function defaultSellPick({ anyCoin = false, target = null, picked = false, choices = [], kept = SELL_FROM_KAS_KEPT_FOR_BUY, saleSompi = null } = {}) {
-  if (hasValidSellPick({ target, choices, saleSompi }) && (anyCoin || picked)) return null;
-  if (picked && target?.address && choices.some((c) => c.target.address === target.address && !c.blocked)) return null;
+ *  nothing else can pay (K efebfbf2). null: keep the pick as it is. */
+export function defaultSellPick({ anyCoin = false, target = null, picked = false, choices = [], kept = SELL_FROM_KAS_KEPT_FOR_BUY } = {}) {
+  if (hasValidSellPick({ target, choices }) && (anyCoin || picked)) return null;
   const usable = choices.filter((c) => !c.blocked);
   const enough = anyCoin ? 0n : kept;
-  const pick = usable.find((c) => c.kasSompi > enough && !isShortForSale(c, saleSompi)) || usable[0];
+  const pick = usable.find((c) => c.kasSompi > enough) || usable[0];
   return pick ? pick.target : null;
 }
 

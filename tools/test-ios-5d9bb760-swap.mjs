@@ -153,13 +153,17 @@ globalThis.document = {
 };
 const calls = [];
 window.fetch = async (url, init = {}) => {
-  calls.push({ url: String(url), method: init.method || "GET" });
+  calls.push({ url: String(url), method: init.method || "GET", body: init.body });
   const reply = (body) => ({ ok: true, status: 200, headers: { get: () => "" }, text: async () => (typeof body === "string" ? body : JSON.stringify(body)) });
   if (String(url).includes("__swap")) return reply("on");
   // a quote: 1 of anything is 10 of the other
   if (String(url).includes("estimated-amount")) {
     const from = Number(new URL(decodeURIComponent(String(url).replace(/^\/nc-proxy\//, ""))).searchParams.get("fromAmount"));
     return reply({ fromAmount: from, toAmount: from * 10 });
+  }
+  if (init.method === "POST" && String(url).includes("exchange")) {
+    const asked = JSON.parse(init.body);
+    return reply({ id: `ex-${calls.length}`, payinAddress: "kaspa:qdeposit", payoutAddress: asked.address, fromCurrency: asked.fromCurrency, toCurrency: asked.toCurrency, fromAmount: asked.fromAmount, toAmount: 95, status: "waiting" });
   }
   return reply({});
 };
@@ -205,6 +209,7 @@ const listed = {
   chatting: { address: "kaspa:qchat", balanceSompi: 5n * KAS },
   spending: [{ index: 1, address: "kaspa:qa1", label: "Address #2", balanceSompi: 10n * KAS, hidden: false }],
 };
+const sent = [];
 const deps = {
   engine: { drawQrFor: async () => {} },
   escapeHtml: (v) => String(v).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])),
@@ -220,7 +225,7 @@ const deps = {
   account: () => account,
   leaveSwap: () => {},
   sectionSwitchedOff: () => true,
-  sendKasTo: () => { throw new Error("nothing is sent here"); },
+  sendKasTo: (what) => { sent.push(what); },
   cardBuyOffered: () => true,
   addressChoices: {
     saved: () => listed,
@@ -231,6 +236,7 @@ const deps = {
   },
   kusdt: {
     balancesOf: async () => ({ kasSompi: 10n * KAS, units: 0n }),
+    saleMax: async () => 950_000_000n,
     fromChoices: async () => [{ label: "Chatting Address", address: "kaspa:qchat", spendingIndex: null, units: 0n }],
     holdingsState: () => ({ known: true, failed: false }),
   },
@@ -337,7 +343,7 @@ await check("Swap > Other Cryptos: the order first, a coin on either side, Kaspa
   assert.ok(!calls.some((c) => c.method === "POST"), "no exchange made");
 });
 
-await check("Other Cryptos' Swap asks where the Kaspa lands, or where a sale goes from; their button is Swap", async () => {
+await check("Other Cryptos' Swap asks where the Kaspa lands; a sale's From is on the order, whose Swap makes the exchange (K bbb15042)", async () => {
   const type = async (value) => {
     await handlers.input({ target: el({ "data-swap-field": { dataset: { swapField: "send" }, value, readOnly: false } }) });
     await settle();
@@ -357,26 +363,48 @@ await check("Other Cryptos' Swap asks where the Kaspa lands, or where a sale goe
   await click("data-swap-continue");
   assert.ok(calls.some((c) => c.method === "POST" && c.url.includes("exchange")), "the exchange is asked for from the step");
   calls.length = 0;
-  // out of Kaspa: "Where are you selling from?", whose Swap makes the exchange
+  // out of Kaspa: From is a row under You Pay, with nothing picked to start with
   swaps.openSwapFlow("swapOther");
   await settle();
   await click("data-swap-pick-side", { swapPickSide: "pay" });
   await sheetClick("side-coin", "data-swap-side-coin", { swapSideCoin: "kas" });
-  // within what an address holds (K 46bde0ad L6: an address short of the sale can't make it)
+  assert.match(root.innerHTML, /data-swap-sale-from[\s\S]*Choose an Address/);
+  assert.doesNotMatch(root.innerHTML, /data-swap-max/);
   await type("3");
-  await click("data-swap-create");
-  assert.match(root.innerHTML, /data-swap-pick-side="pay"/, "a coin paid out elsewhere needs its address first");
   await handlers.input({ target: el({ "data-swap-payout": { dataset: {}, value: "0x52908400098527886E0F7030069857D2E4169EE7" } }) });
-  await click("data-swap-create");
-  assert.match(root.innerHTML, /Where are you selling from\?/);
-  assert.match(root.innerHTML, /Your Kaspa is sent from this address\./);
-  assert.match(root.innerHTML, /data-swap-sell-continue >Swap<\/button>|data-swap-sell-continue>Swap<\/button>/);
-  await click("data-swap-back");
-  assert.match(root.innerHTML, /data-swap-pick-side="pay"/, "Back to the order");
+  await settle();
+  assert.match(root.innerHTML, /data-swap-create disabled/, "From isn't settled");
   await click("data-swap-create");
   assert.ok(!calls.some((c) => c.method === "POST"));
-  await click("data-swap-sell-continue");
-  assert.ok(calls.some((c) => c.method === "POST" && c.url.includes("exchange")), "made from the address step");
+  await click("data-swap-sale-from");
+  const list = sheet("sale-source").body.innerHTML;
+  assert.match(list, /Where are you selling from\?[\s\S]*Another Wallet[\s\S]*Chatting Address[\s\S]*Address #2/);
+  // another wallet: K offers no send, and says where a refund goes
+  await sheetClick("sale-source", "data-swap-sale-pick", { swapSalePick: "other" });
+  assert.match(root.innerHTML, /<strong>Another Wallet<\/strong>[\s\S]*it goes to your Chatting Address\./);
+  assert.match(root.innerHTML, /data-swap-create >Swap|data-swap-create>Swap/);
+  // one of K's addresses: Available, Max (after the fee), and more than it is refused
+  await click("data-swap-sale-from");
+  await sheetClick("sale-source", "data-swap-sale-pick", { swapSalePick: "1" });
+  await settle();
+  assert.match(root.innerHTML, /Available: 10 KAS/);
+  assert.match(root.innerHTML, /data-swap-max/);
+  await type("9.9");
+  assert.match(root.innerHTML, /The most Address #2 can send is 9\.5 KAS, after the network fee\./);
+  assert.match(root.innerHTML, /data-swap-create disabled/);
+  await click("data-swap-max");
+  assert.match(root.innerHTML, /value="9\.5"/);
+  sent.length = 0;
+  await click("data-swap-create");
+  await settle();
+  const made = calls.find((c) => c.method === "POST" && c.url.includes("exchange"));
+  assert.ok(made, "made from the order itself");
+  assert.equal(JSON.parse(made.body).refundAddress, "kaspa:qa1");
+  // its Review opens by itself, from that address
+  await new Promise((resolve) => setTimeout(resolve, 60));
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].source.address, "kaspa:qa1");
+  assert.equal(Number(sent[0].amountText), 9.5);
 });
 
 await check("Buy/Sell History: Select (top left), Done (top right), no trash; Select All, Delete", async () => {
@@ -402,15 +430,16 @@ await check("Buy/Sell History: Select (top left), Done (top right), no trash; Se
   confirmAnswer = false;
   await click("data-swap-history-delete");
   assert.equal(confirms.at(-1).title, "Delete this swap?");
-  assert.equal(swaps.swapHistoryCount(), 3, "declined: nothing deleted");
+  const before = swaps.swapHistoryCount(); // with the sale and the purchase made above
+  assert.equal(before, 5, "declined: nothing deleted");
   confirmAnswer = true;
   await click("data-swap-history-toggle", { swapHistoryToggle: "cn3" });
   await click("data-swap-history-delete");
   assert.equal(confirms.at(-1).title, "Delete 2 Swaps?");
   assert.equal(confirms.at(-1).message, "This only removes it from your local history - it doesn't affect the actual exchange.");
-  assert.equal(swaps.swapHistoryCount(), 1);
-  assert.equal(countEl.textContent, "1", "the Wallet card follows");
-  assert.deepEqual(JSON.parse(store.get(historyKey())).map((s) => s.id), ["cn1"]);
+  assert.equal(swaps.swapHistoryCount(), before - 2);
+  assert.equal(countEl.textContent, String(before - 2), "the Wallet card follows");
+  assert.deepEqual(JSON.parse(store.get(historyKey())).map((s) => s.id).filter((id) => id.startsWith("cn")), ["cn1"]);
   assert.match(root.innerHTML, /data-swap-history-select>Select<\/button>/, "done selecting");
 });
 
