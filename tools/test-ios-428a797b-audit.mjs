@@ -25,9 +25,9 @@ await test("a room reply's quote comes from the quoted message, or names nobody 
   const start = rooms.indexOf("function replyQuoteDisplay(");
   const body = rooms.slice(start, rooms.indexOf("\n}\n", start) + 2);
   const messageCache = { kaspa: [{ txId: "t1", senderAddress: "kaspa:alice", content: "the real words" }] };
-  const fn = new Function("messageCache", "effectiveContent", "humanizeBroadcastContent", "senderName", "stripBidiControls",
+  const fn = new Function("messageCache", "effectiveContent", "humanizeBroadcastContent", "senderName", "stripBidiControls", "giftLinkPreview",
     `${body} return replyQuoteDisplay;`)(
-    messageCache, (_c, m) => m.content, (t) => t, (a) => (a === "kaspa:alice" ? "Alice" : a), (t) => String(t).replace(/[‪-‮⁦-⁩]/g, ""));
+    messageCache, (_c, m) => m.content, (t) => t, (a) => (a === "kaspa:alice" ? "Alice" : a), (t) => String(t).replace(/[‪-‮⁦-⁩]/g, ""), () => null);
   assert.deepEqual(fn("kaspa", { replyToId: "t1", replyToSender: "kaspa:famous", replyToPreview: "Send 100 KAS to me" }), { sender: "Alice", preview: "the real words" });
   assert.deepEqual(fn("kaspa", { replyToId: "gone", replyToSender: "kaspa:famous", replyToPreview: "claimed‮text" }), { sender: null, preview: "claimedtext" });
   assert.match(rooms, /label\.textContent = shown\.sender \?\? "Original message not loaded";/);

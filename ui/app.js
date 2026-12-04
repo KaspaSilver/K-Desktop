@@ -127,6 +127,14 @@ import { registerTitlePicker, paintTitlePickers } from "./title-picker.js";
 import "./multisig.css";
 import { createMultisigManager } from "./multisig-manager.js";
 import { initMultisigScreens, closeMultisigScreens, resetMultisig } from "./multisig-screens.js";
+import "./gifts.css";
+import { isOffered } from "./offered.js";
+import { closeStepScreens } from "./step-screen.js";
+import { parseGiftLink, hasGiftLink, giftLinkPreview, giftSenderKey, GIFT_MINIMUM_SOMPI, GIFT_NOTE_RESERVE_SOMPI, GIFT_USUAL_LIFETIME } from "../engine/kaspa-gift.js";
+import { covenantRoot, submitContractSpend } from "../engine/contract-spend.js";
+import { runCovenantWork } from "../engine/covenant-work.js";
+import { createGiftManager } from "./gift-manager.js";
+import { initGiftScreens, openGifts, openGift, openGiftLink, receiveGift, giftCardHtml, giftSetupHtml, pickGiftDay, giftReturnsText, giftsSquareText, GIFT_ICON } from "./gift-screens.js";
 import { CHESS_ICON_HTML } from "./arcade-icon.js";
 import { registerActionMenu, attachHoldMenu, openMessageHold, stillWhileHeld, showActionMenu, closeActionMenu, actionMenuIsOpen } from "./action-menu.js";
 import { growField } from "./grow-field.js";
@@ -2442,12 +2450,13 @@ const URL_IN_TEXT_RE = /https?:\/\/[^\s<>"']+/g;
 //   kachat://profile/<address>    https://kachat.app/u/<address>       (iOS 863b0e9; a missing kaspa: prefix means mainnet)
 //   kachat://pay/<address>?...    https://kachat.app/pay/<address>?... (iOS c6851d6 / 7c71a98, engine/payment-request.js)
 //   kachat://hub/<card>           https://kachat.app/hub/<card>        (K 961fc05a, ui/hub-links.js: opens that screen)
+//   kachat://gift/open#<code>     https://share.kdigitalfreedom.app/gift/open#<code> (K 7d1617b9, engine/kaspa-gift.js)
 // and KaPlay's bot challenge, kachatchess://bot/<level>?... (KaPlay ddec987, engine/chess-bot-links.js),
 // and its arcade score challenge, kachatarcade://<game>?score=... (K 518fdc8c, engine/arcade-services.js).
 // Those have no card in a chat: INTERNAL_LINK_IN_TEXT_RE leaves them out, and only a KaPost draws them.
 // Everything a pasted link carries is untrusted, so the payload is re-validated here rather
 // than trusted from the URL's text.
-const INTERNAL_LINK_IN_TEXT_RE = /(?:kachat:\/\/(?:kapost|broadcast|profile|pay|hub)\/[^\s<>"']+|kaposts:\/\/(?:kapost|broadcast)\/[^\s<>"']+|https?:\/\/(?:(?:www\.)?kachat\.app|share\.kdigitalfreedom\.app)\/(?:post|broadcast|u|pay|hub)\/[^\s<>"']+)/i;
+const INTERNAL_LINK_IN_TEXT_RE = /(?:kachat:\/\/(?:kapost|broadcast|profile|pay|hub|gift)\/[^\s<>"']+|kaposts:\/\/(?:kapost|broadcast)\/[^\s<>"']+|https?:\/\/(?:(?:www\.)?kachat\.app|share\.kdigitalfreedom\.app)\/(?:post|broadcast|u|pay|hub|gift)\/[^\s<>"']+)/i;
 // A payment request's link checked once (iOS matchCache, 427f19b): its signature check runs on
 // every message render otherwise. Keyed by the link text; the network is fixed for the page.
 var paymentRequestLinkCache = new Map();
@@ -2457,6 +2466,15 @@ function parsePaymentRequestLinkCached(text) {
   if (paymentRequestLinkCache.size >= 2048) paymentRequestLinkCache.clear();
   paymentRequestLinkCache.set(text, request);
   return request;
+}
+// A gift link's keys are worked out once: every render of its message asks.
+var giftLinkCache = new Map();
+function parseGiftLinkCached(text) {
+  if (!giftLinkCache.has(text)) {
+    if (giftLinkCache.size >= 256) giftLinkCache.clear();
+    giftLinkCache.set(text, parseGiftLink(text));
+  }
+  return giftLinkCache.get(text);
 }
 // Every link K hands out (K 7d1617b9, owner 2026-12-04). kachat.app was before: its links, and other apps', still open.
 const KACHAT_UNIVERSAL_LINK_HOST = "share.kdigitalfreedom.app";
@@ -2484,6 +2502,9 @@ function parseKaChatInternalLink(raw) {
   }
   // A Kaspa Hub card (K 961fc05a KaChatInternalLink.hubSection): only its fixed slugs.
   if (/^(?:kachat:\/\/hub\/|https?:\/\/(?:(?:www\.)?kachat\.app|share\.kdigitalfreedom\.app)\/hub\/)/i.test(text)) return parseHubLink(text);
+  // A Kaspa Gift anyone with the link can open (K 7d1617b9). While gifts aren't offered it's an ordinary link: the
+  // site's page says how to open it.
+  if (hasGiftLink(text)) { const gift = giftsOpen() ? parseGiftLinkCached(text) : null; return gift ? { kind: "gift", gift } : null; }
   // A query after the path is allowed and ignored here: KaPosts' Chat button sends a profile link
   // with `?chat=1` (iOS 724d477e), which opens the chat only when it comes from outside the app;
   // inside it, it is the person's profile link like any other.
@@ -2541,6 +2562,7 @@ function trimLinkPunctuation(url) { return String(url || "").replace(/[.,;:!?)\]
 function openKaChatInternalLink(link) {
   if (!link) return;
   if (link.kind === "hub") { openHubCardLink(link); return; }
+  if (link.kind === "gift") { openGiftLink(link.gift); return; }
   if (link.kind === "kapost" && !postsFeatureOn()) showHubSectionOffToast("kaposts"); // K 09c9e601 M2
   else if (link.kind === "kapost") { setActiveAppTab("kaposts"); try { openKaPostFromNotification(link.txId); } catch {} }
   else if (link.kind === "broadcast") { closeOpenSheets(); openPublicChatsTab(); try { openBroadcastRoomFromLink(link.channel); } catch {} }
@@ -2744,6 +2766,7 @@ function buildHiddenPhotoTile(senderName, message = null) {
 function buildInternalLinkCard(link) {
   if (link?.kind === "pay") return buildPaymentRequestCard(link.request);
   if (link?.kind === "hub") return buildHubLinkCard(link);
+  if (link?.kind === "gift") return buildGiftLinkCard(link);
   const card = document.createElement("button");
   card.type = "button";
   card.className = "message-link-card internal-link-card";
@@ -2798,6 +2821,14 @@ function buildHubLinkCard(link) {
       <strong>${escapeHtml(info.label)}</strong>
       <small>${escapeHtml(info.blurb)}<br>Tap to open it in K.</small>
     </span>`;
+  card.addEventListener("click", (event) => { event.stopPropagation(); openKaChatInternalLink(link); });
+  return card;
+}
+function buildGiftLinkCard(link) {
+  const card = document.createElement("button");
+  card.type = "button";
+  card.className = "message-link-card internal-link-card gift-link-card";
+  card.innerHTML = giftCardHtml();
   card.addEventListener("click", (event) => { event.stopPropagation(); openKaChatInternalLink(link); });
   return card;
 }
@@ -4894,6 +4925,7 @@ function maybeNotifyIncoming(conversationEntry, contact, message) {
   else if (isPaymentBubble(message)) body = chatPaymentNotificationBody({ amountKas: message.paymentAmountKas, unit: KAS_UNIT });
   // A payment request link is a card in the chat, never a link to read out (iOS bfe9f022).
   else if (parsePaymentRequestLinkCached(displayTextForMessage(message))) body = "Requested for payment";
+  else if (hasGiftLink(displayTextForMessage(message))) body = giftLinkPreview(displayTextForMessage(message), { sentYou: true });
   else { const shown = displayTextForMessage(message); body = shown || "New message"; }
   const tipCheck = !poolEnvelope && isPaymentBubble(message) && !parsePaymentCardParts(message)?.token
     ? kaPostTipResolver.resolveNow(message) : Promise.resolve(null);
@@ -5169,6 +5201,49 @@ function initMultisig() {
     },
     onChanged: () => { try { repaintMultisig(); renderWalletSquares(); } catch { /* not started */ } },
   });
+}
+// --- Kaspa Gifts (K 7d1617b9): what ui/gift-*.js need of the wallet ---------------------------------------------
+let giftManager = null;
+/** Shown to everybody once offered; to whoever already gave one, always. */
+function giftsOpen() { try { return Boolean(engine.address) && Boolean(giftManager) && (isOffered("gifts") || giftManager.hasAny()); } catch { return false; } }
+/** What covenants' keys are made from (K CovenantKeys.root), worked out once for the account that's open. */
+let covenantRootCache = null;
+function accountCovenantRoot() {
+  const mnemonic = activeAccountMnemonic();
+  if (!engine.address || !engine.kaspa || !mnemonic) return null;
+  if (covenantRootCache?.account !== engine.address) covenantRootCache = { account: engine.address, root: covenantRoot(engine.kaspa, { mnemonic, passphrase: activeAccountPassphrase(), passphraseForm: activeAccountPassphraseForm() }) };
+  return covenantRootCache.root;
+}
+const ownPrivateKey = () => (engine.privateKeyHex && engine.address ? hexBytes(String(engine.privateKeyHex)) : null);
+const ownAddressActivity = () => { try { refreshBalanceOnly({ quiet: true }); } catch { /* the next read has it */ } };
+/** An encrypted message to one's own address that no chat shows: a gift's note, which brings it back from the words. */
+async function sendSelfNote(text) {
+  ensureSelfChatForSync();
+  const contact = (state.contacts || []).find((entry) => entry.address === engine.address);
+  const conversationEntry = contact && state.conversations.find((entry) => entry.contactId === contact.id);
+  if (!conversationEntry) throw new Error("The chats aren't loaded yet.");
+  await sendPaymentNoticeEnvelope(conversationEntry, contact, text, engine.address);
+}
+function initGifts() {
+  giftManager = createGiftManager({
+    account: () => engine.address || null, ownKey: () => giftSenderKey(engine.address), root: accountCovenantRoot, privateKey: ownPrivateKey,
+    scopedKey: (key) => accountScopedKey(key), readCoins: (addresses) => fetchCoinsOf(engine, addresses),
+    history: (address) => fetchAddressHistoryResult(address, { baseUrl: getEndpoint("kaspaApi"), maxTransactions: 1_000 }),
+    submit: (spend, label) => submitContractSpend(engine, spend, { label }), sendNote: sendSelfNote, markOwn: (txId) => markOwnTransaction(txId),
+    recordBack: ({ id, sompi, at }) => recordGlobalNotification({ id, source: "wallet", title: "Your gift came back", body: `Nobody opened your gift link, so ${formatSompiPlain(sompi)} ${KAS_UNIT} is yours again.`, timestamp: at }),
+    onActivity: ownAddressActivity, findAddresses: (input) => runCovenantWork("giftAddresses", input), isNew: () => pendingOnboardingRunKind() === "create", log: appendEngineLog,
+  });
+  initGiftScreens({
+    manager: giftManager, drawQr: (canvas, text) => engine.drawQrFor(canvas, text, { dark: "#06110f", light: "#ffffff" }), copyText: copyTextToClipboard, showToast: showCopyToast,
+    explorerTxUrl, account: () => engine.address || null, openSend: () => openSendKaspaModal({ gift: true }), log: appendEngineLog,
+  });
+  giftManager.subscribe(() => { try { renderCovenantSquares(); } catch { /* not started */ } });
+  window.addEventListener("storage", (event) => { if (event.key) giftManager.reload(event.key); });
+  // on opening K, coming back to it, and now and then while it stays open
+  const look = () => { if (!document.hidden && engine.address && engine.privateKeyHex && engine.kaspa && state.conversations) giftManager.run(); };
+  document.addEventListener("visibilitychange", look);
+  window.setInterval(look, 5 * 60_000);
+  window.setTimeout(look, 12_000);
 }
 const hexBytes = (hex) => Uint8Array.from(hex.match(/../g) || [], (byte) => parseInt(byte, 16));
 
@@ -7133,6 +7208,7 @@ function activateWalletDataScope(address, { migrateLegacy = true } = {}) {
   try { resetChessTournamentsForAccount(); } catch { /* not yet initialized */ }
   try { resetPortfolioForAccount(); } catch { /* not yet initialized */ }
   try { resetMultisig(); } catch { /* not yet initialized */ }
+  try { closeStepScreens({ force: true }); giftManager?.reset(); } catch { /* not yet initialized */ }
   try { resetColdStorageForAccount(); } catch { /* not yet initialized */ }
   try { resetSwapsForAccount(); } catch { /* not yet initialized */ }
   // kUSDT's figures are the account's own (ui/kusdt-wallet.js drops the old ones on its next read);
@@ -7447,6 +7523,8 @@ function chatListDeliveryGlyphHtml(message) {
 // only - a kaspa: address must keep reading as one.
 const WEB_LINK_RE = /https?:\/\/\S+/i;
 function webLinkPreviewLabel(text) {
+  const gift = giftLinkPreview(text);
+  if (gift) return gift;
   const internal = firstInternalLinkIn(text);
   if (internal?.kind === "kapost") return "Shared a post";
   if (internal?.kind === "profile") return "Shared a KaChat profile";
@@ -7475,7 +7553,7 @@ function chatListPreviewText(message) {
     // "Kaspa Hub: KaPlay" (K 961fc05a ChatListView)
     if (internal.kind === "hub") return `Kaspa Hub: ${hubCardInfo(internal.slug)?.label || ""}`;
   }
-  const linkSafe = (text) => (WEB_LINK_RE.test(text) ? "📎 Sent a link" : text);
+  const linkSafe = (text) => giftLinkPreview(text) || (WEB_LINK_RE.test(text) ? "📎 Sent a link" : text);
   // "Sent 1 KAS: memo" (K b0f0a4e6)
   if (isPaymentBubble(message)) return linkSafe(paymentDisplayText(message, unwrapped));
   const trimmed = unwrapped.trim();
@@ -12117,12 +12195,22 @@ function renderWalletSquares() {
   for (const el of document.querySelectorAll("[data-wallet-square-icon]")) if (!el.innerHTML) el.innerHTML = tabIconMarkup(el.dataset.walletSquareIcon);
   const value = document.querySelector("[data-wallet-portfolio-value]");
   if (value) { try { value.textContent = portfoliosTotalText(); } catch { value.textContent = ""; } }
+  renderCovenantSquares();
   const cold = document.querySelector("[data-wallet-cold-count]");
   if (cold) { try { cold.textContent = String(coldStorageAccountCount()); } catch { cold.textContent = ""; } }
 }
 // Send asks what first, Kaspa or kUSDT, each with its balance (KaPay 3d126db SendAssetChooser).
 function walletSend() {
   if (kusdtWallet) openWalletSend(); else openSendKaspaModal();
+}
+/** Kaspa Gifts' square, once it's offered (ui/offered.js) or this account has given any. Six squares go three across. */
+function renderCovenantSquares() {
+  const gifts = giftsOpen();
+  const square = document.querySelector("[data-wallet-gifts]");
+  if (!square) return;
+  square.hidden = !gifts;
+  square.parentElement.classList.toggle("three", gifts);
+  if (gifts) square.querySelector("[data-wallet-gifts-detail]").textContent = giftsSquareText();
 }
 // Receive (K 5d9bb760 ReceiveSwitcherSheet, owner 2026-12-01; it replaced K 09c9e601's half sheet
 // asking which address first): a full-height sheet with the QR at once. A fresh address first (it
@@ -12152,6 +12240,9 @@ document.querySelector("[data-receive-switcher-pills]")?.addEventListener("click
   if (pill && !pill.classList.contains("selected")) showWalletReceivePage(pill.dataset.receivePage);
 });
 document.querySelector("[data-receive-switcher-done]")?.addEventListener("click", () => closeChattingAddressScreen());
+// Receive Kaspa Gift (K 7d1617b9): the camera on the gift's QR code, or its link pasted.
+document.querySelector("[data-receive-gift]")?.addEventListener("click", () => { closeChattingAddressScreen(); receiveGift(); });
+document.querySelector("[data-wallet-gifts]")?.addEventListener("click", () => openGifts());
 // Swap and Buy (K 5d9bb760, owner 2026-12-01; they replaced Buy and Sell), and the Buy/Sell History
 // square: the Buy/Sell steps (ui/swaps.js). Each asks first in a full-height step sheet, as Send's
 // "What are you sending?" (ui/swap-start.js); the pick opens its screen.
@@ -13760,6 +13851,8 @@ function initKusdt() {
       return (key && engine.address && signPaymentRequest(unsigned, engine.address, key)) || unsigned;
     },
     openSendKaspa: (options) => openSendKaspaModal(options || {}),
+    // Gift Kaspa, in Wallet's Send (K 7d1617b9 SendAssetChooser): only an account with words can make a link
+    giftIconHtml: () => (giftsOpen() && activeAccountMnemonic() ? `<span class="gift-choice-icon">${GIFT_ICON}</span>` : ""),
     openManageAddresses: () => openSpendingManageScreen(),
     onKusdtTotal: () => renderWalletAssetsWorth(),
     // Send kUSDT with none held: Buy kUSDT with Debit Card, on mainnet (K 345a03c3, owner 2026-12-03)
@@ -15138,7 +15231,7 @@ function setChattingAddressChrome({ title = "", showsBalance = true, switcher = 
     setSelectedPill(pills, "receive-page", switcher);
   }
   const bar = chattingAddressScreen.querySelector("[data-receive-switcher-bar]");
-  if (bar) bar.hidden = !switcher;
+  if (bar) { bar.hidden = !switcher; bar.querySelector("[data-receive-gift]").hidden = !giftsOpen(); }
   if (!switcher) chattingAddressScreen.querySelector(".chatting-address-card")?.style.removeProperty("--receive-qr-size");
 }
 
@@ -15488,10 +15581,10 @@ document.querySelector("[data-help-kusdt]")?.addEventListener("click", () => { o
 const APP_VERSION = "5.5";
 // The build shown: "5.5 (1)". Bumped by one on every push, so About says exactly which build is
 // running; it started over at 1 for the Beta-5.5 test site (after 5.5 (390) on desktop.kachat.app).
-const APP_DISPLAY_BUILD = 21;
+const APP_DISPLAY_BUILD = 22;
 // Never shown, never reset: bumped by one on every push too, so an open K compares builds in order
 // (ui/app-update.js reads version.json's build) - a reset count would leave everyone on 390 behind.
-const APP_BUILD = 411;
+const APP_BUILD = 412;
 // "5.2.2 (194)", as iOS AppVersion.display writes it.
 const APP_VERSION_LABEL = `${APP_VERSION} (${APP_DISPLAY_BUILD})`;
 // Stay on the newest build without a manual reload (ui/app-update.js): never while a message of
@@ -15731,7 +15824,7 @@ function makeSendController(els, { onOpen, onClose, getSelection, resolveAmountK
   function showResolutionCard(address, domain = null) {
     const host = cardHost();
     if (!host) return;
-    if (!address) { host.hidden = true; host.innerHTML = ""; return; }
+    if (!address || els.hidesCard?.()) { host.hidden = true; host.innerHTML = ""; return; }
     host.hidden = false;
     host.innerHTML = addressResolutionCardHtml(address, { domain, onLoaded: (a) => { if ((resolvedAddress || String(els.recipient?.value || "").trim()) === a) showResolutionCard(a, domain); } });
   }
@@ -15918,7 +16011,7 @@ const sendKaspaSwipe = createSwipeUpScreen(sendKaspaModal?.querySelector(".send-
   getPreview: () => {
     let amountSompi = null;
     try { amountSompi = kasToSompi(normalizeKasAmount(sendKaspaResolveAmountKas())); } catch { /* no amount yet */ }
-    return { amountSompi, recipient: sendKaspaCompound ? null : sendKaspaController.recipientText() };
+    return { amountSompi, recipient: sendKaspaCompound || sendKaspaGift ? null : sendKaspaController.recipientText() };
   },
   getFailureMessage: () => (sendKaspaErrorEl && !sendKaspaErrorEl.hidden ? sendKaspaErrorEl.textContent : null),
   onCancel: () => closeSendKaspaModal(),
@@ -16017,10 +16110,31 @@ let sendKaspaRequestFromLink = false;
 // A swap's deposit to ChangeNOW (K bbb15042 isSwapDeposit): address, amount and From were all settled on the order,
 // so it opens on the Review, with no request said over it.
 let sendKaspaSwapDeposit = false;
+// Gift Kaspa (K 7d1617b9 WithdrawKaspaView isGift): no one to name. It opens on the amount, with From and how long there
+// is to open it, goes to a contract address made for the link, and ends on its QR code. `{ lifetime, day, draft }`.
+let sendKaspaGift = null;
+const sendKaspaGiftExpiry = () => (sendKaspaGift.lifetime ? Date.now() + sendKaspaGift.lifetime : Math.max(sendKaspaGift.day, Date.now() + 3_600_000));
+/** The link and its address, for the time picked. */
+function makeSendKaspaGift() {
+  const draft = giftManager?.draft(sendKaspaGiftExpiry()) || null;
+  if (!draft) { setSendKaspaError("Sign in again to do this."); return false; }
+  sendKaspaGift.draft = draft;
+  const recipient = document.querySelector("[data-send-kaspa-recipient]");
+  recipient.value = draft.address;
+  recipient.dispatchEvent(new Event("input"));
+  paintSendKaspaAmountStep();
+  return true;
+}
+/** Too little to be given. */
+function sendKaspaGiftProblem() {
+  const amount = sendKaspaGift ? sendKaspaAmountSompi() : null;
+  return amount != null && amount < GIFT_MINIMUM_SOMPI ? `A gift needs at least ${formatSompiPlain(GIFT_MINIMUM_SOMPI)} ${KAS_UNIT}.` : "";
+}
 
 function sendKaspaAfterRecipient() { return sendKaspaSourceLocked ? "amount" : "from"; }
 /** Where Back goes from a step (iOS backStep(from:)); null for the first one. */
 function sendKaspaBackFrom(step) {
+  if (sendKaspaGift) return step === "from" || step === "review" ? "amount" : null;
   if (step === "from") return sendKaspaRequestFromLink ? null : "to";
   if (step === "amount") {
     if (!sendKaspaSourceLocked) return "from";
@@ -16066,7 +16180,7 @@ function sendKaspaExceedsBalance() {
 }
 function sendKaspaCanReview() {
   return Boolean(sendKaspaRecipient) && sendKaspaAmountSompi() != null && !sendKaspaExceedsBalance() && sendKaspaMaxBusy === 0
-    && !sendKaspaSendsToItself();
+    && !sendKaspaSendsToItself() && !sendKaspaGiftProblem();
 }
 /** From is the address the Kaspa is going to (audit 2026-11-27: kUSDT's Fund This Address on the
  *  Chatting Address opened with From on the Chatting Address too): it would only pay a fee. */
@@ -16157,7 +16271,8 @@ const sendKaspaAmountBody = sendKaspaSteps.addStep("amount", {
   continueTitle: "Review",
   back: () => sendKaspaBackFrom("amount"),
   canContinue: sendKaspaCanReview,
-  onContinue: () => goSendKaspaStep("review"),
+  // a gift's time counts from now, not from when this opened
+  onContinue: () => { if (!sendKaspaGift || makeSendKaspaGift()) goSendKaspaStep("review"); },
   onShow: () => paintSendKaspaAmountStep(),
 });
 sendKaspaAmountBody.innerHTML = `
@@ -16193,7 +16308,9 @@ function paintSendKaspaAmountStep() {
   const chips = sendKaspaAmountBody.querySelector("[data-send-kaspa-chips]");
   if (chips) {
     const name = sendKaspaRecipientName();
-    chips.innerHTML = `${stepChipHtml({ label: "To", value: name || sendKaspaRecipient || "", isAddress: !name })}${stepChipHtml({ label: "From", value: sendKaspaSourceTitle() })}`;
+    chips.classList.toggle("gift-setup", Boolean(sendKaspaGift));
+    if (sendKaspaGift) chips.innerHTML = giftSetupHtml({ from: sendKaspaSourceTitle(), lifetime: sendKaspaGift.lifetime, expiresAt: sendKaspaGift.draft?.expiresAt || sendKaspaGiftExpiry() });
+    else chips.innerHTML = `${stepChipHtml({ label: "To", value: name || sendKaspaRecipient || "", isAddress: !name })}${stepChipHtml({ label: "From", value: sendKaspaSourceTitle() })}`;
   }
   const request = sendKaspaPaymentRequest;
   const stage = sendKaspaAmountBody.querySelector("[data-send-kaspa-request-stage]");
@@ -16210,14 +16327,28 @@ function paintSendKaspaAmountStep() {
   if (note) {
     const errorEl = sendKaspaModal?.querySelector("[data-send-kaspa-error]");
     const error = errorEl && !errorEl.hidden ? errorEl.textContent : "";
-    const exceeds = sendKaspaExceedsBalance();
-    note.textContent = error || (exceeds ? "This is more than the address you're sending from holds."
+    const exceeds = sendKaspaExceedsBalance(), giftProblem = exceeds ? "" : sendKaspaGiftProblem();
+    note.textContent = error || giftProblem || (exceeds ? "This is more than the address you're sending from holds."
       : (sendKaspaMaxMode && sendKaspaMaxCapped ? MAX_CAPPED_NOTE
         : (sendKaspaAvailableKas != null ? `Available: ${trimKas8(sendKaspaAvailableKas)} ${KAS_UNIT}` : " ")));
-    note.classList.toggle("error", Boolean(error || exceeds));
+    note.classList.toggle("error", Boolean(error || exceeds || giftProblem));
   }
   sendKaspaSteps.refresh();
 }
+// A gift's From, how long there is to open it, and the day picked instead.
+sendKaspaAmountBody.querySelector("[data-send-kaspa-chips]").addEventListener("click", async (event) => {
+  if (!sendKaspaGift || sendKaspaSlider.busy) return;
+  if (event.target.closest("[data-gift-from]")) { goSendKaspaStep("from"); return; }
+  const pill = event.target.closest("[data-gift-lifetime]");
+  if (!pill) return;
+  const gift = sendKaspaGift;
+  if (pill.dataset.giftLifetime === "date") {
+    const day = await pickGiftDay(gift.day);
+    if (day == null || sendKaspaGift !== gift || sendKaspaModal?.hidden) return;
+    Object.assign(gift, { lifetime: null, day });
+  } else gift.lifetime = Number(pill.dataset.giftLifetime);
+  makeSendKaspaGift();
+});
 
 // Step 4, the review: the swipe-up screen, the amount and To / From / Total over the fee.
 sendKaspaModal?.querySelector(".sk-screen")?.insertAdjacentHTML("afterbegin", '<div class="ss-review-stack" data-send-kaspa-review></div>');
@@ -16234,8 +16365,8 @@ function renderSendKaspaReview() {
   const sompi = sendKaspaAmountSompi();
   // a quantum-safe address's Compound moves its coins to a fresh quantum-safe slot (K 5d9bb760 M2)
   const quantumCompound = sendKaspaCompound && sendKaspaSourceIsQuantum();
-  const to = sendKaspaCompound ? (quantumCompound ? "A new quantum-safe address of this account" : "This address (consolidating)") : null;
-  const note = quantumCompound
+  const to = sendKaspaGift ? "Whoever Opens It First" : sendKaspaCompound ? (quantumCompound ? "A new quantum-safe address of this account" : "This address (consolidating)") : null;
+  const note = sendKaspaGift?.draft ? giftReturnsText(sendKaspaGift.draft.expiresAt) : quantumCompound
     ? "Compounding puts this address's key on chain, so its coins move to a new quantum-safe address of this account."
     : (sendKaspaSourceIsQuantum() && sendKaspaCoinsLeftBehind > 0 && sendKaspaBaseFeeKas != null ? coinsLeftBehindNote(sendKaspaCoinsLeftBehind) : "");
   let total = '<span class="ss-review-address">—</span>';
@@ -16800,6 +16931,18 @@ async function fillMaxAmountNow() {
   // Available follows the coins Max was just computed from (reserved ones left out).
   sendKaspaAvailableKas = Number(plan.availableSompi) / 1e8;
   renderSendKaspaSourcePill(kasTextFromSompi(plan.availableSompi));
+  // A gift leaves enough behind for the note that brings it back from the words (K 7d1617b9): an ordinary send then.
+  const kept = GIFT_NOTE_RESERVE_SOMPI + 1_000_000n;
+  if (sendKaspaGift && source == null && !plan.cappedAtInputLimit && plan.amountSompi >= kept + GIFT_MINIMUM_SOMPI) {
+    const left = plan.amountSompi - kept, kas = kasTextFromSompi(left);
+    sendKaspaAmountInput.value = sendKaspaUnit === "fiat" && sendKaspaPrice ? fiatTextFloorFromSompi(left, sendKaspaPrice, fiatDecimals) : kas;
+    sendKaspaKasPin = { shown: sendKaspaAmountInput.value, kas };
+    updateSendKaspaFiatHint();
+    sendKaspaAmountInput.dispatchEvent(new Event("input"));
+    scheduleSendKaspaFeeEstimate();
+    paintSendKaspaAmountStep();
+    return;
+  }
   // A currency amount is rounded DOWN (DSK-042); the send pays the pinned sompi either way.
   sendKaspaAmountInput.value = (sendKaspaUnit === "fiat" && sendKaspaPrice)
     ? fiatTextFloorFromSompi(plan.amountSompi, sendKaspaPrice, fiatDecimals)
@@ -16999,7 +17142,7 @@ function applySendKaspaCompoundUi() {
   // "Send Kaspa" - which address pays is the From section's to say (iOS 6333dd3). An address's own
   // Send is "Send Kaspa from Address #N" (iOS 59593af SpendingAddressWithdrawView).
   // In steps (KaPay 05db583) the steps carry that title and the swipe-up screen is the Review.
-  sendKaspaSteps?.setTitle(sendKaspaCompound ? "Compound UTXOs" : (sendKaspaPaymentRequest && !sendKaspaSwapDeposit ? "Payment Request" : "Send Kaspa"));
+  sendKaspaSteps?.setTitle(sendKaspaGift ? "Gift Kaspa" : sendKaspaCompound ? "Compound UTXOs" : (sendKaspaPaymentRequest && !sendKaspaSwapDeposit ? "Payment Request" : "Send Kaspa"));
   sendKaspaSwipe.setScreenTitle(sendKaspaCompound ? "Compound UTXOs" : "Review");
   // From on every send but Compound UTXOs, whose balance shows in the Available pill instead.
   const from = sendKaspaModal?.querySelector("[data-send-kaspa-from]");
@@ -17023,6 +17166,8 @@ const sendKaspaController = makeSendController({
   // The shared recipient card: its status line and the address card's spot.
   statusEl: sendKaspaModal?.querySelector("[data-send-kaspa-status]") || null,
   cardHost: sendKaspaModal?.querySelector("[data-send-kaspa-resolution]") || null,
+  // a gift's address is nobody's: no name is looked up for it
+  hidesCard: () => Boolean(sendKaspaGift),
   addressBook: sendKaspaModal ? { root: sendKaspaModal, prefix: "send-kaspa" } : null,
   amount: sendKaspaAmountInput,
   error: document.querySelector("[data-send-kaspa-error]"),
@@ -17030,7 +17175,11 @@ const sendKaspaController = makeSendController({
 }, {
   slideToSend: true,
   onBusyChange: (busy) => sendKaspaSlider.setBusy(busy),
-  onSuccess: (sent) => sendKaspaSwipe.setSent(sent),
+  onSuccess: (sent) => {
+    // straight to its QR code and link, no Sent in between (K 7d1617b9)
+    if (sendKaspaGift?.draft) { const { address } = sendKaspaGift.draft; closeSendKaspaModal(); openGift(address, { isNew: true }); return; }
+    sendKaspaSwipe.setSent(sent);
+  },
   cancelledMessage: NOT_CONFIRMED_ON_DEVICE,
   onRecipientChange: onSendKaspaRecipientChange,
   onOpen: () => { if (sendKaspaModal) sendKaspaModal.hidden = false; },
@@ -17059,6 +17208,11 @@ const sendKaspaController = makeSendController({
       return sendKaspaSourceIndex == null
         ? engine.compoundUtxos({ totalFeeKas, feeMultiplier, selectedOutpoints: outpoints })
         : engine.compoundSpending({ ...spendingSignerArgs(spendingSendAccount()), index: sendKaspaSourceIndex, totalFeeKas, feeMultiplier, selectedOutpoints: outpoints });
+    }
+    // a gift only ever goes to the address made for it, and is saved before its Kaspa leaves
+    if (sendKaspaGift) {
+      if (destination !== sendKaspaGift.draft?.address) return Promise.reject(new Error("The gift's address changed. Go back and try again."));
+      giftManager.willSend(sendKaspaGift.draft, sendKaspaMaxMode && sendKaspaMaxPin ? sendKaspaMaxPin.amountSompi : kasToSompi(normalizeKasAmount(amountKas)));
     }
     if (sendKaspaMaxMode) return sendKaspaPinnedMax(destination, selectedOutpoints);
     // A payment request to someone's chatting address goes as a chat payment, its memo inside,
@@ -17120,6 +17274,7 @@ const sendKaspaController = makeSendController({
     if (txid) { sendKaspaSentThisOpen = true; sendKaspaSentTxIdThisOpen = String(txid); }
     // the opener records it the moment the node has it, not when the sheet closes (audit 2026-11-29 #2)
     if (txid) { try { sendKaspaSubmitHooks?.onSubmitted?.(String(txid)); } catch { /* the opener's own problem */ } }
+    if (sendKaspaGift?.draft) { if (txid) giftManager.didSend(sendKaspaGift.draft, txid); return; } // never a chat
     // A request paid as a chat payment already has its bubble in that chat.
     if (sendKaspaPaidAsChatPayment) { sendKaspaPaidAsChatPayment = false; return; }
     if (sendKaspaCompound || sendKaspaSourceIndex != null) return;
@@ -17128,6 +17283,8 @@ const sendKaspaController = makeSendController({
   // a send the network may have taken without answering: the opener keeps its txid as pending
   onFailed: (error) => {
     if (error?.code !== SEND_OUTCOME_UNKNOWN) return;
+    // its address says whether it went; the note follows if it did
+    if (sendKaspaGift?.draft) giftManager.didLose(sendKaspaGift.draft);
     try { sendKaspaSubmitHooks?.onOutcomeUnknown?.(error.txid ? String(error.txid) : null); } catch { /* the opener's own problem */ }
   },
 });
@@ -17171,6 +17328,7 @@ function openSendKaspaModal(options = {}) {
   sendKaspaPaidAsChatPayment = false;
   sendKaspaRequestFromLink = Boolean(options?.paymentRequest) && !sendKaspaCompound;
   sendKaspaSwapDeposit = sendKaspaRequestFromLink && Boolean(options?.swapDeposit);
+  sendKaspaGift = options?.gift ? { lifetime: GIFT_USUAL_LIFETIME, day: Date.now() + 14 * 86_400_000, draft: null } : null;
   sendKaspaChoosingFrom = false;
   renderSendKaspaPaymentRequest();
   sendKaspaSwipe.reset();
@@ -17191,6 +17349,7 @@ function openSendKaspaModal(options = {}) {
     recipient.value = prefill;
     recipient.dispatchEvent(new Event("input"));
   }
+  if (sendKaspaGift) { makeSendKaspaGift(); goSendKaspaStep("amount", { instant: true }); return opened; }
   // The step it opens on (iOS initialStep): Compound UTXOs on the review, a request or a pre-filled
   // recipient past To, everything else on To.
   goSendKaspaStep(sendKaspaCompound || sendKaspaSwapDeposit ? "review"
@@ -27395,7 +27554,7 @@ function renderChessChat() {
   for (const m of recent) {
     const row = document.createElement("div");
     row.className = `chess-chat-msg ${m.direction === "outgoing" ? "outgoing" : "incoming"}`;
-    row.textContent = displayTextForMessage(m);
+    row.textContent = giftLinkPreview(displayTextForMessage(m)) || displayTextForMessage(m);
     chessChatEl.appendChild(row);
   }
   chessChatEl.scrollTop = chessChatEl.scrollHeight;
@@ -28912,7 +29071,8 @@ function parseReplyEnvelopeUncached(text) {
     return {
       replyToId: String(parsed.replyToId || ""),
       replyToSender: String(parsed.replyToSender || ""),
-      replyToPreview: String(parsed.replyToPreview || ""),
+      // nor shown in a quote made by an app that doesn't know gifts
+      replyToPreview: giftLinkPreview(parsed.replyToPreview) || String(parsed.replyToPreview || ""),
       text: String(parsed.text ?? ""),
     };
   } catch {
@@ -28934,6 +29094,8 @@ function replyPreviewTextFor(message) {
   const chessPreview = Chess.chessPreviewText(message.text, message.direction === "outgoing");
   if (chessPreview) return chessPreview.slice(0, REPLY_PREVIEW_MAX_LENGTH);
   const asReply = parseReplyEnvelope(message.text);
+  // a gift link's text is what opens it: never quoted (K 7d1617b9)
+  if (hasGiftLink(asReply?.text ?? message.text)) return giftLinkPreview(asReply?.text ?? message.text);
   if (asReply) return asReply.text.slice(0, REPLY_PREVIEW_MAX_LENGTH);
   const fileMime = sniffInlineFileMime(message.text);
   if (fileMime != null) {
@@ -29222,6 +29384,10 @@ function appendIncomingOrReactionMessage(conversationEntry, message) {
   if (poolEnvelope) {
     if (poolEnvelope.kind === "notice") return handlePaymentNotice(conversationEntry, message, poolEnvelope.notice);
     if (poolEnvelope.kind === "tokenNotice") return handleTokenPaymentNotice(conversationEntry, message, poolEnvelope.notice);
+    // a gift of ours, given from another device or before the words were typed in here: it can come back from here
+    if (poolEnvelope.kind === "giftNote" && poolEnvelope.notice && contactForConversation(conversationEntry)?.address === engine.address) {
+      try { giftManager?.noteOwn(poolEnvelope.notice, messageEventTime(message)); } catch { /* found from the words instead */ }
+    }
     return null;
   }
   // KaChat has no calls (iOS 7c5c22e3): another client's call_* message is dropped on arrival.
@@ -34019,6 +34185,7 @@ queueMicrotask(async () => {
     });
   } catch (error) { appendEngineLog(`initPortfolio did not start: ${error?.message || error}`); }
   try { initMultisig(); } catch (error) { appendEngineLog(`Multisig did not start: ${error?.message || error}`); }
+  try { initGifts(); } catch (error) { appendEngineLog(`Gifts did not start: ${error?.message || error}`); }
   try {
     initColdStorage({
       engine, escapeHtml, shortAddress, accountScopedKey,
@@ -34776,7 +34943,7 @@ function maybeNotifyGroupIncoming(groupId, senderAddress, text, id, createdAt) {
   const group = getGroupManager()?.getGroup(groupId);
   postDesktopNotification({
     title: group?.name || "Group",
-    body: `${groupNotificationSenderName(senderAddress)}: ${parsePaymentRequestLinkCached(displayTextForMessage({ text })) ? "Requested for payment" : (groupPreviewText(text) || "New message")}`,
+    body: `${groupNotificationSenderName(senderAddress)}: ${parsePaymentRequestLinkCached(displayTextForMessage({ text })) ? "Requested for payment" : (giftLinkPreview(text, { sentYou: true }) || groupPreviewText(text) || "New message")}`,
     // One per group (the tag a closed-app push for this group uses too); one per message across tabs.
     tag: `kachat-group-${groupId}`,
     key: String(id || createdAt || ""),
@@ -34815,7 +34982,7 @@ function maybeRecordGroupMention(groupId, senderAddress, text, id, createdAt, { 
     sender: senderName,
     place: groupName,
     // "@kaspa:qq…" mentions (the group wire format) read as names (K bdf29425 mentionsAsNames)
-    preview: decodeGroupMentions(displayTextForMessage({ text }) || String(text || "")).replace(/\s+/g, " ").trim().slice(0, 160),
+    preview: giftLinkPreview(displayTextForMessage({ text })) || decodeGroupMentions(displayTextForMessage({ text }) || String(text || "")).replace(/\s+/g, " ").trim().slice(0, 160),
     txId: id,
     blockTime: createdAt,
     target: `group:${groupId}`,

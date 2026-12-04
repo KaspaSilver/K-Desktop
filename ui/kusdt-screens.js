@@ -245,9 +245,11 @@ export async function openWalletSend() {
     rows: [
       { id: "kaspa", iconHtml: kaspaCoinIconHtml(40), title: "Kaspa", subtitle: deps.kasUnit || "KAS", trailing: total == null ? "--" : kas(total) },
       { id: "kusdt", iconHtml: kusdtCoinIconHtml(40), title: SYMBOL, subtitle: KUSDT_TOKEN.name, trailing: units == null ? "--" : formatKusdt(units) },
+      ...(deps.giftIconHtml?.() ? [{ id: "gift", iconHtml: deps.giftIconHtml(), title: "Gift Kaspa", subtitle: "A QR code or link anyone can open. Yours again if they don't.", trailing: "" }] : []),
     ],
   });
-  if (pick === "kaspa") deps.openSendKaspa?.({});
+  if (pick === "gift") deps.openSendKaspa?.({ gift: true });
+  else if (pick === "kaspa") deps.openSendKaspa?.({});
   else if (pick === "kusdt") openKusdtSend({});
   wallet.refreshIfStale().catch(() => {});
 }

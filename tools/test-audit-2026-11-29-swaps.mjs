@@ -126,7 +126,7 @@ await check("#2 the app: the opener hears the txid as the node takes it, and SEN
   assert.match(fnSource(app, "makeSendController"), /try \{ onFailed\?\.\(error\); \} catch/);
   assert.match(app, /sendFn: \(\{ destination, amountKas, feeKas, selectedOutpoints \}\) => \{\n\s+\/\/[^\n]*\n\s+sendKaspaSubmitHooks = sendKaspaSendHooks;/, "taken per send");
   assert.match(app, /if \(txid\) \{ try \{ sendKaspaSubmitHooks\?\.onSubmitted\?\.\(String\(txid\)\); \} catch/);
-  assert.match(app, /if \(error\?\.code !== SEND_OUTCOME_UNKNOWN\) return;\n\s+try \{ sendKaspaSubmitHooks\?\.onOutcomeUnknown\?\.\(error\.txid \? String\(error\.txid\) : null\); \} catch/);
+  assert.match(app, /if \(error\?\.code !== SEND_OUTCOME_UNKNOWN\) return;[\s\S]{0,160}?try \{ sendKaspaSubmitHooks\?\.onOutcomeUnknown\?\.\(error\.txid \? String\(error\.txid\) : null\); \} catch/);
   assert.match(app, /paymentRequest: makePaymentRequest\(\{ address, amountSompi \}\), swapDeposit: true, prefillAddress: address, prefillName: "ChangeNOW", onClosed, onSubmitted, onOutcomeUnknown,/);
 });
 

@@ -32,7 +32,7 @@ const context = vm.createContext({
   engine: { address: "" }, loggedOutScreen: { hidden: false }, mainAppShell: { hidden: true },
   locked: true, onboarding: true, isAppLocked: () => context.locked, isOnboardingRunPending: () => context.onboarding, setupGuideModal: { hidden: false },
   openKaChatInternalLink: (link) => opened.push(link),
-  parseBotChallengeLink: () => null, parseArcadeChallengeLink: () => null, parsePaymentRequestLinkCached: () => null, parseHubLink: () => null,
+  parseBotChallengeLink: () => null, parseArcadeChallengeLink: () => null, parsePaymentRequestLinkCached: () => null, parseHubLink: () => null, hasGiftLink: () => false,
 });
 vm.runInContext([
   line(app, "const INTERNAL_LINK_IN_TEXT_RE"), line(app, "const KACHAT_UNIVERSAL_LINK_HOST"),

@@ -15,6 +15,7 @@
 //
 // Pure helpers only - no DOM, no network - so tools/test-payment-notice.mjs can run them.
 
+import { GIFT_NOTE_TYPE, parseGiftNote } from "./kaspa-gift.js";
 import { parseTokenPaymentNoticeText, TOKEN_PAYMENT_NOTICE_TYPE } from "./token-payment-notice.js";
 import { checkedSompiSum } from "./amounts.js";
 import { parseExactJson, jsonU64 } from "./kusdt.js";
@@ -47,6 +48,7 @@ export function clampPaymentNoticeMemo(memo) {
  * intercepted message.
  *   { kind: "pool" } | { kind: "request" } | { kind: "notice", notice: { txId, amountSompi, address, memo } }
  *   | { kind: "tokenNotice", notice: { token, txId, index, amount, address } }
+ *   | { kind: "giftNote", notice: { address, amountSompi, expiresAt, txId } | null }
  * `notice` here is only well-formed, not yet valid: see validPaymentNotice / validTokenPaymentNotice.
  * A token notice of the wrong shape is null, as iOS's Codable decode fails (older clients and a
  * malformed one show it as text).
@@ -60,6 +62,8 @@ export function parsePaymentPoolEnvelope(text) {
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
   if (parsed.type === "addr_pool") return Array.isArray(parsed.addresses) ? { kind: "pool" } : null;
   if (parsed.type === "addr_pool_request") return { kind: "request" };
+  // a Kaspa Gift's note to oneself: never a bubble, whoever it's from (K 7d1617b9 KaspaGiftNote)
+  if (parsed.type === GIFT_NOTE_TYPE) return { kind: "giftNote", notice: parseGiftNote(trimmed) };
   if (parsed.type === TOKEN_PAYMENT_NOTICE_TYPE) {
     const notice = parseTokenPaymentNoticeText(trimmed);
     return notice ? { kind: "tokenNotice", notice } : null;

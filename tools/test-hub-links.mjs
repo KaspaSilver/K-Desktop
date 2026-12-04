@@ -82,11 +82,11 @@ test("a KaPost with a Hub link still finds its payment request, and never previe
 // --- ui/app.js: parsing, opening, chats' card ---------------------------------------------------
 
 test("the internal-link parser and finder know Hub links", () => {
-  assert.match(app, /const INTERNAL_LINK_IN_TEXT_RE = \/\(\?:kachat:\\\/\\\/\(\?:kapost\|broadcast\|profile\|pay\|hub\)/);
-  assert.match(app, /share\\\.kdigitalfreedom\\\.app\)\\\/\(\?:post\|broadcast\|u\|pay\|hub\)/);
+  assert.match(app, /const INTERNAL_LINK_IN_TEXT_RE = \/\(\?:kachat:\\\/\\\/\(\?:kapost\|broadcast\|profile\|pay\|hub\|gift\)/);
+  assert.match(app, /share\\\.kdigitalfreedom\\\.app\)\\\/\(\?:post\|broadcast\|u\|pay\|hub\|gift\)/);
   const sandbox = {
     parseBotChallengeLink: () => null, parseArcadeChallengeLink: () => null, parsePaymentRequestLinkCached: () => null,
-    parseHubLink, toActiveNetworkAddress: (a) => a, isValidKaspaAddressString: () => true, isUnsafeObjectKey: () => false,
+    parseHubLink, hasGiftLink: () => false, toActiveNetworkAddress: (a) => a, isValidKaspaAddressString: () => true, isUnsafeObjectKey: () => false,
   };
   vm.runInNewContext(`${fnSource(app, "parseKaChatInternalLink")}; this.parse = parseKaChatInternalLink;`, sandbox);
   assert.deepEqual({ ...sandbox.parse("https://kachat.app/hub/kaplay") }, { kind: "hub", slug: "kaplay", tab: "chess" });

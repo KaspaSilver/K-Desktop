@@ -85,7 +85,7 @@ test("app.js: the switcher chrome - title alone up top, pills when there are two
   assert.match(chrome, /chattingAddressScreen\.classList\.toggle\("receive-switcher", Boolean\(switcher\)\);/);
   assert.match(chrome, /pills\.hidden = !switcher \|\| walletReceivePages\.length < 2;/);
   assert.match(chrome, /setSelectedPill\(pills, "receive-page", switcher\);/);
-  assert.match(chrome, /if \(bar\) bar\.hidden = !switcher;/);
+  assert.match(chrome, /if \(bar\) \{ bar\.hidden = !switcher;/);
   // any other opening (Profile's row, the fund button) clears it
   assert.match(chrome, /if \(!switcher\) chattingAddressScreen\.querySelector\("\.chatting-address-card"\)\?\.style\.removeProperty\("--receive-qr-size"\);/);
 });

@@ -119,7 +119,7 @@ test("User Info shows Save only once the name changed, never on your own card", 
 });
 
 // --- room link cards -----------------------------------------------------------------------------
-const parse = { parseBotChallengeLink: () => null, parsePaymentRequestLinkCached: () => null, parseHubLink: () => null, isUnsafeObjectKey: (k) => k === "__proto__" };
+const parse = { parseBotChallengeLink: () => null, parsePaymentRequestLinkCached: () => null, parseHubLink: () => null, hasGiftLink: () => false, isUnsafeObjectKey: (k) => k === "__proto__" };
 vm.runInNewContext(`${fnSource(app, "parseKaChatInternalLink")}; this.parse = parseKaChatInternalLink;`, parse);
 const channelOf = (raw) => { const link = parse.parse(raw); return link?.kind === "broadcast" ? link.channel : null; };
 

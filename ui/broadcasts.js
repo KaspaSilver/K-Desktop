@@ -7,6 +7,7 @@
 // cross-platform JSON payload as 1:1, sent as normal broadcast messages), and voice notes
 // via Nextcloud media upload.
 
+import { giftLinkPreview, hasGiftLink } from "../engine/kaspa-gift.js";
 import { growField } from "./grow-field.js";
 import { IS_TESTNET, KAS_UNIT } from "../engine/network.js";
 import { isKaChatSiteLink } from "./kaposts-format.js";
@@ -1897,7 +1898,7 @@ async function sendRoomRow(channel, pendingId, text, { showBubble = true, feeKas
  *  shown as unverified. */
 function replyQuoteDisplay(channel, reply) {
   const original = reply?.replyToId ? (messageCache[channel] || []).find((row) => row.txId === reply.replyToId) : null;
-  if (!original) return { sender: null, preview: stripBidiControls(String(reply?.replyToPreview || "")) };
+  if (!original) return { sender: null, preview: stripBidiControls(giftLinkPreview(reply?.replyToPreview) || String(reply?.replyToPreview || "")) };
   const preview = humanizeBroadcastContent(effectiveContent(channel, original)).replace(/\s+/g, " ").trim().slice(0, 200);
   return { sender: stripBidiControls(senderName(original.senderAddress)), preview: stripBidiControls(preview) };
 }
@@ -2585,7 +2586,8 @@ function openBroadcastMessageMenu(m, press) {
   const myEntry = perReactor[myAddress];
   const current = myEntry && !myEntry.removed ? myEntry.emoji : null;
   const icons = deps.getMsgMenuIcons?.() || {};
-  const text = humanizeBroadcastContent(effectiveContent(activeChannel, m));
+  const content = effectiveContent(activeChannel, m), wholeText = deps.parseReplyEnvelope?.(content)?.text ?? content;
+  const text = hasGiftLink(wholeText) ? String(wholeText) : humanizeBroadcastContent(content);
   const items = [];
   if (!pending) {
     items.push({ label: "Reply", icon: icons.reply, onClick: () => startBroadcastReply(m) });
@@ -2706,6 +2708,9 @@ async function deleteBroadcastMessageForEveryone(channel, m) {
 function humanizeBroadcastContent(content) {
   if (deps.parseEditEnvelope?.(content)) return "Edited a message";
   const reply = deps.parseReplyEnvelope?.(content);
+  // a gift link's text is what opens it: never in a row, a quote or a notification (K 7d1617b9)
+  const gift = giftLinkPreview(reply ? reply.text : content);
+  if (gift) return gift;
   if (reply) return reply.text || "Reply";
   if (deps.parseImageEnvelope?.(content)) return "📷 Photo";
   if (deps.parseAudioEnvelope?.(content)) return "🎤 Audio message";

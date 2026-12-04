@@ -974,14 +974,14 @@ export async function fetchSpendableUtxos(engine, address) {
 export async function fetchCoinsOf(engine, addresses) {
   if (!addresses.length) return [];
   await engine.connect();
-  const answer = await engine.withRpc(async (rpc) => checkedUtxoAnswer(await rpc.getUtxosByAddresses(addresses)), { retries: 1, label: "Multisig coins" });
+  const answer = await engine.withRpc(async (rpc) => checkedUtxoAnswer(await rpc.getUtxosByAddresses(addresses)), { retries: 1, label: "Coins of several addresses" });
   const entries = answer?.entries || [];
   const free = new Set(excludeCovenantUtxos(excludeJustSpentUtxos(entries)));
   const score = entries.some((entry) => entry.isCoinbase ?? entry.entry?.isCoinbase) ? await engine.currentVirtualDaaScore() : null;
   return entries.map((entry) => {
     const coin = normalizeUtxo(entry);
     const ripe = !coin.isCoinbase || (score != null && BigInt(score) - BigInt(coin.blockDaaScore) >= COINBASE_MATURITY_DAA);
-    return { ...coin, spkScriptHex: coin.spkScriptHex.toLowerCase(), address: String(entry.address ?? entry.entry?.address ?? ""), spendable: free.has(entry) && ripe };
+    return { ...coin, hasCovenant: !excludeCovenantUtxos([entry]).length, spkScriptHex: coin.spkScriptHex.toLowerCase(), address: String(entry.address ?? entry.entry?.address ?? ""), spendable: free.has(entry) && ripe };
   });
 }
 /** Blocks a mining reward waits, at 10 a second. */

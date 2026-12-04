@@ -1,0 +1,249 @@
+// Kaspa Gifts' screens (K 7d1617b9 KaspaGiftViews.swift, owner 2026-12-04): Wallet's list of every gift given, one gift
+// with its QR code and link, receiving one, and a gift link opened anywhere. Giving is Send Kaspa's (ui/app.js, `gift`).
+import { presentStep, stepScreenHtml, escapeText as esc } from "./step-screen.js";
+import { GIFT_LIFETIMES, GIFT_LONGEST, parseGiftLink, giftLinkPreview } from "../engine/kaspa-gift.js";
+import { isGiftOver } from "./gift-manager.js";
+import { formatSompiPlain } from "./send-kaspa-components.js";
+import { KAS_UNIT } from "../engine/network.js";
+import { userFacingError } from "./dialogs.js";
+import { askInPanel } from "./action-menu.js";
+import { scanQrCode } from "./qr-scan.js";
+import { kaspaCoinIconHtml } from "./kusdt-icons.js";
+
+const icon = (paths) => `<svg viewBox="0 0 24 24" aria-hidden="true">${paths}</svg>`;
+export const GIFT_ICON = icon('<path d="M4 11.5h16V20a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1zM3 7.5h18v4H3zM12 7.5V21"/><path d="M12 7.5C9 7.5 7 6.2 7 4.7A2 2 0 0 1 9 2.8c2 0 3 2.2 3 4.7Zm0 0c3 0 5-1.3 5-2.8a2 2 0 0 0-2-1.9c-2 0-3 2.2-3 4.7Z"/>');
+const ICONS = {
+  gift: GIFT_ICON, check: icon('<path d="m5 12.5 4.5 4.5L19 7.5"/>'), back: icon('<path d="M4 9h10a5 5 0 0 1 0 10H8"/><path d="m8 4.5-4.5 4.5L8 13.5"/>'), close: icon('<path d="m6 6 12 12M18 6 6 18"/>'),
+  up: icon('<path d="M12 19V5M6 11l6-6 6 6"/>'), down: icon('<path d="M12 5v14M6 13l6 6 6-6"/>'), copy: icon('<rect x="8" y="8" width="12" height="12" rx="2.5"/><path d="M16 8V6.5A2.5 2.5 0 0 0 13.5 4h-7A2.5 2.5 0 0 0 4 6.5v7A2.5 2.5 0 0 0 6.5 16H8"/>'),
+  chevron: icon('<path d="m9 5 7 7-7 7"/>'),
+};
+const kas = (sompi) => `${formatSompiPlain(sompi)} ${KAS_UNIT}`;
+
+let deps = {}, manager = null;
+/** `deps`: manager; drawQr(canvas, text); copyText(text); showToast(text, options); explorerTxUrl(txId); account();
+ *  openSend(): Gift Kaspa; log(text). */
+export function initGiftScreens(dependencies) { deps = dependencies; manager = deps.manager; }
+
+// MARK: - Words
+
+const dated = (ms, options) => new Intl.DateTimeFormat(undefined, options).format(new Date(ms));
+/** "Friday, December 11 at 3:00 PM" */
+export const giftDay = (ms) => dated(ms, { weekday: "long", month: "long", day: "numeric", hour: "numeric", minute: "2-digit" });
+/** With the time when it's close. */
+export const giftShortDay = (ms) => dated(ms, { month: "short", day: "numeric", ...(Math.abs(ms - Date.now()) < 2 * 86_400_000 ? { hour: "numeric", minute: "2-digit" } : {}) });
+export function giftLength(ms) {
+  const [count, unit] = ms >= 30 * 86_400_000 ? [1, "Month"] : ms === 7 * 86_400_000 ? [1, "Week"] : ms >= 86_400_000 ? [Math.round(ms / 86_400_000), "Day"] : [Math.round(ms / 3_600_000), "Hour"];
+  return `${count} ${unit}${count === 1 ? "" : "s"}`;
+}
+export const giftReturnsText = (expiresAt) => `Not opened by ${giftDay(expiresAt)}, it's yours again.`;
+/** A gift of one's own, in a line. */
+export function giftLine(item, state) {
+  if (state.kind === "unknown") return "Checking…";
+  if (state.kind === "empty") return "On its way…";
+  if (state.kind === "waiting") return manager.isExpired(item.expiresAt) ? "Not opened. It's coming back to you." : `Not opened yet. Yours again on ${giftShortDay(item.expiresAt)}.`;
+  return state.kind === "opened" ? "Opened" : "Yours again";
+}
+/** Under Kaspa Gifts on Wallet: what's still waiting, else how many were given. */
+export const giftsSquareText = () => { const locked = manager.lockedSompi(); return locked > 0n ? kas(locked) : String(manager.sent().length); };
+
+// MARK: - The QR code and its link
+
+/** For someone beside you with K, and for anyone else. `paintGiftQr` draws it. */
+const qrHtml = (link, copied) => `
+  <div class="gift-qr" data-gift-qr="${esc(link.url)}"><canvas width="480" height="480" role="img" aria-label="Gift Link"></canvas></div>
+  <p class="gift-note">Scan it in K with Transact, Receive, Receive Kaspa Gift, or send the link: it works without K too. The first to open it gets the Kaspa.</p>
+  <button type="button" class="ss-continue gift-copy" data-step="copy">${copied ? ICONS.check : ICONS.copy}<span>${copied ? "Copied" : "Copy Link"}</span></button>`;
+function paintGiftQr(root) {
+  const box = root.querySelector("[data-gift-qr]");
+  if (box) Promise.resolve(deps.drawQr(box.querySelector("canvas"), box.dataset.giftQr)).catch((error) => deps.log?.(`Gift QR failed: ${error?.message || error}`));
+}
+/** Follows a screen's gift: asks every few seconds until it's over. */
+function follow(screen, gift) {
+  let timer = 0;
+  const ask = async () => {
+    const state = await manager.refresh(gift);
+    if (!screen.open) return;
+    screen.update();
+    if (!isGiftOver(state)) timer = window.setTimeout(ask, state.kind === "unknown" || state.kind === "empty" ? 3_000 : 15_000);
+  };
+  const unsubscribe = manager.subscribe(() => screen.update());
+  ask();
+  return () => { window.clearTimeout(timer); unsubscribe(); };
+}
+function copier(screen, text) {
+  let copied = 0;
+  return {
+    get copied() { return copied > 0; },
+    async run() {
+      try { await deps.copyText(text()); } catch { deps.showToast("Couldn't copy it.", { style: "error" }); return; }
+      copied += 1; screen().update();
+      window.setTimeout(() => { copied -= 1; screen().update(); }, 2_000);
+    },
+  };
+}
+
+// MARK: - Wallet's Kaspa Gifts: every gift given, and how much is still out there
+
+export function openGifts() {
+  if (!deps.account()) return;
+  const rowHtml = (item) => {
+    const state = manager.state(item.address), over = isGiftOver(state);
+    return `<button type="button" class="gift-row${over ? " over" : ""}" data-step="gift" data-address="${esc(item.address)}">
+      <span class="gift-row-icon">${state.kind === "opened" ? ICONS.check : state.kind === "returned" ? ICONS.back : ICONS.gift}</span>
+      <span class="gift-row-copy"><strong>${esc(kas(state.sompi ?? item.amountSompi))}</strong><small>${esc(giftLine(item, state))}</small></span>
+      <span class="gift-row-date">${esc(dated(item.createdAt, { month: "short", day: "numeric" }))}</span>${ICONS.chevron}</button>`;
+  };
+  const screen = presentStep("gifts", {
+    label: "Kaspa Gifts", page: true,
+    html() {
+      const gifts = manager.sent();
+      return stepScreenHtml({
+        title: "Kaspa Gifts", back: "close", cancelTitle: null, className: "gifts-page",
+        body: gifts.length ? `<div class="sk-card gift-total"><span>Waiting to Be Opened</span><strong>${esc(kas(manager.lockedSompi()))}</strong></div>${gifts.map(rowHtml).join("")}`
+          : `<div class="gift-empty">${ICONS.gift}<strong>No Gifts Yet</strong><p>Give one with Send. It shows here until it's opened, or yours again.</p></div>`,
+        bar: `<button type="button" class="ss-continue gift-bar" data-step="send">${ICONS.up}<span>Send</span></button><button type="button" class="ss-continue gift-bar quiet" data-step="receive">${ICONS.down}<span>Receive</span></button>`,
+      });
+    },
+    on: { gift: (button) => openGift(button.dataset.address), send: () => deps.openSend(), receive: () => receiveGift() },
+    onClosed: () => { window.clearInterval(timer); unsubscribe(); },
+  });
+  const unsubscribe = manager.subscribe(() => screen.update());
+  const timer = window.setInterval(() => { if (!document.hidden) manager.run(); }, 20_000);
+  manager.run();
+}
+/** One gift given: its QR code and link again for as long as it opens something, and taking it back early. `isNew`: the
+ *  end of giving it, straight from the swipe. */
+export function openGift(address, { isNew = false } = {}) {
+  const item = () => manager.given(address);
+  if (!item()) return;
+  const link = manager.ownLink(item().expiresAt);
+  let problem = "";
+  const copy = copier(() => screen, () => link.url);
+  const screen = presentStep("gift", {
+    label: "Kaspa Gift", mayClose: () => !manager.isBusy(address),
+    html() {
+      const gift = item(), state = manager.state(address), isBusy = manager.isBusy(address);
+      if (!gift) return "";
+      const canTakeBack = !isNew && state.kind === "waiting";
+      return stepScreenHtml({
+        title: isNew ? "Your Gift Is Ready" : "Kaspa Gift", cancelTitle: null, className: "gift-detail",
+        body: `<strong class="gift-amount">${esc(kas(state.sompi ?? gift.amountSompi))}</strong>
+          <p class="gift-line">${esc(isNew && !isGiftOver(state) ? giftReturnsText(gift.expiresAt) : giftLine(gift, state))}</p>
+          ${link && !isGiftOver(state) ? qrHtml(link, copy.copied) : ""}
+          ${isNew ? '<p class="gift-note">You\'ll find it again in Wallet, Kaspa Gifts.</p>' : ""}
+          ${problem ? `<p class="field-error gift-problem" role="alert">${esc(problem)}</p>` : ""}
+          ${!isNew && gift.txId ? `<a class="gift-explorer" href="${esc(deps.explorerTxUrl(gift.txId))}" target="_blank" rel="noopener noreferrer">View in Explorer</a>` : ""}`,
+        bar: `${canTakeBack ? `<button type="button" class="ss-bar-cancel" data-step="take-back"${isBusy ? " disabled" : ""}>Take It Back</button>` : ""}<button type="button" class="ss-continue" data-step="close"${isBusy ? " disabled" : ""}>${isBusy ? "Taking It Back…" : "Done"}</button>`,
+      });
+    },
+    onPaint: paintGiftQr,
+    on: {
+      copy: () => copy.run(),
+      "take-back": async () => {
+        const answer = await askInPanel({
+          title: "Take This Gift Back?", note: "Its link and QR code stop working, and the Kaspa goes to your Chatting Address.",
+          choices: [{ id: "yes", title: "Take It Back", icon: ICONS.back }, { id: "no", title: "Cancel", icon: ICONS.close }],
+        });
+        if (answer !== "yes" || !screen.open) return;
+        problem = "";
+        try { await manager.open(link); } catch (error) { problem = userFacingError(error); }
+        screen.update();
+      },
+    },
+    onClosed: () => stop(),
+  });
+  const stop = link ? follow(screen, link.gift) : () => {};
+}
+
+// MARK: - Receiving one
+
+const linkIn = (text) => parseGiftLink((/(?:https?:\/\/[^\s<>"']+|kachat:\/\/[^\s<>"']+)/i.exec(String(text || "")) || [""])[0].replace(/[.,;:!?)\]}'"]+$/, ""));
+/** The camera on the gift's QR code, or its link pasted, then the gift itself. */
+export async function receiveGift() {
+  const found = await scanQrCode({
+    title: "Receive Kaspa Gift", hint: "Scan the gift's QR code, or paste its link", manualTitle: "Paste it instead", manualLabel: "Gift link", manualPlaceholder: "https://share.kdigitalfreedom.app/gift/open#…",
+    validate: (text) => (linkIn(text) ? null : "This isn't a Kaspa gift."),
+  });
+  const link = found && linkIn(found);
+  if (link) openGiftLink(link);
+}
+/** A gift link clicked anywhere, or its QR code scanned: the gift, and Open. The one who made it can take it back here
+ *  before its day. */
+export function openGiftLink(link) {
+  if (!deps.account()) return;
+  const { gift } = link, { address } = gift, isOwn = gift.senderAddress === deps.account();
+  let problem = "";
+  const amount = (state) => ((state.kind === "opened" && (isOwn || manager.wasOpenedHere(address))) || (isOwn && (state.kind === "returned" || state.kind === "waiting")) ? state.sompi : null);
+  const line = ({ kind }) => {
+    if (kind === "unknown") return "Checking…";
+    if (kind === "empty") return "This gift is still on its way. Give it a moment.";
+    if (kind === "waiting") return isOwn ? "This is your own gift link. Nobody has opened it yet." : "Someone sent you a Kaspa gift.";
+    if (kind === "opened") return isOwn ? "Opened" : manager.wasOpenedHere(address) ? "It's yours. It's on your Chatting Address." : "This gift has already been opened.";
+    return isOwn ? "It's yours again." : "This gift wasn't opened in time, so it went back.";
+  };
+  const screen = presentStep("gift-link", {
+    label: "Kaspa Gift", mayClose: () => !manager.isBusy(address),
+    html() {
+      const state = manager.state(address), isBusy = manager.isBusy(address), sompi = amount(state);
+      return stepScreenHtml({
+        title: "Kaspa Gift", cancelTitle: null, className: "gift-open",
+        body: `<span class="gift-badge${state.kind === "opened" ? " opened" : ""}">${state.kind === "opened" ? kaspaCoinIconHtml(104) : ICONS.gift}</span>
+          ${sompi == null ? "" : `<strong class="gift-amount big">${esc(kas(sompi))}</strong>`}
+          <p class="gift-line${sompi == null ? " alone" : ""}">${esc(line(state))}</p>
+          ${problem ? `<p class="field-error gift-problem" role="alert">${esc(problem)}</p>` : ""}`,
+        bar: state.kind === "waiting"
+          ? `<button type="button" class="ss-bar-cancel" data-step="close"${isBusy ? " disabled" : ""}>Cancel</button><button type="button" class="ss-continue" data-step="open"${isBusy ? " disabled" : ""}>${isBusy ? "Opening…" : isOwn ? "Take It Back" : "Open"}</button>`
+          : `<button type="button" class="ss-continue" data-step="close">${isGiftOver(state) ? "Done" : "Close"}</button>`,
+      });
+    },
+    on: {
+      open: async () => {
+        problem = "";
+        try { await manager.open(link); } catch (error) { problem = userFacingError(error); await manager.refresh(gift); }
+        screen.update();
+      },
+    },
+    onClosed: () => stop(),
+  });
+  const stop = follow(screen, gift);
+}
+/** A gift link's card in a message. */
+export function giftCardHtml() {
+  return `<span class="internal-link-icon gift-link-icon">${ICONS.gift}</span>
+    <span class="message-link-card-meta"><span class="message-link-card-site">Gift Link</span><strong>Kaspa Gift</strong><small>The first to open it gets it.</small></span>`;
+}
+export { giftLinkPreview };
+
+// MARK: - How long someone has to open one, on Send Kaspa's amount step
+
+/** Over the keypad: where the Kaspa leaves from and how long there is. `lifetime` null: a day picked instead. */
+export function giftSetupHtml({ from, lifetime, expiresAt }) {
+  const pill = (title, value, on) => `<button type="button" class="gift-pill${on ? " on" : ""}" data-gift-lifetime="${value}" aria-pressed="${on}">${esc(title)}</button>`;
+  return `<button type="button" class="gift-from" data-gift-from><span>From</span><strong>${esc(from)}</strong><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
+    <span class="gift-question">How long do they have to open it?</span>
+    <span class="gift-pills">${GIFT_LIFETIMES.map((ms) => pill(giftLength(ms), ms, lifetime === ms)).join("")}${pill(lifetime == null ? giftShortDay(expiresAt) : "Choose a Date", "date", lifetime == null)}</span>`;
+}
+/** The day picked, in milliseconds; null on Cancel. */
+export function pickGiftDay(current) {
+  const local = (ms) => new Date(ms - new Date(ms).getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
+  const least = () => Date.now() + 3_600_000, most = () => Date.now() + GIFT_LONGEST;
+  return new Promise((resolve) => {
+    let picked = null, value = local(Math.max(current, least()));
+    const chosen = () => new Date(value).getTime();
+    const ok = () => chosen() >= least() - 60_000 && chosen() <= most();
+    const screen = presentStep("gift-day", {
+      label: "Choose a Date",
+      html: () => stepScreenHtml({
+        title: "Gift Kaspa", back: "close", continueTitle: "Continue",
+        body: `<h3 class="ss-question">How long do they have to open it?</h3><input type="datetime-local" class="field-input gift-date" data-gift-date aria-label="Choose a Date" min="${local(least())}" max="${local(most())}" value="${value}"><p class="ss-note" data-gift-date-note>From an hour to a year from now.</p>`,
+      }),
+      onInput: (event) => {
+        if (!event.target.matches("[data-gift-date]")) return;
+        value = event.target.value;
+        screen.layer.querySelector(".ss-continue").disabled = !ok();
+      },
+      on: { next: () => { if (ok()) { picked = chosen(); screen.close(); } } },
+      onClosed: () => resolve(picked),
+    });
+  });
+}

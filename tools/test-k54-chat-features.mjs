@@ -276,7 +276,7 @@ await test("a pinned room is a # circle above the list, out of the list but in s
 await test("#20: a profile link (?chat=1 too) opens User Info; nothing saves the stranger as a contact", () => {
   const parse = fnSource(app, "parseKaChatInternalLink");
   const sandbox = {
-    parseBotChallengeLink: () => null, parsePaymentRequestLinkCached: () => null, parseHubLink: () => null,
+    parseBotChallengeLink: () => null, parsePaymentRequestLinkCached: () => null, parseHubLink: () => null, hasGiftLink: () => false,
     toActiveNetworkAddress: (a) => a, isValidKaspaAddressString: () => true, isUnsafeObjectKey: () => false,
   };
   vm.runInNewContext(`${parse}; this.parse = parseKaChatInternalLink;`, sandbox);

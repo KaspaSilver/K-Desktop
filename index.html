@@ -790,6 +790,11 @@
               <span class="wallet-square-name">Buy/Sell History</span>
               <span class="wallet-square-detail" data-wallet-swap-history-count></span>
             </button>
+            <button class="wallet-square" type="button" data-wallet-gifts hidden>
+              <span class="wallet-square-top"><span class="wallet-square-icon" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11.5h16V20a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1zM3 7.5h18v4H3zM12 7.5V21"/><path d="M12 7.5C9 7.5 7 6.2 7 4.7A2 2 0 0 1 9 2.8c2 0 3 2.2 3 4.7Zm0 0c3 0 5-1.3 5-2.8a2 2 0 0 0-2-1.9c-2 0-3 2.2-3 4.7Z"/></svg></span></span>
+              <span class="wallet-square-name">Kaspa Gifts</span>
+              <span class="wallet-square-detail" data-wallet-gifts-detail></span>
+            </button>
           </div>
 
           <!-- Send, Receive, Request Payment, Swap and Buy rise out of one pill (K a512e744 actionsMenu,
@@ -2157,6 +2162,7 @@
       </div>
       <!-- Wallet's Receive: Done at the bottom (K 5d9bb760), as Send's first step has Cancel -->
       <div class="receive-switcher-bar" data-receive-switcher-bar hidden>
+        <button type="button" class="receive-switcher-gift" data-receive-gift hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11.5h16V20a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1zM3 7.5h18v4H3zM12 7.5V21"/><path d="M12 7.5C9 7.5 7 6.2 7 4.7A2 2 0 0 1 9 2.8c2 0 3 2.2 3 4.7Zm0 0c3 0 5-1.3 5-2.8a2 2 0 0 0-2-1.9c-2 0-3 2.2-3 4.7Z"/></svg>Receive Kaspa Gift</button>
         <button type="button" class="receive-switcher-done" data-receive-switcher-done>Done</button>
       </div>
     </div>

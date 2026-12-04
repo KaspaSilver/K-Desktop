@@ -81,6 +81,14 @@ function seedFromPhrase(kaspa, cleanPhrase, passphrase, passphraseForm) {
   return mnemonic.toSeed(seedPassphrase(passphrase, { legacy }));
 }
 
+/** The 64-byte seed itself: what Covenants and Kaspa Gifts make their keys from (engine/contract-spend.js). */
+export function mnemonicSeed(kaspa, phrase, passphrase = "", passphraseForm = "nfkd") {
+  const seed = seedFromPhrase(kaspa, String(phrase || "").trim().toLowerCase().replace(/\s+/g, " "), String(passphrase || ""), passphraseForm);
+  const bytes = typeof seed === "string" ? Uint8Array.from(seed.match(/../g) || [], (byte) => parseInt(byte, 16)) : Uint8Array.from(seed);
+  if (bytes.length !== 64) throw new Error("The seed couldn't be worked out from these words.");
+  return bytes;
+}
+
 // `passphrase` is the optional BIP39 25th word — it changes the derived seed,
 // so the same phrase with a different passphrase yields a different wallet.
 // `passphraseForm`: "nfkd" (default, BIP39) or "raw" (an account saved before EXT-010).
