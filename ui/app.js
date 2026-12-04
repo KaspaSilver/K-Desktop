@@ -111,7 +111,7 @@ import {
   nameNotFoundText,
   configureSendAddressBook, refreshRecipientAddressBook, coinControlSummaryText, openCoinControlPicker, closeCoinControlPicker, formatSompiPlain, utxoEntryKey, utxoEntrySompi,
   openSentConfirmation, closeSentConfirmation,
-  createSwipeUpScreen, NOT_CONFIRMED_ON_DEVICE,
+  createSwipeUpScreen, SWIPE_UP_LABELS, NOT_CONFIRMED_ON_DEVICE,
 } from "./send-kaspa-components.js";
 import {
   createStepFlow, createFeeEditorStep, keypadHtml, wireKeypad, applyKeypadKey, stepChipHtml, stepQuestionHtml, reviewRowHtml, reviewAddressHtml, reviewPartyHtml,
@@ -135,6 +135,9 @@ import { covenantRoot, submitContractSpend } from "../engine/contract-spend.js";
 import { runCovenantWork } from "../engine/covenant-work.js";
 import { createGiftManager } from "./gift-manager.js";
 import { initGiftScreens, openGifts, openGift, openGiftLink, receiveGift, giftCardHtml, giftSetupHtml, pickGiftDay, giftReturnsText, giftsSquareText, GIFT_ICON } from "./gift-screens.js";
+import { createWaitingPeriodManager } from "./waiting-period-manager.js";
+import { WAIT_MINIMUM_DEPOSIT_SOMPI } from "../engine/waiting-period.js";
+import { initCovenantScreens, openCovenants, openWaitingPeriods, covenantsSquareText, waitTitle, ruleReviewNote, DEPOSIT_REVIEW_NOTE, holdOutcomeHtml } from "./covenant-screens.js";
 import { CHESS_ICON_HTML } from "./arcade-icon.js";
 import { registerActionMenu, attachHoldMenu, openMessageHold, stillWhileHeld, showActionMenu, closeActionMenu, actionMenuIsOpen } from "./action-menu.js";
 import { growField } from "./grow-field.js";
@@ -5204,8 +5207,7 @@ function initMultisig() {
 }
 // --- Kaspa Gifts (K 7d1617b9): what ui/gift-*.js need of the wallet ---------------------------------------------
 let giftManager = null;
-/** Shown to everybody once offered; to whoever already gave one, always. */
-function giftsOpen() { try { return Boolean(engine.address) && Boolean(giftManager) && (isOffered("gifts") || giftManager.hasAny()); } catch { return false; } }
+function giftsOpen() { return isOffered("gifts") && Boolean(engine.address) && Boolean(giftManager); }
 /** What covenants' keys are made from (K CovenantKeys.root), worked out once for the account that's open. */
 let covenantRootCache = null;
 function accountCovenantRoot() {
@@ -5240,10 +5242,55 @@ function initGifts() {
   giftManager.subscribe(() => { try { renderCovenantSquares(); } catch { /* not started */ } });
   window.addEventListener("storage", (event) => { if (event.key) giftManager.reload(event.key); });
   // on opening K, coming back to it, and now and then while it stays open
-  const look = () => { if (!document.hidden && engine.address && engine.privateKeyHex && engine.kaspa && state.conversations) giftManager.run(); };
+  const look = () => { if (!document.hidden && giftsOpen() && engine.privateKeyHex && engine.kaspa && state.conversations) giftManager.run(); };
   document.addEventListener("visibilitychange", look);
   window.setInterval(look, 5 * 60_000);
   window.setTimeout(look, 12_000);
+}
+// --- Covenants (K 7d1617b9): what ui/waiting-period-manager.js and covenant-screens.js need of the wallet ---------
+let waitingPeriods = null;
+/** Only an account with words can have one. */
+function covenantsOpen() { return isOffered("covenants") && Boolean(engine.address) && Boolean(waitingPeriods) && Boolean(activeAccountMnemonic()); }
+/** Who a send on hold is for. */
+function holdRecipientTitle(hold) {
+  if (hold.name) return hold.name;
+  const own = ownAddressLabelFor(hold.to), contact = own ? null : (state.contacts || []).find((entry) => String(entry.address || "").toLowerCase() === hold.to);
+  return own || (contact ? displayNameForAddress(contact) : addressBookEntry(hold.to)?.name || `${hold.to.slice(0, 12)}...${hold.to.slice(-6)}`);
+}
+function initCovenants() {
+  const amount = (hold) => `${formatSompiPlain(hold.sompi)} ${KAS_UNIT}`;
+  waitingPeriods = createWaitingPeriodManager({
+    account: () => engine.address || null, root: accountCovenantRoot, scopedKey: (key) => accountScopedKey(key), readCoins: (addresses) => fetchCoinsOf(engine, addresses),
+    history: (address, maxTransactions) => fetchAddressHistoryResult(address, { baseUrl: getEndpoint("kaspaApi"), maxTransactions }),
+    lastActivity: (addresses) => fetchActiveAddresses(addresses), score: () => engine.currentVirtualDaaScore(),
+    submit: (spend, label) => submitContractSpend(engine, spend, { label }), makeChain: (input) => runCovenantWork("waitingChain", input), markOwn: (txId) => markOwnTransaction(txId),
+    tellSent: (hold) => recordGlobalNotification({ id: `waiting-sent-${hold.txId}`, source: "wallet", title: "Your send left", body: `${amount(hold)} is on its way to ${holdRecipientTitle(hold)}.`, timestamp: hold.endedAt }),
+    // a send nobody started here: there's time to stop it
+    warn: (hold) => {
+      const title = "A send was started", body = `${amount(hold)} is on hold for ${holdRecipientTitle(hold)}, and it wasn't started on this device. Not you? Cancel it in Wallet, Covenants.`, id = `waiting-foreign-${hold.txId}`;
+      recordGlobalNotification({ id, source: "wallet", title, body, timestamp: Date.now() });
+      postDesktopNotification({ title, body, tag: id, onClick: () => { if (setActiveAppTab("wallet")) openWaitingPeriods(); } });
+    },
+    onActivity: ownAddressActivity, isNew: () => pendingOnboardingRunKind() === "create", log: appendEngineLog,
+  });
+  initCovenantScreens({
+    manager: waitingPeriods, account: () => engine.address || null, titleOf: holdRecipientTitle, openSend: (options) => openSendKaspaModal(options),
+    worth: (sompi) => (IS_TESTNET ? "" : (kasFiatTextNow(Number(sompi) / 1e8, () => {}, { decimals: 2 }) || "").replace(/^≈ /, "")),
+  });
+  waitingPeriods.subscribe(() => { try { renderCovenantSquares(); } catch { /* not started */ } });
+  window.addEventListener("storage", (event) => { if (event.key) waitingPeriods.reload(event.key); });
+  // on opening K, coming back to it, every minute while something is about to happen and every few otherwise. A window
+  // out of sight still lets a send through: K has to ask the network, and nothing else does.
+  let lookedAt = 0;
+  const look = (always) => {
+    if (!covenantsOpen() || !engine.kaspa || !engine.privateKeyHex || !state.conversations) return;
+    if (!always && !waitingPeriods.isSoon() && Date.now() - lookedAt < 5 * 60_000) return;
+    lookedAt = Date.now();
+    waitingPeriods.run();
+  };
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) look(true); });
+  window.setInterval(() => look(false), 60_000);
+  window.setTimeout(() => look(true), 15_000);
 }
 const hexBytes = (hex) => Uint8Array.from(hex.match(/../g) || [], (byte) => parseInt(byte, 16));
 
@@ -7208,7 +7255,7 @@ function activateWalletDataScope(address, { migrateLegacy = true } = {}) {
   try { resetChessTournamentsForAccount(); } catch { /* not yet initialized */ }
   try { resetPortfolioForAccount(); } catch { /* not yet initialized */ }
   try { resetMultisig(); } catch { /* not yet initialized */ }
-  try { closeStepScreens({ force: true }); giftManager?.reset(); } catch { /* not yet initialized */ }
+  try { closeStepScreens({ force: true }); giftManager?.reset(); waitingPeriods?.reset(); } catch { /* not yet initialized */ }
   try { resetColdStorageForAccount(); } catch { /* not yet initialized */ }
   try { resetSwapsForAccount(); } catch { /* not yet initialized */ }
   // kUSDT's figures are the account's own (ui/kusdt-wallet.js drops the old ones on its next read);
@@ -12203,14 +12250,16 @@ function renderWalletSquares() {
 function walletSend() {
   if (kusdtWallet) openWalletSend(); else openSendKaspaModal();
 }
-/** Kaspa Gifts' square, once it's offered (ui/offered.js) or this account has given any. Six squares go three across. */
+/** Kaspa Gifts' and Covenants' squares, once offered (ui/offered.js). Six squares go three across. */
 function renderCovenantSquares() {
-  const gifts = giftsOpen();
-  const square = document.querySelector("[data-wallet-gifts]");
-  if (!square) return;
-  square.hidden = !gifts;
-  square.parentElement.classList.toggle("three", gifts);
-  if (gifts) square.querySelector("[data-wallet-gifts-detail]").textContent = giftsSquareText();
+  const squares = [["[data-wallet-gifts]", giftsOpen(), giftsSquareText], ["[data-wallet-covenants]", covenantsOpen(), covenantsSquareText]];
+  for (const [selector, isOpen, text] of squares) {
+    const square = document.querySelector(selector);
+    if (!square) continue;
+    square.hidden = !isOpen;
+    if (isOpen) square.querySelector("[data-wallet-square-text]").textContent = text();
+  }
+  document.querySelector(".wallet-squares")?.classList.toggle("three", squares.some(([, isOpen]) => isOpen));
 }
 // Receive (K 5d9bb760 ReceiveSwitcherSheet, owner 2026-12-01; it replaced K 09c9e601's half sheet
 // asking which address first): a full-height sheet with the QR at once. A fresh address first (it
@@ -12243,6 +12292,7 @@ document.querySelector("[data-receive-switcher-done]")?.addEventListener("click"
 // Receive Kaspa Gift (K 7d1617b9): the camera on the gift's QR code, or its link pasted.
 document.querySelector("[data-receive-gift]")?.addEventListener("click", () => { closeChattingAddressScreen(); receiveGift(); });
 document.querySelector("[data-wallet-gifts]")?.addEventListener("click", () => openGifts());
+document.querySelector("[data-wallet-covenants]")?.addEventListener("click", () => openCovenants());
 // Swap and Buy (K 5d9bb760, owner 2026-12-01; they replaced Buy and Sell), and the Buy/Sell History
 // square: the Buy/Sell steps (ui/swaps.js). Each asks first in a full-height step sheet, as Send's
 // "What are you sending?" (ui/swap-start.js); the pick opens its screen.
@@ -15581,10 +15631,10 @@ document.querySelector("[data-help-kusdt]")?.addEventListener("click", () => { o
 const APP_VERSION = "5.5";
 // The build shown: "5.5 (1)". Bumped by one on every push, so About says exactly which build is
 // running; it started over at 1 for the Beta-5.5 test site (after 5.5 (390) on desktop.kachat.app).
-const APP_DISPLAY_BUILD = 22;
+const APP_DISPLAY_BUILD = 23;
 // Never shown, never reset: bumped by one on every push too, so an open K compares builds in order
 // (ui/app-update.js reads version.json's build) - a reset count would leave everyone on 390 behind.
-const APP_BUILD = 412;
+const APP_BUILD = 413;
 // "5.2.2 (194)", as iOS AppVersion.display writes it.
 const APP_VERSION_LABEL = `${APP_VERSION} (${APP_DISPLAY_BUILD})`;
 // Stay on the newest build without a manual reload (ui/app-update.js): never while a message of
@@ -16113,6 +16163,12 @@ let sendKaspaSwapDeposit = false;
 // Gift Kaspa (K 7d1617b9 WithdrawKaspaView isGift): no one to name. It opens on the amount, with From and how long there
 // is to open it, goes to a contract address made for the link, and ends on its QR code. `{ lifetime, day, draft }`.
 let sendKaspaGift = null;
+// Covenants (K 7d1617b9 WithdrawKaspaView rule / recipientIsFixed), each a wait in seconds. `rule`: what's sent leaves from
+// it, which puts it on hold first; there is no From to pick, and the fee is the network's. `deposit`: Kaspa put under one,
+// whose address can't be changed.
+let sendKaspaRule = null;
+let sendKaspaDeposit = null;
+let sendKaspaHold = null; // the send a rule just put on hold: what the last screen says about it
 const sendKaspaGiftExpiry = () => (sendKaspaGift.lifetime ? Date.now() + sendKaspaGift.lifetime : Math.max(sendKaspaGift.day, Date.now() + 3_600_000));
 /** The link and its address, for the time picked. */
 function makeSendKaspaGift() {
@@ -16125,19 +16181,22 @@ function makeSendKaspaGift() {
   paintSendKaspaAmountStep();
   return true;
 }
-/** Too little to be given. */
-function sendKaspaGiftProblem() {
-  const amount = sendKaspaGift ? sendKaspaAmountSompi() : null;
-  return amount != null && amount < GIFT_MINIMUM_SOMPI ? `A gift needs at least ${formatSompiPlain(GIFT_MINIMUM_SOMPI)} ${KAS_UNIT}.` : "";
+/** Too little to be given, or put under a rule; or what a rule says about the amount. */
+function sendKaspaAmountProblem() {
+  const amount = sendKaspaAmountSompi(), atLeast = (least) => `${formatSompiPlain(least)} ${KAS_UNIT}.`;
+  if (amount == null) return "";
+  if (sendKaspaRule) return sendKaspaFeeError;
+  if (sendKaspaDeposit && amount < WAIT_MINIMUM_DEPOSIT_SOMPI) return `Add at least ${atLeast(WAIT_MINIMUM_DEPOSIT_SOMPI)}`;
+  return sendKaspaGift && amount < GIFT_MINIMUM_SOMPI ? `A gift needs at least ${atLeast(GIFT_MINIMUM_SOMPI)}` : "";
 }
 
-function sendKaspaAfterRecipient() { return sendKaspaSourceLocked ? "amount" : "from"; }
+function sendKaspaAfterRecipient() { return sendKaspaSourceLocked || sendKaspaRule ? "amount" : "from"; }
 /** Where Back goes from a step (iOS backStep(from:)); null for the first one. */
 function sendKaspaBackFrom(step) {
   if (sendKaspaGift) return step === "from" || step === "review" ? "amount" : null;
-  if (step === "from") return sendKaspaRequestFromLink ? null : "to";
+  if (step === "from") return sendKaspaRequestFromLink || sendKaspaDeposit ? null : "to";
   if (step === "amount") {
-    if (!sendKaspaSourceLocked) return "from";
+    if (!sendKaspaSourceLocked && !sendKaspaRule) return "from";
     return sendKaspaCompound || sendKaspaRequestFromLink ? null : "to";
   }
   if (step === "review") return sendKaspaCompound || sendKaspaSwapDeposit ? null : "amount";
@@ -16180,12 +16239,12 @@ function sendKaspaExceedsBalance() {
 }
 function sendKaspaCanReview() {
   return Boolean(sendKaspaRecipient) && sendKaspaAmountSompi() != null && !sendKaspaExceedsBalance() && sendKaspaMaxBusy === 0
-    && !sendKaspaSendsToItself() && !sendKaspaGiftProblem();
+    && !sendKaspaSendsToItself() && !sendKaspaAmountProblem();
 }
 /** From is the address the Kaspa is going to (audit 2026-11-27: kUSDT's Fund This Address on the
  *  Chatting Address opened with From on the Chatting Address too): it would only pay a fee. */
 function sendKaspaSendsToItself() {
-  if (sendKaspaCompound || !sendKaspaRecipient) return false;
+  if (sendKaspaCompound || !sendKaspaRecipient || sendKaspaRule) return false;
   const from = String(sendKaspaSourceAddress() || "").toLowerCase();
   return Boolean(from) && from === String(sendKaspaRecipient).toLowerCase();
 }
@@ -16200,6 +16259,7 @@ function sendKaspaRecipientName() {
 }
 function sendKaspaSourceTitle() {
   if (sendKaspaCompound) return "This address";
+  if (sendKaspaRule) return waitTitle(sendKaspaRule);
   return sendKaspaSourceIndex == null ? "Chatting Address" : (sendKaspaSourceLabel || spendingSourceLabel(sendKaspaSourceIndex));
 }
 
@@ -16327,11 +16387,11 @@ function paintSendKaspaAmountStep() {
   if (note) {
     const errorEl = sendKaspaModal?.querySelector("[data-send-kaspa-error]");
     const error = errorEl && !errorEl.hidden ? errorEl.textContent : "";
-    const exceeds = sendKaspaExceedsBalance(), giftProblem = exceeds ? "" : sendKaspaGiftProblem();
-    note.textContent = error || giftProblem || (exceeds ? "This is more than the address you're sending from holds."
+    const exceeds = sendKaspaExceedsBalance(), problem = exceeds ? "" : sendKaspaAmountProblem();
+    note.textContent = error || problem || (exceeds ? "This is more than the address you're sending from holds."
       : (sendKaspaMaxMode && sendKaspaMaxCapped ? MAX_CAPPED_NOTE
         : (sendKaspaAvailableKas != null ? `Available: ${trimKas8(sendKaspaAvailableKas)} ${KAS_UNIT}` : " ")));
-    note.classList.toggle("error", Boolean(error || exceeds || giftProblem));
+    note.classList.toggle("error", Boolean(error || exceeds || problem));
   }
   sendKaspaSteps.refresh();
 }
@@ -16366,7 +16426,7 @@ function renderSendKaspaReview() {
   // a quantum-safe address's Compound moves its coins to a fresh quantum-safe slot (K 5d9bb760 M2)
   const quantumCompound = sendKaspaCompound && sendKaspaSourceIsQuantum();
   const to = sendKaspaGift ? "Whoever Opens It First" : sendKaspaCompound ? (quantumCompound ? "A new quantum-safe address of this account" : "This address (consolidating)") : null;
-  const note = sendKaspaGift?.draft ? giftReturnsText(sendKaspaGift.draft.expiresAt) : quantumCompound
+  const note = sendKaspaRule ? ruleReviewNote(sendKaspaRule) : sendKaspaDeposit ? DEPOSIT_REVIEW_NOTE : sendKaspaGift?.draft ? giftReturnsText(sendKaspaGift.draft.expiresAt) : quantumCompound
     ? "Compounding puts this address's key on chain, so its coins move to a new quantum-safe address of this account."
     : (sendKaspaSourceIsQuantum() && sendKaspaCoinsLeftBehind > 0 && sendKaspaBaseFeeKas != null ? coinsLeftBehindNote(sendKaspaCoinsLeftBehind) : "");
   let total = '<span class="ss-review-address">—</span>';
@@ -16379,7 +16439,7 @@ function renderSendKaspaReview() {
     <div class="ss-review-amount">${sendKaspaReviewAmountHtml()}</div>
     <div class="sk-card ss-review-card">
       ${to ? reviewRowHtml("To", escapeHtml(to)) : sendReviewPartyHtml({ label: "To", address: sendKaspaRecipient || "", name: sendKaspaRecipientName(), isRecipient: true })}
-      ${sendReviewPartyHtml({ label: "From", address: sendKaspaSourceAddress() || "", fallbackName: sendKaspaSourceTitle() })}
+      ${sendKaspaRule ? reviewRowHtml("From", `<strong>${escapeHtml(waitTitle(sendKaspaRule))}</strong>`) : sendReviewPartyHtml({ label: "From", address: sendKaspaSourceAddress() || "", fallbackName: sendKaspaSourceTitle() })}
       ${reviewRowHtml("Total", total)}
     </div>${note ? `<p class="sk-caption" data-send-kaspa-quantum-note>${escapeHtml(note)}</p>` : ""}`;
 }
@@ -16397,9 +16457,12 @@ function sendKaspaSourceAddress() {
   return sendKaspaSourceIndex == null ? engine.address : deriveSpendingAddressAt(sendKaspaSourceIndex);
 }
 function sendKaspaLoadBalance() {
+  if (sendKaspaRule) { const sompi = waitingPeriods.balance(sendKaspaRule) || 0n; return Promise.resolve({ ruleSompi: sompi, totalSompi: sompi, totalKas: kasTextFromSompi(sompi), entries: [] }); }
   return sendKaspaSourceIndex == null ? engine.balance() : engine.balanceForAddress(sendKaspaSourceAddress());
 }
 function sendKaspaEstimateFee(amountKas, selectedOutpoints) {
+  // a send from a rule is the transaction itself, with the network's own fee
+  if (sendKaspaRule) return waitingPeriods.quote(sendKaspaRule, { amount: sendKaspaAmountSompi(), to: sendKaspaRecipient }).then(({ fee }) => ({ policyFeeKas: kasTextFromSompi(fee), sdkFeeKas: 0 }));
   // Priced with the recipient's own output, as the send builds it (the fee shown is the fee paid).
   // A request to someone's chatting address goes as a chat payment (payPaymentRequestAsChatPayment):
   // from the chatting address it carries the encrypted payment payload, memo included, and from a
@@ -16664,6 +16727,7 @@ async function estimateSendKaspaBaseFee() {
   sendKaspaCoinsLeftBehind = leftBehind; // K 5d9bb760 M2
   // No fee, so no swipe: says why, with Try Again (iOS d23e6f7a), never off for good.
   setSendKaspaFeeError(base == null ? (failure || SEND_FEE_UNKNOWN_TEXT) : "");
+  if (sendKaspaRule) paintSendKaspaAmountStep();
   sendKaspaFeeCtl.setEstimating(false);
   applySendKaspaFeeField();
 }
@@ -16802,12 +16866,26 @@ function sendKaspaSpendableKas() {
 // address now, reserved ones left out, the same fee the send pays) and pins it (audit DSK-043).
 // Max (iOS setMaxAmount): only with a valid recipient, Max spinning meanwhile, its errors in the
 // screen's red line rather than a toast.
+/** A rule's Max: everything one send can carry from it. */
+async function fillRuleMax() {
+  const token = ++sendKaspaMaxToken, wait = sendKaspaRule;
+  try {
+    const most = kasTextFromSompi((await waitingPeriods.quote(wait, { amount: null, to: sendKaspaRecipient })).amount);
+    if (token !== sendKaspaMaxToken || sendKaspaRule !== wait) return;
+    sendKaspaAmountInput.value = sendKaspaUnit === "fiat" && sendKaspaPrice ? fiatTextFloorFromSompi(kasToSompi(most), sendKaspaPrice, selectedCurrency === "btc" ? 8 : 2) : most;
+    sendKaspaKasPin = { shown: sendKaspaAmountInput.value, kas: most };
+    updateSendKaspaFiatHint();
+    sendKaspaAmountInput.dispatchEvent(new Event("input"));
+    scheduleSendKaspaFeeEstimate();
+  } catch (error) { if (token === sendKaspaMaxToken) setSendKaspaError(userFacingError(error)); }
+}
 async function fillMaxAmount() {
   if (!sendKaspaRecipient) return;
   setSendKaspaError("");
   sendKaspaMaxBusy += 1;
   updateSendKaspaMaxButton();
   try {
+    if (sendKaspaRule) { await fillRuleMax(); return; }
     await fillMaxAmountNow();
   } finally {
     sendKaspaMaxBusy = Math.max(0, sendKaspaMaxBusy - 1);
@@ -16988,6 +17066,7 @@ function coinUnavailableReason(entry) {
 // Available and Max leave out coins a scheduled KaPost has reserved, as the send does (DSK-043),
 // and coins a send just spent (iOS d23e6f7a: Available counts only what a send can spend).
 function sendKaspaUnreservedBalance(balance) {
+  if (balance?.ruleSompi != null) return balance;
   const entries = excludeCovenantUtxos(excludeJustSpentUtxos(excludeReservedUtxos(balance?.entries || [])));
   let sompi = 0n;
   for (const entry of entries) {
@@ -17142,7 +17221,7 @@ function applySendKaspaCompoundUi() {
   // "Send Kaspa" - which address pays is the From section's to say (iOS 6333dd3). An address's own
   // Send is "Send Kaspa from Address #N" (iOS 59593af SpendingAddressWithdrawView).
   // In steps (KaPay 05db583) the steps carry that title and the swipe-up screen is the Review.
-  sendKaspaSteps?.setTitle(sendKaspaGift ? "Gift Kaspa" : sendKaspaCompound ? "Compound UTXOs" : (sendKaspaPaymentRequest && !sendKaspaSwapDeposit ? "Payment Request" : "Send Kaspa"));
+  sendKaspaSteps?.setTitle(sendKaspaGift ? "Gift Kaspa" : sendKaspaDeposit ? "Add Kaspa" : sendKaspaCompound ? "Compound UTXOs" : (sendKaspaPaymentRequest && !sendKaspaSwapDeposit ? "Payment Request" : "Send Kaspa"));
   sendKaspaSwipe.setScreenTitle(sendKaspaCompound ? "Compound UTXOs" : "Review");
   // From on every send but Compound UTXOs, whose balance shows in the Available pill instead.
   const from = sendKaspaModal?.querySelector("[data-send-kaspa-from]");
@@ -17153,6 +17232,9 @@ function applySendKaspaCompoundUi() {
   // request's address while paying one (iOS c6851d6 lockedAddress: activeRequest?.address).
   setRecipientLocked(sendKaspaModal, "send-kaspa", sendKaspaCompound ? sendKaspaSourceAddress() : (sendKaspaPaymentRequest?.address || null));
   sendKaspaSlider.setTitle(sendKaspaCompound ? "Swipe up to Consolidate" : "Swipe up to Send");
+  sendKaspaSwipe.setLabels(sendKaspaRule ? SWIPE_UP_LABELS.hold : SWIPE_UP_LABELS.send);
+  const feeStack = sendKaspaModal?.querySelector(".sk-fee-stack");
+  if (feeStack) feeStack.hidden = Boolean(sendKaspaRule);
 }
 function applySendKaspaCompoundPrefill() {
   const recipient = document.querySelector("[data-send-kaspa-recipient]");
@@ -17167,7 +17249,7 @@ const sendKaspaController = makeSendController({
   statusEl: sendKaspaModal?.querySelector("[data-send-kaspa-status]") || null,
   cardHost: sendKaspaModal?.querySelector("[data-send-kaspa-resolution]") || null,
   // a gift's address is nobody's: no name is looked up for it
-  hidesCard: () => Boolean(sendKaspaGift),
+  hidesCard: () => Boolean(sendKaspaGift || sendKaspaDeposit),
   addressBook: sendKaspaModal ? { root: sendKaspaModal, prefix: "send-kaspa" } : null,
   amount: sendKaspaAmountInput,
   error: document.querySelector("[data-send-kaspa-error]"),
@@ -17178,7 +17260,7 @@ const sendKaspaController = makeSendController({
   onSuccess: (sent) => {
     // straight to its QR code and link, no Sent in between (K 7d1617b9)
     if (sendKaspaGift?.draft) { const { address } = sendKaspaGift.draft; closeSendKaspaModal(); openGift(address, { isNew: true }); return; }
-    sendKaspaSwipe.setSent(sent);
+    sendKaspaSwipe.setSent(sent, sendKaspaHold ? holdOutcomeHtml(sendKaspaHold) : "");
   },
   cancelledMessage: NOT_CONFIRMED_ON_DEVICE,
   onRecipientChange: onSendKaspaRecipientChange,
@@ -17196,6 +17278,14 @@ const sendKaspaController = makeSendController({
     // the source is acted on by index: refused if that index isn't the address shown (L7)
     if (sendKaspaSourceMismatch()) return Promise.reject(new Error(LOCKED_SOURCE_NOT_IN_ACCOUNT));
     const outpoints = selectedOutpoints && selectedOutpoints.length ? selectedOutpoints : null;
+    if (sendKaspaRule) {
+      sendKaspaHold = null;
+      return waitingPeriods.start(sendKaspaRule, { amount: kasToSompi(normalizeKasAmount(amountKas)), to: destination, name: sendKaspaRecipientName(), expectedFee: kasToSompi(trimKas8(sendKaspaTotalFeeKas())) })
+        .then((hold) => { sendKaspaHold = hold; return { txids: [hold.txId], amountSompi: hold.sompi }; })
+        .catch((error) => { if (error?.code === SEND_FEE_CHANGED) scheduleSendKaspaFeeEstimate(); throw error; });
+    }
+    // before it leaves: K closed in the middle of it still shows where it went
+    if (sendKaspaDeposit) waitingPeriods.add(sendKaspaDeposit);
     if (sendKaspaCompound) {
       // The displayed policy fee is what the compound pays, same as a Max send. Past 80 coins each
       // chunk pays its own floor at the speed picked (KaPost 071e901); a custom fee keeps the floor.
@@ -17275,6 +17365,7 @@ const sendKaspaController = makeSendController({
     // the opener records it the moment the node has it, not when the sheet closes (audit 2026-11-29 #2)
     if (txid) { try { sendKaspaSubmitHooks?.onSubmitted?.(String(txid)); } catch { /* the opener's own problem */ } }
     if (sendKaspaGift?.draft) { if (txid) giftManager.didSend(sendKaspaGift.draft, txid); return; } // never a chat
+    if (sendKaspaRule || sendKaspaDeposit) return;
     // A request paid as a chat payment already has its bubble in that chat.
     if (sendKaspaPaidAsChatPayment) { sendKaspaPaidAsChatPayment = false; return; }
     if (sendKaspaCompound || sendKaspaSourceIndex != null) return;
@@ -17328,6 +17419,9 @@ function openSendKaspaModal(options = {}) {
   sendKaspaPaidAsChatPayment = false;
   sendKaspaRequestFromLink = Boolean(options?.paymentRequest) && !sendKaspaCompound;
   sendKaspaSwapDeposit = sendKaspaRequestFromLink && Boolean(options?.swapDeposit);
+  sendKaspaRule = options?.rule || null;
+  sendKaspaDeposit = options?.deposit || null;
+  sendKaspaHold = null;
   sendKaspaGift = options?.gift ? { lifetime: GIFT_USUAL_LIFETIME, day: Date.now() + 14 * 86_400_000, draft: null } : null;
   sendKaspaChoosingFrom = false;
   renderSendKaspaPaymentRequest();
@@ -17364,6 +17458,8 @@ document.querySelector("[data-send-kaspa-recipient]")?.addEventListener("input",
   if (!/\/pay\//i.test(value)) return;
   const link = firstInternalLinkIn(value.trim());
   if (link?.kind !== "pay") return;
+  // a send on hold only pays an address: nothing of the request goes with it
+  if (sendKaspaRule) { if (link.raw === value.trim()) { event.target.value = link.request.address; event.target.dispatchEvent(new Event("input")); } return; }
   // Only when the paste is that link and nothing else (iOS d23e6f7a / KaPay 1652437
   // coversWholeMessage): one inside other text - a message quoting someone's request - isn't
   // necessarily the one meant, and would set the amount and memo unseen.
@@ -24449,7 +24545,7 @@ function closeWindowScreens() {
   shut("[data-domains-screen]", closeDomainsScreen);
   shut("[data-wallet-assets-screen]", closeWalletAssets);
   shut("[data-group-manage-screen]", closeGroupManage);
-  try { closeKusdtScreens(); closeMultisigScreens(); } catch { /* not started */ }
+  try { closeKusdtScreens(); closeMultisigScreens(); closeStepScreens(); } catch { /* not started */ }
 }
 
 function openPublicChatsTab() {
@@ -34186,6 +34282,7 @@ queueMicrotask(async () => {
   } catch (error) { appendEngineLog(`initPortfolio did not start: ${error?.message || error}`); }
   try { initMultisig(); } catch (error) { appendEngineLog(`Multisig did not start: ${error?.message || error}`); }
   try { initGifts(); } catch (error) { appendEngineLog(`Gifts did not start: ${error?.message || error}`); }
+  try { initCovenants(); } catch (error) { appendEngineLog(`Covenants did not start: ${error?.message || error}`); }
   try {
     initColdStorage({
       engine, escapeHtml, shortAddress, accountScopedKey,

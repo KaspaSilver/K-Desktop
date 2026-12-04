@@ -1,6 +1,7 @@
 // The long sums behind Kaspa Gifts and Covenants: thousands of keys, worked out off the page (covenant-worker.js), or in
 // slices on it where there's no worker. Pure.
 import { KaspaGiftLink, GIFT_SLOT_HOUR, GIFT_SLOTS_PER_HOUR } from "./kaspa-gift.js";
+import { waitingChain } from "./waiting-period.js";
 
 /** Every address one's own gift links could have, with the moment each ends on: `[[address, expiresAt], ...]`. */
 function* giftAddresses({ root, sender, from, to }) {
@@ -11,7 +12,7 @@ function* giftAddresses({ root, sender, from, to }) {
   }
   return rows;
 }
-const WORK = { giftAddresses };
+const WORK = { giftAddresses, waitingChain };
 
 /** The whole of it at once (in the worker). */
 export function covenantWork(kind, input) {

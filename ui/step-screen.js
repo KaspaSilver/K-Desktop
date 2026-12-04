@@ -62,17 +62,18 @@ if (typeof document !== "undefined") document.addEventListener("keydown", (event
 export function closeStepScreens({ force = false } = {}) { for (const screen of [...shown].reverse()) if (force || screen.mayClose()) screen.close(); }
 export const updateStepScreens = () => { for (const screen of [...shown]) screen.update(); };
 
-/** The frame. `back` and the rest are `data-step` names; `bar`: the bottom's own HTML, instead of Cancel and Continue. */
-export function stepScreenHtml({ title, body, back = null, cancelTitle = "Cancel", continueTitle = null, continueOn = "next", canContinue = true, bar = null, className = "" }) {
+/** The frame. `back` and the rest are `data-step` names; `bar`: the bottom's own HTML, instead of Cancel and Continue ("" for
+ *  none). */
+export function stepScreenHtml({ title, body, back = null, cancelTitle = "Cancel", continueTitle = null, continueOn = "next", canContinue = true, bar = null, headRight = "", className = "" }) {
   return `
     <section class="ss-step${back ? "" : " ss-first"} ${className}">
       <header class="ss-head">
         ${back ? `<button type="button" class="ss-back" data-step="${back}" aria-label="Back">${BACK}</button>` : ""}
         <h2 class="ss-title">${escapeText(title)}</h2>
-        ${back && cancelTitle ? `<button type="button" class="ss-cancel" data-step="close">${escapeText(cancelTitle)}</button>` : ""}
+        ${headRight}${back && cancelTitle ? `<button type="button" class="ss-cancel" data-step="close">${escapeText(cancelTitle)}</button>` : ""}
       </header>
       <div class="ss-body">${body}</div>
-      <div class="ss-bar">${bar ?? `
+      <div class="ss-bar"${bar === "" ? " hidden" : ""}>${bar ?? `
         ${back || !cancelTitle ? "" : `<button type="button" class="ss-bar-cancel" data-step="close">${escapeText(cancelTitle)}</button>`}
         ${continueTitle ? `<button type="button" class="ss-continue" data-step="${continueOn}"${canContinue ? "" : " disabled"}>${escapeText(continueTitle)}</button>` : ""}`}
       </div>

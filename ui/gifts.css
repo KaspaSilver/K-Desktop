@@ -66,3 +66,40 @@
 .receive-switcher-gift { display: flex; align-items: center; justify-content: center; gap: 9px; width: 100%; height: 50px; margin-bottom: 10px; border: 0; border-radius: 999px; background: rgba(112,199,186,.18); color: var(--kaspa-ink); font: inherit; font-size: 17px; font-weight: 600; cursor: pointer; }
 .receive-switcher-gift[hidden] { display: none; }
 .receive-switcher-gift svg { width: 21px; height: 21px; }
+
+/* Covenants (ui/covenant-screens.js). */
+.step-screen .ss-bar[hidden] { display: none; }
+.covenant-intro { padding: 0 4px; }
+.covenant-kind em { margin-top: 2px; font-size: 15px; font-style: normal; font-weight: 600; color: var(--kaspa-ink); }
+.covenant-kind .gift-row-copy small { font-size: 14px; }
+.covenants-empty .ss-body { align-items: center; text-align: center; gap: 18px; }
+.covenants-empty .gift-badge { flex: none; width: 112px; height: 112px; }
+.covenants-empty .gift-badge svg { width: 52px; height: 52px; }
+.covenant-title { margin: 0; font-size: 22px; font-weight: 700; }
+.covenant-points { display: grid; gap: 14px; margin: 0; padding: 18px; list-style: none; text-align: left; }
+.covenant-points li { display: flex; gap: 12px; font-size: 15px; line-height: 1.4; }
+.covenant-points svg { flex: none; width: 22px; height: 22px; color: var(--kaspa-ink); }
+.covenant-heading { margin: 8px 4px 0; font-size: 17px; font-weight: 600; }
+.covenant-add { display: grid; place-items: center; width: 40px; height: 40px; padding: 0; border-radius: 50%; }
+.covenant-add svg { width: 20px; height: 20px; stroke-width: 2.4; }
+.spending-address-row.address-card.covenant-card { flex: none; display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 18px; }
+.covenant-card .address-card-head { width: 100%; }
+.covenant-card .address-card-actions { margin-top: 14px; }
+.covenant-worth { font-size: 15px; color: var(--muted); }
+.covenant-dots { margin-left: auto; width: 32px; height: 32px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--muted); cursor: pointer; }
+.covenant-dots svg { width: 20px; height: 20px; stroke-width: 3; }
+.covenant-hold { flex: none; display: grid; gap: 10px; padding: 18px; }
+.covenant-hold-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 22px; font-variant-numeric: tabular-nums; }
+.covenant-hold-top svg { flex: none; width: 22px; height: 22px; color: var(--ios-orange); }
+.covenant-hold-to { font-size: 15px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.covenant-hold-to b { font-weight: 600; color: var(--text); }
+.covenant-progress { height: 4px; border-radius: 2px; background: var(--fill-tertiary, rgba(142,142,147,.25)); overflow: hidden; }
+.covenant-progress i { display: block; height: 100%; border-radius: 2px; background: var(--ios-orange); }
+.covenant-cancel { height: 46px; border: 0; border-radius: 999px; background: color-mix(in srgb, var(--ios-red) 14%, transparent); color: var(--ios-red); font: inherit; font-size: 17px; font-weight: 600; cursor: pointer; }
+.covenant-cancel:disabled { opacity: .6; cursor: default; }
+.covenant-past { cursor: default; }
+.covenant-past:hover { background-color: transparent; }
+.covenant-loading { display: grid; justify-items: center; gap: 14px; padding: 120px 0; font-size: 15px; color: var(--muted); }
+.covenant-outcome { display: grid; gap: 8px; text-align: center; }
+.covenant-outcome strong { font-size: 17px; }
+.covenant-outcome p { margin: 0; font-size: 15px; line-height: 1.4; color: var(--muted); }

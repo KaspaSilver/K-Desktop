@@ -85,7 +85,7 @@ assert.match(coinPicker, /if \(!row \|\| row\.disabled\) return;/);
 assert.match(read("../ui/styles.css"), /\.cold-coincontrol-row\.unavailable \{ opacity: 0\.5;/);
 
 // --- A pasted payment request ----------------------------------------------------------------
-assert.match(app, /if \(link\?\.kind !== "pay"\) return;[\s\S]{0,400}if \(link\.raw !== value\.trim\(\)\) return;\s*applyPaymentRequestToSendKaspa\(link\.request\);/);
+assert.match(app, /if \(link\?\.kind !== "pay"\) return;[\s\S]{0,800}if \(link\.raw !== value\.trim\(\)\) return;\s*applyPaymentRequestToSendKaspa\(link\.request\);/);
 
 // --- Cold Storage holds its coins too --------------------------------------------------------
 const kspt = read("../ui/kspt.js");

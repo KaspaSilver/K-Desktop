@@ -22,9 +22,9 @@ test("the price, Assets, then four squares two across, and Transact last (K a512
   const order = ["data-wallet-price>", "data-wallet-assets>", "data-backup-hygiene-card", "data-testnet-faucet", 'data-wallet-open="portfolio"', 'data-wallet-open="cold-storage"',
     "data-open-domains-screen", "data-wallet-swap-history", "data-wallet-transact"].map((marker) => wallet.indexOf(marker));
   assert.ok(order.every((at, i) => at > 0 && (i === 0 || at > order[i - 1])), String(order));
-  assert.deepEqual([...wallet.matchAll(/<span class="wallet-square-name">([^<]+)<\/span>/g)].map((m) => m[1]), ["Portfolio", "Cold Storage", "Your Usernames", "Buy/Sell History", "Kaspa Gifts"]);
+  assert.deepEqual([...wallet.matchAll(/<span class="wallet-square-name">([^<]+)<\/span>/g)].map((m) => m[1]), ["Portfolio", "Cold Storage", "Your Usernames", "Buy/Sell History", "Kaspa Gifts", "Covenants"]);
   // a fifth and sixth only once they're offered (ui/offered.js)
-  assert.match(wallet, /data-wallet-gifts hidden/);
+  assert.match(wallet, /data-wallet-gifts hidden[\s\S]*data-wallet-covenants hidden/);
   assert.doesNotMatch(wallet, /data-wallet-sell|Swap Stablecoins|data-open-chatting-address|profile-recovery-row|wallet-balance-row"/);
 });
 

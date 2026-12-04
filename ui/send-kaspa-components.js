@@ -959,6 +959,10 @@ export const SWIPE_UP_LABELS = {
     release: "Release to Send", working: "Sending", workingDetail: "Broadcasting to the Kaspa BlockDAG...",
     done: "Sent", hint: "Swipe up, then let go to send.", recipientWord: "to", failedFallback: "The send didn't go out.",
   },
+  hold: {
+    release: "Release to Send", working: "Putting It on Hold", workingDetail: "Broadcasting to the Kaspa BlockDAG...",
+    done: "On Hold", hint: "Swipe up, then let go to send.", recipientWord: "for", failedFallback: "The send didn't go out.",
+  },
   buy: {
     release: "Release to Buy", working: "Buying", workingDetail: "Sending the purchase to the Kaspa BlockDAG...",
     done: "Name Bought", hint: "Swipe up, then let go to buy.", recipientWord: "for", failedFallback: "The purchase didn't go out.",
