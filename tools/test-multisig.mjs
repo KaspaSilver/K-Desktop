@@ -1,11 +1,10 @@
 // node tools/test-multisig.mjs - KasSigner multisig (K 345a03c3), ui/multisig.js against KasSigner's own vectors:
 // the groups and addresses rusty-kaspa's wallet makes, and a 2-of-3 spend, each cosigner's reply and the finished
-// transaction, byte for byte (K MultisigSelfTest); altered replies refused; the chat messages.
+// transaction, byte for byte (K MultisigSelfTest); altered replies refused; what Copy writes and Paste reads.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
-  MultisigGroup, MultisigTransaction, readMultisigImport, readMultisigMessage, multisigMessageKind, multisigMessageText,
-  peopleInMultisigMessage, multisigMessagePreview, ksptFromText, ksptText, RECEIVE_CHAIN, CHANGE_CHAIN,
+  MultisigGroup, MultisigTransaction, readMultisigImport, keyText, walletText, requestText, inviteText, keysInText, ksptFromText, ksptText, RECEIVE_CHAIN, CHANGE_CHAIN,
 } from "../ui/multisig.js";
 import { hexToBytes, bytesToHex, v11Display, QrFrameAccumulator, QR_V11, looksLikeKspt } from "../ui/kspt.js";
 
@@ -81,27 +80,18 @@ await test("a reply changed on the way is refused, whatever byte", () => {
   if (!other.equals(group)) assert.equal(code(() => MultisigTransaction.read(request, other)), "otherWallet");
 });
 
-await test("as chat messages: the same thing back, with names or without; ordinary text is nothing", () => {
-  const people = { 0: "kaspa:qp6r0d88yj4fazlj057wc35245jfgs87n9jn6nahfg223996dfukvgpgq6pcp" };
-  const messages = [{ kind: "request", kspt: request }, { kind: "wallet", group }, { kind: "key", kpub: V.benchKeys[0] }];
-  for (const message of messages) {
-    for (const names of [{}, people]) {
-      const text = multisigMessageText(message, names);
-      assert.equal(multisigMessageKind(text), message.kind);
-      const read = readMultisigMessage(text);
-      if (message.kind === "request") assert.equal(bytesToHex(read.kspt), V.spend.request);
-      if (message.kind === "wallet") assert.ok(read.group.equals(group));
-      if (message.kind === "key") assert.equal(read.kpub, message.kpub);
-      assert.deepEqual(peopleInMultisigMessage(text), message.kind === "key" ? {} : names);
-    }
-  }
-  const named = multisigMessageText(messages[0], people);
-  assert.equal(bytesToHex(ksptFromText(named)), V.spend.request, "pasted with its names");
-  assert.equal(bytesToHex(ksptFromText(ksptText(request))), V.spend.request, "pasted as hex");
-  assert.equal(multisigMessageKind(ksptText(request)), "request");
-  for (const text of ["Hi", "", "4b5", "multisig", "[1] KSPT", "S1NQVAY", "# a heading", "#K \n#K \nS1NQVAY"]) assert.equal(multisigMessageKind(text), null, text);
-  assert.equal(ksptFromText("hello"), null);
-  assert.deepEqual(messages.map((m) => multisigMessagePreview(multisigMessageText(m))), ["Multisig transaction to sign", "Multisig wallet", "Multisig key"]);
+await test("as Copy and Paste carry them, with words around them, broken over lines or with curly quotes (K MultisigText)", () => {
+  const text = requestText(unsigned);
+  assert.match(text, /^# Multisig transaction, 0 of 2 signatures\n/);
+  const base64 = text.split("\n")[1];
+  const wrapped = base64.replace(/(.{70})/g, "$1\n");
+  for (const pasted of [text, `Please sign:\n${text}\nthanks`, ksptText(request), base64, `sign ${base64} please`, `Hi Bob,\n${wrapped}\nsee you`]) assert.equal(bytesToHex(ksptFromText(pasted)), V.spend.request, pasted.slice(0, 30));
+  for (const pasted of [walletText(group), `Here it is: ${group.descriptor} ok?`, group.descriptor.replaceAll(",", ",\n"), group.descriptor]) assert.ok(readMultisigImport(pasted).group.equals(group), pasted.slice(0, 30));
+  const key = keyText(V.benchKeys[0]);
+  for (const pasted of [key, `Mine:\n${key}\nbye`, key.replaceAll("'", "\u2019")]) assert.deepEqual(readMultisigImport(pasted), { kind: "key", kpub: V.benchKeys[0], marked: true });
+  assert.equal(keysInText(V.benchKeys.map(keyText).join("\n")).length, 3);
+  assert.match(inviteText(2, 3), /2 of 3 multisig wallet/);
+  for (const ordinary of ["Hi", "", "4b5", "multisig", "[1] KSPT", "S1NQVAY", "# note", "hello"]) { assert.ok(code(() => readMultisigImport(ordinary)), ordinary); assert.equal(ksptFromText(ordinary), null, ordinary); }
 });
 
 await test("the codes a unit scans: v1.1 frames that read back, one bare code when it fits", () => {

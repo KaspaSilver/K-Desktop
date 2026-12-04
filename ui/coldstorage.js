@@ -80,6 +80,8 @@ let modalsEl = null;
 let accounts = [];
 let activeAccountId = null;   // null = list screen
 let activeMultisigId = null;  // a multisig wallet's page is up instead
+let multisigAddress = null;   // one of its addresses' page over that: { place, address, sompi, name }
+let multisigOwn = new Set();  // every address that wallet watches: what stays inside it in a history
 // Address Visibility checklist sub-screen (paged whole-row toggles, same tool
 // as Manage Spending Addresses) — replaced the old Hidden Addresses list.
 let showingVisibility = false;
@@ -665,8 +667,10 @@ function render() {
   // timer wipes the field meanwhile.
   if (inlineRenameActive()) return;
   closeAllColdMenus();
-  if (activeMultisigId && renderMultisigWallet(rootEl, activeMultisigId, balanceCardHtml)) return;
+  if (activeMultisigId && multisigAddress) { renderAddressScreen(); return; }
+  if (activeMultisigId && renderMultisigWallet(rootEl, activeMultisigId, { balanceCardHtml, cardButtonsHtml, worthHtml: (sompi) => cardWorthHtml(sompi, "list") })) return;
   activeMultisigId = null;
+  multisigAddress = null;
   const screen = currentColdScreen();
   if (screen === "address") renderAddressScreen();
   else if (screen === "visibility") renderVisibility();
@@ -980,8 +984,8 @@ registerActionMenu("[data-cold-addr-menu-toggle]", {
 registerActionMenu("[data-cold-page-options]", {
   label: "Address Actions", placement: "card",
   items: () => {
-    const entry = detailEntries.find((e) => e.index === activeAddressIndex);
-    return entry ? deps.addressPageOptions(entry.address, { publicKey: !isColdQuantumIndex(entry.index) }) : [];
+    const entry = addressOnScreen();
+    return entry ? deps.addressPageOptions(entry.address, { publicKey: !multisigAddress && !isColdQuantumIndex(entry.index) }) : [];
   },
 });
 /// A card's red trash: its question and Remove in the panel beside it (K e36493c5 ColdStorageRemoveButton).
@@ -1235,7 +1239,7 @@ function confirmColdPortfolioAdd() {
     timestamp: d.timestamp,
     notes: d.notes?.trim() ? d.notes.trim() : null,
     sourceTxId: tx.txId,
-    sourceAddress: coldSheet.sourceAddress || detailEntries.find((e) => e.index === activeAddressIndex)?.address || null,
+    sourceAddress: coldSheet.sourceAddress || addressOnScreen()?.address || null,
   });
   closeColdActionsSheet();
   // iOS PortfolioAddedCapsule: "Added to <portfolio>".
@@ -1552,7 +1556,7 @@ function addressTxRowsHtml(entry) {
   if (!addrTxs.txs.length) return '<div class="manage-address-empty">No transactions yet.</div>';
   // This account's addresses, for telling change to its own addresses apart from what was sent
   // (K 961fc05a: a quantum send's change goes to a fresh quantum address of the account).
-  const own = new Set(detailEntries.map((e) => String(e.address || "").toLowerCase()));
+  const own = multisigAddress ? multisigOwn : new Set(detailEntries.map((e) => String(e.address || "").toLowerCase()));
   // Some pages landed, some did not: said above the rows rather than letting a short list read as
   // the whole history (K historyIncomplete, 9e6d97bf keeps the last list read on a failed read).
   const partial = addrTxs.incomplete
@@ -1601,8 +1605,9 @@ function addressUtxoRowsHtml(entry) {
   // Compound row above the list when >1 UTXO, matching iOS's UTXOs-tab section. Compound on a
   // quantum address moves its coins to another quantum address of the account (the merge puts its
   // key on chain), so it's offered only when the account has another (K 961fc05a canCompound).
-  const quantum = isColdQuantumIndex(entry.index);
-  const canCompound = !quantum || (activeAccount()?.quantumAddresses?.length || 0) > 1;
+  const quantum = !multisigAddress && isColdQuantumIndex(entry.index);
+  // (a multisig's coins are merged by a send)
+  const canCompound = !multisigAddress && (!quantum || (activeAccount()?.quantumAddresses?.length || 0) > 1);
   const compoundRow = addrUtxos.entries.length > 1 && canCompound
     ? `<button type="button" class="cold-compound-row" data-cold-compound>
          ${MERGE_ICON}
@@ -1641,9 +1646,16 @@ function utxoLoadFailureHtml(detail, retryAttr) {
     </div>`;
 }
 
+/** The address whose page is up: the open account's, or one of a multisig wallet's (K e36493c5
+ *  ColdStorageAddressTransactionHistoryView(multisigWallet:)), which has no public key and no Compound. */
+function addressOnScreen() {
+  if (multisigAddress) return { index: null, address: multisigAddress.address, balanceSompi: multisigAddress.sompi == null ? undefined : Number(multisigAddress.sompi) };
+  return detailEntries.find((e) => e.index === activeAddressIndex);
+}
+const addressOnScreenName = () => (multisigAddress ? multisigAddress.name : displayLabelFor(activeAccount(), activeAddressIndex));
 function renderAddressScreen() {
-  const account = activeAccount();
-  const entry = detailEntries.find((e) => e.index === activeAddressIndex);
+  const account = multisigAddress || activeAccount();
+  const entry = addressOnScreen();
   if (!account || !entry) { activeAddressIndex = null; renderDetail(); return; }
   const balanceSompi = addrUtxos.state === "ready"
     ? addrUtxos.entries.reduce((sum, u) => sum + Number(u.amount || 0), 0)
@@ -1653,14 +1665,14 @@ function renderAddressScreen() {
       <button class="kaposts-icon-button" type="button" data-cold-addr-back aria-label="Back">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10.5 19.5 3 12m0 0 7.5-7.5M3 12h18"/></svg>
       </button>
-      <strong>${deps.escapeHtml(displayLabelFor(account, entry.index))}</strong>
+      <strong>${deps.escapeHtml(addressOnScreenName())}</strong>
       <!-- Stands in for iOS's pull to refresh on the History and UTXOs lists. -->
       <button class="kaposts-icon-button cold-globe-link" type="button" data-cold-addr-refresh aria-label="Refresh" title="Refresh">${REFRESH_ICON}</button>
       <button class="kaposts-icon-button cold-globe-link" type="button" data-cold-page-options aria-label="Address Actions" title="Address Actions">${DOTS_ICON}</button>
     </div>
     <!-- The same balance card as a Manage Addresses address's page (K b0f0a4e6): its name, its
          balance large, its worth in your currency, and the full address (K b49a021d). -->
-    ${balanceCardHtml(displayLabelFor(account, entry.index), balanceSompi, "address", entry.address)}
+    ${balanceCardHtml(addressOnScreenName(), balanceSompi, "address", entry.address)}
     <!-- History / UTXOs / Usernames on the cycle button (K 518fdc8c PageCycleBar), each click fading
          to the next page. -->
     ${cycleBarHtml({ name: "cold-address", options: COLD_ADDRESS_PAGES, value: addressTab, attrs: "data-cold-tab" })}
@@ -1677,12 +1689,23 @@ function renderAddressScreen() {
   }
 }
 
-async function openAddressScreen(index) {
+/** One of the open multisig wallet's addresses: `{ place, address, sompi, name }`. */
+function openMultisigAddress(item) {
+  multisigAddress = item;
+  multisigOwn = new Set([item.address]);
+  deps.multisigOwnAddresses?.(activeMultisigId).then((all) => { if (multisigAddress === item) { multisigOwn = all; render(); } }).catch(() => {});
+  showAddressScreen(addressOnScreen());
+  if (rootEl) rootEl.scrollTop = 0;
+}
+function openAddressScreen(index) {
   const account = activeAccount();
   const entry = detailEntries.find((e) => e.index === index);
   if (!account || !entry) return;
   activeAddressIndex = index;
   saveColdSpot({ accountId: activeAccountId, addressIndex: index });
+  showAddressScreen(entry);
+}
+function showAddressScreen(entry) {
   addressTab = "transactions";
   // the last list read for this address, drawn at once while a fresh read runs (K 9e6d97bf)
   const remembered = addressHistoryMemory.transactions(entry.address, deps.engine?.address);
@@ -1739,7 +1762,7 @@ async function loadAddrUtxos(entry, token) {
 
 /// The refresh control on the address screen: both lists again, without blanking them first.
 function refreshAddressScreen() {
-  const entry = detailEntries.find((e) => e.index === activeAddressIndex);
+  const entry = addressOnScreen();
   if (!entry) return;
   const token = ++addrToken;
   addrTxs = { ...addrTxs, state: addrTxs.txs.length ? addrTxs.state : "loading" };
@@ -1928,7 +1951,7 @@ function sendBackTarget(step) {
 
 function sendAvailableSompi(entry) {
   // The address page's coins, only when it's this address's page (a card's Send comes from the list).
-  if (addrUtxos.state === "ready" && entry.index === activeAddressIndex) {
+  if (addrUtxos.state === "ready" && entry.index != null && entry.index === activeAddressIndex) {
     try { return addrUtxos.entries.reduce((sum, u) => sum + BigInt(u.amount ?? 0), 0n); } catch { /* the listed balance */ }
   }
   try { return BigInt(entry.balanceSompi || 0); } catch { return 0n; }
@@ -4080,12 +4103,16 @@ function beginMultisigImport(text) {
   openMultisigSetup({ group: read.group });
   return true;
 }
+/** A multisig key: the unit signs for it only in its multisig wallet, so an account made with it couldn't be spent from
+ *  (K audit 2026-12-04 M18). One K hasn't seen looks the same as the right one: the naming step says which code. */
+const MULTISIG_KPUB = "That's a multisig key. Kaspa sent to an account made with it couldn't be spent. On KasSigner, choose kpub as QR.";
 /** Whether a key is one K already watches as a single-key account. */
 export function isColdKpub(kpub) { return accounts.some((account) => account.kpub === kpub); }
 /** A multisig wallet's page, or the list (null). */
 export function openMultisigWallet(id) {
   if (id) { activeAccountId = null; activeAddressIndex = null; showingVisibility = false; detailToken += 1; addrToken += 1; saveColdSpot(null); }
   activeMultisigId = id || null;
+  multisigAddress = null;
   multisigWalletShown(activeMultisigId);
   render();
   if (rootEl) rootEl.scrollTop = 0;
@@ -4094,7 +4121,7 @@ export function openMultisigWallet(id) {
 /** Send from a multisig wallet: this screen's steps, with it as the source (openSendFlow's `multisig`). */
 export function openMultisigSend(multisig) { openSendFlow({ multisig }); }
 /** Something about a multisig wallet changed: its card or its page is drawn again. */
-export function repaintMultisig() { if (deps && rootEl?.isConnected && (activeMultisigId || !activeAccountId)) render(); }
+export function repaintMultisig() { if (deps && rootEl?.isConnected && (activeMultisigId || !activeAccountId) && !inlineRenameActive()) render(); }
 /** The address QR, for a multisig wallet's receive address. */
 export function presentColdQr(options) { return presentQr(options); }
 
@@ -4106,6 +4133,7 @@ async function beginImport(kpubRaw) {
     await alertDialog({ title: "Import Failed", message: "That doesn't look like a valid Kaspa extended public key (kpub)." });
     return;
   }
+  if (deps.isMultisigKpub?.(kpub)) { await alertDialog({ title: "Import Failed", message: MULTISIG_KPUB }); return; }
   // Always the naming step, defaulted to the next "Cold Storage N". A kpub already watched keeps
   // its account and takes the new name (iOS ColdStorageManager.importAccount).
   const label = await promptModal({
@@ -4514,6 +4542,14 @@ export function coldStorageAccountCount() {
   return accounts.length + multisigWalletCount();
 }
 
+/** Coin labels of addresses nothing here watches any more (a multisig wallet's, once it's removed). */
+export function dropColdUtxoLabelsOf(addresses) {
+  const map = loadColdUtxoLabelsMap();
+  if (!addresses.some((address) => map[address])) return;
+  for (const address of addresses) delete map[address];
+  try { localStorage.setItem(deps.accountScopedKey(COLD_UTXO_LABELS_KEY), JSON.stringify(map)); } catch { /* kept */ }
+}
+
 export function refreshColdStorage() {
   if (activeMultisigId) { multisigWalletShown(activeMultisigId); render(); return; }
   if (activeAccountId && detailEntries.length === 0) loadDetail();
@@ -4525,9 +4561,11 @@ export function refreshColdStorage() {
 /// detail screen listens to): the open account reloads its balances, so funds show without a
 /// manual refresh. Cached figures paint first, so the list does not blank.
 export function refreshColdStorageOnActivity() {
+  if (deps && activeMultisigId && rootEl?.isConnected) { multisigReloadAfterActivity(); return; }
   if (!deps || !activeAccountId || showingVisibility || detailBusy) return;
   coldReloadAfterActivity();
 }
+const multisigReloadAfterActivity = coldActivityReloader(async () => { if (activeMultisigId) multisigWalletShown(activeMultisigId); });
 /// One reload a second after the last notice, never cutting short one in progress (K 01f71184 C4).
 const coldReloadAfterActivity = coldActivityReloader(async () => {
   if (!deps || !activeAccountId || showingVisibility || detailBusy) return;
@@ -4543,6 +4581,7 @@ export function resetColdStorageForAccount() {
   closeKpubQrScreen();
   activeAccountId = null;
   activeMultisigId = null;
+  multisigAddress = null;
   activeAddressIndex = null;
   showingVisibility = false;
   detailEntries = [];
@@ -4565,7 +4604,7 @@ export function initColdStorage(dependencies) {
   buildModals();
 
   rootEl?.addEventListener("click", async (event) => {
-    if (handleMultisigClick(event, { root: rootEl, open: openMultisigWallet, repaint: () => render() })) return;
+    if (handleMultisigClick(event, { root: rootEl, open: openMultisigWallet, openAddress: openMultisigAddress, repaint: () => render() })) return;
     // --- the account cards' buttons (K b49a021d ColdStorageAccountCard) ---
     const accountAction = event.target.closest("[data-cold-account-action]");
     if (accountAction) {
@@ -4653,6 +4692,7 @@ export function initColdStorage(dependencies) {
     // --- per-address screen ---
     if (event.target.closest("[data-cold-addr-back]")) {
       addrToken += 1;
+      if (multisigAddress) { multisigAddress = null; render(); return; }
       activeAddressIndex = null;
       saveColdSpot({ accountId: activeAccountId, addressIndex: null });
       render();
@@ -4678,7 +4718,7 @@ export function initColdStorage(dependencies) {
     }
     const utxoRename = event.target.closest("[data-cold-utxo-rename]");
     if (utxoRename) {
-      const entry = detailEntries.find((e) => e.index === activeAddressIndex);
+      const entry = addressOnScreen();
       if (!entry) return;
       const key = utxoRename.dataset.coldUtxoRename;
       const current = coldUtxoLabels(entry.address)[key] || "";
@@ -4699,7 +4739,7 @@ export function initColdStorage(dependencies) {
   // the rename field keep their keys).
   rootEl?.addEventListener("keydown", (event) => {
     if (event.key !== "Enter" && event.key !== " ") return;
-    if (!event.target.matches?.(".address-card-body[data-cold-open], .address-card-body[data-cold-addr-open], .address-card-body[data-msig-open]")) return;
+    if (!event.target.matches?.(".address-card-body[data-cold-open], .address-card-body[data-cold-addr-open], .address-card-body[data-msig-open], .address-card-body[data-msig-address]")) return;
     event.preventDefault();
     event.target.click();
   });

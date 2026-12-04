@@ -162,14 +162,14 @@ test("an address card: Copy, Send, Receive, Rename, the tags, and the top right"
   assert.match(fn("handleAddressAction"), /const refusal = coldHideRefusal\(entry\.balanceSompi\);\n\s+if \(refusal\) \{ deps\.showToast\?\.\(refusal\); return; \}\n\s+if \(!\(await addressConfirmedEmpty\(entry\.address\)\)\)/);
   // a card's Send starts from that address, not the address page's coins
   assert.match(fn("openSendFlow"), /async function openSendFlow\(\{ compound = false, index = activeAddressIndex, multisig = null \} = \{\}\)/);
-  assert.match(fn("sendAvailableSompi"), /addrUtxos\.state === "ready" && entry\.index === activeAddressIndex/);
+  assert.match(fn("sendAvailableSompi"), /addrUtxos\.state === "ready" && entry\.index != null && entry\.index === activeAddressIndex/);
   // the quantum ⋮ has what isn't on the card
   assert.match(cold, /item\("hide", "Hide Address"/);
 });
 
 test("an address's page: the full address on its card, no Send / Receive bar", () => {
   const page = fn("renderAddressScreen");
-  assert.match(page, /balanceCardHtml\(displayLabelFor\(account, entry\.index\), balanceSompi, "address", entry\.address\)/);
+  assert.match(page, /balanceCardHtml\(addressOnScreenName\(\), balanceSompi, "address", entry\.address\)/);
   assert.doesNotMatch(page, /data-cold-addr-send|data-cold-addr-receive|cold-bottom-actions/);
   assert.match(fn("balanceCardHtml"), /<code class="address-balance-card-address">\$\{deps\.escapeHtml\(address\)\}<\/code>/);
 });

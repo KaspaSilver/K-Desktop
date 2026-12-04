@@ -52,7 +52,6 @@ const ERRORS = {
   coinsGone: "This transaction's Kaspa isn't there any more. Another signer may have just sent it: check that it arrived before you make a new one.",
   changeOutOfReach: "Don't sign this one. It sends this wallet's own Kaspa to an address so far ahead that nobody's K would find it. Ask whoever made it to make a new one.",
   badAddress: "Enter a valid Kaspa address.",
-  noWallet: "You don't have the multisig wallet this is for yet. Ask who sent it to send you the wallet too: they open it, tap the key button, then Send to the Signers in Chat.",
 };
 export const multisigError = (code) => new MultisigError(code, ERRORS[code] || code);
 
@@ -215,7 +214,8 @@ export function readMultisigImport(source) {
     }
     try { text = new TextDecoder("utf-8", { fatal: true }).decode(source); } catch { throw multisigError("badKey"); }
   }
-  const clean = String(text || "").trim();
+  // read wherever it stands in the text: pasted from a chat it may have words around it
+  const clean = codeInText(text);
   if (clean.startsWith("[")) {
     const rest = clean.slice(9);
     if (!/^\[[0-9a-fA-F]{8}/.test(clean)) throw multisigError("badKey");
@@ -382,74 +382,57 @@ export class MultisigTransaction {
   }
 }
 
-// MARK: - As text, in a paste or a chat
+// MARK: - As text (K e36493c5 MultisigText, owner 2026-12-03: no chat integration, only copy and paste)
 
-/** A request's bytes from pasted text: hex (Copy Request) or base64 (a chat's own form), null otherwise. A
- *  message copied out of a chat may start with a line of names. */
+// What multisig's Copy buttons put on the clipboard and its Paste buttons read: ordinary text for any chat, group
+// or note. A `#` line on top says what it is; KasSigner's own files start with one too, and readers skip it.
+// Nothing pasted is trusted: MultisigGroup and MultisigTransaction check all of it.
+
+/** The key with the path that makes it a multisig one. Its seed's fingerprint isn't known here: zeros. */
+export const keyText = (kpub) => `# Multisig key\n[00000000/45'/111111'/0']${kpub}`;
+export const walletText = (group) => `# Multisig wallet, ${group.title}\n${group.descriptor}`;
+/** The transaction with the signatures so far, in base64: a third shorter than hex. */
+export const requestText = (transaction) => `# Multisig transaction, ${progressText(transaction)}\n${btoa(String.fromCharCode(...transaction.kspt))}`;
+export const progressText = (transaction) => `${Math.min(transaction.signers.length, transaction.group.required)} of ${transaction.group.required} signatures`;
+/** Whatever a person somewhere else needs to do to get their key here. */
+export const inviteText = (required, total) => `I'm setting up a ${required} of ${total} multisig wallet and need your KasSigner's key. In K, open Wallet > Cold Storage > Multisig Wallet > Someone Else Is Making It. Scan your key, tap Copy My Key and paste it here. I'll send you the finished wallet once I have every key.`;
+
+/** Keyboards and notes turn the path's ' into a curly one. */
+const straight = (text) => String(text || "").replace(/^\uFEFF/, "").replace(/[\u2018\u2019\u2032]/g, "'");
+/** Every key in a text, with its path when it has one: several people's answers copied together. */
+export const keysInText = (text) => straight(text).match(/(?:\[[0-9a-fA-F]{8}\/[0-9'/]+\])?kpub[1-9A-HJ-NP-Za-km-z]{100,120}/g) || [];
+/** The descriptor, else the first key, else the text itself. */
+export function codeInText(text) {
+  const clean = straight(text);
+  const start = clean.indexOf(DESCRIPTOR_PREFIX), end = start < 0 ? -1 : clean.indexOf(")", start);
+  // a chat or a mail can have broken it over lines
+  if (end > 0) return clean.slice(start, end + 1).replace(/\s+/g, "");
+  return keysInText(text)[0] || clean.trim();
+}
+/** A request's bytes from a text, with words around it or broken over lines, in hex or base64; null otherwise. */
 export function ksptFromText(text) {
-  let body = String(text || "").trim();
-  if (body.startsWith("#")) body = body.replace(/^[^\r\n]*/, "");
-  const packed = body.replace(/\s+/g, "");
-  let data = packed ? hexToBytes(packed) : null; // hex is also valid base64, so it's tried first
-  if (!data && /^[A-Za-z0-9+/]+={0,2}$/.test(packed)) { try { data = Uint8Array.from(atob(packed), (c) => c.charCodeAt(0)); } catch { data = null; } }
-  return data && looksLikeKspt(data) ? data : null;
-}
-export const ksptText = (kspt) => bytesToHex(kspt);
-
-const PEOPLE_START = "#K ";
-// The fingerprint is KasSigner's own business: zeros, as everywhere, mean it isn't known.
-const KEY_START = "[00000000/45'/111111'/0']";
-function splitPeople(text) {
-  if (!text.startsWith(PEOPLE_START)) return { people: null, body: text };
-  const end = text.slice(0, 600).indexOf("\n"); // five addresses at most: an ordinary long message isn't searched
-  return end < 0 ? { people: null, body: text } : { people: text.slice(PEOPLE_START.length, end), body: text.slice(end + 1) };
-}
-
-/** What a message is when it's nothing but a piece of multisig: "request", "wallet", "key" or null. Only its
- *  first characters are looked at: every bubble and list row asks. */
-export function multisigMessageKind(message) {
-  const text = String(message || "");
-  switch (text[0]) {
-    case "#": { const { body } = splitPeople(text); return body.startsWith("#") ? null : multisigMessageKind(body); }
-    // "KSPT" and version 6, in base64 (its seventh character also carries the next byte's first bits) and in hex
-    case "S": return /^S1NQVA[YZab]/.test(text) && text.length > 200 ? "request" : null;
-    case "4": return text.slice(0, 10).toLowerCase() === "4b53505406" && text.length > 300 ? "request" : null;
-    case "m": return text.startsWith(DESCRIPTOR_PREFIX) ? "wallet" : null;
-    case "[": return text.slice(9).startsWith(`${COSIGNER_PATH}kpub`) ? "key" : null;
-    default: return null;
+  const lines = String(text || "").split(/\r\n|\r|\n/).map((line) => line.trim()).filter((line) => line && !line.startsWith("#"));
+  const code = (packed) => {
+    let data = /^(?:[0-9a-f]{2})+$/i.test(packed) ? hexToBytes(packed) : null; // hex is also valid base64, so it's tried first
+    if (!data && packed.length % 4 === 0 && /^[A-Za-z0-9+/]+={0,2}$/.test(packed)) { try { data = Uint8Array.from(atob(packed), (c) => c.charCodeAt(0)); } catch { data = null; } }
+    return data && looksLikeKspt(data) ? data : null;
+  };
+  const whole = code(lines.join("").replace(/\s+/g, ""));
+  if (whole) return whole;
+  // broken over lines with words around it: from each line it could start on, as many as make it whole
+  const few = lines.slice(0, 400);
+  for (let start = 0; start < few.length; start += 1) {
+    if (few[start].length < 8) continue;
+    let joined = "", best = null;
+    for (const line of few.slice(start)) {
+      if (!/^[A-Za-z0-9+/=]+$/.test(line)) break;
+      joined += line;
+      best = code(joined) || best;
+    }
+    if (best) return best;
   }
-}
-/** The message read: `{ kind: "request", kspt }`, `{ kind: "wallet", group }`, `{ kind: "key", kpub }` or null. */
-export function readMultisigMessage(message) {
-  const { body } = splitPeople(String(message || ""));
-  const kind = multisigMessageKind(body);
-  try {
-    if (kind === "request") { const kspt = ksptFromText(body); return kspt ? { kind, kspt } : null; }
-    if (kind === "wallet") { const read = readMultisigImport(body); return read.kind === "group" ? { kind, group: read.group } : null; }
-    if (kind === "key") { const read = readMultisigImport(body); return read.kind === "key" ? { kind, kpub: read.kpub } : null; }
-  } catch { /* not one after all */ }
+  // a single word of a sentence
+  for (const word of lines.join(" ").split(/\s+/)) { const found = word.length > 8 && code(word); if (found) return found; }
   return null;
 }
-/** Who its sender named for each key, `{ position: address }`: a line over a wallet or a transaction
- *  (`#K 0=kaspa:...,2=kaspa:...`), so every signer's K can say whose turn it is. Only names: nothing is decided
- *  by it. `isAddress`: the app's own check. */
-export function peopleInMultisigMessage(message, isAddress = (address) => /^kaspa:[a-z0-9]{61,63}$/.test(address)) {
-  const people = {};
-  for (const entry of (splitPeople(String(message || "")).people || "").split(",").slice(0, MULTISIG_MAX_KEYS)) {
-    const found = /^([0-4])=(.+)$/.exec(entry);
-    const address = found?.[2].toLowerCase();
-    if (address && isAddress(address)) people[Number(found[1])] = address;
-  }
-  return people;
-}
-/** What's sent: the same text Paste reads. */
-export function multisigMessageText(message, people = {}) {
-  if (message.kind === "key") return KEY_START + message.kpub;
-  const text = message.kind === "wallet" ? message.group.descriptor : btoa(String.fromCharCode(...message.kspt));
-  const named = Object.entries(people).filter(([, address]) => address).sort(([a], [b]) => a - b);
-  return named.length ? `${PEOPLE_START}${named.map(([position, address]) => `${position}=${address}`).join(",")}\n${text}` : text;
-}
-/** The line a list, a quote and a notification show instead of it (K MultisigMessage.preview), or null. */
-export function multisigMessagePreview(message) {
-  return { request: "Multisig transaction to sign", wallet: "Multisig wallet", key: "Multisig key" }[multisigMessageKind(message)] || null;
-}
+export const ksptText = (kspt) => bytesToHex(kspt);

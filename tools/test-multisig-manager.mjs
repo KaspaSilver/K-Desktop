@@ -1,10 +1,10 @@
 // node tools/test-multisig-manager.mjs - the multisig wallets K watches (K 345a03c3 MultisigManager) on a stand-in
-// chain: found by history, spent with change where every signer looks, signatures gathered from a chat, who is
-// who, and what became of a transaction.
+// chain: found by history, spent with change where every signer looks, each address its own, whose key is whose, and
+// what became of a transaction.
 import assert from "node:assert/strict";
 import { testUnit } from "./multisig-unit.mjs";
-import { MultisigGroup, MultisigTransaction, multisigMessageText } from "../ui/multisig.js";
-import { createMultisigManager, walletFromRecord, changeIndex, watchedCount, notifiesAt, isWithinReach, setWalletPerson, MULTISIG_GAP } from "../ui/multisig-manager.js";
+import { MultisigGroup, MultisigTransaction } from "../ui/multisig.js";
+import { createMultisigManager, walletFromRecord, changeIndex, watchedCount, notifiesAt, isWithinReach, withOwn, lastReachable, isHidden, withHidden, MULTISIG_GAP } from "../ui/multisig-manager.js";
 import { bytesToHex } from "../ui/kspt.js";
 import { decodeAddress } from "../engine/kachat-names/registry-state.js";
 
@@ -13,22 +13,20 @@ const group = new MultisigGroup(2, units.map((u) => u.kpub));
 const unitAt = (position) => units.find((u) => group.position(u.kpub) === position);
 const KAS = 100_000_000n;
 const person = (n) => `kaspa:q${String(n).repeat(62)}`.slice(0, 67);
-const ME = person("p"), ANA = person("q"), BOB = person("r");
+const ME = person("p"), ANA = person("q");
 let passed = 0;
 async function test(name, fn) { try { await fn(); passed += 1; console.log(`ok - ${name}`); } catch (error) { console.error(`not ok - ${name}`); throw error; } }
 
 /** A chain, a chat and a browser's storage for one manager. */
 function world({ coins = [], used = [], account = ME } = {}) {
   const store = new Map();
-  globalThis.localStorage = { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, String(v)), removeItem: (k) => store.delete(k) };
-  const w = { coins, used: new Set(used), accepted: new Set(), chats: new Map(), account, store, history: true };
+  globalThis.localStorage = { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, String(v)), removeItem: (k) => store.delete(k), get length() { return store.size; }, key: (i) => [...store.keys()][i] ?? null };
+  const w = { coins, used: new Set(used), accepted: new Set(), forgotten: [], account, store, history: true };
   w.deps = {
     engine: {}, isMainnet: () => true, accountScopedKey: (k) => `${w.account}:${k}`, account: () => w.account,
     readCoins: async (addresses) => w.coins.filter((coin) => addresses.includes(coin.address)),
     lastActivity: async (addresses) => (w.history ? new Map(addresses.filter((a) => w.used.has(a)).map((a) => [a, 1])) : null),
-    usedState: async (address) => w.used.has(address), isAccepted: async (id) => w.accepted.has(id),
-    chatName: (chat) => (w.chats.has(chat.id) ? chat.id : null), postedIn: (chat) => w.chats.get(chat.id) || [],
-    displayName: (address) => ({ [ANA]: "Ana", [BOB]: "Bob" }[address] || address), isAddress: (a) => /^kaspa:[a-z0-9]{61,63}$/.test(a),
+    isAccepted: async (id) => w.accepted.has(id), forgetCoinLabels: (addresses) => w.forgotten.push(...addresses), isAddress: (a) => /^kaspa:[a-z0-9]{61,63}$/.test(a),
     scriptFor: (address) => { const a = decodeAddress(address); return a ? Uint8Array.of(0x20, ...a.payload, 0xac) : null; },
   };
   return w;
@@ -39,9 +37,9 @@ const OUT = "kaspa:qp6r0d88yj4fazlj057wc35245jfgs87n9jn6nahfg223996dfukvgpgq6pcp
 const at = (cosigner, chain, index) => ({ cosigner, chain, index });
 
 await test("a wallet's records read back whole; a changed key is no wallet", () => {
-  const wallet = walletFromRecord({ id: "w", label: "Ours", required: 2, kpubs: [...group.kpubs], own: 1, people: { 0: ANA, 9: BOB }, picked: [0, 7], highest: { 2: 4, 99: 1 }, chat: { kind: "group", id: "g" } });
+  const wallet = walletFromRecord({ id: "w", label: "Ours", required: 2, kpubs: [...group.kpubs], own: 1, allMine: "yes", addressNames: { "1/0/2": "Rent", "1/0/3": 5 }, hidden: ["1/0/1", 4], otherBranches: { 0: [3, 1], 9: [1, 1], 2: ["x"] }, highest: { 2: 4, 99: 1 } });
   assert.ok(wallet.group.equals(group));
-  assert.deepEqual([wallet.own, wallet.people, wallet.picked, wallet.highest, wallet.chat], [1, { 0: ANA }, [0], { 2: 4 }, { kind: "group", id: "g" }]);
+  assert.deepEqual([wallet.own, wallet.allMine, wallet.addressNames, wallet.hidden, wallet.otherBranches, wallet.highest], [1, false, { "1/0/2": "Rent" }, ["1/0/1"], { 0: [3, 1] }, { 2: 4 }]);
   assert.equal(walletFromRecord({ required: 2, kpubs: [group.kpubs[0], "kpubx"] }), null);
   assert.equal(watchedCount(wallet, 1, 0), 4 + MULTISIG_GAP + 1);
   assert.equal(watchedCount(wallet, 0, 0), MULTISIG_GAP + 1);
@@ -97,25 +95,36 @@ await test("a spend: change on a fresh address, used up only once it's kept, the
   assert.equal(createMultisigManager(w.deps).spendsOf(id)[0].recipientName, "cafe", "it waits across a reload");
 });
 
-await test("signed in any order and through a chat: every copy's signatures add up, then it's ready", async () => {
+await test("from one address: only its coins, and its own name; the most it can send", async () => {
+  const w = world({ coins: [coinAt(at(0, 0, 0), 10), coinAt(at(0, 0, 3), 4), coinAt(at(2, 0, 5), 2)] });
+  const m = createMultisigManager(w.deps);
+  const { id } = m.add(group, { label: "Ours", own: 0 });
+  const from = at(0, 0, 3);
+  const one = await m.build(id, { address: OUT, amount: 3n * KAS, rate: 100n, from });
+  assert.deepEqual(one.inputs.map((input) => input.place), [from]);
+  assert.equal(m.sourceName(one, id), "Ours · Address #3");
+  m.update(id, () => ({ addressNames: { "0/0/3": "Rent" } }));
+  assert.equal(m.sourceName(one, id), "Ours · Rent");
+  const most = await m.maxAmount(id, OUT, 100n, from);
+  assert.ok(most < 4n * KAS && most > 399_000_000n, String(most));
+  await assert.rejects(m.build(id, { address: OUT, amount: 5n * KAS, rate: 100n, from }), { code: "notEnough" });
+  const all = await m.build(id, { address: OUT, amount: 15n * KAS, rate: 100n });
+  assert.equal(all.inputs.length, 3);
+  assert.equal(m.sourceName(all, id), "Ours");
+  assert.equal(m.placeName(m.wallet(id), at(2, 0, 5)), "Cosigner 2 · Address #5");
+});
+
+await test("signed in any order: copies made apart add up, then it's ready", async () => {
   const w = world({ coins: [coinAt(at(0, 0, 0), 10), coinAt(at(2, 0, 5), 2)] });
   const m = createMultisigManager(w.deps);
   const { id } = m.add(group, { own: 0 });
   const spend = m.keep(await m.build(id, { address: OUT, amount: 11n * KAS, rate: 100n }), id);
   const request = m.readSpend(spend);
-  assert.equal(request.inputs.length, 2);
-  const chat = { kind: "group", id: "Signers" };
-  const message = (transaction, sender) => ({ text: multisigMessageText({ kind: "request", kspt: transaction.kspt }), sender, outgoing: sender === ME, id: sender });
-  w.chats.set("Signers", [message(request, ME), message(unitAt(1).sign(request), ANA)]);
-  const one = m.gathered(request, m.wallet(id), chat);
-  assert.deepEqual(one.signers, [1]);
-  w.chats.get("Signers").push(message(unitAt(2).sign(request), BOB));
-  const both = m.gathered(request, m.wallet(id), chat);
-  assert.deepEqual([both.signers, both.isComplete], [[1, 2], true]);
-  assert.equal(both.finishedScripts().length, 2);
-  m.keep(both, id);
-  assert.deepEqual(m.readSpend(m.spend(spend.id)).signers, [1, 2]);
-  assert.ok(m.findRequest(w.chats.get("Signers")[0].text).transaction.isSameAs(request));
+  m.keep(unitAt(2).sign(request), id);
+  const both = m.keep(unitAt(1).sign(request), id);
+  assert.equal(both.id, spend.id);
+  assert.deepEqual([m.readSpend(both).signers, m.readSpend(both).isComplete], [[1, 2], true]);
+  assert.equal(m.readSpend(both).finishedScripts().length, 2);
 });
 
 await test("what became of it: open, sent by another signer, or its Kaspa spent", async () => {
@@ -146,39 +155,66 @@ await test("a request whose change goes past where anyone looks is refused (H3)"
   await assert.rejects(m.checkReach(make(20), id), { code: "changeOutOfReach" });
 });
 
-await test("who is who: who posted a key beats any message, a hand beats both, and nobody is made you", () => {
+await test("whose key is yours: each branch has its own count (M15)", () => {
   const w = world();
   const m = createMultisigManager(w.deps);
   const { id } = m.add(group, { own: 0 });
-  const chat = { kind: "group", id: "Signers" };
-  const post = (message, sender, people) => ({ text: multisigMessageText(message, people), sender, outgoing: sender === ME, id: sender });
-  w.chats.set("Signers", [post({ kind: "key", kpub: group.kpubs[1] }, ANA), post({ kind: "wallet", group }, ANA, { 0: BOB, 1: BOB, 2: BOB })]);
-  m.link(id, chat);
-  assert.deepEqual(m.wallet(id).people, { 1: ANA, 2: BOB });
-  assert.equal(m.wallet(id).own, 0);
-  assert.deepEqual([0, 1, 2].map((p) => m.cosignerName(m.wallet(id), p)), ["Your KasSigner", "Ana", "Bob"]);
-  m.setPerson(null, 2, id);
-  m.learnPeople(id, chat);
-  assert.equal(m.wallet(id).people[2], undefined, "a hand's word stays (M4)");
-  w.chats.set("Elsewhere", []);
-  m.link(id, { kind: "group", id: "Elsewhere" });
-  assert.equal(m.wallet(id).chat.id, "Signers", "a card opened somewhere else moves nothing (M5)");
-  m.link(id, { kind: "group", id: "Elsewhere" }, { chosen: true });
-  assert.equal(m.wallet(id).chat.id, "Elsewhere");
-  assert.deepEqual(m.peopleToShare(id), { 0: ME, 1: ANA });
-  assert.equal(m.cosignerName(m.wallet(id), 2), "Cosigner 2");
-  assert.deepEqual(setWalletPerson({ ...m.wallet(id), picked: [1], people: { 1: ANA } }, ANA, 2).people, { 1: ANA }, "one person, one key");
+  m.update(id, () => ({ lastReceive: 7, nextChange: 2, names: { 1: "Ana" } }));
+  m.update(id, (entry) => withOwn(entry, 2));
+  assert.deepEqual([m.wallet(id).own, m.wallet(id).lastReceive, m.wallet(id).nextChange], [2, 0, 0], "Cleo's branch was never handed out");
+  m.update(id, (entry) => withOwn({ ...entry, lastReceive: 3 }, 0));
+  assert.deepEqual([m.wallet(id).lastReceive, m.wallet(id).nextChange, m.wallet(id).otherBranches], [7, 2, { 2: [3, 0] }]);
+  assert.deepEqual([0, 1, 2].map((p) => m.cosignerName(m.wallet(id), p)), ["Your KasSigner", "Ana", "Cosigner 2"]);
+  const mine = m.add(group, { allMine: true });
+  assert.deepEqual([mine.id, mine.own, mine.allMine], [id, null, true], "the same keys are the same wallet");
 });
 
-await test("receiving: the first address never used, then one more, no further than the others look", async () => {
+await test("a new address: one taken off the list first, then one more, no further than the others look", async () => {
   const w = world({ used: [group.address(at(0, 0, 0))] });
   const m = createMultisigManager(w.deps);
   const { id } = m.add(group, { own: 0 });
-  assert.deepEqual(await m.freshReceivePlace(id), at(0, 0, 1));
-  assert.deepEqual(await m.freshReceivePlace(id), at(0, 0, 1), "not paid yet: the same one");
-  w.used.add(group.address(at(0, 0, 1)));
-  await m.refresh(id, { deep: true });
-  assert.deepEqual(await m.freshReceivePlace(id), at(0, 0, 2));
+  w.history = false;
+  assert.equal(await m.isReadyToAdd(id), false, "its history isn't read: one handed out could have been used (M19)");
+  w.history = true;
+  assert.equal(await m.isReadyToAdd(id), true);
+  assert.equal(lastReachable(m.wallet(id)), 20);
+  assert.deepEqual(m.addAddress(id), at(0, 0, 1));
+  assert.deepEqual(m.addAddress(id), at(0, 0, 2));
+  m.update(id, (entry) => withHidden(entry, at(0, 0, 1), true));
+  assert.ok(isHidden(m.wallet(id), at(0, 0, 1)));
+  assert.deepEqual(m.addAddress(id), at(0, 0, 1), "back on the list");
+  assert.ok(!isHidden(m.wallet(id), at(0, 0, 1)));
+  for (let index = 3; index <= 20; index += 1) assert.deepEqual(m.addAddress(id), at(0, 0, index));
+  assert.equal(m.addAddress(id), null, "20 unused in a row");
+});
+
+await test("one waiting for other people's keys is kept; a multisig key is known as one (M18)", () => {
+  const w = world();
+  const m = createMultisigManager(w.deps);
+  assert.equal(m.draft(), null);
+  const [a, b, c] = group.kpubs;
+  m.setDraft({ required: 2, total: 3, mine: a, others: [b] });
+  assert.deepEqual(createMultisigManager(w.deps).draft(), { required: 2, total: 3, mine: a, others: [b] });
+  assert.ok(m.knows(a) && m.knows(b) && !m.knows(c));
+  m.setDraft(null);
+  assert.ok(m.draft() === null && !m.knows(a));
+  m.rememberOwnKey(c); m.rememberOwnKey(b); m.rememberOwnKey(c);
+  assert.ok(m.newestOwnKey() === c && m.knows(b));
+});
+
+await test("removed: its coin labels go with the last account watching it (L12)", async () => {
+  const w = world();
+  const m = createMultisigManager(w.deps);
+  m.add(group, { own: 0 });
+  w.account = ANA; m.reset();
+  const theirs = m.add(group, { own: 1 });
+  m.remove(theirs.id);
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(w.forgotten.length, 0, "another account here still has it");
+  w.account = ME; m.reset();
+  m.remove(m.wallets[0].id);
+  for (let i = 0; i < 100 && !w.forgotten.length; i += 1) await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.equal(w.forgotten.length, 3 * 2 * (MULTISIG_GAP + 1));
 });
 
 await test("another account's wallets stay its own; watched addresses and their labels", async () => {

@@ -3,19 +3,19 @@
 // this device, like the other Cold Storage accounts; a wallet's descriptor is what brings it back anywhere.
 // Nothing here can sign (ui/multisig.js has the keys and the checks; ui/multisig-screens.js the screens).
 //
-// The 2026-12-03 audit's rules, all of them K's: addresses are found by the chain's history, not only by coins
-// held now; a wallet's own output in a request made elsewhere is refused past where everyone's K looks; a change
-// number is used up by keeping a spend, not by a Review; "coins gone" on a send asks whether this very
-// transaction went out; a wallet's chat changes only by hand, and nothing in a message says which key is this
-// person's.
+// The audits' rules (2026-12-03 and 04), all of them K's: addresses are found by the chain's history, not only by
+// coins held now; a wallet's own output in a request made elsewhere is refused past where everyone's K looks; a
+// change number is used up by keeping a spend, not by a Review; "coins gone" on a send asks whether this very
+// transaction went out; each branch has its own count of addresses handed out, whoever's key is this person's.
 
-import { MultisigGroup, MultisigTransaction, multisigError, placeKey, readMultisigMessage, multisigMessageKind, peopleInMultisigMessage, ksptText, ksptFromText, RECEIVE_CHAIN, CHANGE_CHAIN } from "./multisig.js";
+import { MultisigGroup, MultisigTransaction, multisigError, placeKey, ksptText, ksptFromText, RECEIVE_CHAIN, CHANGE_CHAIN } from "./multisig.js";
 import { calculateMass, calculateFee, fitsStorageMass, conflictingOutpointKey, utxoKey, broadcastGroup, hexToBytes, bytesToHex, KSPT_MAX_INPUTS_V6, MAX_FOLDED_CHANGE_SOMPI, SMALL_SEND_MASS_MESSAGE } from "./kspt.js";
 
 const WALLETS_KEY = "kachat-multisig-wallets-v1";
 const SPENDS_KEY = "kachat-multisig-spends-v1";
 const BALANCES_KEY = "kachat-multisig-balances-v1";
 const OWN_KEYS_KEY = "kachat-multisig-own-keys-v1";
+const DRAFT_KEY = "kachat-multisig-draft-v1";
 /** Past the last address seen used on a branch, how many more are watched: another cosigner may have handed
  *  one out. */
 export const MULTISIG_GAP = 20;
@@ -27,8 +27,9 @@ const sum = (items, amount) => items.reduce((total, item) => total + amount(item
 // MARK: - A wallet
 
 /** One saved wallet made whole, or null when its group doesn't read: a changed key would be another wallet.
- *  `people` are K addresses by key position; `picked` the positions nobody but a hand changes; `highest` the
- *  highest address ever used on each branch (cosigner * 2 + chain); `chat` `{ kind: "person" | "group", id }`. */
+ *  `highest`: the highest address ever used on each branch (cosigner * 2 + chain). `allMine`: every key is this
+ *  person's (usually several seeds on one KasSigner). `addressNames` and `hidden` go by placeKey. `otherBranches`:
+ *  how far the branches that aren't this person's now were handed out, `[lastReceive, nextChange]` by branch. */
 export function walletFromRecord(raw) {
   let group;
   try { group = new MultisigGroup(Number(raw?.required), raw?.kpubs); } catch { return null; }
@@ -38,12 +39,13 @@ export function walletFromRecord(raw) {
     id: String(raw.id || newId()), label: String(raw.label || "").trim() || "Multisig", group,
     own: Number.isInteger(raw.own) && raw.own >= 0 && raw.own < group.total ? raw.own : null,
     names: byPosition(raw.names, (v) => typeof v === "string" && v),
-    people: byPosition(raw.people, (v) => typeof v === "string" && v),
-    picked: (Array.isArray(raw.picked) ? raw.picked : []).filter((p) => Number.isInteger(p) && p < group.total),
     lastReceive: whole(raw.lastReceive), nextChange: whole(raw.nextChange),
     highest: Object.fromEntries(Object.entries(raw.highest || {}).filter(([b, v]) => Number(b) < group.total * 2 && Number.isInteger(v))),
     historyRead: Boolean(raw.historyRead), addedAt: Number(raw.addedAt) || Date.now(), notify: raw.notify !== false,
-    chat: (raw.chat?.kind === "person" || raw.chat?.kind === "group") && raw.chat.id ? { kind: raw.chat.kind, id: String(raw.chat.id) } : null,
+    allMine: raw.allMine === true,
+    addressNames: Object.fromEntries(Object.entries(raw.addressNames || {}).filter(([, v]) => typeof v === "string" && v)),
+    hidden: (Array.isArray(raw.hidden) ? raw.hidden : []).filter((key) => typeof key === "string"),
+    otherBranches: byPosition(raw.otherBranches, (v) => Array.isArray(v) && v.length === 2 && v.every((n) => whole(n) === n)),
   };
 }
 export function recordFromWallet({ group, ...rest }) { return { ...rest, required: group.required, kpubs: [...group.kpubs] }; }
@@ -84,18 +86,26 @@ export function changeIndex(wallet) {
 /** Whether every signer's K finds an address of this wallet: no further than the gap past the last used. */
 export const isWithinReach = (wallet, place) => place.index <= firstUnused(wallet, place.cosigner, place.chain) + MULTISIG_GAP - 1;
 
-/** Says who holds a key. `byHand`: picked; `firm`: that person posted the key: only a hand changes it after. */
-export function setWalletPerson(wallet, address, position, { byHand = false, firm = false } = {}) {
-  if (position < 0 || position >= wallet.group.total || (!byHand && wallet.picked.includes(position))) return wallet;
-  const people = { ...wallet.people };
-  if (address) {
-    const others = Object.keys(people).map(Number).filter((p) => p !== position && people[p] === address);
-    // one person, one key: a message can't take someone from the key they're firmly on
-    if (!byHand && others.some((p) => wallet.picked.includes(p))) return wallet;
-    for (const other of others) delete people[other];
-    people[position] = address;
-  } else delete people[position];
-  return { ...wallet, people, picked: byHand || firm ? [...new Set([...wallet.picked, position])] : wallet.picked };
+/** The highest receive address of the own branch every signer's K finds. */
+export const lastReachable = (wallet) => firstUnused(wallet, ownBranch(wallet), RECEIVE_CHAIN) + MULTISIG_GAP - 1;
+const receivePlace = (wallet, index) => ({ cosigner: ownBranch(wallet), chain: RECEIVE_CHAIN, index });
+export const isHidden = (wallet, place) => wallet.hidden.includes(placeKey(place));
+export const withHidden = (wallet, place, on) => ({ ...wallet, hidden: on ? [...new Set([...wallet.hidden, placeKey(place)])] : wallet.hidden.filter((key) => key !== placeKey(place)) });
+/** Puts a receive address of the own branch on the list, and only that one. */
+export function withRevealed(wallet, index) {
+  let next = wallet;
+  for (let between = wallet.lastReceive + 1; between < index; between += 1) next = withHidden(next, receivePlace(wallet, between), true);
+  return withHidden({ ...next, lastReceive: Math.max(wallet.lastReceive, index) }, receivePlace(wallet, index), false);
+}
+/** Whose key is this person's. Each branch has its own count: the old one's on a new branch listed addresses the
+ *  other signers' K never looks at (K audit 2026-12-04 M15). */
+export function withOwn(wallet, position) {
+  if (position === wallet.own) return wallet;
+  const before = ownBranch(wallet), next = { ...wallet, own: position };
+  const now = ownBranch(next);
+  if (before === now) return next;
+  const { [now]: kept = [0, 0], ...others } = { ...wallet.otherBranches, [before]: [wallet.lastReceive, wallet.nextChange] };
+  return { ...next, otherBranches: others, lastReceive: Math.min(kept[0], lastReachable(next)), nextChange: kept[1] };
 }
 
 // MARK: - The manager
@@ -103,9 +113,9 @@ export function setWalletPerson(wallet, address, position, { byHand = false, fir
 /**
  * `deps`: engine; isMainnet(); accountScopedKey(key); account(): the Chatting Address; readCoins(addresses):
  * `[{ transactionId, index, amountSompi, spkScriptHex, address, spendable }]`; lastActivity(addresses): a Map of
- * the ones ever used, or null; usedState(address): true, false or null; isAccepted(txId); conversation between
- * signers: chatName(chat), postedIn(chat): `[{ text, sender, outgoing, id }]` oldest first; displayName(address);
- * isAddress(text); scriptFor(address): bytes; onWatchedChanged(); markOwn(txId); log(text).
+ * the ones ever used, or null; usedState(address): true, false or null; isAccepted(txId); isAddress(text);
+ * scriptFor(address): bytes; onWatchedChanged(); markOwn(txId); forgetCoinLabels(addresses), once no account here
+ * watches them; log(text).
  */
 export function createMultisigManager(deps) {
   let wallets = [], spends = [], balances = new Map(), gone = new Set();
@@ -145,20 +155,19 @@ export function createMultisigManager(deps) {
     if (at < 0) return;
     const next = { ...wallets[at], ...change(wallets[at]) };
     if (JSON.stringify(recordFromWallet(next)) === JSON.stringify(recordFromWallet(wallets[at]))) return;
-    const named = JSON.stringify([next.people, next.names, next.own]) !== JSON.stringify([wallets[at].people, wallets[at].names, wallets[at].own]);
     wallets = wallets.map((entry, i) => (i === at ? next : entry));
     saveWallets(watchChanged);
-    changed({ people: named });
+    changed({ wallet: id });
   }
   /** The same keys and signatures needed are the same wallet: adding it again only names it. */
-  function add(group, { label = "", own = null, names = {} } = {}) {
+  function add(group, { label = "", own = null, allMine = false } = {}) {
     const name = String(label).trim();
     const held = walletOf(group);
     if (held) {
-      update(held.id, () => ({ ...(name ? { label: name } : {}), ...(own != null ? { own } : {}) }));
+      update(held.id, (entry) => ({ ...(own != null ? { ...withOwn(entry, own), allMine: false } : {}), ...(allMine ? { ...withOwn(entry, null), allMine: true } : {}), ...(name ? { label: name } : {}) }));
       return wallet(held.id);
     }
-    const made = walletFromRecord({ id: newId(), label: name || nextLabel(), required: group.required, kpubs: group.kpubs, own, names, addedAt: Date.now() });
+    const made = walletFromRecord({ id: newId(), label: name || nextLabel(), required: group.required, kpubs: group.kpubs, own: allMine ? null : own, allMine, addedAt: Date.now() });
     wallets = [...wallets, made];
     saveWallets();
     changed({ wallets: true });
@@ -167,136 +176,67 @@ export function createMultisigManager(deps) {
   const nextLabel = () => `Multisig ${wallets.length + 1}`;
   /** Stops watching it and drops its waiting spends. The Kaspa stays where it is, with its cosigners. */
   function remove(id) {
+    const removed = wallet(id);
     wallets = wallets.filter((entry) => entry.id !== id);
     spends = spends.filter((spend) => spend.walletId !== id);
     for (const map of [balances, coins, historyReadAt]) map.delete(id);
     saveWallets(); saveSpends(); saveBalances();
     changed({ wallets: true });
+    if (removed) forgetLabels(removed);
+  }
+  /** Coin labels are filed by address, for every account on this device: gone with the last one watching it (K audit
+   *  2026-12-04 L12). */
+  async function forgetLabels({ group, ...entry }) {
+    try {
+      for (let i = 0; i < localStorage.length; i += 1) {
+        const key = localStorage.key(i);
+        if (key?.includes(WALLETS_KEY) && JSON.parse(localStorage.getItem(key) || "[]").some((other) => walletFromRecord(other)?.group.equals(group))) return;
+      }
+      deps.forgetCoinLabels?.([...(await addressesOf(watchedPlaces({ group, ...entry }), group)).keys()]);
+    } catch { /* they stay, filed under addresses nobody lists */ }
   }
 
   // MARK: Who is who
 
   function cosignerName(entry, position) {
     if (entry.names[position]) return entry.names[position];
-    if (position !== entry.own && entry.people[position]) return deps.displayName(entry.people[position]);
     // from 0, as a KasSigner numbers them
     return position === entry.own ? "Your KasSigner" : `Cosigner ${position}`;
   }
-  /** Keys of this person's sent to whoever is making a wallet: when that wallet comes back, K knows which of its
-   *  keys is theirs. */
+  /** Keys of this person's, copied for whoever is making a wallet: when that wallet comes back, K knows which of its
+   *  keys is theirs. The last one is the newest. */
   const ownKeys = () => load(OWN_KEYS_KEY, []);
-  const rememberOwnKey = (kpub) => { const keys = ownKeys(); if (!keys.includes(kpub)) save(OWN_KEYS_KEY, [...keys, kpub]); };
+  const rememberOwnKey = (kpub) => save(OWN_KEYS_KEY, [...ownKeys().filter((held) => held !== kpub), kpub]);
   const isOwnKey = (kpub) => ownKeys().includes(kpub);
   const ownKeyIn = (group) => group.kpubs.find(isOwnKey) || null;
-  const setPerson = (address, position, id) => update(id, (entry) => {
-    const next = setWalletPerson(entry, address ? address.toLowerCase() : null, position, { byHand: true });
-    const names = { ...next.names };
-    delete names[position]; // the name picked replaces one typed before
-    return { ...next, names, own: address && next.own === position ? null : next.own };
-  }, { watchChanged: false });
+  /** A wallet waiting for other people's keys, which can take days: kept until it's made or started over.
+   *  `{ required, total, mine, others }`. */
+  function draft() {
+    const raw = load(DRAFT_KEY, null);
+    const total = Number(raw?.total), required = Number(raw?.required);
+    if (!(total >= 2 && total <= 5 && required >= 1 && required <= total)) return null;
+    const others = (Array.isArray(raw.others) ? raw.others : []).filter((key) => typeof key === "string").slice(0, total - 1);
+    const mine = typeof raw.mine === "string" ? raw.mine : null;
+    return mine || others.length ? { required, total, mine, others } : null;
+  }
+  function setDraft(next) {
+    if (next) save(DRAFT_KEY, next);
+    else if (owner && deps.account() === owner) { try { localStorage.removeItem(deps.accountScopedKey(DRAFT_KEY)); } catch { /* storage blocked */ } }
+  }
+  /** A key seen as a multisig one: in a wallet, in the one being put together, or copied for someone making one. The
+   *  unit signs for it only in its multisig wallet (K audit 2026-12-04 M18). */
+  const knows = (kpub) => { const waiting = draft(); return isOwnKey(kpub) || wallets.some((entry) => entry.group.kpubs.includes(kpub)) || Boolean(waiting && (waiting.mine === kpub || waiting.others.includes(kpub))); };
 
-  const sameChat = (a, b) => Boolean(a && b) && a.kind === b.kind && a.id === b.id;
-  /** A chat's multisig messages of some kinds, oldest first: the newest few. */
-  const posted = (chat, kinds) => deps.postedIn(chat).filter((message) => kinds.includes(multisigMessageKind(message.text))).slice(-40);
-  /** The keys posted in a chat, each with who posted it first. Only a name for a cosigner: nothing rests on it. */
-  function keysIn(chat) {
-    const seen = new Set();
-    return posted(chat, ["key"]).flatMap((message) => {
-      const found = readMultisigMessage(message.text);
-      if (!found || seen.has(found.kpub)) return [];
-      seen.add(found.kpub);
-      return [{ kpub: found.kpub, message }];
-    });
+  function defaultPlaceName(entry, place) {
+    const label = `${place.chain === RECEIVE_CHAIN ? "Address" : "Change"} #${place.index}`;
+    return place.cosigner === ownBranch(entry) ? label : `${cosignerName(entry, place.cosigner)} · ${label}`;
   }
-  /** Ties a wallet to the chat its signers use, and names its cosigners after who posted each key there. Once it
-   *  has one, only picking another by hand changes it: a card forwarded somewhere else doesn't. */
-  function link(id, chat, { chosen = false } = {}) {
-    update(id, (entry) => (chosen || !entry.chat || !deps.chatName(entry.chat) ? { chat } : {}), { watchChanged: false });
-    learnPeople(id, chat);
-  }
-  /** Who holds which key, as the chat says: who posted each key, for good; for keys nobody posted, the newest
-   *  wallet or transaction of another signer that names them. Nobody picked by hand changes, only the wallet's own
-   *  chat counts, and it never says which key is this person's. */
-  function learnPeople(id, chat) {
+  const placeName = (entry, place) => entry.addressNames[placeKey(place)] || defaultPlaceName(entry, place);
+  /** "Multisig 1 · Address #2" when one address pays it all, else just the wallet. */
+  function sourceName(transaction, id) {
     const entry = wallet(id);
-    if (!entry || !sameChat(entry.chat, chat)) return;
-    const me = String(deps.account() || "").toLowerCase();
-    const posters = {};
-    for (const { kpub, message } of keysIn(chat)) {
-      const position = entry.group.position(kpub);
-      const sender = message.outgoing ? me : String(message.sender || "").toLowerCase();
-      if (position >= 0 && sender) posters[position] = sender;
-    }
-    const signers = new Set([...Object.values(posters), ...Object.values(entry.people)]);
-    const named = {};
-    // a chat can be about several wallets: only messages about this one
-    for (const message of posted(chat, ["request", "wallet"])) {
-      const sender = String(message.sender || "").toLowerCase();
-      if (message.outgoing || !sender || (signers.size && !signers.has(sender))) continue;
-      const people = peopleInMultisigMessage(message.text, deps.isAddress);
-      if (Object.keys(people).length && isAbout(message.text, entry)) Object.assign(named, people);
-    }
-    update(id, (current) => {
-      let next = current;
-      for (let position = 0; position < current.group.total; position += 1) {
-        if (position === current.own) continue;
-        const poster = posters[position];
-        if (poster) { if (poster !== me) next = setWalletPerson(next, poster, position, { firm: true }); }
-        else if (named[position] && named[position] !== me) next = setWalletPerson(next, named[position], position);
-      }
-      return next;
-    }, { watchChanged: false });
-  }
-  /** What goes with a wallet or a transaction sent in a chat, this person's own key included. */
-  function peopleToShare(id) {
-    const entry = wallet(id);
-    if (!entry) return {};
-    return entry.own == null || !deps.account() ? { ...entry.people } : { ...entry.people, [entry.own]: deps.account().toLowerCase() };
-  }
-
-  // MARK: Requests in messages, each worked through once
-
-  const readRequests = new Map(); // "walletId|text" -> MultisigTransaction, the newest 100
-  function requestIn(text, entry) {
-    const key = `${entry.id}|${text}`;
-    const known = readRequests.get(key);
-    if (known) return known;
-    const message = readMultisigMessage(text);
-    if (message?.kind !== "request") return null;
-    let made;
-    try { made = MultisigTransaction.read(message.kspt, entry.group); } catch { return null; }
-    readRequests.set(key, made);
-    if (readRequests.size > 100) readRequests.delete(readRequests.keys().next().value);
-    return made;
-  }
-  function isAbout(text, entry) {
-    const kind = multisigMessageKind(text);
-    if (kind === "request") return Boolean(requestIn(text, entry));
-    return kind === "wallet" && Boolean(readMultisigMessage(text)?.group?.equals(entry.group));
-  }
-  /** Which wallet a message's request spends from, and the request: `{ wallet, transaction }` or null. */
-  function findRequest(text) {
-    for (const entry of wallets) { const transaction = requestIn(text, entry); if (transaction) return { wallet: entry, transaction }; }
-    return null;
-  }
-  /** As findRequest, from bytes. Throws: noWallet, or what is wrong with it. */
-  function readRequest(kspt) {
-    for (const entry of wallets) {
-      try { return { wallet: entry, transaction: MultisigTransaction.read(kspt, entry.group) }; }
-      catch (error) { if (error?.code !== "otherWallet") throw error; }
-    }
-    throw multisigError("noWallet");
-  }
-  /** The same transaction with every signature posted in a chat; null when it isn't there at all. */
-  function gathered(transaction, entry, chat) {
-    let total = null;
-    for (const message of posted(chat, ["request"])) {
-      const found = requestIn(message.text, entry);
-      if (!found?.isSameAs(transaction)) continue;
-      if (!total) { total = found; continue; }
-      try { total = total.adding(found); } catch { /* nothing new in it */ }
-    }
-    return total;
+    const places = new Map(transaction.inputs.map(({ place }) => [placeKey(place), place]));
+    return !entry ? "" : places.size === 1 ? `${entry.label} · ${placeName(entry, [...places.values()][0])}` : entry.label;
   }
 
   // MARK: What became of one
@@ -447,36 +387,33 @@ export function createMultisigManager(deps) {
   }
   const balanceAt = (id, place) => sum((coins.get(id) || []).filter((coin) => placeKey(coin.place) === placeKey(place)), (coin) => coin.amountSompi);
 
-  /** The next receive address never used, on the person's own branch; the shown ones first. */
-  async function freshReceivePlace(id) {
-    const account = owner;
-    await refresh(id);
-    const entry = wallet(id);
-    if (!entry || !stillOurs(account)) return null;
-    for (let index = firstUnused(entry, ownBranch(entry), RECEIVE_CHAIN); index <= entry.lastReceive; index += 1) {
-      const place = { cosigner: ownBranch(entry), chain: RECEIVE_CHAIN, index };
-      if (balanceAt(id, place) === 0n && (await deps.usedState(entry.group.address(place))) === false) return place;
-      if (!stillOurs(account)) return null;
-    }
-    return addReceiveAddress(id);
+  /** Its history has been read since K opened: an address handed out before that could have been used already (K audit
+   *  2026-12-04 M19). */
+  async function isReadyToAdd(id) {
+    if (!historyReadAt.has(id)) await refresh(id, { deep: true });
+    return historyReadAt.has(id);
   }
-  /** Shows one more receive address, never further ahead than the other signers' K looks. */
-  function addReceiveAddress(id) {
+  /** Puts the next receive address on the list: one taken off it and never used first. Null once there are as many
+   *  unused ones in a row as the other signers' K (and a restore) looks at. */
+  function addAddress(id) {
     const entry = wallet(id);
     if (!entry) return null;
     const first = firstUnused(entry, ownBranch(entry), RECEIVE_CHAIN);
-    let next = Math.max(entry.lastReceive + 1, first); // the first one shown is #0
-    if (next > first + MULTISIG_GAP - 1) next = first;
-    update(id, () => ({ lastReceive: Math.max(entry.lastReceive, next) }));
-    return { cosigner: ownBranch(entry), chain: RECEIVE_CHAIN, index: next };
+    let index = Math.max(entry.lastReceive + 1, first);
+    for (let at = first; at <= entry.lastReceive; at += 1) if (isHidden(entry, receivePlace(entry, at))) { index = at; break; }
+    if (index > lastReachable(entry)) return null;
+    update(id, () => withRevealed(entry, index));
+    return receivePlace(entry, index);
   }
+  /** Every address watched: what stays inside the wallet in an address's history. */
+  const ownAddresses = async (id) => { const entry = wallet(id); return new Set(entry ? (await addressesOf(watchedPlaces(entry), entry.group)).keys() : []); };
 
   // MARK: Sending
 
   /** Coins a spend may use: none a send has just spent, no mining reward too young, none carrying a token. */
-  async function spendable(id) {
+  async function spendable(id, from = null) {
     if (!(await refresh(id, { deep: !historyReadAt.has(id) })) || !coins.has(id)) throw multisigError("unreadable");
-    return coins.get(id).filter((coin) => coin.spendable);
+    return coins.get(id).filter((coin) => coin.spendable && (!from || placeKey(coin.place) === placeKey(from)));
   }
   /** The most coins one spend takes: KasSigner's own limit, and a request that fits 64 of K's codes (the most a
    *  unit reads) with every cosigner's signature in it. */
@@ -496,22 +433,22 @@ export function createMultisigManager(deps) {
     if (at > 0) sorted.unshift(...sorted.splice(at, 1));
     return sorted;
   }
-  /** The most one spend can send to `address`. */
-  async function maxAmount(id, address, rate) {
+  /** The most one spend can send to `address`, from one of its addresses (`from`, a place) or from them all. */
+  async function maxAmount(id, address, rate, from = null) {
     const entry = wallet(id);
     if (!entry) return 0n;
-    const taken = ordered(await spendable(id), id).slice(0, maxCoins(entry.group));
+    const taken = ordered(await spendable(id, from), id).slice(0, maxCoins(entry.group));
     if (!taken.length) throw multisigError("noCoins");
     const total = sum(taken, (coin) => coin.amountSompi);
     const fee = feeFor(entry.group, taken.length, [deps.scriptFor(address)?.length ?? 35], rate);
     return total > fee ? total - fee : 0n;
   }
   /** A spend to `address`, its change to a fresh address of the wallet. Nothing is signed or sent. */
-  async function build(id, { address, amount, rate }) {
+  async function build(id, { address, amount, rate, from = null }) {
     if (!wallet(id) || !(amount > 0n)) throw multisigError("unreadable");
     const script = deps.isAddress(address) ? deps.scriptFor(address) : null;
     if (!script) throw multisigError("badAddress");
-    const list = ordered(await spendable(id), id);
+    const list = ordered(await spendable(id, from), id);
     if (!list.length) throw multisigError("noCoins");
     const entry = wallet(id); // after the read: it may have moved the addresses on
     if (!entry) throw multisigError("unreadable");
@@ -631,9 +568,9 @@ export function createMultisigManager(deps) {
     reset, available, subscribe: (listener) => { listeners.add(listener); return () => listeners.delete(listener); },
     get wallets() { return wallets; }, wallet, walletOf, nextLabel, add, update, remove,
     balance: (id) => balances.get(id), coinsOf: (id) => coins.get(id) || [], refresh,
-    cosignerName, setPerson, peopleToShare, rememberOwnKey, isOwnKey, ownKeyIn,
-    link, learnPeople, keysIn, gathered, findRequest, readRequest, fate, drop, checkReach,
-    freshReceivePlace, maxAmount, build, replacesWaiting,
+    balanceAt, cosignerName, defaultPlaceName, placeName, sourceName, rememberOwnKey, isOwnKey, newestOwnKey: () => ownKeys().at(-1) || null, ownKeyIn, knows, draft, setDraft,
+    fate, drop, checkReach, isReadyToAdd, addAddress, ownAddresses, coinsKnown: (id) => coins.has(id),
+    maxAmount, build, replacesWaiting,
     spend: (id) => spends.find((entry) => entry.id === id) || null, spendsOf, readSpend: read, isGone: (id) => gone.has(id),
     keep, replace, deleteSpend, send, ksptFromText,
     watched, watchedReady: () => { watched(); return watchedTask || Promise.resolve(); },

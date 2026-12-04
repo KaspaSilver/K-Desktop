@@ -1,5 +1,5 @@
-// node tools/test-multisig-screens.mjs - what the multisig cards say (K 345a03c3 MultisigSignText), and how they are
-// wired into the chats and Cold Storage.
+// node tools/test-multisig-screens.mjs - multisig's screens (K e36493c5 MultisigViews): how they are wired into Cold
+// Storage, what setup offers, and that nothing of it is in the chats any more.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 const read = (name) => readFileSync(new URL(`../ui/${name}`, import.meta.url), "utf8");
@@ -7,51 +7,43 @@ const screens = read("multisig-screens.js"), app = read("app.js"), cold = read("
 let passed = 0;
 function test(name, fn) { fn(); passed += 1; console.log(`ok - ${name}`); }
 
-const start = screens.indexOf("const joinNames"), end = screens.indexOf("/** \"Ana, Bob\"");
-const { turnText } = await import(`data:text/javascript,${encodeURIComponent(screens.slice(start, end))}`);
-const turn = (required, total, signers, own) => turnText({ isComplete: signers.length >= required, signers, group: { required, kpubs: Array.from({ length: total }, (_, i) => i) } }, own, (i) => ["Ana", "Bob", "Cleo", "Dan"][i]);
-
-test("whose turn it is", () => {
-  assert.deepEqual(turn(2, 3, [0, 1], 2), { text: "Ready. Tap to send it.", mine: true });
-  assert.deepEqual(turn(2, 3, [], 2), { text: "Your turn, or another signer's.", mine: true });
-  assert.deepEqual(turn(2, 3, [1], 2), { text: "Your turn, or Ana's.", mine: true });
-  assert.deepEqual(turn(2, 3, [2], 2), { text: "Ana or Bob can sign next.", mine: false });
+test("no chat integration (owner, 2026-12-03): only copy and paste", () => {
+  assert.doesNotMatch(app, /multisigMessage|buildMultisigCard|sendMultisigInChat|signerChats/);
+  assert.doesNotMatch(screens, /Send in Chat|deps\.sendInChat|Keys from a Chat|people\[/);
+  for (const words of ["Copy Transaction", "Copy with Signatures", "Paste Reply", "Copy Instructions", "Copy My Key", "Copy Wallet"]) assert.ok(screens.includes(words), words);
 });
-test("when everyone left has to sign, it says so", () => {
-  assert.deepEqual(turn(2, 2, [0], 1), { text: "Your turn to sign.", mine: true });
-  assert.deepEqual(turn(2, 2, [1], 1), { text: "Ana's turn to sign.", mine: false });
-  assert.deepEqual(turn(3, 3, [2], 2), { text: "Waiting for Ana and Bob.", mine: false });
-  assert.deepEqual(turn(3, 3, [], 2), { text: "Your turn to sign, and Ana and Bob's.", mine: true });
+test("setup asks where the keys are, and each way has its numbered steps", () => {
+  for (const words of ["Where are the keys?", "One KasSigner, Several Seeds", "Several KasSigners", "Someone Else Is Making It", "It's Already Made", "Continue Your New Wallet"]) assert.ok(screens.includes(words), words);
+  // in the order a KasSigner asks: signatures, then keys
+  assert.ok(screens.indexOf('counter("required"') < screens.indexOf('counter("total"'));
+  // the keys collected, and no wallet read in between (H3)
+  assert.match(screens, /new MultisigGroup\(s\.required, keys\(\)\); Object\.assign\(s, \{ imported: null, allMine: false, own: s\.mine \}\)/);
+  assert.match(screens, /if \(s\.route === "several" && !s\.imported\) manager\.setDraft\(null\);/);
 });
-test("a wallet with no key of yours still names the others", () => {
-  assert.equal(turn(2, 3, [0], null).text, "Bob or Cleo can sign next.");
-  assert.equal(turn(2, 3, [0], null).mine, false);
+test("its questions and notices are the app's panel, never an alert", () => {
+  assert.doesNotMatch(screens, /alertDialog|confirmDialog|chooseDialog/);
+  for (const words of ["Is This the Multisig Key?", "Start Over?", "Delete This Transaction?", "Remove Multisig Wallet?"]) assert.ok(screens.includes(words), words);
 });
-test("the card is the message in a person's chat and in a group, and its line in the lists", () => {
-  assert.match(app, /kind: "person", id: requestContact\.address/);
-  assert.match(app, /kind: "group", id: activeGroupId/);
-  assert.ok((app.match(/multisigMessagePreview\(/g) || []).length >= 4);
-  assert.match(app, /case "multisig": return \[reply, copyMessage, explorer, retry, select\]/);
+test("its page is a Cold Storage account's: a card for each address, Visibility, and its history without a public key", () => {
+  assert.match(screens, /ui\.cardButtonsHtml\(\[[\s\S]{0,260}"Send", disabled: !\(item\.sompi > 0n\)/);
+  for (const words of ["Address Visibility", "Paste Transaction", "Scan Transaction", "Send from All Addresses"]) assert.ok(screens.includes(words), words);
+  assert.match(cold, /publicKey: !multisigAddress && !isColdQuantumIndex\(entry\.index\)/);
+  assert.match(cold, /const canCompound = !multisigAddress &&/);
+  assert.match(cold, /const own = multisigAddress \? multisigOwn :/);
+});
+test("a multisig key isn't an ordinary account's (M18)", () => {
+  assert.match(cold, /if \(deps\.isMultisigKpub\?\.\(kpub\)\)/);
+  assert.match(app, /isMultisigKpub: \(kpub\) => Boolean\(multisigManager\?\.knows\(kpub\)\)/);
 });
 test("a K link card keeps its small lines in a bubble, where the old message footer stays hidden", () => {
   assert.match(styles, /\.message-bubble small:not\(\.internal-link-card small\),\n\.message-bubble \.message-status \{\n\s*display: none !important/);
-});
-test("a message counts as out once it's broadcast", () => {
-  const send = app.slice(app.indexOf("async function sendMultisigInChat"), app.indexOf("async function sendMultisigInChat") + 2200);
-  assert.match(send, /MESSAGE_STATUSES\.BROADCAST/);
-  assert.doesNotMatch(send, /MESSAGE_STATUSES\.SENT/);
 });
 test("another account, or leaving the window, closes the multisig screens", () => {
   assert.match(app, /closeKusdtScreens\(\); closeMultisigScreens\(\)/);
   assert.match(app, /resetMultisig\(\)/);
 });
-test("Cold Storage lists the wallets and watches their addresses", () => {
-  assert.match(cold, /multisigCardsHtml\(/);
-  assert.match(cold, /multisigButtonHtml\(/);
-  assert.match(cold, /walletId/);
-});
-test("not offered yet: no button, no import and no card opens, but a wallet already here keeps working", () => {
-  const from = screens.indexOf("const MULTISIG_OFFERED"), to = screens.indexOf("const NOT_YET");
+test("not offered yet: no button and no import, but a wallet already here keeps working", () => {
+  const from = screens.indexOf("const MULTISIG_OFFERED"), to = screens.indexOf("export function multisigWalletCount");
   const body = screens.slice(from, to).replace("export ", "").replace("import.meta.env?.DEV", "dev");
   const gate = (dev, wallets, available = true) => new Function("dev", "manager", "multisigAvailable", `${body}; return { button: multisigOffered(), opens: multisigOpens() };`)(dev, { wallets }, () => available);
   assert.deepEqual(gate(false, []), { button: false, opens: false });
@@ -60,5 +52,12 @@ test("not offered yet: no button, no import and no card opens, but a wallet alre
   assert.equal(gate(true, [{}], false).opens, false);
   assert.match(screens, /multisigButtonHtml = \(\) => \(multisigAvailable\(\) && multisigOffered\(\)/);
   assert.match(cold, /function beginMultisigImport\(text\) \{\n\s*if \(!multisigOpens\(\)\) return false;/);
+});
+test("a send from the wallet's page shows what it holds, whichever address page was open last", () => {
+  const body = cold.slice(cold.indexOf("function sendAvailableSompi("), cold.indexOf("/// `index`: the address sending"));
+  const available = (entry, activeAddressIndex) => new Function("addrUtxos", "activeAddressIndex", `${body}; return sendAvailableSompi;`)({ state: "ready", entries: [{ amount: 5n }] }, activeAddressIndex)(entry);
+  assert.equal(available({ index: null, balanceSompi: 12050000000n }, null), 12050000000n);
+  assert.equal(available({ index: 2, balanceSompi: 7 }, 2), 5n);
+  assert.equal(available({ index: 3, balanceSompi: 7 }, 2), 7n);
 });
 console.log(`${passed} passed`);

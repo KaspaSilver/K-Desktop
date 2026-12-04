@@ -227,7 +227,7 @@ await test("Manage Addresses: a spending address's history opens on its last lis
 });
 
 await test("Cold Storage: an address's history opens on its last list and keeps it on a failed read", () => {
-  const open = fnOf(cold, "openAddressScreen");
+  const open = fnOf(cold, "showAddressScreen");
   assert.match(open, /const remembered = addressHistoryMemory\.transactions\(entry\.address, deps\.engine\?\.address\);\n\s+addrTxs = remembered \? \{ state: "ready", txs: remembered, error: null \} : \{ state: "loading", txs: \[\], error: null \};/);
   const load = fnOf(cold, "loadAddrTxs");
   assert.doesNotMatch(load, /firstPage/, "Cold Storage reads its 200 at once, as K's");

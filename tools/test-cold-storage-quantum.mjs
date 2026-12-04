@@ -586,7 +586,7 @@ function screens() {
   r.check(/QUANTUM_COMPOUND_NEEDS_FRESH_ADDRESS/.test(fn("setupSendCompound")), "screens: a quantum compound moves the coins to a fresh quantum address, or says why not");
   r.check(/showCoinControl: !send\.isCompound && !send\.isQuantumSource/.test(src), "screens: no coin control on a quantum source");
   r.check(/data-cold-send-no-number[\s\S]*quantumUnitIndex: null[\s\S]*chunkQrFrames\(unsignedToKsptBytes\(withoutHint\)\)/.test(src), "screens: Sign Without the Address Number re-encodes with no hint");
-  r.check(/canCompound = !quantum \|\| \(activeAccount\(\)\?\.quantumAddresses\?\.length \|\| 0\) > 1/.test(fn("addressUtxoRowsHtml")), "screens: Compound on a quantum address only when the account has another");
+  r.check(/canCompound = !multisigAddress && \(!quantum \|\| \(activeAccount\(\)\?\.quantumAddresses\?\.length \|\| 0\) > 1\)/.test(fn("addressUtxoRowsHtml")), "screens: Compound on a quantum address only when the account has another");
   r.check(/ownChangeHistoryAmount\(tx, entry\.address, own\)/.test(fn("addressTxRowsHtml")), "screens: history counts change to the account's own addresses");
 }
 
