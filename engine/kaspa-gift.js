@@ -42,6 +42,11 @@ export class KaspaGift {
     this.lockingScript = p2shScript(this.redeem);
     this.address = p2shAddress(this.lockingScript).toLowerCase();
   }
+  /** The gift a script is, or null: the three values read out of it must make the same script again. */
+  static fromRedeem(redeem) {
+    if (redeem?.length !== 128) return null;
+    try { const gift = new KaspaGift(redeem.slice(17, 49), redeem.slice(88, 120), readLe6(redeem.slice(70, 76))); return bytesEqual(gift.redeem, redeem) ? gift : null; } catch { return null; }
+  }
   /** The Chatting Address of whoever gave it. */
   get senderAddress() { return addressOf(this.sender); }
   /** Everything on the gift's address, to one of the spender's own. The script asks for a lock time of at least

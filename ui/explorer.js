@@ -27,7 +27,7 @@ import { fetchKasPriceHistory, fetchKasPrice, peekKasPrice } from "../engine/pri
 import { parseChainPayload } from "../engine/kaposts.js";
 import { kusdtDollars } from "../engine/kusdt.js";
 import {
-  explorerApiBase, explorerKusdt, TX_KINDS, isKKind, classifyTransaction, readFully, transactionFromIndexed, blockFromNode,
+  explorerApiBase, explorerKusdt, TX_KINDS, isKKind, classifyTransaction, readFully, transactionFromIndexed, transactionsFromIndexedPage, blockFromNode,
   flexNumber, sompiFromKas, isNotAccepted, isInMempool, movedAmount, netFor, addressHistory, addressSummary,
   FIRST_ADDRESS_PAGE, LATER_ADDRESS_PAGE, nextPageCursor, queryKind, grouped, twoLines, shortId, ago,
   hashrateText, difficultyText, rewardText, compactUsd, compactKas, kasAmount, usdText, daysUntil, percentText,
@@ -73,6 +73,9 @@ const ICONS = {
   board: svg('<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9.3h18M3 14.7h18M9 4v16M15 4v16"/>'),
   controller: svg('<path d="M7 7h10a5 5 0 0 1 4.8 6.4l-1 3.4a2.4 2.4 0 0 1-4.2.8L15 15.5H9l-1.6 2.1a2.4 2.4 0 0 1-4.2-.8l-1-3.4A5 5 0 0 1 7 7Z"/><path d="M8 10v3M6.5 11.5h3M15.5 11h.01M17.5 12.5h.01"/>'),
   hammer: svg('<path d="M13.5 6.5 17 3l4 4-3.5 3.5"/><path d="M15.5 8.5 5 19a1.4 1.4 0 0 1-2-2L13.5 6.5"/><path d="M13.5 6.5 11 4l2-1.5 4.5 4.5"/>'),
+  gift: svg('<path d="M4 11.5h16V20a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1zM3 7.5h18v4H3zM12 7.5V21"/><path d="M12 7.5C9 7.5 7 6.2 7 4.7A2 2 0 0 1 9 2.8c2 0 3 2.2 3 4.7Zm0 0c3 0 5-1.3 5-2.8a2 2 0 0 0-2-1.9c-2 0-3 2.2-3 4.7Z"/>'),
+  undo: svg('<path d="M4 9h10a5 5 0 0 1 0 10H8"/><path d="m8 4.5-4.5 4.5L8 13.5"/>'),
+  cross: svg('<path d="m6 6 12 12M18 6 6 18"/>'),
   cube: svg('<path d="M12 3 20 7.5v9L12 21l-8-4.5v-9Z"/><path d="M4 7.5 12 12l8-4.5M12 12v9"/>'),
   bolt: svg('<path d="M13 2.5 5 13.5h6l-1 8 8-11h-6Z" fill="currentColor" stroke="none"/>'),
   tray: svg('<path d="M3 13.5 5.5 5h13l2.5 8.5V19a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-5.5Z"/><path d="M3 13.5h5l1 2.5h6l1-2.5h5"/>'),
@@ -166,13 +169,26 @@ async function fetchTransaction(id) {
   try {
     const raw = await apiGet(`/transactions/${id}`, { inputs: true, outputs: true, resolve_previous_outpoints: "light" });
     const blue = await currentBlueScore();
-    return transactionFromIndexed(raw, { virtualBlueScore: blue, network: NETWORK_ID, full: true, parsePost: parseChainPayload });
+    const tx = transactionFromIndexed(raw, { virtualBlueScore: blue, network: NETWORK_ID, full: true, parsePost: parseChainPayload });
+    return { ...tx, kind: (await fundedKind(tx)) || tx.kind };
   } catch (error) {
     if (error?.code !== "notFound") throw error;
     const seen = liveTransaction(id);
     if (seen) return readFully(seen, { network: NETWORK_ID, parsePost: parseChainPayload });
     throw error;
   }
+}
+
+/** A plain payment to a script's address may have gone into someone's gift or waiting period: that script is only seen once
+ *  its Kaspa is spent, so the address is asked whether it was. Null: not one, or nobody can tell yet (K 77cb89a5). */
+async function fundedKind(tx) {
+  if (tx.kind !== "payment") return null;
+  const from = new Set(tx.inputs.map((input) => input.address)), to = new Set(tx.outputs.map((output) => output.address).filter((address) => /^kaspa(test)?:p/.test(address) && !from.has(address)));
+  for (const address of [...to].slice(0, 2)) {
+    const page = await fetchAddressPage(address, null, FIRST_ADDRESS_PAGE).catch(() => null), kind = page?.transactions.find((entry) => entry.id === tx.id)?.kind;
+    if (kind === "giftSent" || kind === "waitingAdded") return kind;
+  }
+  return null;
 }
 
 async function fetchBlock(hash) {
@@ -193,7 +209,7 @@ async function fetchAddressPage(address, before, limit = LATER_ADDRESS_PAGE) {
   });
   if (!Array.isArray(json)) throw new ExplorerFailure("badAnswer");
   const blue = await currentBlueScore();
-  const txs = json.map((raw) => transactionFromIndexed(raw, { virtualBlueScore: blue, network: NETWORK_ID }));
+  const txs = transactionsFromIndexedPage(json, { virtualBlueScore: blue, network: NETWORK_ID });
   return { transactions: txs, next: nextPageCursor(json.length, limit, headers.get("x-next-page-before")) };
 }
 
@@ -223,9 +239,9 @@ async function fetchAddress(address) {
 async function identify(id) {
   let unreachable = null;
   try {
-    const tx = await apiGet(`/transactions/${id}`, { inputs: false, outputs: true });
-    const covenants = (tx?.outputs || []).map((o) => o?.covenant_id).filter(Boolean);
-    return { type: "transaction", kind: classifyTransaction({ payloadHex: tx?.payload, subnetwork: tx?.subnetwork_id, covenants, network: NETWORK_ID }).kind };
+    const tx = await apiGet(`/transactions/${id}`, { inputs: true, outputs: true });
+    const covenants = (tx?.outputs || []).map((o) => o?.covenant_id).filter(Boolean), outputs = (tx?.outputs || []).map((o) => o?.script_public_key_address).filter(Boolean);
+    return { type: "transaction", kind: classifyTransaction({ payloadHex: tx?.payload, subnetwork: tx?.subnetwork_id, covenants, signatureScripts: (tx?.inputs || []).map((i) => i?.signature_script).filter(Boolean), outputs, network: NETWORK_ID }).kind };
   } catch (error) { if (error?.code !== "notFound") unreachable = error; }
   const seenTx = liveTransaction(id);
   if (seenTx) return { type: "transaction", kind: seenTx.kind };

@@ -10,6 +10,8 @@ import { covenantRootFromSeed } from "../engine/contract-spend.js";
 import { hex, p2shScript, utf8 } from "../engine/kachat-names/codec.js";
 import { addressOf, p2shAddress, addressFromScriptPublicKey } from "../engine/kachat-names/registry-state.js";
 import { SEND_FEE_CHANGED, SEND_OUTCOME_UNKNOWN } from "../engine/transactions.js";
+import { covenantKind, setOwnCovenants } from "../engine/covenant-reader.js";
+import { historyKind } from "../engine/explorer.js";
 import { createWaitingPeriodManager, holdOutcome } from "../ui/waiting-period-manager.js";
 
 let passed = 0;
@@ -65,6 +67,18 @@ await test("what can't be sent, and everything", () => {
   assert.deepEqual(paid(rule.move(coins, root)).map(([to]) => to), [chain[4].address]);
 });
 
+await test("histories and the Explorer name each move (K 77cb89a5)", () => {
+  const kind = (spend) => covenantKind({ signatureScripts: spend.scripts.map(hex), payloadHex: hex(spend.model.payload) }), started = rule.start({ amount: 25n * KAS, to: friend, coins, root });
+  const held = { transactionId: started.txId, index: 0, amountSompi: 25n * KAS }, tx = (spend) => ({ payload: hex(spend.model.payload), inputs: spend.scripts.map((entry) => ({ signature_script: hex(entry) })), outputs: [] });
+  assert.deepEqual([started, rule.move(coins, root), rule.send(held, friend), rule.cancel(held, friend, root)].map(kind), ["waitingHeld", "waitingAdded", "waitingSent", "waitingCancelled"]);
+  assert.equal(historyKind(tx(started), { isOutgoing: true }).title, "Waiting Period");
+  // one that waited reaches whoever it was for as any payment does
+  assert.equal(historyKind(tx(rule.send(held, friend)), { isOutgoing: false }).title, "Received");
+  const added = { inputs: [], outputs: [{ script_public_key_address: rule.address }] };
+  assert.equal(historyKind(added, { isOutgoing: true }).title, "Sent");
+  setOwnCovenants("rules", [rule.address]);
+  assert.equal(historyKind(added, { isOutgoing: true }).title, "Waiting Period");
+});
 await test("hidden on the live site: the squares, what opens them and what runs on its own", () => {
   const app = fs.readFileSync(new URL("../ui/app.js", import.meta.url), "utf8"), offered = fs.readFileSync(new URL("../ui/offered.js", import.meta.url), "utf8");
   assert.match(offered, /gifts: false, covenants: false/);
@@ -101,6 +115,8 @@ const start = (w, amount = 30n) => w.manager.start(DAY, { amount: amount * KAS, 
 await test("set up, added to, sent from: on hold here and in another tab, and the next address from then on", async () => {
   const w = pretend();
   assert.equal(await w.manager.depositAddress(DAY), chain[0].address);
+  assert.deepEqual(w.make().waits(), []);
+  assert.deepEqual(w.manager.ruleAddresses(), [chain[0].address]);
   await under(w);
   assert.deepEqual([w.manager.balance(DAY), w.manager.canRemove(DAY)], [100n * KAS, false]);
   const { fee } = await w.manager.quote(DAY, { amount: 30n * KAS, to: script });

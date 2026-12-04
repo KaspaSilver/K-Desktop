@@ -277,7 +277,7 @@ export function createGiftManager(deps, { storage = globalThis.localStorage, now
 
   return {
     load, run, refresh, open, state, sent, lockedSompi, ownLink, draft, willSend, didSend, didLose, noteOwn, isExpired, given: (address) => { load(); return find(address); },
-    isBusy: (address) => busy.has(address), wasOpenedHere: (address) => openedHere.has(address), hasAny: () => { load(); return given.length > 0; },
+    addresses: () => given.map((item) => item.address), isBusy: (address) => busy.has(address), wasOpenedHere: (address) => openedHere.has(address), hasAny: () => { load(); return given.length > 0; },
     /** Saved in another tab. */
     reload(storageKey) { if (account && [GIVEN_KEY, OVER_KEY, OPENED_KEY].some((base) => key(base) === storageKey)) { readSaved(); changed(); } },
     reset() { account = null; load(); },

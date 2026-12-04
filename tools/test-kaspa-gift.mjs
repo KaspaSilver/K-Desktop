@@ -8,6 +8,8 @@ import { covenantWork } from "../engine/covenant-work.js";
 import { addressOf } from "../engine/kachat-names/registry-state.js";
 import { hex } from "../engine/kachat-names/codec.js";
 import { parsePaymentPoolEnvelope } from "../engine/payment-notice.js";
+import { covenantKind, fundedCovenantKind, setOwnCovenants } from "../engine/covenant-reader.js";
+import { historyKind, transactionsFromIndexedPage, TX_KINDS } from "../engine/explorer.js";
 import { createGiftManager } from "../ui/gift-manager.js";
 
 let passed = 0;
@@ -62,6 +64,26 @@ await test("a gift ends on a whole hour, so the words find it", () => {
   const root = fill(4), rows = new Map(covenantWork("giftAddresses", { root, sender: pubs[1], from: GIFT_FIRST_SLOT, to: GIFT_FIRST_SLOT + 7_200_000 }));
   assert.equal(rows.size, 12);
   assert.equal(rows.get(KaspaGiftLink.own(root, pubs[1], GIFT_FIRST_SLOT + 3_600_002).gift.address), GIFT_FIRST_SLOT + 3_600_002);
+});
+
+await test("histories and the Explorer name a gift: anyone's once it's spent, one's own before (K 77cb89a5)", () => {
+  const kind = (spend, to) => covenantKind({ signatureScripts: spend.scripts.map(hex), outputs: [to] });
+  const open = gift.spend("open", { coins, to: addresses[0], key: keys[0] });
+  assert.equal(kind(open, addresses[0]), "giftOpened");
+  assert.equal(kind(open, addresses[1]), "giftReturned"); // the giver opened their own link
+  assert.equal(kind(gift.spend("takeBack", { coins, to: addresses[1], key: keys[1] }), addresses[1]), "giftReturned");
+  assert.equal(fundedCovenantKind(hex(open.scripts[0])), "giftSent");
+  for (const script of ["41".repeat(250), `41${"ab".repeat(65)}`, "zz".repeat(250)]) assert.equal(covenantKind({ signatureScripts: [script] }), null);
+  const sent = { transaction_id: "01", inputs: [{ previous_outpoint_address: addresses[1], signature_script: `41${"ab".repeat(65)}` }], outputs: [{ script_public_key_address: gift.address }] };
+  const opened = { transaction_id: "02", inputs: [{ previous_outpoint_address: gift.address, signature_script: hex(open.scripts[0]) }], outputs: [{ script_public_key_address: addresses[0] }] };
+  assert.equal(historyKind(sent, { isOutgoing: true }).title, "Sent");
+  setOwnCovenants("gifts", [gift.address]);
+  assert.deepEqual([historyKind(sent, { isOutgoing: true }).title, historyKind(sent, { isOutgoing: true }).icon], ["Kaspa Gift Sent", "gift"]);
+  setOwnCovenants("gifts", []);
+  assert.equal(historyKind(opened, { isOutgoing: false }).title, "Kaspa Gift Opened");
+  assert.deepEqual(transactionsFromIndexedPage([opened, sent], {}).map((tx) => tx.kind), ["giftOpened", "giftSent"]);
+  const icons = fs.readFileSync(new URL("../ui/explorer.js", import.meta.url), "utf8");
+  for (const { icon } of Object.values(TX_KINDS)) assert.match(icons, new RegExp(`\\n  ${icon}: svg\\(`));
 });
 
 // --- The manager -------------------------------------------------------------------------------------------------

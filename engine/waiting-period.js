@@ -6,7 +6,7 @@
 // Quantum resistant: every rule's address hides its key, and a spend, which shows it, leaves nothing behind: what isn't
 // sent goes to the next rule, whose key nobody has seen. The rules of one wait are a chain made beforehand, each naming
 // the one after it. Their keys come from the words, never from the Chatting Address's key, which is on chain.
-import { concat, unhex, utf8, fromUtf8, blake2b256, p2shScript, bytesEqual } from "./kachat-names/codec.js";
+import { concat, hex, unhex, utf8, fromUtf8, blake2b256, p2shScript, bytesEqual } from "./kachat-names/codec.js";
 import { p2shAddress } from "./kachat-names/registry-state.js";
 import { scriptPublicKeyFromAddress } from "./payment-signatures.js";
 import { deriveKey, publicKeyOf, buildContractSpend, ContractSpendError } from "./contract-spend.js";
@@ -125,6 +125,13 @@ export class WaitingRule {
   }
 }
 
+/** What a spend of one of these scripts did (a TX_KINDS name), by its tag; null when it isn't one of them. */
+export function waitingMove(redeem, tag, payloadHex) {
+  const is = (start, end) => redeem.length > start.length + end.length && bytesEqual(redeem.slice(0, start.length), start) && bytesEqual(redeem.slice(-end.length), end);
+  if (tag === WAIT_TAGS.spend && is(PIECES.ruleStart, PIECES.ruleEnd)) return String(payloadHex || "").toLowerCase().startsWith(hex(utf8(HOLD_PAYLOAD_PREFIX))) ? "waitingHeld" : "waitingAdded";
+  if ((tag !== WAIT_TAGS.send && tag !== WAIT_TAGS.cancel) || !is(PIECES.headStart, PIECES.tailEnd)) return null;
+  return tag === WAIT_TAGS.send ? "waitingSent" : "waitingCancelled";
+}
 /** The chain of one wait, from its last rule back: each has the script of the one after it. Plain, for covenant-work.js. */
 export function* waitingChain({ root, wait, length = WAIT_CHAIN_LENGTH }) {
   const rules = [];

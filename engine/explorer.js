@@ -11,6 +11,7 @@ import { KUSDT_DEPLOYMENTS, KUSDT_DECIMALS, formatKusdt } from "./kusdt.js";
 import { ARENA_CHANNEL } from "./chess-tournament.js";
 import { CHESS_BOTS_CHANNEL } from "./chess-bot.js";
 import { isValidKaspaAddress } from "./network.js";
+import { covenantKind, fundedCovenantKind, isCovenantScript, ownCovenantKind } from "./covenant-reader.js";
 
 /** K's ArcadeStamp.channel: KaPlay's arcade scores (engine/broadcasts.js SERVICE_BROADCAST_CHANNELS). */
 export const ARCADE_CHANNEL = "kplay-arcade";
@@ -35,6 +36,13 @@ export const TX_KINDS = Object.freeze({
   kusdtSwap: { title: "Swap", plural: "Swaps", icon: "swap", explanation: "KAS and kUSDT swapped through Trestly's pool." },
   chessMove: { title: "Chess Move", plural: "Chess Moves", icon: "board", explanation: "A move in an online chess game, played in KaPlay." },
   arcadeStamp: { title: "Arcade Score", plural: "Arcade Scores", icon: "controller", explanation: "A KaPlay arcade score, stamped on chain so anyone can replay it." },
+  giftSent: { title: "Kaspa Gift Sent", plural: "Kaspa Gifts Sent", icon: "gift", explanation: "Kaspa put behind a gift link, held by a covenant. The first to open the link gets it; if nobody does in time, it goes back to whoever gave it." },
+  giftOpened: { title: "Kaspa Gift Opened", plural: "Kaspa Gifts Opened", icon: "gift", explanation: "Someone opened a gift link, and the Kaspa in it went to them." },
+  giftReturned: { title: "Kaspa Gift Returned", plural: "Kaspa Gifts Returned", icon: "undo", explanation: "A gift nobody opened went back to whoever gave it." },
+  waitingAdded: { title: "Added to a Waiting Period", plural: "Added to Waiting Periods", icon: "hourglass", explanation: "Kaspa kept under a waiting period, a covenant that makes every send from it wait first." },
+  waitingHeld: { title: "Put on Hold", plural: "Put on Hold", icon: "hourglass", explanation: "A send from a waiting period. It's on hold until its wait is over, and can be cancelled until it leaves." },
+  waitingSent: { title: "Sent After Its Wait", plural: "Sent After Their Wait", icon: "hourglass", explanation: "A send from a waiting period whose wait was over, on its way to the person it was for." },
+  waitingCancelled: { title: "Waiting Send Cancelled", plural: "Waiting Sends Cancelled", icon: "cross", explanation: "A send from a waiting period, cancelled before it left. The Kaspa stays under the waiting period." },
   coinbase: { title: "Mining Reward", plural: "Mining Rewards", icon: "hammer", explanation: "New KAS paid to miners for the blocks they found." },
   other: { title: "Transaction", plural: "Transactions", icon: "cube", explanation: "A Kaspa transaction." },
 });
@@ -50,12 +58,15 @@ export function isKKind(kind) {
  * Sent, Received or Moved; a message, a post, a swap and the rest go by their kind, with its icon. `isOutgoing`:
  * null when nothing left the address but the fee. `icon`: a TX_KINDS glyph, or null for the plain arrows.
  */
-const HISTORY_TITLES = { kachatMessage: "K Message", paymentNotice: "K Message", handshake: "Handshake", kapost: "Post", publicChat: "Public Chat", kachatName: "Username", kusdtTransfer: "kUSDT Transfer", kusdtSwap: "Swap", chessMove: "Chess Move", arcadeStamp: "Arcade Score", coinbase: "Mining Reward" };
+const HISTORY_TITLES = { kachatMessage: "K Message", paymentNotice: "K Message", handshake: "Handshake", kapost: "Post", publicChat: "Public Chat", kachatName: "Username", kusdtTransfer: "kUSDT Transfer", kusdtSwap: "Swap", chessMove: "Chess Move", arcadeStamp: "Arcade Score", coinbase: "Mining Reward", giftSent: "Kaspa Gift Sent", giftOpened: "Kaspa Gift Opened", giftReturned: "Kaspa Gift Returned", waitingAdded: "Waiting Period", waitingHeld: "Waiting Period", waitingCancelled: "Waiting Period" };
+/** What classifyTransaction needs of a transaction as the REST servers tell it, to know K's own covenants. */
+const covenantPieces = (tx) => ({ signatureScripts: (tx?.inputs || []).map((input) => input?.signature_script).filter(Boolean), outputs: (tx?.outputs || []).map((output) => output?.script_public_key_address).filter(Boolean) });
 export function historyKind(tx, { isOutgoing = null, moved = false, network = "mainnet" } = {}) {
   const covenants = [...(tx?.inputs || []), ...(tx?.outputs || [])].map((piece) => piece?.covenant_id).filter(Boolean);
-  const { kind } = classifyTransaction({ payloadHex: tx?.payload, subnetwork: tx?.subnetwork_id, covenants, network });
+  const { kind } = classifyTransaction({ payloadHex: tx?.payload, subnetwork: tx?.subnetwork_id, covenants, ...covenantPieces(tx), network });
   if (HISTORY_TITLES[kind]) return { kind, title: HISTORY_TITLES[kind], icon: TX_KINDS[kind].icon, tone: isOutgoing == null ? "accent" : moved ? "moved" : isOutgoing ? "outgoing" : "incoming" };
-  const isMove = moved || (isOutgoing == null && kind === "payment");
+  // a send that waited reaches whoever it was for as any payment does
+  const isMove = moved || (isOutgoing == null && (kind === "payment" || kind === "waitingSent"));
   if (isMove) return { kind, title: "Moved", icon: null, tone: "moved" };
   return { kind, title: isOutgoing == null ? "Transaction" : isOutgoing ? "Sent" : "Received", icon: null, tone: isOutgoing == null ? "moved" : isOutgoing ? "outgoing" : "incoming" };
 }
@@ -94,17 +105,20 @@ function kusdtIds(network) {
  * (`kchat:1:`, the older `ciph_msg:`, KaPost's legacy `k:1:`), kUSDT and its pool, and mining
  * rewards. Lists read only the payload's first bytes and leave `decoded` null; `full` (a
  * transaction's own page) decodes it all. `parsePost(text)` is KaPost's chain payload parser
- * (engine/kaposts.js parseChainPayload), used only with `full`.
+ * (engine/kaposts.js parseChainPayload), used only with `full`. `signatureScripts` and `outputs` (addresses) tell K's own
+ * covenants: gifts and waiting periods (K 77cb89a5).
  * @returns {{ kind: string, decoded: string|null }}
  */
-export function classifyTransaction({ payloadHex, subnetwork = null, covenants = [], network = "mainnet", full = false, parsePost = null } = {}) {
+export function classifyTransaction({ payloadHex, subnetwork = null, covenants = [], signatureScripts = [], outputs = [], network = "mainnet", full = false, parsePost = null } = {}) {
   if (typeof subnetwork === "string" && subnetwork.startsWith("01")) return { kind: "coinbase", decoded: null };
+  const covenant = covenantKind({ signatureScripts, outputs, payloadHex });
+  if (covenant) return { kind: covenant, decoded: null };
   const ids = kusdtIds(network);
   const lowered = (covenants || []).map((c) => String(c || "").toLowerCase());
   if (lowered.includes(ids.pool)) return { kind: "kusdtSwap", decoded: null };
   if (lowered.includes(ids.token)) return { kind: "kusdtTransfer", decoded: null };
   const hex = String(payloadHex || "");
-  if (!hex) return { kind: "payment", decoded: null };
+  if (!hex) return { kind: ownCovenantKind(outputs) || "payment", decoded: null };
   let text;
   if (full) {
     const bytes = hexBytes(hex);
@@ -185,7 +199,7 @@ export function transactionFromIndexed(tx, { virtualBlueScore = null, network = 
     amount: flexNumber(output?.amount),
   }));
   const covenants = [...rawInputs, ...rawOutputs].map((io) => io?.covenant_id).filter(Boolean);
-  const { kind, decoded } = classifyTransaction({ payloadHex: tx?.payload, subnetwork: tx?.subnetwork_id, covenants, network, full, parsePost });
+  const { kind, decoded } = classifyTransaction({ payloadHex: tx?.payload, subnetwork: tx?.subnetwork_id, covenants, ...covenantPieces(tx), network, full, parsePost });
   // the fee is only known when every input's amount came back
   const resolved = rawInputs.length > 0 && rawInputs.every((input) => input?.previous_outpoint_amount != null);
   const inSum = inputs.reduce((s, io) => s + io.amount, 0);
@@ -211,6 +225,20 @@ export function transactionFromIndexed(tx, { virtualBlueScore = null, network = 
     decoded,
     isAccepted: tx?.is_accepted === true ? true : tx?.is_accepted === false ? false : null,
   };
+}
+
+/** A page of an address's history, as the indexer tells it. What went into a gift or a waiting period is known by the spend
+ *  that shows its script (K 77cb89a5 addressPage). */
+export function transactionsFromIndexedPage(rows, options) {
+  const funded = new Map();
+  for (const input of rows.flatMap((tx) => tx?.inputs || [])) {
+    const from = String(input?.previous_outpoint_address || "");
+    if (from && !funded.get(from) && isCovenantScript(input.signature_script)) funded.set(from, fundedCovenantKind(input.signature_script));
+  }
+  return rows.map((raw) => {
+    const tx = transactionFromIndexed(raw, options), kind = tx.kind === "payment" ? tx.outputs.map((output) => funded.get(output.address)).find(Boolean) : null;
+    return kind ? { ...tx, kind } : tx;
+  });
 }
 
 /** An output's address from a node block: its verbose data, else `addressOf(output)`. */
@@ -244,7 +272,8 @@ export function blockFromNode(block, { network = "mainnet", addressOf = null } =
       amount: flexNumber(output?.amount ?? output?.value),
     }));
     const covenants = (Array.isArray(tx?.outputs) ? tx.outputs : []).map((o) => o?.covenantId || o?.covenant_id).filter(Boolean);
-    const { kind, decoded } = classifyTransaction({ payloadHex: payloadHexOf(tx?.payload), subnetwork: String(tx?.subnetworkId ?? tx?.subnetwork_id ?? ""), covenants, network });
+    const signatureScripts = (Array.isArray(tx?.inputs) ? tx.inputs : []).map((input) => payloadHexOf(input?.signatureScript ?? input?.signature_script)).filter(Boolean);
+    const { kind, decoded } = classifyTransaction({ payloadHex: payloadHexOf(tx?.payload), subnetwork: String(tx?.subnetworkId ?? tx?.subnetwork_id ?? ""), covenants, signatureScripts, outputs: outputs.map((output) => output.address), network });
     return {
       id: String(txVerbose?.transactionId || txVerbose?.transaction_id || ids[offset] || ""),
       kind,

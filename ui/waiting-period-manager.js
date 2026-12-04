@@ -13,7 +13,8 @@ const big = (value) => (/^\d+$/.test(String(value ?? "")) ? BigInt(value) : 0n);
 const coinName = (coin) => `${lower(coin.transactionId)}:${coin.index}`;
 const sumOf = (coins) => coins.reduce((sum, coin) => sum + BigInt(coin.amountSompi), 0n);
 const groupBy = (items, key) => items.reduce((map, item) => map.set(key(item), [...(map.get(key(item)) || []), item]), new Map());
-const empty = () => ({ waits: [], holds: [], seen: {}, current: {}, lookUp: {} });
+/** `rules`: every address Kaspa was ever put on, for histories (K 77cb89a5 OwnCovenants). */
+const empty = () => ({ waits: [], holds: [], rules: [], seen: {}, current: {}, lookUp: {} });
 
 /** A send, from the moment it's put on hold, and for good after that. `txId`: the transaction that put it there; the
  *  Kaspa is its first output. `index`: the rule it was started from. `address`: where it waits. `score`: when the network
@@ -53,7 +54,7 @@ export function createWaitingPeriodManager(deps, { storage = globalThis.localSto
   const writeKey = (base, value) => { if (account && deps.account() === account) try { storage.setItem(deps.scopedKey(base), JSON.stringify(value, (_, v) => (typeof v === "bigint" ? String(v) : v))); return true; } catch (error) { deps.log?.(`Covenants couldn't be saved: ${error?.message || error}`); } return false; };
   function readData() {
     const raw = readKey(DATA_KEY) || {}, object = (value) => (value && typeof value === "object" ? value : {});
-    data = { waits: (Array.isArray(raw.waits) ? raw.waits : []).filter((wait) => WAIT_CHOICES.includes(wait)).sort((a, b) => a - b), holds: (Array.isArray(raw.holds) ? raw.holds : []).map(holdFrom).filter(Boolean), seen: object(raw.seen), current: object(raw.current), lookUp: object(raw.lookUp) };
+    data = { waits: (Array.isArray(raw.waits) ? raw.waits : []).filter((wait) => WAIT_CHOICES.includes(wait)).sort((a, b) => a - b), holds: (Array.isArray(raw.holds) ? raw.holds : []).map(holdFrom).filter(Boolean), rules: (Array.isArray(raw.rules) ? raw.rules : []).filter((address) => typeof address === "string"), seen: object(raw.seen), current: object(raw.current), lookUp: object(raw.lookUp) };
   }
   /** Another account is open, or none: nothing of the last one stays to be written back. */
   function load() {
@@ -110,8 +111,12 @@ export function createWaitingPeriodManager(deps, { storage = globalThis.localSto
     if (!still(owner) || !rules.length) throw new Error(SIGNED_OUT);
     if (!data.waits.includes(wait) && !(await discover(wait, false))) throw new Error("Couldn't reach the network. Try again in a moment.");
     if (!still(owner)) throw new Error(SIGNED_OUT);
-    return rules[currentIndex(wait)].address;
+    const { address } = rules[currentIndex(wait)];
+    // known before anything goes there: its send is never just "Sent"
+    keepRules([address]);
+    return address;
   }
+  const keepRules = (addresses) => { if (addresses.some((address) => !data.rules.includes(address))) change((saved) => { saved.rules = [...new Set([...saved.rules, ...addresses])]; }); };
   function add(wait) { load(); if (WAIT_CHOICES.includes(wait)) change((saved) => { if (!saved.waits.includes(wait)) saved.waits = [...saved.waits, wait].sort((a, b) => a - b); }); }
   /** Off the list; only with nothing under it. */
   const canRemove = (wait) => balances.get(wait) === 0n && !data.holds.some((hold) => hold.wait === wait && !hold.end) && !Object.keys(data.lookUp).some((key) => key.startsWith(`${wait}:`));
@@ -242,6 +247,7 @@ export function createWaitingPeriodManager(deps, { storage = globalThis.localSto
       if (!still(owner) || !rules.length) return;
       for (const rule of rules.slice(0, currentIndex(wait) + 6)) ruleAt.set(rule.address, rule);
     }
+    keepRules([...ruleAt.values()].filter((rule) => rule.index <= currentIndex(rule.wait)).map((rule) => rule.address));
     const open = data.holds.filter((hold) => !hold.end), asked = [...new Set([...ruleAt.keys(), ...open.map((hold) => hold.address)])];
     let all;
     try { all = await deps.readCoins(asked); } catch { return; }
@@ -415,7 +421,7 @@ export function createWaitingPeriodManager(deps, { storage = globalThis.localSto
   return {
     load, run, refresh, quote, start, cancel, add, remove, canRemove, depositAddress, isSoon,
     waits: () => { load(); return data.waits; }, waiting: () => { load(); return waiting(); }, past: () => { load(); return past(); },
-    balance: (wait) => balances.get(wait), isBusy: (txId) => busy.has(txId), hasAny: () => { load(); return data.waits.length > 0 || data.holds.length > 0; },
+    balance: (wait) => balances.get(wait), ruleAddresses: () => data.rules, isBusy: (txId) => busy.has(txId), hasAny: () => { load(); return data.waits.length > 0 || data.holds.length > 0; },
     /** Everything under a rule, on hold or not. */
     total: () => { load(); return [...balances.values()].reduce((sum, sompi) => sum + sompi, 0n) + waiting().reduce((sum, hold) => sum + hold.sompi, 0n); },
     /** Saved in another tab. */

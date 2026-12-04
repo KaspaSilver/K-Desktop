@@ -135,6 +135,7 @@ import { covenantRoot, submitContractSpend } from "../engine/contract-spend.js";
 import { runCovenantWork } from "../engine/covenant-work.js";
 import { createGiftManager } from "./gift-manager.js";
 import { initGiftScreens, openGifts, openGift, openGiftLink, receiveGift, giftCardHtml, giftSetupHtml, pickGiftDay, giftReturnsText, giftsSquareText, GIFT_ICON } from "./gift-screens.js";
+import { setOwnCovenants } from "../engine/covenant-reader.js";
 import { createWaitingPeriodManager } from "./waiting-period-manager.js";
 import { WAIT_MINIMUM_DEPOSIT_SOMPI } from "../engine/waiting-period.js";
 import { initCovenantScreens, openCovenants, openWaitingPeriods, covenantsSquareText, waitTitle, ruleReviewNote, DEPOSIT_REVIEW_NOTE, holdOutcomeHtml } from "./covenant-screens.js";
@@ -5239,7 +5240,8 @@ function initGifts() {
     manager: giftManager, drawQr: (canvas, text) => engine.drawQrFor(canvas, text, { dark: "#06110f", light: "#ffffff" }), copyText: copyTextToClipboard, showToast: showCopyToast,
     explorerTxUrl, account: () => engine.address || null, openSend: () => openSendKaspaModal({ gift: true }), log: appendEngineLog,
   });
-  giftManager.subscribe(() => { try { renderCovenantSquares(); } catch { /* not started */ } });
+  // histories and the Explorer call a send to one by its name
+  giftManager.subscribe(() => { setOwnCovenants("gifts", giftManager.addresses()); try { renderCovenantSquares(); } catch { /* not started */ } });
   window.addEventListener("storage", (event) => { if (event.key) giftManager.reload(event.key); });
   // on opening K, coming back to it, and now and then while it stays open
   const look = () => { if (!document.hidden && giftsOpen() && engine.privateKeyHex && engine.kaspa && state.conversations) giftManager.run(); };
@@ -5277,7 +5279,7 @@ function initCovenants() {
     manager: waitingPeriods, account: () => engine.address || null, titleOf: holdRecipientTitle, openSend: (options) => openSendKaspaModal(options),
     worth: (sompi) => (IS_TESTNET ? "" : (kasFiatTextNow(Number(sompi) / 1e8, () => {}, { decimals: 2 }) || "").replace(/^≈ /, "")),
   });
-  waitingPeriods.subscribe(() => { try { renderCovenantSquares(); } catch { /* not started */ } });
+  waitingPeriods.subscribe(() => { setOwnCovenants("rules", waitingPeriods.ruleAddresses()); try { renderCovenantSquares(); } catch { /* not started */ } });
   window.addEventListener("storage", (event) => { if (event.key) waitingPeriods.reload(event.key); });
   // on opening K, coming back to it, every minute while something is about to happen and every few otherwise. A window
   // out of sight still lets a send through: K has to ask the network, and nothing else does.
@@ -15631,10 +15633,10 @@ document.querySelector("[data-help-kusdt]")?.addEventListener("click", () => { o
 const APP_VERSION = "5.5";
 // The build shown: "5.5 (1)". Bumped by one on every push, so About says exactly which build is
 // running; it started over at 1 for the Beta-5.5 test site (after 5.5 (390) on desktop.kachat.app).
-const APP_DISPLAY_BUILD = 23;
+const APP_DISPLAY_BUILD = 24;
 // Never shown, never reset: bumped by one on every push too, so an open K compares builds in order
 // (ui/app-update.js reads version.json's build) - a reset count would leave everyone on 390 behind.
-const APP_BUILD = 413;
+const APP_BUILD = 414;
 // "5.2.2 (194)", as iOS AppVersion.display writes it.
 const APP_VERSION_LABEL = `${APP_VERSION} (${APP_DISPLAY_BUILD})`;
 // Stay on the newest build without a manual reload (ui/app-update.js): never while a message of
