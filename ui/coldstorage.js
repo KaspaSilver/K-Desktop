@@ -64,7 +64,7 @@ import "./coldstorage-steps.css";
 import "./coldstorage-cards.css";
 // Multisig wallets are listed here and open here; their Send is this flow with one of them as its source
 // (K 345a03c3).
-import { multisigCardsHtml, multisigButtonHtml, multisigWalletCount, handleMultisigClick, renderMultisigWallet, multisigWalletShown, openMultisigSetup, openSign, multisigSummaryHtml, multisigReplacesNoteHtml } from "./multisig-screens.js";
+import { multisigCardsHtml, multisigButtonHtml, multisigWalletCount, multisigOpens, handleMultisigClick, renderMultisigWallet, multisigWalletShown, openMultisigSetup, openSign, multisigSummaryHtml, multisigReplacesNoteHtml } from "./multisig-screens.js";
 import { readMultisigImport } from "./multisig.js";
 import { listPortfolios, addTransactionToPortfolio, portfolioIdsHoldingKaspaTx, createPortfolio, PORTFOLIO_EMPTY_TEXT, historicalKasPrice, parsePortfolioNumber, formatPortfolioCurrency } from "./portfolio.js";
 
@@ -4118,6 +4118,7 @@ async function discoverAddresses(account, onProgress = null) {
 
 /** A whole multisig wallet's descriptor scanned or pasted where a kpub goes: added as one (K openMultisig). */
 function beginMultisigImport(text) {
+  if (!multisigOpens()) return false;
   let read = null;
   try { read = readMultisigImport(String(text || "")); } catch { return false; }
   if (read.kind !== "group") return false;

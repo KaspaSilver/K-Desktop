@@ -183,6 +183,13 @@ async function pastedText(label) {
 // MARK: - Its card on the Cold Storage list (K MultisigWalletCard)
 
 export const multisigAvailable = () => Boolean(manager?.available());
+/** Multisig is finished but not offered yet (owner, 2026-12-03): every push goes live, and no real KasSigner has
+ *  signed here. True brings it all back. The dev server always has it, so K's changes are still ported and tested. */
+const MULTISIG_OFFERED = false;
+const multisigOffered = () => MULTISIG_OFFERED || import.meta.env?.DEV === true;
+/** Whether one can be added and a chat's card opens. Whoever already has a wallet here keeps all of it but the button. */
+export const multisigOpens = () => multisigAvailable() && (multisigOffered() || manager.wallets.length > 0);
+const NOT_YET = "Multisig wallets aren't on Desktop yet.";
 export function multisigWalletCount() { return multisigAvailable() ? manager.wallets.length : 0; }
 export function multisigCardsHtml(worthHtml) {
   if (!multisigAvailable()) return "";
@@ -204,7 +211,7 @@ export function multisigCardsHtml(worthHtml) {
       </div>`;
   }).join("");
 }
-export const multisigButtonHtml = () => (multisigAvailable() ? `<button type="button" class="msig-wide quiet msig-list-button" data-msig-setup>${ICONS.people}<span>Multisig Wallet</span></button>` : "");
+export const multisigButtonHtml = () => (multisigAvailable() && multisigOffered() ? `<button type="button" class="msig-wide quiet msig-list-button" data-msig-setup>${ICONS.people}<span>Multisig Wallet</span></button>` : "");
 /** A click on the list's multisig cards and button, or on a wallet's page. True when it was one. `open(id)` shows a
  *  wallet's page, null goes back to the list. */
 export function handleMultisigClick(event, { root, open, repaint }) {
@@ -844,6 +851,7 @@ export function openSign(spendId) {
 export async function openMultisigMessage(text, chat) {
   const fail = (error) => problemDialog(error, "Couldn't Open That");
   if (!multisigAvailable()) { alertDialog({ title: "Couldn't Open That", message: "Multisig wallets are on mainnet only." }); return; }
+  if (!multisigOpens()) { alertDialog({ title: "Couldn't Open That", message: NOT_YET }); return; }
   const message = readMultisigMessage(text);
   const account = deps.account();
   try {
@@ -928,6 +936,7 @@ export function buildMultisigCard({ text, chat, outgoing = false, id = "" }) {
       const settled = cardFaces.get(key);
       if (settled?.sentTxId) return;
       const face = cardFace(text, chat, outgoing);
+      if (!multisigOpens()) face.action = "Not on Desktop yet.";
       cardFaces.set(key, { ...face, ...(settled?.spent ? { action: settled.action, mine: false, spent: true } : {}) });
       paintSame(key);
       if (!face.requestId) return;

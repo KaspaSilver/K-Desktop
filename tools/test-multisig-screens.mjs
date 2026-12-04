@@ -50,4 +50,15 @@ test("Cold Storage lists the wallets and watches their addresses", () => {
   assert.match(cold, /multisigButtonHtml\(/);
   assert.match(cold, /walletId/);
 });
+test("not offered yet: no button, no import and no card opens, but a wallet already here keeps working", () => {
+  const from = screens.indexOf("const MULTISIG_OFFERED"), to = screens.indexOf("const NOT_YET");
+  const body = screens.slice(from, to).replace("export ", "").replace("import.meta.env?.DEV", "dev");
+  const gate = (dev, wallets, available = true) => new Function("dev", "manager", "multisigAvailable", `${body}; return { button: multisigOffered(), opens: multisigOpens() };`)(dev, { wallets }, () => available);
+  assert.deepEqual(gate(false, []), { button: false, opens: false });
+  assert.deepEqual(gate(false, [{}]), { button: false, opens: true });
+  assert.deepEqual(gate(true, []), { button: true, opens: true });
+  assert.equal(gate(true, [{}], false).opens, false);
+  assert.match(screens, /multisigButtonHtml = \(\) => \(multisigAvailable\(\) && multisigOffered\(\)/);
+  assert.match(cold, /function beginMultisigImport\(text\) \{\n\s*if \(!multisigOpens\(\)\) return false;/);
+});
 console.log(`${passed} passed`);
