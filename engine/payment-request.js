@@ -2,7 +2,7 @@
 // pay, the exact amount and what it's for, carried in a link. Made in Chats > + > Request Payment
 // (or a 1:1 chat's + sheet); pasting or tapping one anywhere in KaChat opens Send Kaspa filled in.
 //
-//   https://kachat.app/pay/<address>?amount=<KAS>&memo=<text>[&chat=1]&by=<maker>&sig=<hex>
+//   https://share.kdigitalfreedom.app/pay/<address>?amount=<KAS>&memo=<text>[&chat=1]&by=<maker>&sig=<hex>
 //   kachat://pay/<address>?...                                   (the same tail)
 //   kapay://pay/<address>?...  kachatwallet://pay/<address>?...    (KaPay's, read only: KaPay d9bec97)
 //
@@ -26,7 +26,7 @@ import { ADDRESS_HRP } from "./network.js";
 export const PAYMENT_REQUEST_MEMO_LIMIT = 140;
 /** The domain tag that leads the signing string, so the signature can't pass for anything else. */
 export const PAYMENT_REQUEST_DOMAIN = "kachat-payment-request:v1";
-export const PAYMENT_REQUEST_HOST = "kachat.app";
+export const PAYMENT_REQUEST_HOST = "share.kdigitalfreedom.app"; // kachat.app before 2026-12-04, still read
 
 const UTF8 = new TextEncoder();
 const CHARSET = "qpzry9x8gf2tvdw0s3jn54khce6mua7l";
@@ -101,7 +101,8 @@ function hexToBytes(hex) {
   return out;
 }
 
-// Control (Cc) and format (Cf) scalars plus the zero-width and direction marks, as iOS cleanMemo.
+// Unicode's own line breaks become spaces first: a memo made of them pushed what's under it off the screen (K audit
+// 2026-12-04 L27). Control (Cc) and format (Cf) scalars plus the zero-width and direction marks, as iOS cleanMemo.
 // Lone surrogates can't exist in a Swift string; dropping them keeps the memo encodable here.
 const MEMO_STRIP_RE = /[\p{Cc}\p{Cf}\p{Cs}​-‏‪-‮⁦-⁩﻿]/gu;
 let graphemeSegmenter = null;
@@ -122,7 +123,7 @@ export function clampMemoText(text, limit = PAYMENT_REQUEST_MEMO_LIMIT) {
 }
 /** iOS PaymentRequest.cleanMemo: control/format/direction marks out, trimmed, 140 characters. */
 export function cleanPaymentMemo(memo) {
-  return clampMemoText(String(memo ?? "").replace(MEMO_STRIP_RE, "").trim());
+  return clampMemoText(String(memo ?? "").replace(/[\u2028\u2029]/g, " ").replace(MEMO_STRIP_RE, "").trim());
 }
 
 /** A request; the memo is always cleaned (iOS init). `signature` is lowercase hex or null. */
@@ -226,7 +227,7 @@ export function parsePaymentRequest(rawAddress, query, { hrp = ADDRESS_HRP } = {
 
 // kapay:// is KaPay's own scheme (KaPost hands payment requests over with it); kachatwallet:// is
 // its name from before KaPay (iOS KaChatInternalLink, KaPay d9bec97). Read, never written.
-const PAY_LINK_RE = /^(?:(?:kachat|kapay|kachatwallet):\/\/pay|https?:\/\/(?:www\.)?kachat\.app\/pay)\/([^/?#]+)\/?(?:\?([^#]*))?(?:#.*)?$/i;
+const PAY_LINK_RE = /^(?:(?:kachat|kapay|kachatwallet):\/\/pay|https?:\/\/(?:(?:www\.)?kachat\.app|share\.kdigitalfreedom\.app)\/pay)\/([^/?#]+)\/?(?:\?([^#]*))?(?:#.*)?$/i;
 /** Either link form -> a request, or null (the path holds exactly the address, as iOS parse). */
 export function parsePaymentRequestLink(text, options = {}) {
   const match = String(text ?? "").trim().match(PAY_LINK_RE);

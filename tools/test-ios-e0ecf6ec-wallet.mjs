@@ -212,7 +212,7 @@ await check("5: a dollar stablecoin's swap is US dollars; another coin's goes in
   const add = portfolio.slice(portfolio.indexOf("export function addTransactionToPortfolio("), portfolio.indexOf("export function refreshPortfolio("));
   assert.match(add, /fiatValue: pricePending \? 0 : Number\(fiatValue\) \|\| 0,/);
   assert.match(add, /fiatCurrency: \(!pricePending && portfolioFiatCurrency\(fiatCurrency\)\) \|\| currencyCode\(\),/);
-  assert.match(add, /notes: pricePending \? PRICE_PENDING_NOTE : notes \|\| null,/);
+  assert.match(add, /notes: importedNote\(notes, pricePending\),/);
   assert.match(add, /if \(pricePending\) startPriceBackfillIfNeeded\(\);/);
   // the one-line prompt gave way to the two steps (K 5d9bb760, tools/test-ios-5d9bb760-swap.mjs)
   assert.doesNotMatch(swaps, /function portfolioPromptText/);

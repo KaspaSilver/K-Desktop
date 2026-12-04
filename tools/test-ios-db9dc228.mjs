@@ -36,7 +36,7 @@ test("the filter lets through: All everything, the others their own kind", () =>
   assert.deepEqual(shows("bots"), ["bots"]);
   assert.match(app, /let chatListFilter = "all";/);
   const options = vm.runInNewContext(`${fnSource(app, "chatListFilterOptions")}; chatListFilterOptions()`);
-  assert.deepEqual(plain(options).map((o) => o.title), ["All", "Private Chats", "Public Chats", "Bots"]);
+  assert.deepEqual(plain(options).map((o) => o.title), ["All", "Private Chats", "Group Chats", "Public Chats", "Bots"]);
 });
 
 test("the title picker: a heading with a menu button, its tab, and a check on the one showing", () => {

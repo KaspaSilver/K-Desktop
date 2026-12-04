@@ -39,8 +39,9 @@ import {
   createStepFlow, keypadHtml, wireKeypad, applyKeypadKey, keypadAmountTextHtml, paintKeypadAmount, stepChipHtml,
   reviewRowHtml,
 } from "./send-steps.js";
-import { chooseDialog, confirmDialog, infoSheet, userFacingError, ACTION_TILE_ICONS } from "./dialogs.js";
+import { confirmDialog, infoSheet, userFacingError, ACTION_TILE_ICONS } from "./dialogs.js";
 import { scanKaspaAddress } from "./qr-scan.js";
+import { registerActionMenu } from "./action-menu.js";
 import { startInlineRename, inlineRenameActive } from "./inline-rename.js";
 import { kusdtCoinIconHtml, kaspaCoinIconHtml, KUSDT_ICONS, receiveNoteIcon } from "./kusdt-icons.js";
 import {
@@ -1013,8 +1014,6 @@ function mountManage() {
   manageEl.addEventListener("click", (event) => {
     if (event.target.closest("[data-kusdt-about]")) { openAboutKusdt(); return; }
     if (event.target.closest("[data-kusdt-hidden-note]")) { openVisibility(); return; }
-    const menu = event.target.closest("[data-kusdt-row-menu]");
-    if (menu) { event.stopPropagation(); openRowMenu(menu.dataset.kusdtRowMenu); return; }
     const action = event.target.closest("[data-kusdt-card-action]");
     if (action) { event.stopPropagation(); if (!action.disabled) runCardAction(action.dataset.kusdtCardAction, action.dataset.id); return; }
     const row = event.target.closest("[data-kusdt-row]");
@@ -1145,30 +1144,30 @@ export function openManageKusdt() {
   wallet.refreshIfStale().catch(() => {});
 }
 
-async function openRowMenu(id) {
-  const h = wallet.holdingById(id);
-  if (!h) return;
-  // The ⋮ holds Send to Chatting Address, Combine Coins (more than one coin) and Hide; the Chatting
-  // Address's only Combine Coins (K 824a30bb): Copy, Send, Receive and Rename are the card's.
-  const chatting = h.spendingIndex == null;
-  const options = [
-    chatting ? null : { id: "send-chatting", title: "Send to Chatting Address", subtitle: "Moves kUSDT from this address to your Chatting Address.", disabled: !(h.units > 0n) },
-    h.coinCount > 1 ? { id: "combine", title: "Combine Coins", subtitle: "Merges its coins into one and gives the extra KAS back." } : null,
-    chatting ? null : { id: "hide", title: "Hide Address", subtitle: `Removes it from this list. Re-enable it in ${SYMBOL} Address Visibility.`, destructive: true },
-  ];
-  const choice = await chooseDialog({ title: holdingLabel(h), message: shortKusdtAddress(h.address), options });
-  if (choice === "copy") {
-    try { await deps.copyText(h.address); deps.showToast?.(deps.addressCopiedToastText?.(h.address) || "Address copied"); } catch { /* clipboard blocked */ }
-  } else if (choice === "qr") {
-    openKusdtReceive({ fixedHolding: h });
-  } else if (choice === "send-chatting") {
-    openKusdtSend({ startFrom: h, recipient: deps.account(), recipientName: "Chatting Address" });
-  } else if (choice === "combine") {
-    openCombineCoins(h);
-  } else if (choice === "hide") {
-    hideHolding(h);
-  }
-}
+const combineItem = (h) => ({ id: "combine", title: "Combine Coins", hint: "Merges its coins into one and gives the extra KAS back.", showsHint: true, icon: KUSDT_ICONS.merge, action() { openCombineCoins(h); } });
+// A card's ⋮, in the panel beside it (K e36493c5, owner 2026-12-03; a sheet before): Send to Chatting Address,
+// Combine Coins (more than one coin) and Hide; the Chatting Address's only Combine Coins.
+registerActionMenu("[data-kusdt-row-menu]", {
+  label: "Address Actions", placement: "card",
+  items(button) {
+    const h = wallet?.holdingById(button.dataset.kusdtRowMenu);
+    if (!h) return [];
+    const chatting = h.spendingIndex == null;
+    return [
+      ...(!chatting && h.units > 0n ? [{ id: "send-chatting", title: "Send to Chatting Address", hint: "Moves kUSDT from this address to your Chatting Address.", showsHint: true, icon: KUSDT_ICONS.arrowUp, action() { openKusdtSend({ startFrom: h, recipient: deps.account(), recipientName: "Chatting Address" }); } }] : []),
+      ...(h.coinCount > 1 ? [combineItem(h)] : []),
+      ...(chatting ? [] : [{ id: "hide", title: "Hide Address", hint: `Removes it from this list. Re-enable it in ${SYMBOL} Address Visibility.`, showsHint: true, icon: KUSDT_ICONS.eyeSlash, action() { hideHolding(h); } }]),
+    ];
+  },
+});
+// An address page's options, the same.
+registerActionMenu("[data-kusdt-page-options]", {
+  label: "Address Actions", placement: "card",
+  items() {
+    const h = wallet?.holdingById(pageHoldingId);
+    return h ? [...(h.coinCount > 1 ? [combineItem(h)] : []), { id: "explorer", title: "View in Explorer", hint: "Opens this address on your chosen block explorer.", showsHint: true, icon: KUSDT_ICONS.openExternal, action() { openExternal(deps.explorerAddressUrl(h.address)); } }] : [];
+  },
+});
 
 /** The ⋮'s Hide Address and the swipe's Hide (K 5d9bb760): off Manage kUSDT's list, back from kUSDT
  *  Address Visibility. Never the Chatting Address. */
@@ -1418,19 +1417,6 @@ function mountAddressPage() {
   pageEl.querySelector("[data-kusdt-page-send]").addEventListener("click", () => {
     const h = wallet.holdingById(pageHoldingId);
     if (h && h.units > 0n) openKusdtSend({ startFrom: h });
-  });
-  pageEl.querySelector("[data-kusdt-page-options]").addEventListener("click", async () => {
-    const h = wallet.holdingById(pageHoldingId);
-    if (!h) return;
-    const choice = await chooseDialog({
-      title: "Address Actions",
-      options: [
-        h.coinCount > 1 ? { id: "combine", title: "Combine Coins", subtitle: "Merges its coins into one and gives the extra KAS back." } : null,
-        { id: "explorer", title: "View in Explorer", subtitle: "This address on the Kaspa explorer." },
-      ],
-    });
-    if (choice === "combine") openCombineCoins(h);
-    else if (choice === "explorer") openExternal(deps.explorerAddressUrl(h.address));
   });
   pageEl.querySelector("[data-kusdt-page-history]").addEventListener("click", (event) => {
     const row = event.target.closest("[data-kusdt-tx]");

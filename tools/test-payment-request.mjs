@@ -54,15 +54,15 @@ test("link format: kaspa: dropped, exact amount, unreserved-only memo, chat, by 
   assert.ok(signed && /^[0-9a-f]{128}$/.test(signed.signature));
   assert.equal(signed.creator, MAKER);
   const link = paymentRequestUniversalLink(signed);
-  assert.equal(link, `https://kachat.app/pay/${MAKER.slice(6)}?amount=12.5&memo=Pizza%20%26%202%20drinks%20%3D%20100%25%20%28ok%29%21&chat=1&by=${MAKER.slice(6)}&sig=${signed.signature}`);
-  assert.equal(paymentRequestAppLink(signed), link.replace("https://kachat.app/pay/", "kachat://pay/"));
+  assert.equal(link, `https://share.kdigitalfreedom.app/pay/${MAKER.slice(6)}?amount=12.5&memo=Pizza%20%26%202%20drinks%20%3D%20100%25%20%28ok%29%21&chat=1&by=${MAKER.slice(6)}&sig=${signed.signature}`);
+  assert.equal(paymentRequestAppLink(signed), link.replace("https://share.kdigitalfreedom.app/pay/", "kachat://pay/"));
   // KaPay's kapay:// and its old kachatwallet:// carry the same tail (KaPay d9bec97).
   for (const scheme of ["kapay", "kachatwallet", "KaPay"]) {
-    const other = parsePaymentRequestLink(link.replace("https://kachat.app/pay/", `${scheme}://pay/`));
+    const other = parsePaymentRequestLink(link.replace("https://share.kdigitalfreedom.app/pay/", `${scheme}://pay/`));
     assert.ok(other, `${scheme}:// is accepted`);
     assert.equal(other.amountSompi, signed.amountSompi);
   }
-  assert.equal(parsePaymentRequestLink(link.replace("https://kachat.app/pay/", "kapayx://pay/")), null, "only those schemes");
+  assert.equal(parsePaymentRequestLink(link.replace("https://share.kdigitalfreedom.app/pay/", "kapayx://pay/")), null, "only those schemes");
   // deterministic, as iOS: the same request signs to the same bytes
   assert.equal(signPaymentRequest(unsigned, MAKER, MAKER_KEY).signature, signed.signature);
   assert.equal(paymentRequestAmountText(makePaymentRequest({ address: MAKER, amountSompi: 1n })), "0.00000001");
@@ -79,7 +79,7 @@ test("testnet keeps its kaspatest: prefix in the path and in by", () => {
 test("sign + verify round trip through both link forms", () => {
   const request = signPaymentRequest(makePaymentRequest({ address: OTHER, amountSompi: 99_000_000n, memo: "Café ☕ für 2 👨‍👩‍👧", toChattingAddress: false }), MAKER, MAKER_KEY);
   assert.ok(verifyPaymentRequestSignature(request.signature, MAKER, request));
-  for (const link of [paymentRequestUniversalLink(request), paymentRequestAppLink(request), paymentRequestUniversalLink(request).replace("https://kachat.app", "https://www.kachat.app")]) {
+  for (const link of [paymentRequestUniversalLink(request), paymentRequestAppLink(request), paymentRequestUniversalLink(request).replace("https://share.kdigitalfreedom.app", "https://kachat.app"), paymentRequestUniversalLink(request).replace("https://share.kdigitalfreedom.app", "https://www.kachat.app")]) {
     assert.deepEqual(parsePaymentRequestLink(link), request, link);
   }
   // uppercase hex reads the same (iOS Data(hexString:) lowercases)
@@ -88,7 +88,7 @@ test("sign + verify round trip through both link forms", () => {
 test("unsigned links parse with no maker; one of by/sig alone is refused", () => {
   const unsigned = makePaymentRequest({ address: OTHER, amountSompi: 100_000_000n, memo: "rent" });
   const link = paymentRequestUniversalLink(unsigned);
-  assert.equal(link, `https://kachat.app/pay/${OTHER.slice(6)}?amount=1&memo=rent`);
+  assert.equal(link, `https://share.kdigitalfreedom.app/pay/${OTHER.slice(6)}?amount=1&memo=rent`);
   const parsed = parsePaymentRequestLink(link);
   assert.equal(parsed.creator, null);
   assert.equal(parsed.signature, null);
@@ -130,7 +130,7 @@ test("addresses: checksum, network and length; amounts exact and positive", () =
   assert.equal(parsePaymentRequest(tail, "AMOUNT=2").amountSompi, 200_000_000n);
   assert.equal(parsePaymentRequest(tail, "amount=.5").amountSompi, 50_000_000n);
   assert.equal(parsePaymentRequest(tail, "amount=1&memo=%zz"), null);
-  assert.equal(parsePaymentRequestLink(`https://kachat.app/pay/${tail}/extra?amount=1`), null);
+  assert.equal(parsePaymentRequestLink(`https://share.kdigitalfreedom.app/pay/${tail}/extra?amount=1`), null);
   assert.equal(parsePaymentRequestLink(`https://evil.example/pay/${tail}?amount=1`), null);
 });
 test("memo: control and direction marks out, trimmed, 140 characters, '+' stays '+'", () => {

@@ -43,7 +43,7 @@ const { parseKaChatInternalLink: parse, firstInternalLinkIn: find, roomFromLaunc
 const channel = (raw) => parse(raw)?.channel ?? null;
 
 // every form of a room link
-for (const raw of ["https://kachat.app/broadcast/kaspa", "http://www.kachat.app/broadcast/Kaspa/", "kachat://broadcast/kaspa", "kaposts://broadcast/kaspa", "https://kachat.app/broadcast/%23kaspa", "https://kachat.app/broadcast/%23%23kaspa", "https://kachat.app/broadcast/kaspa?x=1"]) assert.equal(channel(raw), "kaspa", raw);
+for (const raw of ["https://share.kdigitalfreedom.app/broadcast/kaspa", "https://kachat.app/broadcast/kaspa", "http://www.kachat.app/broadcast/Kaspa/", "kachat://broadcast/kaspa", "kaposts://broadcast/kaspa", "https://kachat.app/broadcast/%23kaspa", "https://kachat.app/broadcast/%23%23kaspa", "https://kachat.app/broadcast/kaspa?x=1"]) assert.equal(channel(raw), "kaspa", raw);
 assert.equal(channel("https://kachat.app/broadcast/%E6%97%A5%E6%9C%AC"), "日本");
 // not a room
 for (const raw of ["https://kachat.app/broadcast/", "https://kachat.app/broadcast/a/b", "https://kachat.app.evil.com/broadcast/kaspa", "https://kachat.app/broadcast/a%2Fb", "https://kachat.app/broadcast/a%22b", "https://kachat.app/broadcast/a%3Cb", "https://kachat.app/broadcast/ka%C2%ADspa", "https://kachat.app/broadcast/ka%E2%80%8Bspa", "https://kachat.app/broadcast/ka%E2%80%AEspa", "https://kachat.app/broadcast/a..b", "https://kachat.app/broadcast/__proto__", `https://kachat.app/broadcast/${"a".repeat(37)}`, "https://kachat.app/broadcast/%zz"]) assert.equal(parse(raw), null, raw);
@@ -58,8 +58,8 @@ assert.equal(find("https://kachat.app/broadcast/a%2Fb then https://kachat.app/br
 assert.equal(find("nothing here"), null);
 
 // what Desktop shares is a link Desktop (and K) reads back
-vm.runInContext(`var LINK_HOST = "kachat.app"; function normalizeBroadcastChannel(n) { return String(n || "").trim().toLowerCase(); }\n${fn(rooms, "roomShareLink")}\n${fn(rooms, "roomShareText")}`, context);
-assert.equal(context.roomShareText("Kaspa"), "Join #kaspa on K.\n\nhttps://kachat.app/broadcast/kaspa");
+vm.runInContext(`var LINK_HOST = "share.kdigitalfreedom.app"; function normalizeBroadcastChannel(n) { return String(n || "").trim().toLowerCase(); }\n${fn(rooms, "roomShareLink")}\n${fn(rooms, "roomShareText")}`, context);
+assert.equal(context.roomShareText("Kaspa"), "Join #kaspa on K.\n\nhttps://share.kdigitalfreedom.app/broadcast/kaspa");
 for (const name of ["kaspa", "report-bugs", "kaspa-中文", "日本", "c++", "a&b"]) assert.equal(find(context.roomShareText(name))?.channel, name, name);
 
 // #broadcast/<room>

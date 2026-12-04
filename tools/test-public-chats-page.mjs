@@ -298,7 +298,7 @@ await test("the rooms alone: Add Public Chat, its empty card, and the rooms' cou
 });
 
 await test("Add Public Chat (K 824a30bb), no gear, room links and pushes bring the rooms up", () => {
-  assert.match(app, /intercept: \(\) => \{ if \(chatListFilter !== "publicChats"\) return false; openAddRoomSheet\(\); return true; \}/);
+  assert.match(app, /intercept: \(\) => \{ const only = \{ groups: openGroupCreate, publicChats: openAddRoomSheet \}\[chatListFilter\]; only\?\.\(\); return Boolean\(only\); \}/);
   assert.match(app, /document\.querySelector\("\[data-empty-rooms-add\]"\)\?\.addEventListener\("click", \(\) => openAddRoomSheet\(\)\);/);
   const pages = fnSource(app, "addRoomPageHtml");
   assert.match(pages, /addRoomNavHtml\("Add Public Chat", \{ create: true \}\)/);

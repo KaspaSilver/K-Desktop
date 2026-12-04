@@ -16,10 +16,11 @@ import { sompiFromUserText, kasToSompi, kasTextFromSompi, fiatTextFloorFromSompi
 import { kachatOwnersOfNames } from "./kachat-names-live.js";
 import { renderAddressDomainsTab } from "./address-domains-tab.js";
 import { cycleBarHtml, cycleChanged } from "./cycle-button.js";
-import { userFacingError, alertDialog, chooseDialog, ACTION_TILE_ICONS } from "./dialogs.js";
+import { userFacingError, alertDialog, ACTION_TILE_ICONS } from "./dialogs.js";
 // Rename in place on the account and address cards (K b49a021d InlineRename), and swipe left to
 // hide an address, as Manage Addresses has both.
 import { startInlineRename, inlineRenameActive } from "./inline-rename.js";
+import { registerActionMenu } from "./action-menu.js";
 import { attachRowSwipes } from "./row-swipe.js";
 import { receiveNoteIcon } from "./kusdt-icons.js";
 import { drawKasSignerFrame } from "../engine/qr.js";
@@ -48,6 +49,8 @@ import {
 import { addressCardKasText } from "./wallet-balance.js";
 import { closeActiveScanner, scanKaspaAddress, scanQrCode } from "./qr-scan.js";
 import { transactionBelongsInHistory } from "../engine/sync.js";
+import { historyKind } from "../engine/explorer.js";
+import { historyIconHtml } from "./explorer.js";
 import { addressHistoryMemory, fetchAddressHistoryResult, loadAddressHistory } from "./address-history.js";
 import {
   recipientCardHtml, recipientStatusHtml, amountEntryHtml, layoutAmountEntry, sanitizeAmountText,
@@ -313,12 +316,6 @@ function deriveReceiveAddresses(kpub, start, end) {
   return generator.receiveAddressAsStrings(NETWORK_ID, start, end);
 }
 
-// Same shape as iOS ColdStorageAddressEntry.shortAddress: prefix(14) + "..." + suffix(6).
-function shortColdAddress(address) {
-  const text = String(address || "");
-  return text.length <= 20 ? text : `${text.slice(0, 14)}...${text.slice(-6)}`;
-}
-
 function displayLabelFor(account, index) {
   const custom = account.labels?.[index] ?? account.labels?.[String(index)];
   if (custom) return custom;
@@ -455,15 +452,26 @@ function isColdQuantumAddressText(address) {
 /// pay-to-script-hash address of this network reads: the text can't say what is behind the hash, so
 /// the unit is the one that checks it holds the key, when it signs. Returns an error message, or
 /// null when added.
-function addQuantumAddress(account, text, unitIndex, chain) {
+function checkQuantumAddress(account, text) {
   const address = quantumAddressInput(text);
-  if (!isColdQuantumAddressText(address)) return "That isn't a quantum-resistant address. Scan the KCC-3 address KasSigner shows.";
-  if (account.quantumAddresses.some((q) => q.address === address)) return "That address is already in this account.";
+  const refuse = (error) => ({ address: null, error });
+  if (!isColdQuantumAddressText(address)) return refuse("That isn't a quantum-resistant address. Scan the KCC-3 address KasSigner shows.");
+  if (account.quantumAddresses.some((q) => q.address === address)) return refuse("That address is already in this account.");
   // One address, one account: watched twice, its coins would count in both totals and a send from
   // one could pick it as the other's change.
   const other = accounts.find((a) => a.id !== account.id && (a.quantumAddresses || []).some((q) => q.address === address));
-  if (other) return `That address is already in your Cold Storage account “${other.label}”.`;
-  account.quantumAddresses.push({ address, unitIndex, chain: chain === QUANTUM_CHAIN_CHANGE ? QUANTUM_CHAIN_CHANGE : QUANTUM_CHAIN_RECEIVE, addedAt: Date.now() });
+  // a multisig wallet's address is a script too, but the unit can't sign for it here (K audit 2026-12-04 L17)
+  const multisig = (deps.multisigWatched?.() || []).find((entry) => entry.address === address);
+  if (other || multisig) return refuse(`That address is already in your Cold Storage account “${(other || multisig).label}”.`);
+  return { address, error: null };
+}
+/// Added without its number on the unit: that's optional, in the card's ⋮.
+function addQuantumAddress(account, text, label = "") {
+  const { address, error } = checkQuantumAddress(account, text);
+  if (error) return error;
+  account.quantumAddresses.push({ address, unitIndex: null, chain: QUANTUM_CHAIN_RECEIVE, addedAt: Date.now() });
+  const index = quantumIndexOf(account.quantumAddresses, address);
+  if (index != null && String(label || "").trim()) account.labels[index] = String(label).trim();
   saveState();
   coldWatchedCache.fingerprint = "";
   deps.onWatchedAddressesChanged?.();
@@ -627,13 +635,14 @@ const REFRESH_ICON = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16.0
 const SHIELD_ICON = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.8 19.6 5.7v5.8c0 4.6-3.2 8.3-7.6 9.7-4.4-1.4-7.6-5.1-7.6-9.7V5.7z"/></svg>`;
 const HASH_ICON = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 3.5 7.5 20.5M16.5 3.5l-2 17M4 8.5h16.5M3.5 15.5H20"/></svg>`;
 const MINUS_CIRCLE_ICON = `<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M8 12h8"/></svg>`;
-const MOVED_ICON = "⇄";
 
 const COLD_LIST_SPINNER ='<div class="cold-detail-spinner"><span class="initial-sync-spinner" aria-hidden="true"></span></div>';
 
 // Manage Addresses' top-right buttons (index.html data-spending-discover / data-open-spending-visibility).
 const DISCOVER_ICON = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 5v6h-6"/></svg>`;
 const VISIBILITY_ICON = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3.5 6 1.6 1.6L8 4.8M3.5 12l1.6 1.6L8 10.8M3.5 18l1.6 1.6L8 16.8M11 6.2h9.5M11 12.2h9.5M11 18.2h9.5"/></svg>`;
+const DOTS_ICON = `<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.6" fill="currentColor"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/><circle cx="19" cy="12" r="1.6" fill="currentColor"/></svg>`;
+const XMARK_ICON = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>`;
 const PLUS_ICON = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>`;
 const VDOTS_ICON = `<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="5" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="12" cy="19" r="1.8"/></svg>`;
 const EYE_ICON = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>`;
@@ -919,25 +928,73 @@ function renderDetail() {
   detailRowSwipes?.refresh();
 }
 
-/// The floating +'s question (K b49a021d newAddressSheet): the next unused address of the kpub, or a
-/// quantum-protected one scanned from the unit (KasSigner never exports its quantum kpub, since it
-/// would show every key those addresses hide).
-async function openNewAddressChooser() {
+/// The floating + (K e36493c5, owner 2026-12-03; a sheet before): the next unused address of the kpub, or a
+/// quantum-protected one scanned from the unit (KasSigner never exports its quantum kpub, since it would show
+/// every key those addresses hide).
+registerActionMenu("[data-cold-new-address]", {
+  label: "New Address", width: 312,
+  items: () => (activeAccount() && !detailBusy ? [
+    { id: "regular", title: "Regular Address", hint: "Reveals the next unused address in this account.", showsHint: true, icon: PLUS_ICON, action() { runAddressAction("generate"); } },
+    { id: "quantum", title: "Quantum-Protected Address", hint: "Scan a KCC-3 address from KasSigner's address screen.", showsHint: true, icon: SHIELD_ICON, action: addQuantumByCamera },
+  ] : []),
+});
+/// The camera at once, a wrong code saying why over it, then its name (K e36493c5 ColdQuantumAddressAddSheet; a
+/// form before). Its number on the unit is in the card's ⋮.
+async function addQuantumByCamera() {
   const account = activeAccount();
-  if (!account || detailBusy) return;
-  const choice = await chooseDialog({
-    title: "New Address",
-    options: [
-      { id: "regular", title: "Regular Address", subtitle: "Reveals the next unused address in this account." },
-      { id: "quantum", title: "Quantum-Protected Address", subtitle: "Scan a KCC-3 address from KasSigner's address screen." },
-    ],
+  if (!account) return;
+  const mine = (id) => liveActiveAccount(id) && activeAddressIndex === null && !showingVisibility;
+  const scanned = await scanQrCode({
+    title: "Add Quantum Address", hint: "Scan the KCC-3 address QR on your KasSigner", manualTitle: "Enter it manually",
+    manualLabel: "Quantum-resistant address", manualPlaceholder: "kaspa:p...", mono: true, normalize: quantumAddressInput,
+    validate: (value) => checkQuantumAddress(liveAccount(account.id) || account, value).error,
   });
-  if (!liveActiveAccount(account.id) || activeAddressIndex !== null || showingVisibility) return;
-  if (choice === "regular") runAddressAction("generate");
-  else if (choice === "quantum") openColdSheet({ kind: "quantum-add", form: { address: "", number: "", chain: QUANTUM_CHAIN_RECEIVE, error: null } });
+  if (!scanned || !mine(account.id)) return;
+  const name = await promptModal({
+    title: "Name This Address", message: scanned, label: "Name", placeholder: quantumDefaultLabel(QUANTUM_CHAIN_RECEIVE, null), submitLabel: "Add", required: false,
+  });
+  const live = name === null ? null : liveAccount(account.id);
+  if (!live) return;
+  const error = addQuantumAddress(live, scanned, name);
+  if (error) { alertDialog({ title: "Couldn't Add It", message: error }); return; }
+  deps.showToast?.("Quantum-resistant address added.");
+  if (mine(account.id)) loadDetail();
 }
+/// A quantum address card's ⋮: a wrong number (or a change address given as a receive one) makes the unit refuse
+/// the request, so it can be put right or cleared. One added by mistake goes from the account; its coins stay.
+registerActionMenu("[data-cold-addr-menu-toggle]", {
+  label: "Address Actions", placement: "card",
+  items(button) {
+    const index = Number(button.dataset.coldAddrMenuToggle);
+    const entry = detailEntries.find((e) => e.index === index);
+    if (!entry) return [];
+    const item = (id, title, hint, icon, extra = {}) => ({ id, title, hint, showsHint: true, icon, action() { handleAddressAction(id, index); }, ...extra });
+    return [
+      item("edit-number", "Edit Address Number", "The number and chain KasSigner shows for this address.", HASH_ICON),
+      item("hide", "Hide Address", (entry.balanceSompi || 0) > 0 ? "An address holding Kaspa stays on the list." : "Removes it from this list. Re-enable it in Address Visibility.", EYE_SLASH_ICON),
+      item("stop-watching", "Stop Watching", "Removes this quantum address from the account. Scan it again to add it back.", MINUS_CIRCLE_ICON, { startsGroup: true, destructive: true }),
+    ];
+  },
+});
+/// An address's page: its options in the panel under them (K AddressOptions). No private key: that stays on the unit.
+registerActionMenu("[data-cold-page-options]", {
+  label: "Address Actions", placement: "card",
+  items: () => {
+    const entry = detailEntries.find((e) => e.index === activeAddressIndex);
+    return entry ? deps.addressPageOptions(entry.address, { publicKey: !isColdQuantumIndex(entry.index) }) : [];
+  },
+});
+/// A card's red trash: its question and Remove in the panel beside it (K e36493c5 ColdStorageRemoveButton).
+registerActionMenu("[data-cold-remove-account]", {
+  label: "Remove", placement: "card",
+  question: { title: "Remove Cold Storage Account", note: "This only removes it from K's watch list. It has no effect on the KasSigner device or any funds it holds." },
+  items: (button) => [
+    { id: "remove", title: "Remove", icon: TRASH_ICON, destructive: true, action() { removeAccount(button.dataset.coldRemoveAccount); } },
+    { id: "cancel", title: "Cancel", icon: XMARK_ICON, action() {} },
+  ],
+});
 
-/// Which sheet is open: `{ kind: "address" | "quantum-add" | ..., index? }`, or null. Held so the
+/// Which sheet is open: `{ kind: "quantum-number" | "transaction" | ... }`, or null. Held so the
 /// sheet can redraw itself without clobbering a different one.
 let coldSheet = null;
 
@@ -954,12 +1011,11 @@ function coldSheetRow({ attr, title, subtitle, icon, warn = false, disabled = fa
 
 function renderColdSheet() {
   if (!coldSheet) return;
-  if (coldSheet.kind === "address") return renderColdAddressSheet();
   if (coldSheet.kind === "transaction") return renderColdTransactionSheet();
   if (coldSheet.kind === "portfolio-pick") return renderColdPortfolioPicker();
   if (coldSheet.kind === "portfolio-create") return renderColdPortfolioCreate();
   if (coldSheet.kind === "portfolio-details") return renderColdPortfolioDetails();
-  if (coldSheet.kind === "quantum-add" || coldSheet.kind === "quantum-number") return renderColdQuantumSheet();
+  if (coldSheet.kind === "quantum-number") return renderColdQuantumSheet();
 }
 
 /// What to do with one transaction (iOS `TransactionActionsSheet`).
@@ -1148,7 +1204,8 @@ function openColdPortfolioDetails(portfolioId) {
       priceLoading: true,
       timestamp: when,
       dateLocal: toDatetimeLocalValue(when),
-      notes: "",
+      // its transaction ID, as an imported entry has it (K bbb15042)
+      notes: tx.txId,
     },
   };
   renderColdSheet();
@@ -1187,65 +1244,21 @@ function confirmColdPortfolioAdd() {
 
 
 
-/// A quantum address card's ⋮ (K b49a021d moreSheet): what isn't on the card itself - Hide, Edit
-/// Address Number and Stop Watching. A regular address's top right hides it at once instead.
-function renderColdAddressSheet() {
-  const body = modalsEl?.querySelector("[data-cold-actions-body]");
-  const account = activeAccount();
-  const entry = detailEntries.find((e) => e.index === coldSheet.index);
-  if (!body || !account || !entry) return;
-  const i = entry.index;
-  const funded = (entry.balanceSompi || 0) > 0;
-  body.innerHTML = `
-    <div class="modal-head">
-      <div><h2>${deps.escapeHtml(displayLabelFor(account, i))}</h2><p class="cold-sheet-subtitle">${deps.escapeHtml(shortColdAddress(entry.address))}</p></div>
-      <button class="modal-close" type="button" data-cold-actions-close aria-label="Close">×</button>
-    </div>
-    <div class="cold-action-rows">
-      ${/* Same effect as unchecking it in Address Visibility. Never an address holding Kaspa. */
-        coldSheetRow({ attr: `data-cold-addr-action="hide" data-index="${i}"`, title: "Hide Address",
-          subtitle: funded ? "An address holding Kaspa stays on the list." : "Removes it from this list. Re-enable it in Address Visibility.",
-          icon: EYE_SLASH_ICON, warn: true, disabled: funded })}
-      ${isColdQuantumIndex(i)
-        // A wrong number (or a change address given as a receive one) makes the unit refuse the
-        // request: the person can put it right, or clear it to let the unit search. A quantum
-        // address added by mistake goes from the account; its coins stay on chain (K 961fc05a).
-        ? `${coldSheetRow({ attr: `data-cold-addr-action="edit-number" data-index="${i}"`, title: "Edit Address Number",
-              subtitle: "The number and chain KasSigner shows for this address.", icon: HASH_ICON })}
-           ${coldSheetRow({ attr: `data-cold-addr-action="stop-watching" data-index="${i}"`, title: "Stop Watching",
-              subtitle: "Removes this quantum address from the account. Scan it again to add it back.", icon: MINUS_CIRCLE_ICON, warn: true })}`
-        : ""}
-    </div>`;
-}
-
-/// Add Quantum-Resistant Address (K ColdQuantumAddressAddSheet) and Edit Address Number (K
-/// ColdQuantumAddressNumberSheet): the address (scan or paste; add only), which of the unit's KCC-3
-/// chains it is on, and its number there, optional. Typed values live in `coldSheet.form`, so a
-/// redraw (the chain picked) keeps them.
+/// Edit Address Number (K ColdQuantumAddressNumberSheet): which of the unit's KCC-3 chains it is on, and its
+/// number there, optional. Typed values live in `coldSheet.form`, so a redraw (the chain picked) keeps them.
 function renderColdQuantumSheet() {
   const body = modalsEl?.querySelector("[data-cold-actions-body]");
   if (!body || !coldSheet?.form) return;
   const esc = deps.escapeHtml;
   const form = coldSheet.form;
-  const adding = coldSheet.kind === "quantum-add";
   const chainOption = (value, label) => `<button type="button" class="settings-segmented-option${form.chain === value ? " active" : ""}" role="radio" aria-checked="${form.chain === value}" data-cold-q-chain="${value}">${label}</button>`;
   body.innerHTML = `
     <div class="modal-head">
-      <div><h2>${adding ? "Add Quantum Address" : "Edit Address Number"}</h2></div>
+      <div><h2>Edit Address Number</h2></div>
       <button class="modal-close" type="button" data-cold-actions-close aria-label="Close">×</button>
     </div>
     <form class="cold-quantum-form" data-cold-q-form novalidate>
-      ${adding
-        ? `<label class="field-label">
-             <span>Quantum-Resistant Address</span>
-             <textarea class="field-input cold-quantum-address-field" data-cold-q-address rows="3" placeholder="kaspa:p..." autocomplete="off" autocapitalize="off" spellcheck="false">${esc(form.address)}</textarea>
-           </label>
-           <div class="cold-quantum-input-actions">
-             <button type="button" class="secondary-button" data-cold-q-scan>Scan QR</button>
-             <button type="button" class="secondary-button" data-cold-q-paste>Paste</button>
-           </div>
-           <p class="field-hint">On KasSigner, open the KCC-3 address you want and scan its QR code. Its key stays on the unit until the address spends.</p>`
-        : `<p class="cold-quantum-address-text">${esc(form.address)}</p>`}
+      <p class="cold-quantum-address-text">${esc(form.address)}</p>
       <p class="cold-quantum-section">Address Number on KasSigner</p>
       <div class="settings-segmented full" role="radiogroup" aria-label="Chain">
         ${chainOption(QUANTUM_CHAIN_RECEIVE, "Receive Address")}${chainOption(QUANTUM_CHAIN_CHANGE, "Change Address")}
@@ -1258,26 +1271,18 @@ function renderColdQuantumSheet() {
       ${form.error ? `<p class="field-error">${esc(form.error)}</p>` : ""}
       <div class="modal-actions">
         <button class="secondary-button" type="button" data-cold-actions-close>Cancel</button>
-        <button class="primary-button" type="submit" data-cold-q-save ${adding && !form.address.trim() ? "disabled" : ""}>${adding ? "Add" : "Save"}</button>
+        <button class="primary-button" type="submit" data-cold-q-save>Save</button>
       </div>
     </form>`;
 }
 
-/// Add or Save in the quantum sheet.
+/// Save in the quantum sheet.
 function saveColdQuantumSheet() {
   const account = activeAccount();
   const form = coldSheet?.form;
   if (!account || !form) return;
   const number = parseUnitNumber(form.number);
   if (!number.ok) { form.error = number.message; renderColdQuantumSheet(); return; }
-  if (coldSheet.kind === "quantum-add") {
-    const error = addQuantumAddress(account, form.address, number.value, form.chain);
-    if (error) { form.error = error; renderColdQuantumSheet(); return; }
-    closeColdActionsSheet();
-    deps.showToast?.("Quantum-resistant address added.");
-    loadDetail();
-    return;
-  }
   // Edit Address Number: the stored record, by address (the row may be from before an earlier edit)
   const record = account.quantumAddresses.find((q) => q.address === String(form.address).toLowerCase());
   if (record) {
@@ -1565,12 +1570,13 @@ function addressTxRowsHtml(entry) {
     }
     const outgoing = info?.isOutgoing === true;
     const dirClass = moved ? "moved" : outgoing ? "outgoing" : "incoming";
+    const row = historyKind(tx, { isOutgoing: info ? outgoing : null, moved, network: NETWORK_ID });
     return `
       <button type="button" class="manage-address-row" data-cold-tx="${deps.escapeHtml(tx.transaction_id || "")}"
-        data-cold-tx-out="${outgoing && !moved ? "1" : "0"}"${info ? ` data-cold-tx-amount="${Number(info.amountSompi)}"` : ""}${tx.block_time ? ` data-cold-tx-time="${Number(tx.block_time)}"` : ""}>
-        <span class="manage-address-row-icon ${dirClass}">${moved ? MOVED_ICON : outgoing ? "↑" : "↓"}</span>
+        data-cold-tx-out="${outgoing && !moved ? "1" : "0"}"${info && !moved ? ` data-cold-tx-amount="${Number(info.amountSompi)}"` : ""}${tx.block_time ? ` data-cold-tx-time="${Number(tx.block_time)}"` : ""}>
+        <span class="manage-address-row-icon ${row.tone}">${historyIconHtml(row)}</span>
         <span class="manage-address-row-meta">
-          <strong>${info == null ? "Transaction" : moved ? "Moved" : outgoing ? "Sent" : "Received"}</strong>
+          <strong>${row.title}</strong>
           <span class="manage-address-row-txid">${deps.escapeHtml(tx.transaction_id || "")}</span>
           ${tx.block_time ? `<span class="manage-address-row-time">${deps.escapeHtml(new Date(Number(tx.block_time)).toLocaleString())}</span>` : ""}
         </span>
@@ -1650,9 +1656,7 @@ function renderAddressScreen() {
       <strong>${deps.escapeHtml(displayLabelFor(account, entry.index))}</strong>
       <!-- Stands in for iOS's pull to refresh on the History and UTXOs lists. -->
       <button class="kaposts-icon-button cold-globe-link" type="button" data-cold-addr-refresh aria-label="Refresh" title="Refresh">${REFRESH_ICON}</button>
-      <a class="kaposts-icon-button cold-globe-link" href="${deps.escapeHtml(deps.explorerAddressUrl(entry.address))}" target="_blank" rel="noopener" aria-label="View address in explorer">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a15 15 0 0 1 0 18M12 3a15 15 0 0 0 0 18"/></svg>
-      </a>
+      <button class="kaposts-icon-button cold-globe-link" type="button" data-cold-page-options aria-label="Address Actions" title="Address Actions">${DOTS_ICON}</button>
     </div>
     <!-- The same balance card as a Manage Addresses address's page (K b0f0a4e6): its name, its
          balance large, its worth in your currency, and the full address (K b49a021d). -->
@@ -3260,12 +3264,8 @@ function buildModals() {
     saveColdQuantumSheet();
   });
   actionsModal.addEventListener("input", (event) => {
-    if (coldSheet?.form && (coldSheet.kind === "quantum-add" || coldSheet.kind === "quantum-number")) {
-      if (event.target.matches("[data-cold-q-address]")) coldSheet.form.address = event.target.value;
-      else if (event.target.matches("[data-cold-q-number]")) coldSheet.form.number = event.target.value;
-      else return;
-      const save = actionsModal.querySelector("[data-cold-q-save]");
-      if (save && coldSheet.kind === "quantum-add") save.disabled = !coldSheet.form.address.trim();
+    if (coldSheet?.form && coldSheet.kind === "quantum-number") {
+      if (event.target.matches("[data-cold-q-number]")) coldSheet.form.number = event.target.value;
       return;
     }
     if (coldSheet?.kind === "portfolio-create" && event.target.matches("[data-cold-pf-new-name]")) {
@@ -3334,56 +3334,11 @@ function buildModals() {
     if (pfType) { coldSheet.details.type = pfType.dataset.coldPfType; renderColdSheet(); return; }
     if (event.target.closest("[data-cold-pf-back]")) { coldSheet.kind = "portfolio-pick"; renderColdSheet(); return; }
     if (event.target.closest("[data-cold-pf-confirm]")) { confirmColdPortfolioAdd(); return; }
-    const addrAction = event.target.closest("[data-cold-addr-action]");
-    if (addrAction && !addrAction.disabled) {
-      closeColdActionsSheet();
-      handleAddressAction(addrAction.dataset.coldAddrAction, Number(addrAction.dataset.index));
-      return;
-    }
-    // --- Add Quantum-Resistant Address / Edit Address Number (K 961fc05a) ---
+    // --- Edit Address Number (K 961fc05a) ---
     const chainPick = event.target.closest("[data-cold-q-chain]");
     if (chainPick && coldSheet?.form) {
       coldSheet.form.chain = Number(chainPick.dataset.coldQChain) === QUANTUM_CHAIN_CHANGE ? QUANTUM_CHAIN_CHANGE : QUANTUM_CHAIN_RECEIVE;
       renderColdQuantumSheet();
-      return;
-    }
-    if (event.target.closest("[data-cold-q-paste]") && coldSheet?.form) {
-      const sheet = coldSheet;
-      (async () => {
-        try {
-          const text = (await navigator.clipboard.readText())?.trim();
-          if (!text || coldSheet !== sheet) return;
-          sheet.form.address = text;
-          sheet.form.error = null;
-          renderColdQuantumSheet();
-        } catch { deps.showToast?.("Clipboard unavailable. Paste into the field directly."); }
-      })();
-      return;
-    }
-    if (event.target.closest("[data-cold-q-scan]") && coldSheet?.form) {
-      const sheet = coldSheet;
-      (async () => {
-        let scanned = null;
-        // the address field takes a payment URI's query off itself; a frame that isn't a KCC-3
-        // address keeps scanning
-        try {
-          scanned = await scanQrCode({
-            title: "Scan a Quantum-Resistant Address",
-            hint: "Line up the KCC-3 address QR code KasSigner shows",
-            manualTitle: "Enter it manually",
-            manualLabel: "Quantum-resistant address",
-            manualPlaceholder: "kaspa:p...",
-            mono: true,
-            normalize: quantumAddressInput,
-            validate: (value) => (isColdQuantumAddressText(value) ? null : "That isn't a quantum-resistant address. Scan the KCC-3 address KasSigner shows."),
-          });
-        }
-        catch { deps.showToast?.("The QR scanner could not be opened. Paste or type the address instead."); return; }
-        if (!scanned || coldSheet !== sheet) return;
-        sheet.form.address = String(scanned).trim();
-        sheet.form.error = null;
-        renderColdQuantumSheet();
-      })();
       return;
     }
   });
@@ -4155,7 +4110,8 @@ async function beginImport(kpubRaw) {
   // its account and takes the new name (iOS ColdStorageManager.importAccount).
   const label = await promptModal({
     title: "Name This Account",
-    message: "Give this account a name so you can recognize it.",
+    // the two kpubs look the same, and an account made with the multisig one can't be spent from
+    message: "Give this account a name so you can recognize it. It has to be the code from kpub as QR on your KasSigner, not kpub Multisig QR.",
     label: "Name",
     initial: `Cold Storage ${accounts.length + 1}`,
     submitLabel: "Import",
@@ -4432,16 +4388,8 @@ async function runAddressAction(kind) {
 }
 
 /// The account card's trash (K b49a021d): asks first, then removes the account from K's watch list.
-async function removeAccount(id) {
-  const account = accounts.find((a) => a.id === id);
-  if (!account) return;
-  const confirmed = await confirmModal({
-    title: "Remove Cold Storage Account?",
-    message: "This only removes it from K's watch list. It has no effect on the KasSigner device or any funds it holds.",
-    okLabel: "Remove",
-  });
-  if (!confirmed) return;
-  // the account as it is now (a background re-read may have refreshed it while the confirm was up)
+/// The trash's Remove, answered in its panel.
+function removeAccount(id) {
   const live = liveAccount(id);
   if (!live) return;
   accounts = accounts.filter((a) => a.id !== live.id);
@@ -4619,8 +4567,6 @@ export function initColdStorage(dependencies) {
   rootEl?.addEventListener("click", async (event) => {
     if (handleMultisigClick(event, { root: rootEl, open: openMultisigWallet, repaint: () => render() })) return;
     // --- the account cards' buttons (K b49a021d ColdStorageAccountCard) ---
-    const removeButton = event.target.closest("[data-cold-remove-account]");
-    if (removeButton) { removeAccount(removeButton.dataset.coldRemoveAccount); return; }
     const accountAction = event.target.closest("[data-cold-account-action]");
     if (accountAction) {
       closeAllColdMenus();
@@ -4628,8 +4574,6 @@ export function initColdStorage(dependencies) {
       return;
     }
     // --- the address cards' buttons (K b49a021d ManagedAddressCard) ---
-    const addrToggle = event.target.closest("[data-cold-addr-menu-toggle]");
-    if (addrToggle) { openColdSheet({ kind: "address", index: Number(addrToggle.dataset.coldAddrMenuToggle) }); return; }
     const hideButton = event.target.closest("[data-cold-addr-hide]");
     if (hideButton) { handleAddressAction("hide", Number(hideButton.dataset.coldAddrHide)); return; }
     const cardAction = event.target.closest("[data-cold-card-action]");
@@ -4645,7 +4589,6 @@ export function initColdStorage(dependencies) {
       } else handleAddressAction(kind, index);
       return;
     }
-    if (event.target.closest("[data-cold-new-address]")) { openNewAddressChooser(); return; }
     if (event.target.closest("[data-cold-discover]")) { runAddressAction("discover"); return; }
 
     // --- navigation + simple buttons ---

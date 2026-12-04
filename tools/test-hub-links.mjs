@@ -40,7 +40,7 @@ test("the nine fixed slugs, each to its Desktop screen", () => {
   for (const [slug, tab] of Object.entries(MAP)) {
     assert.equal(hubCardForSlug(slug).tab, tab, slug);
     assert.equal(hubSlugForAppTab(tab), slug, tab);
-    assert.equal(hubLinkUrl(slug), `https://kachat.app/hub/${slug}`);
+    assert.equal(hubLinkUrl(slug), `https://share.kdigitalfreedom.app/hub/${slug}`);
   }
   // the dock's own screens aren't Hub cards on K
   for (const tab of ["chats", "wallet", "profile", "settings", "swaps", "kachat-stats", "hub"]) assert.equal(hubSlugForAppTab(tab), null, tab);
@@ -49,7 +49,7 @@ test("the nine fixed slugs, each to its Desktop screen", () => {
 
 test("both forms parse, any case, with a trailing slash or a query", () => {
   for (const [slug, tab] of Object.entries(MAP)) {
-    for (const raw of [`https://kachat.app/hub/${slug}`, `kachat://hub/${slug}`, `http://www.kachat.app/hub/${slug.toUpperCase()}/`, `https://kachat.app/hub/${slug}?from=share`]) {
+    for (const raw of [`https://share.kdigitalfreedom.app/hub/${slug}`, `https://kachat.app/hub/${slug}`, `kachat://hub/${slug}`, `http://www.kachat.app/hub/${slug.toUpperCase()}/`, `https://kachat.app/hub/${slug}?from=share`]) {
       assert.deepEqual(parseHubLink(raw), { kind: "hub", slug, tab }, raw);
     }
   }
@@ -58,7 +58,7 @@ test("both forms parse, any case, with a trailing slash or a query", () => {
 test("anything else is not a Hub link", () => {
   for (const raw of [
     "https://kachat.app/hub/", "https://kachat.app/hub/nope", "https://kachat.app/hub/kapost/extra",
-    "https://kachat.app.evil.com/hub/kapost", "https://evil.com/kachat.app/hub/kapost", "kapay://hub/kapost",
+    "https://kachat.app.evil.com/hub/kapost", "https://share.kdigitalfreedom.app.evil.com/hub/kapost", "https://kdigitalfreedom.app/hub/kapost", "https://evil.com/kachat.app/hub/kapost", "kapay://hub/kapost",
     "https://kachat.app/hub/%E0%A4%A", "https://kachat.app/hub/constructor", "https://kachat.app/hub/__proto__",
     "https://kachat.app/post/kapost", "",
   ]) assert.equal(parseHubLink(raw), null, raw);
@@ -83,7 +83,7 @@ test("a KaPost with a Hub link still finds its payment request, and never previe
 
 test("the internal-link parser and finder know Hub links", () => {
   assert.match(app, /const INTERNAL_LINK_IN_TEXT_RE = \/\(\?:kachat:\\\/\\\/\(\?:kapost\|broadcast\|profile\|pay\|hub\)/);
-  assert.match(app, /https\?:\\\/\\\/\(\?:www\\\.\)\?kachat\\\.app\\\/\(\?:post\|broadcast\|u\|pay\|hub\)\\\//);
+  assert.match(app, /share\\\.kdigitalfreedom\\\.app\)\\\/\(\?:post\|broadcast\|u\|pay\|hub\)/);
   const sandbox = {
     parseBotChallengeLink: () => null, parseArcadeChallengeLink: () => null, parsePaymentRequestLinkCached: () => null,
     parseHubLink, toActiveNetworkAddress: (a) => a, isValidKaspaAddressString: () => true, isUnsafeObjectKey: () => false,

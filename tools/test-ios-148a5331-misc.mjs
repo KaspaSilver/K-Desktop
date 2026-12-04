@@ -29,8 +29,8 @@ await test("no Terms to agree to on the website (owner, 2026-11-21); the text st
 await test("Manage kUSDT's cards (K 824a30bb): Copy, Send, Receive, Rename (not the Chatting Address); the ⋮ keeps the rest", () => {
   assert.doesNotMatch(kusdt, /chatting-address-row-chevron kusdt-row-chevron/);
   assert.match(kusdt, /chatting \? null : \{ id: "rename", title: "Rename" \}/);
-  assert.match(kusdt, /chatting \? null : \{ id: "send-chatting"/);
-  assert.match(kusdt, /chatting \? null : \{ id: "hide"/);
+  assert.match(kusdt, /!chatting && h\.units > 0n \? \[\{ id: "send-chatting"/);
+  assert.match(kusdt, /chatting \? \[\] : \[\{ id: "hide"/);
   assert.match(kusdt, /const hasMore = !chatting \|\| h\.coinCount > 1;/, "the Chatting Address's ⋮ only with Combine Coins");
 });
 

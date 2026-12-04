@@ -67,9 +67,22 @@ const PRICE_PENDING_NOTE = "Price loading, will fill in automatically";
 // generation scheme as iOS's priceUnavailableNote / legacyPriceUnavailableNote.
 const LEGACY_PRICE_UNAVAILABLE_NOTE = "Price unavailable — set manually";
 
-/** True when `notes` marks a row whose price is still pending (either sentinel generation). */
+/** True when `notes` marks a row whose price is still pending (either sentinel generation), alone or after the
+ *  row's transaction ID. */
 function isPricePending(notes) {
-  return notes === PRICE_PENDING_NOTE || notes === LEGACY_PRICE_UNAVAILABLE_NOTE;
+  const text = String(notes || "");
+  return text.endsWith(PRICE_PENDING_NOTE) || text.endsWith(LEGACY_PRICE_UNAVAILABLE_NOTE);
+}
+/** An entry from an address has its transaction ID as its note (K bbb15042, owner 2026-12-04), followed by the
+ *  marker while its price is still loading. */
+function importedNote(txId, pricePending) {
+  return pricePending ? (txId ? `${txId} · ${PRICE_PENDING_NOTE}` : PRICE_PENDING_NOTE) : txId || null;
+}
+/** A note once the price is in: the marker gone, what came before it kept. */
+function settledNote(notes) {
+  let text = String(notes || "");
+  for (const marker of [PRICE_PENDING_NOTE, LEGACY_PRICE_UNAVAILABLE_NOTE]) if (text.endsWith(marker)) text = text.slice(0, -marker.length);
+  return text.replace(/^[·\s]+|[·\s]+$/g, "") || null;
 }
 
 // YTD is the days since 1 January, read when the buttons are drawn so it is right after midnight.
@@ -300,6 +313,26 @@ function loadState() {
     try { localStorage.setItem(deps.accountScopedKey(FEES_KEY), JSON.stringify(fees)); } catch { /* quota */ }
   }
   savedPortfolios = snapshotPortfolios();
+  fillTransactionIdNotesOnce();
+}
+
+/** Entries imported from an address before their note held the transaction ID get it, once (K bbb15042
+ *  fillTransactionIdNotesOnce): only where the note is empty, or still the price marker. */
+const TXID_NOTES_KEY = "kachat-portfolio-txid-notes-v1";
+function fillTransactionIdNotesOnce() {
+  if (!hasSavedList) return;
+  const key = deps.accountScopedKey(TXID_NOTES_KEY);
+  try { if (localStorage.getItem(key)) return; } catch { return; }
+  let changed = false;
+  for (const portfolio of state.portfolios) {
+    for (const tx of portfolio.transactions || []) {
+      if (!tx.sourceAddress || !/^[0-9a-f]{64}$/i.test(String(tx.sourceTxId || "")) || settledNote(tx.notes)) continue;
+      tx.notes = importedNote(tx.sourceTxId, isPricePending(tx.notes));
+      changed = true;
+    }
+  }
+  if (changed) saveState();
+  try { localStorage.setItem(key, "1"); } catch { /* quota: tried again next time, and finds nothing to do */ }
 }
 
 /** Once per stored list, before sync reads it (iOS 11f1548): every portfolio gets a createdAt and
@@ -930,6 +963,12 @@ function txKind(tx) {
 const TX_KIND_ICON = { buy: "↓", sell: "↑", transfer: "⇄" };
 const TX_KIND_TITLE = { buy: "Buy", sell: "Sell", transfer: "Transfer" };
 
+/** A transaction ID is told apart by both its ends, so it's cut in the middle (K truncationMode(.middle)). */
+function noteHtml(tx) {
+  const id = String(tx.sourceTxId || "");
+  const notes = String(tx.notes);
+  return deps.escapeHtml(id.length === 64 && notes.startsWith(id) ? `${id.slice(0, 10)}…${id.slice(-10)}${notes.slice(id.length)}` : notes);
+}
 /** `preview`: the row as the move sheet shows it - no click target, no delete, no selection. */
 function transactionRowHtml(tx, { preview = false } = {}) {
   const kind = txKind(tx);
@@ -948,7 +987,7 @@ function transactionRowHtml(tx, { preview = false } = {}) {
       <div class="portfolio-tx-main">
         <span class="portfolio-tx-type ${kind}">${TX_KIND_TITLE[kind]}${needsPrice ? ' <span class="portfolio-tx-warn" title="Price still loading, tap to set manually" aria-label="Price still loading, tap to set manually">⚠</span>' : ""}</span>
         <span class="portfolio-tx-date">${fmtDate(tx.timestamp)}</span>
-        ${tx.notes ? `<span class="portfolio-tx-notes">${deps.escapeHtml(tx.notes)}</span>` : ""}
+        ${tx.notes ? `<span class="portfolio-tx-notes">${noteHtml(tx)}</span>` : ""}
       </div>
       <div class="portfolio-tx-amounts">
         <span class="portfolio-tx-amount">${fmtKas(tx.amountKas)}</span>
@@ -1988,7 +2027,7 @@ function openTxEditor(txId) {
     : (price?.price > 0 ? trimmedNumber(price.price) : "");
   modalsEl.querySelector("[data-portfolio-editor-fee]").value = "";
   modalsEl.querySelector("[data-portfolio-editor-date]").value = toDatetimeLocal(tx?.timestamp ?? Date.now());
-  const notes = isPricePending(tx?.notes) ? "" : (tx?.notes || "");
+  const notes = settledNote(tx?.notes) || "";
   modalsEl.querySelector("[data-portfolio-editor-notes]").value = notes;
   modalsEl.querySelectorAll("[data-portfolio-editor-symbol]").forEach((el) => { el.textContent = symbolFor(editCurrency); });
   modalsEl.querySelector("[data-portfolio-editor-delete]").hidden = !tx;
@@ -2150,7 +2189,9 @@ function showImportToast(result) {
 // every sent tx a sell, priced at that day's historical KAS price.
 // ---------------------------------------------------------------------------
 
-const IMPORT_MAX_TRANSACTIONS = 500;
+const IMPORT_MAX_TRANSACTIONS = 10_000;
+/** More Kaspa than there is: a server's nonsense, not a ledger row (K audit 2026-12-04 L19). */
+const IMPOSSIBLE_SOMPI = 3_000_000_000_000_000_000n;
 
 function txDirectionForAddress(tx, address) {
   const inputs = tx.inputs || [];
@@ -2195,7 +2236,7 @@ function feeSompiPaidBy(tx, address) {
   for (const output of tx.outputs || []) {
     try { paidOut += BigInt(output.amount || 0); } catch { return null; }
   }
-  if (spent <= paidOut) return null;
+  if (spent <= paidOut || spent - paidOut > IMPOSSIBLE_SOMPI) return null;
   return Number(spent - paidOut);
 }
 
@@ -2378,7 +2419,7 @@ async function resolveImportDomain(domain, seq) {
  *  declaring the fetch incomplete, instead of aborting the whole import on the first hiccup.
  *  Port of PortfolioAddressImporter.pageRetryDelaysSeconds. */
 const PAGE_RETRY_DELAYS_MS = [0, 1000, 3000, 8000];
-const IMPORT_PAGE_SIZE = 50;
+const IMPORT_PAGE_SIZE = 200;
 
 /** Same endpoint and paging as before, but a failing page retries the SAME offset on a growing
  *  backoff — and when the retries are exhausted, whatever was fetched so far is returned (marked
@@ -2416,7 +2457,8 @@ async function fetchTransactionsResumable(address, onProgress) {
     offset += IMPORT_PAGE_SIZE;
   }
 
-  return { transactions: all.slice(0, IMPORT_MAX_TRANSACTIONS), complete: true };
+  // more history than this: what's here goes in, and it isn't called all of it (K audit 2026-12-04 L18)
+  return { transactions: all.slice(0, IMPORT_MAX_TRANSACTIONS), complete: all.length < IMPORT_MAX_TRANSACTIONS };
 }
 
 /** Imports `address`'s on-chain history into the active portfolio. The rows are SAVED FIRST —
@@ -2472,14 +2514,12 @@ async function runAddressImport(addressRaw) {
       return;
     }
 
-    // Re-importing the same address only adds transactions not already present anywhere in
-    // this account's ledgers (deduped by on-chain tx id, matching iOS's whole-wallet dedup). Read
-    // after the fetch, so rows another import of this address saved meanwhile count too.
+    // Re-importing the same address only adds transactions this portfolio doesn't hold yet: another one holding
+    // them doesn't keep them out of here (K audit 2026-12-04 M20). Read after the fetch, so rows another import of
+    // this address saved meanwhile count too.
     const existingTxIds = new Set();
-    for (const p of state.portfolios) {
-      for (const tx of p.transactions || []) {
-        if (tx.sourceAddress === address && tx.sourceTxId) existingTxIds.add(tx.sourceTxId);
-      }
+    for (const tx of state.portfolios.find((p) => p.id === targetPortfolioId)?.transactions || []) {
+      if (tx.sourceAddress === address && tx.sourceTxId) existingTxIds.add(tx.sourceTxId);
     }
     // A swap added from Buy/Sell History is in the portfolio under its swap key, not its Kaspa
     // txid: its Kaspa transaction (a Trestly trade, a ChangeNOW sale K paid) isn't imported again as
@@ -2508,7 +2548,7 @@ async function runAddressImport(addressRaw) {
       }
       if (!txId || existingTxIds.has(txId) || !Number.isFinite(blockTime) || blockTime <= 0) continue;
       const direction = txDirectionForAddress(tx, address);
-      if (!direction) continue;
+      if (!direction || direction.amountSompi > IMPOSSIBLE_SOMPI) continue;
       candidates.push({
         txId,
         isOutgoing: direction.isOutgoing,
@@ -2550,7 +2590,7 @@ async function runAddressImport(addressRaw) {
         fiatValue: priced ? c.amountKas * dayPrice : 0,
         fiatCurrency: currency,
         timestamp: c.timestamp,
-        notes: priced ? null : PRICE_PENDING_NOTE,
+        notes: importedNote(c.txId, !priced),
         sourceAddress: address,
         sourceTxId: c.txId,
       });
@@ -2673,7 +2713,7 @@ async function runPriceBackfillPass(stillCurrent) {
       if (!Number.isFinite(dayPrice)) continue;
       tx.fiatValue = (Number(tx.amountKas) || 0) * dayPrice;
       tx.fiatCurrency = currency;
-      tx.notes = null;
+      tx.notes = settledNote(tx.notes);
       changed = true;
     }
   }
@@ -3256,7 +3296,7 @@ export function addTransactionToPortfolio(portfolioId, {
     // the caller priced it in the currency counted in now (historicalKasPrice), or names its own
     // (a dollar stablecoin's swap: "usd"); a pending one is priced in the app's
     fiatCurrency: (!pricePending && portfolioFiatCurrency(fiatCurrency)) || currencyCode(),
-    notes: pricePending ? PRICE_PENDING_NOTE : notes || null,
+    notes: importedNote(notes, pricePending),
     // The time it HAPPENED, not the time it was recorded - a chart replayed over the ledger puts
     // the transaction on the wrong day otherwise.
     timestamp: Number(timestamp) || Date.now(),

@@ -119,21 +119,16 @@ test("4: the cards' name accessory, bells and tags", () => {
   assert.doesNotMatch(fnOf(app, "chattingAddressRowHtml"), /title: "Rename"/);
 });
 
-test("5: a card's ⋮ sheet", () => {
-  assert.match(app, /const choice = await chooseDialog\(\{ title: spendingLabelFor\(state, index\), messageHtml: address \? `<span class="manage-address-sheet-address">\$\{escapeHtml\(spendingShortAddress\(address\)\)\}<\/span>` : "", options \}\);/);
-  assert.match(app, /\{ id: "hide", title: "Hide Address", subtitle: "Removes it from this list\. Re-enable it in Address Visibility\.", leadingHtml: manageAddressSheetIcon\("eyeSlash"\), className: "cold-action-row-warn manage-address-hide-row" \}/);
-  assert.match(fnOf(app, "receiveSwitchOption"), /leadingHtml: manageAddressSheetIcon\(on \? "bellSlash" : "bell"\)/);
-  assert.match(css, /\.cold-action-row-warn\.manage-address-hide-row \.cold-action-copy small \{ color: var\(--muted\); font-weight: 400; \}/);
+test("5: a card's ⋮, in the panel beside it (K e36493c5)", () => {
+  assert.match(app, /registerActionMenu\("\[data-spending-menu-toggle\]", \{\n\s+label: "Address Actions", placement: "card",/);
+  assert.match(app, /id: "hide", title: "Hide Address", hint: "Removes it from this list\. Re-enable it in Address Visibility\.", showsHint: true/);
+  assert.match(fnOf(app, "receiveSwitchOption"), /icon: addressMenuIcon\(on \? "bellSlash" : "bell"\)/);
 });
 
-test("6: New Address, K's words and warning", () => {
-  const sheet = fnOf(app, "openSpendingActionsSheet");
-  assert.match(sheet, /title: "New Address"/);
-  assert.match(sheet, /"Works with everything: Kaspa and kUSDT\."/);
-  assert.match(sheet, /"Keeps its key hidden until it spends\. Kaspa only\."/);
-  assert.match(sheet, /kUSDT can\\'t be sent to or received on a quantum-protected address\./);
-  assert.doesNotMatch(sheet, /Address Actions|Close and Keep Scanning/);
-  assert.match(dialogs, /footer = "", footerHtml = "" \} = \{\}\) \{/);
+test("6: New Address, K's words and warning, in the action button's panel", () => {
+  const at = app.indexOf('registerActionMenu("[data-spending-actions-toggle]"');
+  const menu = app.slice(at, app.indexOf("\n});\n", at));
+  for (const words of ['label: "New Address"', "Works with everything: Kaspa and kUSDT.", "Keeps its key hidden until it spends. Kaspa only.", "kUSDT can't be sent to or received on a quantum-protected address."]) assert.ok(menu.includes(words), words);
 });
 
 test("7: Discover's progress under the Total, the + faded meanwhile", () => {

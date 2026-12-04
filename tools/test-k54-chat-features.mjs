@@ -15,7 +15,7 @@ import {
 } from "../ui/who-can-message.js";
 import { parseRoomPins, toggleRoomPin, dropRoomPin, pinnedRoomsInOrder, ROOM_PINS_KEY } from "../ui/room-pins.js";
 import {
-  instantTipPlan, chatTipStep, INSTANT_TIP_LIMIT_SOMPI, INSTANT_TIP_LIMIT_NOTICE, TIP_IN_ASK, TIP_IN_KASPA, TIP_IN_KUSDT,
+  instantTipPlan, INSTANT_TIP_LIMIT_SOMPI, INSTANT_TIP_LIMIT_NOTICE, TIP_IN_ASK, TIP_IN_KASPA, TIP_IN_KUSDT,
 } from "../ui/kaposts-tip-in.js";
 import { KAPOSTS_TIP_MIN_SOMPI } from "../ui/kaposts-format.js";
 import { configureAddressBook, saveAddressBookEntry, addressBookPhoto, forgetAddressBookCache } from "../ui/address-book-store.js";
@@ -203,39 +203,6 @@ await test("the default tip: up to 10 KAS goes, over it opens the tip screen, un
   assert.match(tipUser, /openTipModal\(\{ address, name, tip, onTipped, error: INSTANT_TIP_LIMIT_NOTICE \}\)/);
 });
 
-await test("Tip from the +: a default waits as a card, never sent from the + itself; kUSDT is Send Dollars; Ask asks", () => {
-  const send = { kind: "send", sompi: 50_000_000 };
-  assert.deepEqual(chatTipStep({ tipIn: TIP_IN_KASPA, plan: send }), { step: "card", sompi: 50_000_000 });
-  assert.deepEqual(chatTipStep({ tipIn: TIP_IN_KASPA, plan: { kind: "none" } }), { step: "sheet", notice: "" }, "no default asks the amount");
-  assert.deepEqual(chatTipStep({ tipIn: TIP_IN_KASPA, plan: { kind: "overLimit" } }), { step: "sheet", notice: INSTANT_TIP_LIMIT_NOTICE });
-  assert.deepEqual(chatTipStep({ tipIn: TIP_IN_KASPA, plan: { kind: "tooSmall" } }), { step: "error", reason: "tooSmall" });
-  assert.deepEqual(chatTipStep({ tipIn: TIP_IN_KUSDT, plan: send }), { step: "dollars" });
-  assert.deepEqual(chatTipStep({ tipIn: TIP_IN_ASK, plan: send }), { step: "ask" });
-  for (const tipIn of [TIP_IN_KASPA, TIP_IN_KUSDT, TIP_IN_ASK]) {
-    for (const kind of ["none", "send", "overLimit", "tooSmall", "noPrice"]) {
-      assert.notEqual(chatTipStep({ tipIn, plan: { kind, sompi: 1 } }).step, "send", "the + never sends");
-    }
-  }
-  const fromPlus = fnSource(app, "tipFromChat");
-  assert.doesNotMatch(fromPlus, /sendInstantTip|sendPendingChatTip|engine\.send/, "the + only stages it");
-  assert.match(fromPlus, /pendingChatTip\.value = \{/);
-  assert.match(fromPlus, /if \(step\.step === "dollars"\) \{ openChatDollarSend\(\); return; \}/);
-  assert.match(fromPlus, /isSelfConversation\(conversationEntry\)\) return;/, "not in your own chat");
-});
-
-await test("the Tip card: the send button sends it from Tips From, as an ordinary payment; the trash takes it back", () => {
-  const submit = app.slice(app.indexOf('composer.addEventListener("submit"'), app.indexOf("if (pendingPhotoAttachment) {", app.indexOf('composer.addEventListener("submit"')));
-  assert.match(submit, /if \(activeChatTip\(\)\) \{ sendPendingChatTip\(\); return; \}/);
-  const sendTip = fnSource(app, "sendPendingChatTip");
-  // no post named (null), Tips From's address, the chat's own toast; no password asked
-  assert.match(sendTip, /sendInstantTip\(tip\.address, tip\.name, tip\.sompi \/ 1e8, null, tip\.fiatText, kaPostsTipSourceIndex\(\), \{ chat: true \}\)/);
-  assert.match(sendTip, /if \(kaPostsTipSourceUnavailable\(\)\)/);
-  assert.doesNotMatch(sendTip, /authorizeKasSpend|unlockFor|password/i);
-  assert.match(sendTip, /SEND_OUTCOME_UNKNOWN\) \{ done = true;/, "an unknown outcome takes the card away");
-  assert.match(app, /document\.querySelector\("\[data-pending-tip-remove\]"\)\?\.addEventListener\("click", \(\) => \{\n  if \(pendingChatTip\.value\?\.sending\) return;\n  pendingChatTip\.value = null;/);
-  assert.match(fnSource(app, "syncComposerSlots"), /hasTip \? "Send Tip" : "Send"/);
-});
-
 const plusItems = (over = {}) => {
   const ctx = {
     state: { conversations: [{ id: "c" }] }, activeConversationId: "c", contactForConversation: () => ({ address: "kaspa:q" }), isSelfConversation: () => false, isKachatBot: () => false,
@@ -245,19 +212,20 @@ const plusItems = (over = {}) => {
   return [...vm.runInNewContext(`${fnSource(app, "composerPlusItems")}; composerPlusItems()`, ctx)].map((item) => item.title);
 };
 await test("the 1:1 +'s panel (K 1de489f0 plusItems): its order, and what each chat leaves out", () => {
-  const all = ["Send Kaspa", "Send Dollars", "Tip", "Camera", "Photo", "GIF", "Voice Message", "Request Payment", "Play Chess"];
+  const all = ["Send Kaspa", "Send Dollars", "Camera", "Photo", "GIF", "Voice Message", "Play Chess"];
   assert.deepEqual(plusItems(), all);
-  assert.deepEqual(plusItems({ isSelfConversation: () => true }), all.filter((t) => t !== "Tip"), "no tip to yourself");
+  assert.deepEqual(plusItems({ isSelfConversation: () => true }), all);
   assert.deepEqual(plusItems({ isKachatBot: () => true }), ["Send Kaspa"], "a bot only takes text and Kaspa");
-  assert.deepEqual(plusItems({ isNextcloudConnected: () => true })[7], "File");
+  assert.deepEqual(plusItems({ isNextcloudConnected: () => true })[6], "File");
   assert.equal(plusItems({ inboxSupportKnown: () => false }).at(-1), "Send Handshake");
   assert.deepEqual(plusItems({ inboxSupportKnown: () => false, isPrivateChat: () => true }), all);
-  assert.match(app, /hint: "Tip this contact, as set in Settings > Chats & Posts > Tipping\."/);
+  // no Tip and no Request Payment in a chat (K bbb15042, owner 2026-12-04)
+  assert.doesNotMatch(app, /tipFromChat|pendingChatTip|Send Payment Request/);
 });
 
 await test("Tipping is in Settings > Chats & Posts, beside the cool down", () => {
   assert.match(html, /data-settings-open-tipping>[\s\S]*?<strong>Tipping<\/strong>/);
-  assert.match(html, /What Tip sends, on a post and in a chat\./);
+  assert.match(html, /What Tip sends, on a post and a profile\./);
   assert.match(app, /addEventListener\("click", \(\) => openTippingSettings\(\)\)/);
   const settings = fnSource(app, "openTippingSettings");
   assert.match(settings, /data-kaposts-tip-in[\s\S]*data-kaposts-open-tips-from/);
@@ -329,7 +297,7 @@ await test("#20: a profile link (?chat=1 too) opens User Info; nothing saves the
 await test("#32: the 1:1 send button is labelled Send", () => {
   const composer = html.slice(html.indexOf("<form class=\"composer kachat-composer\" data-composer>"), html.indexOf("</form>", html.indexOf("data-composer>")));
   assert.match(composer, /<button class="composer-send" type="submit" aria-label="Send">/);
-  assert.match(fnSource(app, "syncComposerSlots"), /icon === "stop" \? "Stop recording" : icon === "mic" \? "Record" : hasTip \? "Send Tip" : "Send"/);
+  assert.match(fnSource(app, "syncComposerSlots"), /icon === "stop" \? "Stop recording" : icon === "mic" \? "Record" : "Send"/);
 });
 
 await test("#33/#34: counts read as whole English, never an \"s\" glued on", () => {

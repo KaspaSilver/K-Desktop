@@ -1,5 +1,6 @@
 /* The app's panel of choices (ui/action-menu.js, K db9dc228 FloatingActionMenu, a512e744). */
-.action-menu-root { position: fixed; inset: 0; z-index: 1440; }
+/* Over every page and sheet it can be raised from: address pages, the multisig screens. */
+.action-menu-root { position: fixed; inset: 0; z-index: 3400; }
 .action-menu-dim { position: absolute; inset: 0; background: rgba(0,0,0,.35); animation: action-menu-fade .16s ease-out; }
 .action-menu {
   position: absolute; box-sizing: border-box; display: flex; flex-direction: column; gap: 2px; padding: 8px 6px; overflow-y: auto;
@@ -11,8 +12,19 @@
 .at-dock.align-end .action-menu { transform-origin: bottom right; }
 .at-dock.at-side-dock .action-menu { transform-origin: bottom left; }
 .at-title .action-menu { transform-origin: top left; }
+.at-card .action-menu { transform-origin: top right; }
+.at-card.over .action-menu { transform-origin: bottom right; }
+/* A question with no button of its own. */
+.at-middle { display: grid; place-items: center; }
+.at-middle .action-menu { position: relative; transform-origin: center; }
+.at-middle .action-menu-dim { background: rgba(0,0,0,.45); }
 @keyframes action-menu-fade { from { opacity: 0; } to { opacity: 1; } }
 @keyframes action-menu-rise { from { opacity: 0; transform: scale(.4); } to { opacity: 1; transform: none; } }
+.action-menu-question { padding: 6px 12px; display: grid; gap: 4px; overflow-wrap: anywhere; }
+.action-menu-question strong { font-size: 17px; font-weight: 600; line-height: 1.3; color: var(--text); }
+.action-menu-question p { margin: 0; font-size: 13px; line-height: 1.4; color: var(--muted); white-space: pre-line; }
+.action-menu-warning { display: flex; gap: 7px; margin: 0; padding: 6px 12px; font-size: 12px; font-weight: 600; line-height: 1.35; color: var(--ios-orange, #ff9500); }
+.action-menu-warning svg { flex: 0 0 15px; width: 15px; height: 15px; margin-top: 1px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .action-menu-divider { flex: 0 0 1px; margin: 4px 10px; background: var(--line); }
 .action-menu-row {
   flex: 0 0 auto; display: flex; align-items: center; gap: 12px; width: 100%; padding: 7px 10px; border: 0; border-radius: 16px;

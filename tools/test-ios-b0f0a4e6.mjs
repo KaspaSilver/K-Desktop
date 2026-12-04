@@ -222,7 +222,7 @@ await test("address history: Sent counts other people, change to your own addres
   const load = fnSource(app, "drawManageAddressTxRows");
   assert.match(load, /info\.amountSompi = breakdown\.moved \? breakdown\.changeTotal : breakdown\.toOthers;/);
   assert.match(load, /`Change \$\{spendingKasText\(line\.sompi\)\} \$\{KAS_UNIT\} to \$\{line\.label\}`/);
-  assert.match(load, /\(breakdown\?\.moved \? "Moved" : "Sent"\)/);
+  assert.match(load, /historyKind\(tx, \{ isOutgoing: info \? Boolean\(info\.isOutgoing\) : null, moved: Boolean\(breakdown\?\.moved\)/);
 });
 
 await test("Manage Addresses: swipe left to hide, a full swipe hides at once", () => {

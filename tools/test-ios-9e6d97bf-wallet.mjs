@@ -241,7 +241,7 @@ await test("Cold Storage: an address's history opens on its last list and keeps 
 
 await test("hot wallet history: a transaction offers Add to Portfolio for the address it moved money for", () => {
   const draw = fnOf(app, "drawManageAddressTxRows");
-  assert.match(draw, /openTransactionActionsSheet\(\{\n\s+txId: tx\.transaction_id,\n\s+outgoing: Boolean\(info\?\.isOutgoing\),\n\s+amountSompi: info \? Number\(info\.amountSompi\) : null,\n\s+blockTime: tx\.block_time \? Number\(tx\.block_time\) : null,\n\s+sourceAddress: address,\n\s+\}\);/);
+  assert.match(draw, /openTransactionActionsSheet\(\{\n\s+txId: tx\.transaction_id,\n\s+outgoing: Boolean\(info\?\.isOutgoing\),\n\s+\/\/[^\n]+\n\s+amountSompi: info && !breakdown\?\.moved \? Number\(info\.amountSompi\) : null,\n\s+blockTime: tx\.block_time \? Number\(tx\.block_time\) : null,\n\s+sourceAddress: address,\n\s+\}\);/);
   const sheet = fnOf(cold, "renderColdTransactionSheet");
   assert.match(sheet, /coldSheetRow\(\{ attr: 'data-cold-tx-portfolio', title: "Add to Portfolio",/);
 });

@@ -39,6 +39,12 @@
     const names = (mirror && mirror.names) || {};
     return String(names[lower(address)] || "").trim() || shortAddress(address);
   }
+  // A message shows who sent it: their picture, the person glyph for someone without one, K's icon when the app
+  // left neither (ui/notification-pictures.js).
+  function pictureOf(o, address) {
+    const all = (o && o.pictures) || {};
+    return address ? all[lower(address)] || all.person || undefined : undefined;
+  }
   function has(list, address) { return Array.isArray(list) && list.indexOf(lower(address)) >= 0; }
   // A push flag as the server may send it: true, 1, "true" or "1" (K 8cb4c88e isTrue).
   function isTrue(value) {
@@ -282,6 +288,7 @@
         return out;
       }
       out.title = nameFor(m, p.sender);
+      out.options.icon = pictureOf(o, sender) || out.options.icon;
       if (type === "payment") {
         const kas = kasFromSompi(p.amount);
         out.options.body = kas ? `Sent you ${kas} ${unit}` : "Sent you a payment";
@@ -311,6 +318,7 @@
         if (group.q) out.suppress = true;
         out.title = String(group.n || "").trim() || "Group";
         const who = nameFor(m, group.m || p.sender);
+        out.options.icon = pictureOf(o, group.m || p.sender) || out.options.icon;
         out.options.body = control ? "Group update" : `${who}: New message`;
         out.options.tag = `kachat-group-${group.g}`;
         out.options.data.route = { kind: "group", groupId: group.g };
@@ -334,6 +342,9 @@
       // @username mentions in public chats"; K's extension shows any room push it gets)
       const mentionsYou = isTrue(p.mention);
       if (Array.isArray(m.rooms) && !m.rooms.includes(channel) && !mentionsYou) out.suppress = true;
+      // someone hidden in this room, or blocked: not by @'ing you either (K audit 2026-12-04 M13)
+      if (sender && has((m.roomsHidden || {})[channel], sender)) out.suppress = true;
+      out.options.icon = pictureOf(o, sender) || out.options.icon;
       // An edit changes an earlier message in place: nothing to announce (KaChat iOS 148a5331).
       if (isRoomEdit(p.body)) out.suppress = true;
       // A delete for everyone takes an earlier message away: nothing to announce either (K e4062188).

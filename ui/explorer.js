@@ -103,6 +103,8 @@ const ICONS = {
   shield: svg('<path d="M12 2.5 4.5 5.4v6.1c0 4.6 3.2 8.7 7.5 10 4.3-1.3 7.5-5.4 7.5-10V5.4Z"/>'),
   questionCircle: svg('<circle cx="12" cy="12" r="9"/><path d="M9.7 9.6a2.4 2.4 0 0 1 4.6.8c0 1.6-2.3 2.1-2.3 3.6M12 17h.01"/>'),
 };
+/** The round icon of a row in an address's history (historyKind in engine/explorer.js). */
+export const historyIconHtml = (row) => (row.icon ? ICONS[row.icon] : row.title === "Moved" ? ICONS.arrows : row.tone === "outgoing" ? "↑" : "↓");
 const kaspaLogoImg = (size) => `<img class="kx-kaspa-logo" src="${kaspaLogoUrl}" alt="" width="${size}" height="${size}">`;
 
 const esc = (v) => (deps?.escapeHtml ? deps.escapeHtml(String(v ?? "")) : String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])));

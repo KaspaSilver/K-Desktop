@@ -96,7 +96,7 @@ const ROOM_PART_ACCESSORS = {
 let roomParts = { clusters: new Map(), hidden: new Set(), anchorKeyOf: new Map() };
 const LONG_MESSAGE_BYTES = 2000;
 const LONG_MESSAGE_PREVIEW_CHARS = 500;
-const LINK_HOST = "kachat.app"; // every shared link is https://kachat.app/... (KACHAT_APP_LINKS.md)
+const LINK_HOST = "share.kdigitalfreedom.app"; // as every link K hands out
 const CACHE_KEY = `kachat-broadcast-messages-cache-v1${NET_SUFFIX}`;     // GLOBAL: public chain data, account-agnostic
 const REACTIONS_KEY = `kachat-broadcast-reactions-cache-v1${NET_SUFFIX}`; // GLOBAL: public chain data, account-agnostic
 const EDITS_KEY = `kachat-broadcast-edits-cache-v1${NET_SUFFIX}`;         // GLOBAL: { [channel]: { [targetTxId]: { text, blockTime, editor, txIds } } }
@@ -898,7 +898,9 @@ export function broadcastPushWatch() {
     .filter((name) => notifyByChannel[name] && isIndexerTrackedBroadcastChannel(name) && curatedShown(name))
     .sort();
   const hidden = {};
-  for (const name of channels) {
+  // every room with someone hidden, not only those whose bell is on: a message that @'s you is pushed whatever the
+  // bell (K audit 2026-12-04 M13)
+  for (const name of new Set([...channels, ...Object.keys(hiddenByRoom || {}).filter((room) => joinedChannels.includes(room))])) {
     const list = [...hiddenIn(name)];
     if (list.length) hidden[name] = list.sort();
   }

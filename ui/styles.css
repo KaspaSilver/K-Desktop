@@ -3918,6 +3918,8 @@ body.session-logged-out [data-account-rename-modal] {
 }
 .manage-address-row-icon.outgoing { background: rgba(255,69,58,.16); color: var(--ios-red); }
 .manage-address-row-icon.incoming { background: rgba(48,209,88,.16); color: var(--ios-green); }
+.manage-address-row-icon.accent { background: var(--kaspa-ink); color: #000; }
+.manage-address-row-icon svg { width: 60%; height: 60%; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
 
 .manage-address-row-meta {
   flex: 1;
@@ -5560,6 +5562,7 @@ body.session-logged-out [data-account-rename-modal] {
 .kaposts-popover .kaposts-pop-row small { font-size: 12px; font-weight: 500; color: var(--muted); }
 .kaposts-popover .kaposts-pop-row.danger strong { color: var(--ios-red); }
 .kaposts-pop-title { padding: 12px 16px 6px; font-size: 14px; font-weight: 800; text-align: center; }
+.kaposts-pop-host { display: block; padding: 10px 12px 0; font-size: 16px; overflow-wrap: anywhere; }
 .kaposts-pop-url {
   padding: 12px 16px 8px; font-size: 12px; font-weight: 600; color: var(--muted); text-align: center;
   overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
@@ -8067,13 +8070,6 @@ a.chat-info-row { box-sizing: border-box; text-decoration: none; }
 .spending-total strong { font-size: 22px; }
 .spending-address-usage.checking { color: var(--muted); }
 
-/* iOS "Address Actions": one labelled capsule under the tabs on the chatting and spending address
-   screens, the same button Manage Addresses has at its foot. */
-.address-actions-pill { display: block; width: calc(100% - 32px); margin: 4px 16px 10px; padding: 13px 16px; border: 0; border-radius: 999px; background: var(--kaspa); color: #000; font-size: 14px; font-weight: 700; text-align: center; cursor: pointer; }
-.address-actions-pill:hover { filter: brightness(1.05); }
-/* Busy (Generate / Discover running, iOS accountSummary): a spinner in place of the label, off. */
-.address-actions-pill:disabled { cursor: default; filter: none; }
-.address-actions-pill .sk-spinner { margin: 0; vertical-align: -2px; }
 
 /* Discover Addresses progress inside the Address Actions sheet (iOS addressActionsSheet). */
 .spending-discover-progress { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 12px 8px 4px; text-align: center; }
@@ -10496,7 +10492,7 @@ body.chats-tab .app-detail { background: var(--bg-plain); }
 
 /* Address screens: History / UTXOs / .kachat on the underline tab bar (iOS b96d727, 718b88c). */
 /* An address's History / UTXOs / Usernames: the cycle button, leading (K PageCycleBar). */
-.cycle-bar.address-cycle { margin: 4px 0 0; }
+.cycle-bar.address-cycle { margin: 4px 16px 0; }
 .cold-detail-header ~ .cycle-bar { margin: 4px 16px 0; }
 .kachat-address-domains { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 10px; padding: 24px 20px; }
 .kachat-address-domains strong { font-size: 17px; font-weight: 600; color: var(--text); }
@@ -11727,13 +11723,6 @@ button.kl-tile:focus-visible, .kl-tile-open:focus-visible { outline: 2px solid v
 }
 .composer-field-row .pending-photo-meta { flex: 1 1 auto; color: var(--text); font-size: 15px; }
 .composer-field-row .pending-photo-meta.sending { color: var(--muted); }
-/* A default tip waiting for Send (K 518fdc8c pendingTipRow): the Kaspa logo, "Tip", the amount and
-   the currency amount it came from, and the trash. */
-.composer-field-row img.pending-tip-logo { width: 36px; height: 36px; border-radius: 50%; }
-.pending-tip-meta { display: flex; flex-direction: column; gap: 1px; line-height: 1.2; }
-.pending-tip-meta small { color: var(--muted); font-size: 12px; }
-.pending-tip-meta small:first-child { font-weight: 600; }
-.pending-tip-meta strong { color: var(--text); font-size: 16px; font-weight: 600; }
 .composer-field-row img { width: 44px; height: 44px; border-radius: 8px; object-fit: cover; }
 .composer-field-row .pending-photo-remove,
 .composer-field-row .voice-field-trash { width: 30px; height: 30px; border: 0; padding: 0; border-radius: 50%; background: transparent; color: var(--ios-red); display: grid; place-items: center; cursor: pointer; }
@@ -13723,16 +13712,8 @@ button.kusdt-activity-row:hover { background: var(--surface-1, rgba(255,255,255,
 .spending-address-empty-state span { font-size: 15px; color: var(--muted); line-height: 1.35; }
 .spending-address-loading { display: flex; justify-content: center; padding-top: 20px; }
 .spending-address-loading .sk-spinner { margin: 0; }
-/* A card's ⋮ sheet: the short address under the name, in monospace (K addressRowActionsSheet). */
-.manage-address-sheet-address { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 12px; color: var(--muted); }
-/* New Address's warning under the rows (K newAddressSheet): orange, semibold, with its triangle. */
-.new-address-warning { display: flex; align-items: flex-start; gap: 6px; margin: 12px 0 0; font-size: 13px; font-weight: 600; line-height: 1.35; color: var(--ios-orange); text-align: left; }
-.new-address-warning svg { flex: 0 0 auto; width: 15px; height: 15px; margin-top: 1px; fill: currentColor; stroke: none; }
-.new-address-warning svg .new-address-warning-mark { fill: none; stroke: var(--sheet-bg, #1c1c1e); stroke-width: 2.2; stroke-linecap: round; }
 /* Settings > Notifications > Wallet's Notify on receive, off while Address Activity is (K .disabled). */
 .settings-toggle-row.is-disabled { opacity: .5; }
-/* A card's ⋮ > Hide Address: the icon and title orange, the line under it secondary (K tint: .orange). */
-.cold-action-row-warn.manage-address-hide-row .cold-action-copy small { color: var(--muted); font-weight: 400; }
 
 /* K Explorer opened from a link with no account open (K Extension, owner 2026-11-30): the Explorer
    by itself, with no dock, toolbar or backup banner, and a bar on top to go on to K. */

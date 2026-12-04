@@ -562,9 +562,9 @@ function screens() {
   };
   r.check(/quantumAddresses: normalizeQuantumRecords\(raw\.quantumAddresses\)/.test(fn("normalizeAccount")), "screens: an account keeps its quantum addresses");
   // K b49a021d: the floating + asks Regular Address or Quantum-Protected Address (scanned from the unit).
-  r.check(/title: "Quantum-Protected Address", subtitle: "Scan a KCC-3 address from KasSigner's address screen\." \}/.test(fn("openNewAddressChooser")) && /kind: "quantum-add"/.test(fn("openNewAddressChooser")), "screens: the floating + > Quantum-Protected Address");
-  const addressSheet = fn("renderColdAddressSheet");
-  r.check(/Edit Address Number/.test(addressSheet) && /Stop Watching/.test(addressSheet) && /isColdQuantumIndex\(i\)/.test(addressSheet), "screens: a quantum card's ⋮ has Edit Address Number and Stop Watching");
+  // in the panel (K e36493c5), the camera at once
+  r.check(/title: "Quantum-Protected Address", hint: "Scan a KCC-3 address from KasSigner's address screen\.", showsHint: true, icon: SHIELD_ICON, action: addQuantumByCamera/.test(src), "screens: the floating + > Quantum-Protected Address");
+  r.check(/item\("edit-number", "Edit Address Number"/.test(src) && /item\("stop-watching", "Stop Watching"/.test(src), "screens: a quantum card's ⋮ has Edit Address Number and Stop Watching");
   const actions = fn("handleAddressAction");
   r.check(/stop-watching[\s\S]*balanceSompi \|\| 0\) > 0[\s\S]*confirmModal\(\{[\s\S]*Stop Watching This Address\?/.test(actions), "screens: Stop Watching asks first when the address holds coins");
   r.check(/currentIndexOf\(live, entry\)/.test(actions), "screens: rename and hide file under the row's current index");

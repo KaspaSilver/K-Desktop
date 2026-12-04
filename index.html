@@ -16,7 +16,7 @@
        fetched again once and the page reloads; see public/asset-repair.js. -->
   <script src="/asset-repair.js"></script>
   <title>K</title>
-  <link rel="stylesheet" href="./ui/styles.css?v=486" />
+  <link rel="stylesheet" href="./ui/styles.css?v=487" />
   <meta name="theme-color" content="#000000" />
   <link rel="manifest" href="manifest.json" />
   <!-- The app icon (K's globe, dark only since K b0f0a4e6) is the tab icon too. -->
@@ -146,6 +146,15 @@
             </div>
             <h1>No Conversations Yet</h1>
             <p>Start a new chat by adding a contact</p>
+          </div>
+          <!-- The Group Chats filter with no groups (K e36493c5 emptyGroupsView). -->
+          <div class="empty-state-card empty-rooms-card" data-empty-groups-state hidden>
+            <div class="empty-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" focusable="false" aria-hidden="true"><circle cx="12" cy="8.5" r="3"/><path d="M6.8 18.5c.5-3.1 2.5-4.9 5.2-4.9s4.7 1.8 5.2 4.9"/><circle cx="4.8" cy="9.8" r="2"/><path d="M1.8 16.8c.3-1.9 1.3-3.2 3-3.5"/><circle cx="19.2" cy="9.8" r="2"/><path d="M22.2 16.8c-.3-1.9-1.3-3.2-3-3.5"/></svg>
+            </div>
+            <h1>No group chats yet</h1>
+            <p>Start a group with the people you choose.</p>
+            <button class="primary-button empty-rooms-add" type="button" data-empty-groups-add>+ New Group Chat</button>
           </div>
           <!-- The Public Chats page with no rooms: how it starts since K 824a30bb (owner 2026-11-26),
                laid out as Contacts' empty page: what goes here, and Add Public Chat. -->
@@ -391,13 +400,6 @@
                       <span class="composer-field-spinner" data-pending-photo-spinner hidden aria-hidden="true"></span>
                       <span class="pending-photo-meta" data-pending-photo-meta>Photo</span>
                       <button type="button" class="pending-photo-remove" data-pending-photo-remove aria-label="Remove photo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M7 7l1 13h8l1-13M10 11v5M14 11v5"/></svg></button>
-                    </div>
-                    <!-- K 518fdc8c pendingTipRow: the default tip waits here until Send; the trash takes it back. -->
-                    <div class="pending-photo-preview composer-field-row pending-tip-preview" data-pending-tip-preview hidden>
-                      <img class="pending-tip-logo" src="./ui/assets/kaspa-logo.png" alt="" />
-                      <span class="pending-photo-meta pending-tip-meta"><small>Tip</small><strong data-pending-tip-amount></strong><small data-pending-tip-fiat hidden></small></span>
-                      <span class="composer-field-spinner" data-pending-tip-spinner hidden aria-hidden="true"></span>
-                      <button type="button" class="pending-photo-remove" data-pending-tip-remove aria-label="Remove tip"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M7 7l1 13h8l1-13M10 11v5M14 11v5"/></svg></button>
                     </div>
                     <div class="voice-recording-panel composer-field-row" data-voice-recording-panel hidden></div>
                     <span class="composer-declined-field" data-composer-declined hidden>Conversation declined</span>
@@ -1251,7 +1253,7 @@
               <div class="settings-list-card">
                 <button class="settings-list-row" type="button" data-settings-open-tipping><span class="settings-row-icon settings-row-icon-accent" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3.5" y="8" width="17" height="4.5" rx="1"/><path d="M5 12.5v7a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-7M12 8v12.5"/><path d="M12 8c-1.2-2.6-4.6-3.6-5.4-1.6C6 8 9 8 12 8Zm0 0c1.2-2.6 4.6-3.6 5.4-1.6C18 8 15 8 12 8Z"/></svg></span><span class="settings-row-copy"><strong>Tipping</strong></span><svg class="settings-dropdown-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
               </div>
-              <p class="settings-group-footer field-hint">What Tip sends, on a post and in a chat.</p>
+              <p class="settings-group-footer field-hint">What Tip sends, on a post and a profile.</p>
             </div>
             <!-- Posts: the cool down, and who's muted or blocked (PostsSettingsSections). No switch for Posts itself
                  (K 345a03c3, owner 2026-12-03). -->
@@ -2228,6 +2230,9 @@
           </button>
           <span class="chatting-address-balance">Chatting Address</span>
           <div class="manage-address-toolbar">
+            <button type="button" class="manage-address-icon-button" data-open-address-actions aria-label="Address Actions">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.6" fill="currentColor"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/><circle cx="19" cy="12" r="1.6" fill="currentColor"/></svg>
+            </button>
             <a data-manage-address-explorer-link href="#" target="_blank" rel="noopener noreferrer" hidden aria-hidden="true"></a>
             <button type="button" data-open-privatekey hidden aria-hidden="true"></button>
           </div>
@@ -2237,11 +2242,6 @@
           <span class="spending-detail-balance-label">Balance</span>
           <span class="spending-detail-balance-value" data-manage-address-balance>-- KAS</span>
         </div>
-
-        <!-- iOS: one labelled button instead of unlabelled glyphs in the bar. Opens the same
-             Address Actions sheet as Manage Addresses: View Private Key / View Public Key /
-             View in Explorer, each saying what it does. -->
-        <button type="button" class="address-actions-pill" data-open-address-actions>Address Actions</button>
 
         <!-- Right above what it switches: the cycle button (K 518fdc8c PageCycleBar), each click
              fading to the next page. ui/app.js paints it. -->
@@ -2443,8 +2443,8 @@
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5 8 12l7 7"/></svg>
         </button>
         <span class="chatting-address-balance" data-spending-detail-title>Spending</span>
-        <!-- iOS 4f8e14bb AddressOptionsButton: one options button, opening the same Address
-             Actions sheet as the chatting address. The two controls below are its targets. -->
+        <!-- iOS 4f8e14bb AddressOptionsButton: one options button, its choices in the
+             app's panel, as the chatting address has them. The two controls below are its targets. -->
         <div class="manage-address-toolbar">
           <button type="button" class="manage-address-icon-button" data-spending-detail-options aria-label="Address Actions">
             <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.6" fill="currentColor"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/><circle cx="19" cy="12" r="1.6" fill="currentColor"/></svg>

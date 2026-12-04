@@ -1,4 +1,4 @@
-// Kaspa Hub card links (K 961fc05a): `https://kachat.app/hub/<slug>`, also `kachat://hub/<slug>`.
+// Kaspa Hub card links (K 961fc05a): `https://share.kdigitalfreedom.app/hub/<slug>`, also `kachat://hub/<slug>`.
 // On K a hold on a Hub card copies its link, and the link opens that card for whoever taps it
 // (`AppTab.linkSlug`, `KaChatInternalLink.hubSection`). Desktop has no Hub: each card is a dock
 // item (ui/dock-arrangement.js), so a link opens that screen, and a right-click on the dock item
@@ -7,7 +7,7 @@
 // The slugs are fixed words, never a screen's code name, so renaming a screen can't break links
 // already shared. Pure: no DOM, no CSS, so node tests import it directly.
 
-export const HUB_LINK_HOST = "kachat.app";
+export const HUB_LINK_HOST = "share.kdigitalfreedom.app"; // kachat.app before 2026-12-04, still opened
 
 /** slug -> the Desktop screen it opens (setActiveAppTab's name), K's card name and its line. */
 export const HUB_LINK_SLUGS = Object.freeze({
@@ -45,7 +45,7 @@ export function hubLinkUrl(slug) {
 
 // One whole link: the slug alone after /hub/, an optional trailing slash, and a query or fragment
 // ignored (as the other kachat.app links are read).
-const HUB_LINK_RE = /^(?:kachat:\/\/hub\/|https?:\/\/(?:www\.)?kachat\.app\/hub\/)([^/?#\s]+)\/?(?:[?#][^\s]*)?$/i;
+const HUB_LINK_RE = /^(?:kachat:\/\/hub\/|https?:\/\/(?:(?:www\.)?kachat\.app|share\.kdigitalfreedom\.app)\/hub\/)([^/?#\s]+)\/?(?:[?#][^\s]*)?$/i;
 
 /** `{ kind: "hub", slug, tab }` for a Hub card link, else null. Everything a pasted link carries is
  *  untrusted: only the fixed slugs are accepted. */
@@ -59,7 +59,7 @@ export function parseHubLink(raw) {
 }
 
 // A Hub link inside text (a post, a message), as the other internal links are found.
-const HUB_LINK_IN_TEXT_RE = /(?:kachat:\/\/hub\/|https?:\/\/(?:www\.)?kachat\.app\/hub\/)[^\s<>"']+/gi;
+const HUB_LINK_IN_TEXT_RE = /(?:kachat:\/\/hub\/|https?:\/\/(?:(?:www\.)?kachat\.app|share\.kdigitalfreedom\.app)\/hub\/)[^\s<>"']+/gi;
 
 /** The first Hub card link in `text`: `{ slug, tab, raw, bodyText }`, `bodyText` being the text
  *  without that link (the card stands for it, K KaPostCellView.textParts `hubLink`), or null.

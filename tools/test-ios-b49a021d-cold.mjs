@@ -94,8 +94,9 @@ test("the list: each account on a card with its trash, balance, worth and four b
 });
 
 test("the trash asks first; Alerts toggles this account's receive notifications with a toast", () => {
-  assert.match(fn("removeAccount"), /title: "Remove Cold Storage Account\?",\n\s+message: "This only removes it from K's watch list\. It has no effect on the KasSigner device or any funds it holds\.",/);
-  assert.match(fn("removeAccount"), /if \(!confirmed\) return;\s*\/\/[^\n]*\n\s*const live = liveAccount\(id\);\s*if \(!live\) return;/);
+  // in the panel beside it (K e36493c5)
+  assert.match(cold, /question: \{ title: "Remove Cold Storage Account", note: "This only removes it from K's watch list\. It has no effect on the KasSigner device or any funds it holds\." \}/);
+  assert.match(fn("removeAccount"), /const live = liveAccount\(id\);\s*if \(!live\) return;/);
   const actions = fn("handleAccountMenuAction");
   assert.match(actions, /account\.receiveNotifications = account\.receiveNotifications === false;/);
   assert.match(actions, /deps\.showToast\?\.\(coldAlertsToast\(account\.receiveNotifications !== false\)\);/);
@@ -133,10 +134,8 @@ test("the account screen: Total Balance, address cards, the top right, the float
   assert.match(detail, /data-cold-new-address aria-label="New Address"/);
   // the account's own actions live on its list card only
   assert.doesNotMatch(cold, /data-cold-remove[^-]|data-cold-rename-account|data-cold-actions-toggle|cold-summary-name|renderColdActionsSheet/);
-  const chooser = fn("openNewAddressChooser");
-  assert.match(chooser, /title: "New Address",/);
-  assert.match(chooser, /\{ id: "regular", title: "Regular Address", subtitle: "Reveals the next unused address in this account\." \}/);
-  assert.match(chooser, /if \(choice === "regular"\) runAddressAction\("generate"\);/);
+  assert.match(cold, /registerActionMenu\("\[data-cold-new-address\]", \{\n\s+label: "New Address",/);
+  assert.match(cold, /title: "Regular Address", hint: "Reveals the next unused address in this account\.", showsHint: true, icon: PLUS_ICON, action\(\) \{ runAddressAction\("generate"\); \}/);
 });
 
 test("Discover: \"Checking address #N\" under the Total Balance, then the result toast", () => {
@@ -165,9 +164,7 @@ test("an address card: Copy, Send, Receive, Rename, the tags, and the top right"
   assert.match(fn("openSendFlow"), /async function openSendFlow\(\{ compound = false, index = activeAddressIndex, multisig = null \} = \{\}\)/);
   assert.match(fn("sendAvailableSompi"), /addrUtxos\.state === "ready" && entry\.index === activeAddressIndex/);
   // the quantum ⋮ has what isn't on the card
-  const sheet = fn("renderColdAddressSheet");
-  assert.match(sheet, /title: "Hide Address"/);
-  assert.doesNotMatch(sheet, /Rename Address|Copy Address|Show QR Code/);
+  assert.match(cold, /item\("hide", "Hide Address"/);
 });
 
 test("an address's page: the full address on its card, no Send / Receive bar", () => {

@@ -8,6 +8,9 @@
 //     is the dock's own);
 //   - a chat row or a pin, held or right-clicked: it lifts over the dimmed list with its menu
 //     (attachHoldMenu), as an app does on the Home Screen;
+//   - an address card's ⋮, an address page's options and a Cold Storage card's trash (K e36493c5 PanelMenuDots,
+//     owner 2026-12-03; sheets and alerts before), beside it;
+//   - a question or a notice no button on screen asks for, in the middle of the screen (askInPanel);
 //   - a message in a chat, a group or a public chat (K 345a03c3 MessageHold, owner 2026-12-03; a sheet of
 //     tiles before): the same, its quick reactions in the panel (openMessageHold).
 //
@@ -40,9 +43,12 @@ const HINTED_WIDTH = 310;
  * same panel under its own name, that going back, with `nextNote` under it),
  * `placement`: "button" (a round button at the bottom right, the default), "pill" (a wide one at the
  * bottom center), "title" (under a title), "above" (a composer's +: over it, from its right edge,
- * following it as the keyboard goes) or "dock" (over a dock item; `align: "end"` from the right), and `intercept: () => boolean`, run first on a press that would open it: true when the
+ * following it as the keyboard goes), "card" (a card's ⋮: from its right edge, on whichever side has the room;
+ * the list still scrolls from it) or "dock" (over a dock item; `align: "end"` from the right), and `intercept: () => boolean`, run first on a press that would open it: true when the
  * screen handled it another way. `holdOnly`: a tap is the button's own; only holding or sliding up
- * opens the panel, while `canHold()`. `onRowContext(id)`: a right-click on a row.
+ * opens the panel, while `canHold()`. `onRowContext(id)`: a right-click on a row. `items`, `question` and `warning` are asked with the
+ * button pressed. `question`: `{ title, note }` over the rows, which answer it; a hold does nothing then, the
+ * answer is always a tap of its own. `warning`: a line under the rows.
  */
 export function registerActionMenu(selector, config) { menus.push([selector, config]); }
 
@@ -53,6 +59,11 @@ export function actionMenuRowsHtml(items) {
     return `${item.startsGroup ? '<span class="action-menu-divider" role="separator"></span>' : ""}<button type="button" class="action-menu-row${item.destructive ? " destructive" : ""}" role="${choice ? "menuitemradio" : "menuitem"}"${choice ? ` aria-checked="${item.checked}"` : ""} data-action-menu-item="${escapeHtml(item.id)}"${item.back ? ' aria-label="Back"' : ""}${item.hint ? `${item.showsHint ? "" : ` title="${escapeHtml(item.hint)}"`} aria-description="${escapeHtml(item.hint)}"` : ""}><span class="action-menu-icon${item.picture ? " picture" : ""}" aria-hidden="true">${item.picture || item.icon || ""}</span>${item.showsHint && item.hint ? `<span class="action-menu-copy"><span class="action-menu-name">${escapeHtml(item.title)}</span><small>${escapeHtml(item.hint)}</small></span>` : `<span class="action-menu-name">${escapeHtml(item.title)}</span>`}${item.badge ? `<span class="action-menu-badge">${escapeHtml(item.badge)}</span>` : ""}${item.checked ? CHECK : ""}</button>`;
   }).join("");
 }
+
+const WARNING = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10.3 3.9 2.600 17.5a2 2 0 0 0 1.700 3h15.400a2 2 0 0 0 1.700-3L13.700 3.900a2 2 0 0 0-3.400 0Z"/><path d="M12 9v4.5M12 17h.01"/></svg>';
+const questionHtml = (question) => `<div class="action-menu-question"><strong id="action-menu-question" role="heading" aria-level="2">${escapeHtml(question.title)}</strong>${question.note ? `<p>${escapeHtml(question.note)}</p>` : ""}</div><span class="action-menu-divider" role="separator"></span>`;
+const warningHtml = (text) => `<span class="action-menu-divider" role="separator"></span><p class="action-menu-warning">${WARNING}<span>${escapeHtml(text)}</span></p>`;
+const given = (value, button) => (typeof value === "function" ? value(button) : value) || null;
 
 /** The choice at a height, for a finger a little wide of the panel too (K item(at:)). `rows` are
  *  `{ id, top, bottom }` (with `left` and `right` when several share a line), `panel` `{ left, right }`. */
@@ -110,12 +121,12 @@ export function closeActionMenu({ focus = false } = {}) {
 /** Whether a panel is up (`button`: that button's own). */
 export function actionMenuIsOpen(button = null) { return Boolean(open) && (!button || open.button === button); }
 
-function mountPanel(items, label, extra = "", reactions = []) {
+function mountPanel(items, label, extra = "", reactions = [], { question = null, warning = null } = {}) {
   const root = document.createElement("div");
   root.className = "action-menu-root";
   root.setAttribute("data-action-menu", "");
   root.innerHTML = `<div class="action-menu-dim"></div>${extra}
-    <div class="action-menu" role="menu" aria-label="${escapeHtml(label)}">${reactions.length ? reactionsHtml(reactions) : ""}${actionMenuRowsHtml(items)}</div>`;
+    <div class="action-menu" role="menu" aria-label="${escapeHtml(label)}">${question ? questionHtml(question) : ""}${reactions.length ? reactionsHtml(reactions) : ""}${actionMenuRowsHtml(items)}${warning ? warningHtml(warning) : ""}</div>`;
   document.body.appendChild(root);
   return { root, panel: root.querySelector(".action-menu") };
 }
@@ -144,15 +155,24 @@ function followButton(mine, at) {
 
 function openActionMenu(button, config, { focus = false } = {}) {
   closeActionMenu();
-  const items = config.items();
-  if (!items.length) return;
+  const items = config.items(button);
+  if (!items?.length) return;
   config.onOpen?.();
   const placement = config.placement || "button";
-  const { root, panel } = mountPanel(items, config.label);
+  const question = given(config.question, button);
+  const { root, panel } = mountPanel(items, config.label, "", [], { question, warning: given(config.warning, button) });
   root.classList.add(`at-${placement}`);
   const at = button.getBoundingClientRect();
-  const width = panelWidth(items, config);
-  if (placement === "title") {
+  const width = question ? HINTED_WIDTH : panelWidth(items, config);
+  if (placement === "card") {
+    const fit = Math.min(width, window.innerWidth - 16);
+    panel.style.width = `${fit}px`;
+    panel.style.left = `${Math.max(8, Math.min(at.right - fit, window.innerWidth - fit - 8))}px`;
+    const over = window.innerHeight - at.bottom - 14 < panel.offsetHeight && at.top > window.innerHeight - at.bottom;
+    root.classList.toggle("over", over);
+    panel.style[over ? "bottom" : "top"] = `${over ? window.innerHeight - at.top + 6 : at.bottom + 6}px`;
+    panel.style.maxHeight = `${Math.max(120, (over ? at.top : window.innerHeight - at.bottom) - 14)}px`;
+  } else if (placement === "title") {
     panel.style.width = `${Math.min(width, window.innerWidth - 16)}px`;
     panel.style.left = `${Math.max(8, Math.min(at.left, window.innerWidth - panel.offsetWidth - 8))}px`;
     panel.style.top = `${at.bottom + 6}px`;
@@ -202,6 +222,31 @@ function openActionMenu(button, config, { focus = false } = {}) {
   if (placement === "above") followButton(open, at);
   if (focus) (panel.querySelector('[aria-checked="true"]') || panel.querySelector("[data-action-menu-item]"))?.focus({ preventScroll: true });
 }
+
+/**
+ * A question or a notice in the middle of the screen, in the same panel (K e36493c5 panelQuestion, owner
+ * 2026-12-03; an alert before). Answers with the choice's id; a click outside and Escape are the last one.
+ * `choices`: `[{ id, title, hint, showsHint, icon, destructive }]`.
+ */
+export function askInPanel({ title, note = "", choices }) {
+  closeActionMenu();
+  return new Promise((resolve) => {
+    let answer = choices.at(-1)?.id ?? null;
+    const items = choices.map((choice) => ({ ...choice, action: () => { answer = choice.id; } }));
+    const { root, panel } = mountPanel(items, title, "", [], { question: { title, note } });
+    root.classList.add("at-middle");
+    panel.style.width = `${Math.min(320, window.innerWidth - 40)}px`;
+    panel.style.maxHeight = `${window.innerHeight - 40}px`;
+    const before = document.activeElement;
+    // the choice's action runs after the panel has closed, and says which it was
+    open = { root, panel, items, button: null, config: null, openedAt: performance.now(), release: () => {
+      window.setTimeout(() => { if (before?.isConnected) before.focus?.({ preventScroll: true }); resolve(answer); });
+    } };
+    panel.querySelector("[data-action-menu-item]")?.focus({ preventScroll: true });
+  });
+}
+/** Something went wrong: what, and OK. */
+export const noticeInPanel = (title, note) => askInPanel({ title, note, choices: [{ id: "ok", title: "OK", icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>' }] });
 
 /** A copy of `el` for over the dim, without what the page finds elements by. */
 function cleanCopy(el, deep) {
@@ -426,14 +471,18 @@ if (typeof document !== "undefined" && typeof document.addEventListener === "fun
     suppressClick = false;
     if (event.button !== 0 || open) return;
     const found = configFor(event.target);
-    if (!found || found.button.disabled || (found.config.holdOnly && !found.config.canHold())) return;
+    if (!found || found.button.disabled || found.config.question || (found.config.holdOnly && !found.config.canHold())) return;
     press = { id: event.pointerId, x: event.clientX, y: event.clientY, sliding: false, ...found };
     press.timer = window.setTimeout(beginSliding, ACTION_HOLD_MS);
     try { found.button.setPointerCapture(event.pointerId); } catch { /* the pointer already went */ }
   });
   document.addEventListener("pointermove", (event) => {
     if (!press || event.pointerId !== press.id) return;
-    if (!press.sliding && Math.hypot(event.clientX - press.x, event.clientY - press.y) > ACTION_SLIDE_PX) beginSliding();
+    if (!press.sliding && Math.hypot(event.clientX - press.x, event.clientY - press.y) > ACTION_SLIDE_PX) {
+      // a card's ⋮: the list scrolls from it, so only a hold opens it
+      if (press.config.placement === "card") { window.clearTimeout(press.timer); press = null; return; }
+      beginSliding();
+    }
     if (press?.sliding) highlight(pickedBy(press, event));
   });
   const end = (event, cancelled) => {

@@ -1,13 +1,13 @@
 // A public chat room's link in a post and its composer (K 709ab132 PublicRoomLinkCard, owner
-// 2026-12-02): `https://kachat.app/broadcast/<room>`, also `kachat://` and `kaposts://broadcast/`.
+// 2026-12-02): `https://share.kdigitalfreedom.app/broadcast/<room>`, also `kachat://` and `kaposts://broadcast/`.
 // The card stands for the link, which is left out of the text. Chats draw the same link as their
 // internal link card. Pure: no DOM, no CSS, so node tests import it directly.
 
-const ROOM_LINK_IN_TEXT_RE = /(?:(?:kachat|kaposts):\/\/broadcast\/|https?:\/\/(?:www\.)?kachat\.app\/broadcast\/)[^\s<>"']+/gi;
+const ROOM_LINK_IN_TEXT_RE = /(?:(?:kachat|kaposts):\/\/broadcast\/|https?:\/\/(?:(?:www\.)?kachat\.app|share\.kdigitalfreedom\.app)\/broadcast\/)[^\s<>"']+/gi;
 
 /** The link a room's Copy Link copies: always the https form, which previews everywhere. */
 export function roomLinkUrl(channel) {
-  return `https://kachat.app/broadcast/${encodeURIComponent(channel)}`;
+  return `https://share.kdigitalfreedom.app/broadcast/${encodeURIComponent(channel)}`;
 }
 
 /** The first room link in `text`: `{ channel, raw, bodyText }`, or null. `channelOf(raw)` gives the

@@ -412,10 +412,19 @@ function toggleBell(post) {
 // Identity (contact custom name > .kachat name > short address)
 // ---------------------------------------------------------------------------
 
-// Every link the apps hand out is https://kachat.app/... (KACHAT_APP_LINKS.md): it unfurls a
+/** The site a web link goes to, on its own line over the link itself; null when it isn't one to open.
+ *  "https://share.kdigitalfreedom.app:...@evil.com" goes to evil.com: no honest link names a user (K audit
+ *  2026-12-04 L26). */
+function linkHost(href) {
+  try {
+    const url = new URL(href);
+    return /^https?:$/.test(url.protocol) && !url.username && !url.password ? url.hostname : null;
+  } catch { return null; }
+}
+// Every link K hands out is https://share.kdigitalfreedom.app/... (K 7d1617b9, owner 2026-12-04): it unfurls a
 // preview in any chat app, opens the installed app on a phone, and shows the post otherwise.
 function postShareLink(remoteId) {
-  return `https://kachat.app/post/${encodeURIComponent(String(remoteId || ""))}`;
+  return `https://share.kdigitalfreedom.app/post/${encodeURIComponent(String(remoteId || ""))}`;
 }
 
 function posterName(address) {
@@ -6566,7 +6575,7 @@ function handlePopoverAction(action, post) {
   if (action === "repost") scheduleRepost(post);
   else if (action === "quote") openComposer(post);
   else if (action === "share") {
-    // The bare kachat.app link, nothing else: it unfurls the post's preview by itself, and
+    // The bare link, nothing else: it unfurls the post's preview by itself, and
     // every paste target wants a URL, not a paragraph (iOS 1c72cd3, 688a02e).
     navigator.clipboard?.writeText(postShareLink(post.remoteId));
     deps.showToast?.("Link copied");
@@ -8709,7 +8718,7 @@ export function initKaPosts(dependencies) {
       // to open a link IS reading it.
       const href = link.dataset.kapostsLink;
       openPopover(link, `
-        <div class="kaposts-pop-url">${deps.escapeHtml(href)}</div>
+        ${linkHost(href) ? `<strong class="kaposts-pop-host">${deps.escapeHtml(linkHost(href))}</strong>` : ""}<div class="kaposts-pop-url">${deps.escapeHtml(href)}</div>
         <button type="button" class="kaposts-pop-row" data-kaposts-link-open="${deps.escapeHtml(href)}"><strong>Open Link</strong><small>${deps.isKaChatLink?.(href) ? "Opens in K." : "Opens in your browser."}</small></button>
         <button type="button" class="kaposts-pop-row" data-kaposts-link-copy="${deps.escapeHtml(href)}"><strong>Copy Link</strong><small>Copies the address to your clipboard.</small></button>`);
       // Scrolling locks while the link menu is up - click away (or pick an option) to release.
@@ -8727,7 +8736,8 @@ export function initKaPosts(dependencies) {
       // KaChat links open in the app; everything else only if it is web (iOS 5090ad9).
       const href = String(linkOpen.dataset.kapostsLinkOpen || "");
       if (deps.openKaChatLink?.(href)) return;
-      if (/^https?:\/\//i.test(href)) window.open(href, "_blank", "noopener,noreferrer");
+      if (linkHost(href)) window.open(href, "_blank", "noopener,noreferrer");
+      else deps.showToast?.("That link hides where it goes, so K won't open it.", { style: "error" });
       return;
     }
     const linkCopy = event.target.closest("[data-kaposts-link-copy]");

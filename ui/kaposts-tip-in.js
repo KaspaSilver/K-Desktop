@@ -6,8 +6,7 @@
 //
 // Pure, so tools/test-kusdt-chat-tips.mjs checks it in Node.
 //
-// Since K 518fdc8c (2026-11-23) these are Settings > Chats & Posts > Tipping, and the same choice
-// drives Tip in a 1:1 chat's + (chatTipStep below). That page keeps the cool down too.
+// Since K 518fdc8c (2026-11-23) these are Settings > Chats & Posts > Tipping. That page keeps the cool down too.
 
 import { kapostsDefaultTipSompi, KAPOSTS_TIP_MIN_SOMPI } from "./kaposts-format.js";
 
@@ -86,24 +85,4 @@ export function instantTipPlan({ defaultTip = null, price = null, minSompi = KAP
   if (sompi < minSompi) return { kind: "tooSmall" };
   if (sompi > limitSompi) return { kind: "overLimit" };
   return { kind: "send", sompi };
-}
-
-/**
- * Tip in a 1:1 chat's + (K ChatDetailView.tipFromChat). Tip In picks: kUSDT is the chat's Send
- * Dollars, Ask Each Time asks first, Kaspa follows the default tip. A default that can go out
- * becomes a Tip card waiting in the composer (`{ step: "card", sompi }`) - never a send from the +
- * itself (owner, 2026-11-23): the send button sends it, the trash takes it back. No default (or one
- * over the limit) opens the tip screen; one that can't go out says why.
- * Returns `{ step: "dollars" | "ask" | "sheet" | "card" | "error", ... }`.
- */
-export function chatTipStep({ tipIn = TIP_IN_KASPA, plan = { kind: "none" } } = {}) {
-  if (tipIn === TIP_IN_KUSDT) return { step: "dollars" };
-  if (tipIn !== TIP_IN_KASPA) return { step: "ask" };
-  switch (plan?.kind) {
-    case "send": return { step: "card", sompi: plan.sompi };
-    case "overLimit": return { step: "sheet", notice: INSTANT_TIP_LIMIT_NOTICE };
-    case "tooSmall": return { step: "error", reason: "tooSmall" };
-    case "noPrice": return { step: "error", reason: "noPrice" };
-    default: return { step: "sheet", notice: "" };
-  }
 }

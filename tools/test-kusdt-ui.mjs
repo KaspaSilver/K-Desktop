@@ -406,7 +406,7 @@ await check("exact strings (§1-§13)", () => {
     "Total KAS", "KAS Paid From", "Check Again", "Swap for kUSDT", "What are you sending?",
     "Moves kUSDT from this address to your Chatting Address.",
     "Merges its coins into one and gives the extra KAS back.", "Tap to View History",
-    "Hide All Addresses?", "This address on the Kaspa explorer.", "View the Vault",
+    "Hide All Addresses?", "Opens this address on your chosen block explorer.", "View the Vault",
     "Release to Confirm", "Coins Combined", "The transaction didn't go out.", "Back to This Address", "KAS Held With It",
     "A dollar stablecoin on Kaspa", "1.5 KAS in Every Coin", "Where It Lives", "The Risks",
   ]) assert.ok(screens.includes(text) || screens.includes(text.replaceAll("'", "\\'")), `missing: ${text}`);

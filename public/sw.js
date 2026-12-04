@@ -159,7 +159,9 @@ async function handlePush(event) {
   const switchedOff = mirror.enabled === false;
   let mapped;
   try {
-    mapped = self.KaChatPushMap.notificationFromPush(payload, mirror, { icon: iconUrl() });
+    let pictures = {};
+    try { pictures = (await kvGet("pictures")) || {}; } catch { pictures = {}; }
+    mapped = self.KaChatPushMap.notificationFromPush(payload, mirror, { icon: iconUrl(), pictures });
   } catch {
     mapped = { title: String(payload.title || "K"), options: { body: String(payload.body || "New notification"), tag: "kachat-push", icon: iconUrl(), data: { route: { kind: "tab", tab: "chats" }, key: "", push: true } }, badge: null, suppress: false };
   }

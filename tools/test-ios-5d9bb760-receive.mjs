@@ -201,7 +201,7 @@ test("kusdt-screens.js: Manage kUSDT rows swipe left to hide, never the Chatting
   const hide = fnOf(screens, "hideHolding");
   assert.match(hide, /if \(!h \|\| h\.spendingIndex == null\) return;/);
   assert.match(hide, /if \(wallet\.isListed\(h\)\) wallet\.toggleListed\(h\);/);
-  assert.match(fnOf(screens, "openRowMenu"), /\} else if \(choice === "hide"\) \{\n\s+hideHolding\(h\);/);
+  assert.match(screens, /id: "hide", title: "Hide Address",[^\n]+action\(\) \{ hideHolding\(h\); \}/);
   assert.match(css, /\.kusdt-holding-list > \.spending-address-row\[data-kusdt-swipe-row\] \{ touch-action: pan-y pinch-zoom; \}/);
   assert.match(css, /\.kusdt-holding-list \{ position: relative; \}/);
 });

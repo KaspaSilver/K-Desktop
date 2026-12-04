@@ -110,18 +110,15 @@ test("the ⋮ has K's Turn Off / On Notifications with K's wording", () => {
   assert.match(option, /"Received notifications are off in Settings > Notifications, so this address doesn't notify now\."/);
   assert.match(option, /const appWideOff = on && !addressRingsOnReceive\(address, \{ isChatting \}\);/);
   // spending: Send to Chatting Address, the switch, Hide (K's order)
-  const menu = between('const menuToggle = event.target.closest("[data-spending-menu-toggle]");', "\n  }\n");
+  const menu = between('registerActionMenu("[data-spending-menu-toggle]"', "\n});\n");
   const send = menu.indexOf('id: "send-chatting"');
   const sw = menu.indexOf("receiveSwitchOption(address, { isChatting: false })");
   const hide = menu.indexOf('id: "hide"');
   assert.ok(send >= 0 && sw > send && hide > sw);
-  assert.match(menu, /if \(choice === "receive-switch"\) \{ flipAddressReceiveSwitch\(address\); return; \}/);
+  assert.match(option, /flipAddressReceiveSwitch\(address\)/);
   // the Chatting Address's ⋮: only the switch
   assert.match(app, /data-chatting-menu-toggle aria-label="More for Chatting Address"/);
-  const chattingMenu = between('if (event.target.closest("[data-chatting-menu-toggle]")) {', "\n  }\n");
-  assert.match(chattingMenu, /chooseDialog\(\{ title: "Chatting Address", options: \[receiveSwitchOption\(address, \{ isChatting: true \}\)\] \}\)/);
-  // before the card's own open handler takes the click
-  assert.ok(app.indexOf('event.target.closest("[data-chatting-menu-toggle]")') < app.indexOf('event.target.closest("[data-spending-open-chatting]")'));
+  assert.match(app, /registerActionMenu\("\[data-chatting-menu-toggle\]", \{ label: "Chatting Address", placement: "card", items: \(\) => \(engine\.address \? \[receiveSwitchOption\(engine\.address, \{ isChatting: true \}\)\] : \[\]\) \}\);/);
   const flip = between("function flipAddressReceiveSwitch(", "\n}\n");
   assert.match(flip, /setAddressReceiveSwitch\(!isAddressReceiveSwitchOn\(address\), address\);/);
   assert.match(flip, /renderSpendingList\(\);/);

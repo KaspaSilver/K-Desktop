@@ -23,7 +23,7 @@ export const PREVIEW_ALLOWED_DOMAINS = new Set([
   "coindesk.com", "cointelegraph.com", "decrypt.co", "theblock.co",
   "coingecko.com", "coinmarketcap.com",
   // Kaspa and KaChat
-  "kaspa.org", "kas.fyi", "kaspa.stream", "kachat.app",
+  "kaspa.org", "kas.fyi", "kaspa.stream", "kachat.app", "kdigitalfreedom.app",
 ]);
 
 /** The allowed sites' image servers, for a preview's og:image (and YouTube's thumbnail). Shared

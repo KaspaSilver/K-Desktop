@@ -104,6 +104,7 @@ function historyPage() {
   };
   const page = sandbox([extractFunction(app, "loadManageAddressTransactions"), extractFunction(app, "drawManageAddressTxRows")], {
     manageTxLoadTokens: new WeakMap(),
+    historyKind: () => ({ title: "Transaction", tone: "moved", icon: null }), historyIconHtml: () => "",
     manageAddressTransactionsList: null,
     spendingDetailTxList: null,
     engine: { address: "kaspa:qowner" },

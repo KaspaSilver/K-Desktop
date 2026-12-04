@@ -129,7 +129,7 @@ await test("the actions re-resolve their account by id before they write", () =>
   for (const name of ["toggleVisibilityRow", "toggleQuantumVisibility"]) {
     assert.match(fn(name), /account = liveActiveAccount\(account\.id\);\s*if \(!account \|\| !showingVisibility\) return;/, name);
   }
-  assert.match(fn("openNewAddressChooser"), /if \(!liveActiveAccount\(account\.id\) \|\| activeAddressIndex !== null \|\| showingVisibility\) return;/);
+  assert.match(fn("addQuantumByCamera"), /const mine = \(id\) => liveActiveAccount\(id\) && activeAddressIndex === null && !showingVisibility;/);
   assert.match(fn("loadListBalances"), /if \(!liveAccount\(account\.id\)\) continue;/);
 });
 

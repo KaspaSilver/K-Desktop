@@ -89,7 +89,7 @@ test("public rooms start silenced; bells an account already has stay on", () => 
   assert.doesNotMatch(curated, /notifyByChannel\[name\] = true/);
   // the push watch and the worker's room list are the bell-on rooms
   assert.match(rooms, /\.filter\(\(name\) => notifyByChannel\[name\] && isIndexerTrackedBroadcastChannel\(name\) && curatedShown\(name\)\)/);
-  assert.match(app, /try \{ rooms = broadcastPushWatch\(\)\.channels; \} catch \{ rooms = null; \}/);
+  assert.match(app, /try \{ \(\{ channels: rooms, hidden: roomsHidden \} = broadcastPushWatch\(\)\); \} catch \{ rooms = null; \}/);
 });
 
 // ---- KaPost -------------------------------------------------------------------------------------------

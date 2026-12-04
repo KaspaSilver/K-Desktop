@@ -44,6 +44,22 @@ export function isKKind(kind) {
   return kind !== "payment" && kind !== "coinbase" && kind !== "other" && Boolean(TX_KINDS[kind]);
 }
 
+/**
+ * What a row of one of your own addresses' histories is (K e36493c5 AddressHistoryKind, owner 2026-12-03: by what
+ * it was, as the Explorer names them; everything that only paid its fee read "Transaction" before). A payment is
+ * Sent, Received or Moved; a message, a post, a swap and the rest go by their kind, with its icon. `isOutgoing`:
+ * null when nothing left the address but the fee. `icon`: a TX_KINDS glyph, or null for the plain arrows.
+ */
+const HISTORY_TITLES = { kachatMessage: "K Message", paymentNotice: "K Message", handshake: "Handshake", kapost: "Post", publicChat: "Public Chat", kachatName: "Username", kusdtTransfer: "kUSDT Transfer", kusdtSwap: "Swap", chessMove: "Chess Move", arcadeStamp: "Arcade Score", coinbase: "Mining Reward" };
+export function historyKind(tx, { isOutgoing = null, moved = false, network = "mainnet" } = {}) {
+  const covenants = [...(tx?.inputs || []), ...(tx?.outputs || [])].map((piece) => piece?.covenant_id).filter(Boolean);
+  const { kind } = classifyTransaction({ payloadHex: tx?.payload, subnetwork: tx?.subnetwork_id, covenants, network });
+  if (HISTORY_TITLES[kind]) return { kind, title: HISTORY_TITLES[kind], icon: TX_KINDS[kind].icon, tone: isOutgoing == null ? "accent" : moved ? "moved" : isOutgoing ? "outgoing" : "incoming" };
+  const isMove = moved || (isOutgoing == null && kind === "payment");
+  if (isMove) return { kind, title: "Moved", icon: null, tone: "moved" };
+  return { kind, title: isOutgoing == null ? "Transaction" : isOutgoing ? "Sent" : "Received", icon: null, tone: isOutgoing == null ? "moved" : isOutgoing ? "outgoing" : "incoming" };
+}
+
 /** How much of a payload a list reads for its kind: K's prefixes, an action and a room's name all
  *  fit in the first 128 bytes, so a 100 KB photo isn't decoded to label a row. */
 export const KIND_PREFIX_HEX_LENGTH = 256;

@@ -353,6 +353,14 @@ async function writeMirror(enabled) {
   try { await kvSet("mirror", { ...mirror, updatedAt: Date.now() }); lastMirrorJson = json; } catch { /* next round */ }
 }
 
+/** The people in your chats, for the worker's notifications (ui/notification-pictures.js). */
+let lastPicturesJson = "";
+export async function saveWebPushPictures(pictures) {
+  const json = JSON.stringify(pictures);
+  if (json === lastPicturesJson) return;
+  try { await kvSet("pictures", pictures); lastPicturesJson = json; } catch { /* next round */ }
+}
+
 // A sign-out's unregister and the next account's register, kept in order (iOS 83806b3d push
 // re-registration on account switch): a sync waits for a sign-out still running, and a sign-out that
 // starts while a sync is registering makes that sync drop what it registered instead of saving it.
@@ -487,6 +495,7 @@ async function runSync() {
   try {
     await syncOnce(force);
     retryDelayMs = 0;
+    deps.onSynced?.();
   } catch (error) {
     if (error?.notReady) {
       // The app is still starting (keys, chats): not a failure, just early.
@@ -524,6 +533,7 @@ export async function webPushSignOut(wallet = null) {
     if (stored?.endpoint) await removeStored(stored, wallet);
     await dropSubscription();
     try { await kvSet("mirror", { enabled: false, updatedAt: Date.now() }); lastMirrorJson = ""; } catch { /* fine */ }
+    await saveWebPushPictures({});
     await setAppIconBadge(0);
     setStatus("signed-out");
   })();

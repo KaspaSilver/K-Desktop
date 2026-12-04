@@ -59,9 +59,10 @@ import { createProfileRescans } from "./profile-rescan.js";
 import { kachatHeroProfile, kachatCachedOwnedNameCount, onKachatSocialChange, kachatCachedIdentity, kachatCachedLabel, kachatCachedDisplayLabel, kachatNameDisplay, kachatCachedAvatarUrl, kachatCachedProfilePieces, onKachatIdentityChange, kachatRetryImage, kachatOwnersOfNames, kachatRescanProfile, kachatOwnedNameCount, onKachatRegistryChange, kachatClearProfileCache, kachatExpiredNames, startKachatUnnamedIdentitySweep, setKachatSocialLookupGate, kachatProfileOpened } from "./kachat-names-live.js";
 import { startKachatNamesNotifier, openKachatNameFromNotification as openKachatNameFromBell, removeKachatNameReminders, kachatNamesNotificationSettingsChanged } from "./kachat-names-notifier.js";
 import { initKachatMarket, showKachatMarket, hideKachatMarket, openKachatProfileEditor, openKachatSetupGuide, KACHAT_AT_SVG, kachatAddressDomainsHtml, renderKachatLiveDomainsTab, openKachatMarketSheet } from "./kachat-market.js";
-import { initExplorer, showExplorer, hideExplorer, explorerToHome, openExplorerRoute } from "./explorer.js";
+import { historyKind } from "../engine/explorer.js";
+import { historyIconHtml, initExplorer, showExplorer, hideExplorer, explorerToHome, openExplorerRoute } from "./explorer.js";
 // Closed-app notifications (Web Push) and the app icon's badge.
-import { initWebPush, scheduleWebPushSync, webPushStatus, webPushStatusText, webPushSignOut, webPushForgetAccount, setAppIconBadge, forgetAppliedAppIconBadge, takePendingNotificationClick, needsHomeScreenInstall, pushArrivedRecently } from "./web-push.js";
+import { initWebPush, saveWebPushPictures, scheduleWebPushSync, webPushStatus, webPushStatusText, webPushSignOut, webPushForgetAccount, setAppIconBadge, forgetAppliedAppIconBadge, takePendingNotificationClick, needsHomeScreenInstall, pushArrivedRecently } from "./web-push.js";
 import { pushPollGate } from "./push-poll-gate.js";
 import { jumpToLatest } from "./jump-to-latest.js";
 import { onDayChange } from "./day-change.js";
@@ -167,6 +168,7 @@ import {
   statusLabel as engineStatusLabel,
 } from "../engine/conversations.js";
 import { onIndexerAvailabilityChange, indexerKey, isIndexerDown, INDEXER_RECOVERY_MARGIN_MS, indexerConnectionState, checkIndexerNow } from "../engine/indexer-health.js";
+import { createNotificationPictures } from "./notification-pictures.js";
 import { createSavedAccountAvatars, savedAvatarSourceFor } from "./saved-account-avatars.js";
 import { switcherAccounts, hasKeysOnThisDevice, runAccountSwitch } from "./account-switcher.js";
 import { getEndpoint, getEndpoints, getEndpointOverride, setEndpoint, ENDPOINT_DEFAULTS, DEFAULT_TRUSTED_NODE, DEFAULT_MAINNET_INDEXER, setVerboseApiLogging, isProxyAvailable, proxiedUrl } from "../engine/endpoints.js";
@@ -221,7 +223,7 @@ import { validTokenPaymentNotice, encodeTokenPaymentNotice, tokenPaymentText, un
 import { TIP_IN_OPTIONS, TIP_IN_ASK, TIP_IN_KASPA, TIP_IN_KUSDT, storedTipIn, effectiveTipIn, withTipIn, tipInLayout } from "./kaposts-tip-in.js";
 import { createTipResolver, tipNeedsLookup } from "./kapost-tip-ledger.js";
 // K 518fdc8c: Tip in a 1:1 chat (and the default tip's 10 KAS cap), Who Can Message You?, room pins.
-import { instantTipPlan, chatTipStep, INSTANT_TIP_LIMIT_NOTICE, INSTANT_TIP_LIMIT_FOOTER } from "./kaposts-tip-in.js";
+import { instantTipPlan, INSTANT_TIP_LIMIT_NOTICE, INSTANT_TIP_LIMIT_FOOTER } from "./kaposts-tip-in.js";
 import { whoCanMessage, setWhoCanMessage, isHiddenRequest, noteHiddenRequest, mergeHiddenRequests, settleHiddenRequests, WHO_CAN_MESSAGE_OPTIONS, WHO_CAN_MESSAGE_FOOTERS, WHO_CAN_MESSAGE_USERNAMES } from "./who-can-message.js";
 import { ROOM_PINS_KEY, parseRoomPins, toggleRoomPin, dropRoomPin, pinnedRoomsInOrder } from "./room-pins.js";
 import { takeWorkerHiddenRequests } from "./web-push.js";
@@ -2446,7 +2448,7 @@ const URL_IN_TEXT_RE = /https?:\/\/[^\s<>"']+/g;
 // Those have no card in a chat: INTERNAL_LINK_IN_TEXT_RE leaves them out, and only a KaPost draws them.
 // Everything a pasted link carries is untrusted, so the payload is re-validated here rather
 // than trusted from the URL's text.
-const INTERNAL_LINK_IN_TEXT_RE = /(?:kachat:\/\/(?:kapost|broadcast|profile|pay|hub)\/[^\s<>"']+|kaposts:\/\/(?:kapost|broadcast)\/[^\s<>"']+|https?:\/\/(?:www\.)?kachat\.app\/(?:post|broadcast|u|pay|hub)\/[^\s<>"']+)/i;
+const INTERNAL_LINK_IN_TEXT_RE = /(?:kachat:\/\/(?:kapost|broadcast|profile|pay|hub)\/[^\s<>"']+|kaposts:\/\/(?:kapost|broadcast)\/[^\s<>"']+|https?:\/\/(?:(?:www\.)?kachat\.app|share\.kdigitalfreedom\.app)\/(?:post|broadcast|u|pay|hub)\/[^\s<>"']+)/i;
 // A payment request's link checked once (iOS matchCache, 427f19b): its signature check runs on
 // every message render otherwise. Keyed by the link text; the network is fixed for the page.
 var paymentRequestLinkCache = new Map();
@@ -2457,7 +2459,8 @@ function parsePaymentRequestLinkCached(text) {
   paymentRequestLinkCache.set(text, request);
   return request;
 }
-const KACHAT_UNIVERSAL_LINK_HOST = "kachat.app";
+// Every link K hands out (K 7d1617b9, owner 2026-12-04). kachat.app was before: its links, and other apps', still open.
+const KACHAT_UNIVERSAL_LINK_HOST = "share.kdigitalfreedom.app";
 /** The kachat.app link to a person: reads cleanly without the kaspa: prefix. */
 function profileUniversalLink(address) {
   // One builder for your own link and anyone else's (iOS 44d5fa4): lowercased and trimmed.
@@ -2476,12 +2479,12 @@ function parseKaChatInternalLink(raw) {
     const challenge = parseArcadeChallengeLink(text);
     return challenge ? { kind: "kaplayArcade", challenge } : null;
   }
-  if (/^(?:kachat:\/\/pay\/|https?:\/\/(?:www\.)?kachat\.app\/pay\/)/i.test(text)) {
+  if (/^(?:kachat:\/\/pay\/|https?:\/\/(?:(?:www\.)?kachat\.app|share\.kdigitalfreedom\.app)\/pay\/)/i.test(text)) {
     const request = parsePaymentRequestLinkCached(text);
     return request ? { kind: "pay", request } : null;
   }
   // A Kaspa Hub card (K 961fc05a KaChatInternalLink.hubSection): only its fixed slugs.
-  if (/^(?:kachat:\/\/hub\/|https?:\/\/(?:www\.)?kachat\.app\/hub\/)/i.test(text)) return parseHubLink(text);
+  if (/^(?:kachat:\/\/hub\/|https?:\/\/(?:(?:www\.)?kachat\.app|share\.kdigitalfreedom\.app)\/hub\/)/i.test(text)) return parseHubLink(text);
   // A query after the path is allowed and ignored here: KaPosts' Chat button sends a profile link
   // with `?chat=1` (iOS 724d477e), which opens the chat only when it comes from outside the app;
   // inside it, it is the person's profile link like any other.
@@ -2491,7 +2494,7 @@ function parseKaChatInternalLink(raw) {
   if (custom) { target = custom[1].toLowerCase(); payload = custom[2]; }
   else if (kaPostScheme) { target = kaPostScheme[1].toLowerCase(); payload = kaPostScheme[2]; }
   else {
-    const universal = text.match(/^https?:\/\/(?:www\.)?kachat\.app\/(post|broadcast|u)\/([^/?#]+)\/?(?:\?[^#]*)?$/i);
+    const universal = text.match(/^https?:\/\/(?:(?:www\.)?kachat\.app|share\.kdigitalfreedom\.app)\/(post|broadcast|u)\/([^/?#]+)\/?(?:\?[^#]*)?$/i);
     if (!universal) return null;
     const path = universal[1].toLowerCase();
     target = path === "post" ? "kapost" : path === "u" ? "profile" : "broadcast";
@@ -3103,19 +3106,16 @@ var PAYMENT_REQUEST_CHOSEN_NOTE = "The memo shows to whoever pays, but doesn't t
  * sent, so opening the screen and cancelling uses none up) or Choose an Address (any of your
  * addresses, each Used / Unused, 338d9f5). A request to the chatting address is a chat payment with
  * the memo; any other is a plain send. An exact amount in KAS or your currency, and an optional memo
- * up to 140 characters. Signed by your chatting address when its key is here (7c71a98). From Chats >
- * + it gives Copy Payment Request / Share; from a 1:1 chat (`conversationId`, 6594936) the button is
- * Send Payment Request, which sends it into that chat.
+ * up to 140 characters. Signed by your chatting address when its key is here (7c71a98). It gives
+ * Copy Payment Request, Show Request As QR and Share (a 1:1 chat's own is gone, K bbb15042).
  */
-function openCreatePaymentRequest({ conversationId = null } = {}) {
+function openCreatePaymentRequest() {
   if (!engine.address) return;
-  const conversationEntry = conversationId ? state.conversations.find((entry) => entry.id === conversationId) : null;
-  const recipient = conversationEntry ? contactForConversation(conversationEntry) : null;
   const { sheet, close } = openPaymentRequestBackdrop("Request Payment", "");
   // In steps (KaPay 05db583, KaChat-iPhone bc3e1ff3 CreatePaymentRequestView): "Where do you want
   // to be paid?" (Fresh Address, or Choose an Address with your addresses right on the step), "How
   // much?" on the keypad, then the review with the memo; its bottom button is Copy Payment Request
-  // (Share sits under the memo), or Send Payment Request from a chat.
+  // (Share sits under the memo).
   sheet.classList.add("ss-host");
   const steps = createStepFlow(sheet, { title: "Request Payment", onCancel: () => close() });
   const destBody = steps.addStep("destination", {
@@ -3149,20 +3149,18 @@ function openCreatePaymentRequest({ conversationId = null } = {}) {
     ${keypadHtml()}`);
   const reviewBody = steps.addStep("review", {
     title: () => "Review",
-    continueTitle: () => (recipient ? "Send Payment Request" : (copied ? "Copied" : "Copy Payment Request")),
+    continueTitle: () => (copied ? "Copied" : "Copy Payment Request"),
     back: () => "amount",
     canContinue: () => canMake() && !working,
     onContinue: () => actionButton.click(),
     onShow: () => renderReview(),
-    // Show Request As QR (KaChat 413f6d6d), under Copy when the request isn't for a chat: the same
-    // signed request (reserving the fresh address as Copy does), shown as a code to scan.
-    ...(recipient ? {} : {
-      secondaryTitle: "Show Request As QR",
-      secondaryIcon: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="6.5" height="6.5" rx="1"/><rect x="14" y="3.5" width="6.5" height="6.5" rx="1"/><rect x="3.5" y="14" width="6.5" height="6.5" rx="1"/><path d="M14 14h2.5v2.5H14zM18 14h2.5M14 18h2.5v2.5M18.5 18v2.5H20"/></svg>',
-      onSecondary: () => run(async () => {
-        const request = await makeRequest();
-        if (request) openPaymentRequestQrSheet(request);
-      }),
+    // Show Request As QR (KaChat 413f6d6d), under Copy: the same signed request (reserving the fresh address as
+    // Copy does), shown as a code to scan.
+    secondaryTitle: "Show Request As QR",
+    secondaryIcon: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="6.5" height="6.5" rx="1"/><rect x="14" y="3.5" width="6.5" height="6.5" rx="1"/><rect x="3.5" y="14" width="6.5" height="6.5" rx="1"/><path d="M14 14h2.5v2.5H14zM18 14h2.5M14 18h2.5v2.5M18.5 18v2.5H20"/></svg>',
+    onSecondary: () => run(async () => {
+      const request = await makeRequest();
+      if (request) openPaymentRequestQrSheet(request);
     }),
   });
   reviewBody.insertAdjacentHTML("beforeend", `
@@ -3174,7 +3172,7 @@ function openCreatePaymentRequest({ conversationId = null } = {}) {
     </div>
     <p class="ss-note" data-payreq-memo-note></p>
     <p class="field-error" data-payreq-error role="alert" hidden></p>
-    ${recipient ? "" : '<button class="sk-fee-edit-pill payment-request-share" type="button" data-payreq-share disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3.5M8 7.5l4-4 4 4"/><path d="M6 11H5a1.5 1.5 0 0 0-1.5 1.5v7A1.5 1.5 0 0 0 5 21h14a1.5 1.5 0 0 0 1.5-1.5v-7A1.5 1.5 0 0 0 19 11h-1"/></svg>Share</button>'}
+    <button class="sk-fee-edit-pill payment-request-share" type="button" data-payreq-share disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3.5M8 7.5l4-4 4 4"/><path d="M6 11H5a1.5 1.5 0 0 0-1.5 1.5v7A1.5 1.5 0 0 0 5 21h14a1.5 1.5 0 0 0 1.5-1.5v-7A1.5 1.5 0 0 0 19 11h-1"/></svg>Share</button>
     <p class="sk-caption payment-request-footnote">Anyone who opens or pastes it in K gets Send Kaspa with this filled in, and sees it was made by your chatting address (signed with its key).</p>`);
   // The review's bottom button; Copy / Send run through it (the step's Continue clicks it).
   const actionButton = document.createElement("button");
@@ -3378,28 +3376,11 @@ function openCreatePaymentRequest({ conversationId = null } = {}) {
     if (request) await sharePaymentRequestLink(paymentRequestUniversalLink(request));
   }));
   actionButton?.addEventListener("click", () => run(async () => {
-    if (!recipient) {
-      const request = await makeRequest();
-      if (!request) return;
-      const link = paymentRequestUniversalLink(request);
-      try { await copyTextToClipboard(link); copied = true; }
-      catch { showCopyToast(link); }
-      return;
-    }
-    // Into the chat as a message: it shows there as a Payment Request card they tap to pay. Like
-    // any message it is not held back by an unanswered handshake (iOS sendMessage).
-    if (!state.conversations.some((entry) => entry.id === conversationId)) {
-      setError("This chat can't send messages right now.");
-      return;
-    }
     const request = await makeRequest();
     if (!request) return;
-    // Sent as its own message, never as a reply to whatever the composer was replying to.
-    const savedReply = replyingToMessageId;
-    replyingToMessageId = null;
-    try { queueConversationMessage(conversationId, paymentRequestUniversalLink(request)); }
-    finally { replyingToMessageId = savedReply; }
-    close();
+    const link = paymentRequestUniversalLink(request);
+    try { await copyTextToClipboard(link); copied = true; }
+    catch { showCopyToast(link); }
   }));
 
   steps.go("destination", { instant: true });
@@ -3501,7 +3482,12 @@ function isDirectImageUrl(url) {
 // message): direct images and YouTube render CORS-free, Nextcloud stays privacy-gated, and every
 // other URL gets an Open-Graph card scraped through the same-origin dev proxy.
 function isPreviewableUrl(url) {
-  return /^https?:\/\//i.test(String(url || ""));
+  return /^https?:\/\//i.test(String(url || "")) && !namesAUser(url);
+}
+/** "https://share.kdigitalfreedom.app:...@evil.com" goes to evil.com: no honest link names a user, so one that does
+ *  is text, never a link (K audit 2026-12-04 L26). */
+function namesAUser(url) {
+  try { const { username, password } = new URL(url); return Boolean(username || password); } catch { return false; }
 }
 
 // YouTube video id from watch/youtu.be/shorts/embed URLs, else null.
@@ -3814,6 +3800,7 @@ function renderTextWithLinks(container, text) {
     const bareWww = !/^https?:\/\//i.test(url);
     if (bareWww && !/^www\.[^.\s]+\.[^\s]+/i.test(url)) continue;
     const href = bareWww ? `https://${url}` : url;
+    if (namesAUser(href)) continue;
     if (match.index > last) container.append(source.slice(last, match.index));
     const anchor = document.createElement("a");
     anchor.className = "message-link";
@@ -4261,6 +4248,14 @@ async function sendEdit(conversationEntry, message, text) {
   }
 }
 
+/** The message being answered in the chat on screen, for the one going out now: the next is no reply, however soon
+ *  it follows. */
+function takeReply(conversationId) {
+  const id = replyingToMessageId;
+  if (!id || conversationId !== activeConversationId) return null;
+  cancelReply();
+  return state.conversations.find((entry) => entry.id === conversationId)?.messages.find((entry) => entry.id === id) || null;
+}
 function startReplyTo(messageId) {
   if (!activeConversationId) return;
   const conversationEntry = state.conversations.find((entry) => entry.id === activeConversationId);
@@ -4415,7 +4410,8 @@ const selectedBotAddresses = new Set();
 let chatRoomsLastSignature = "";
 // What the Chats list shows (K db9dc228 ListFilter, owner 2026-12-02): everything is one list again -
 // chats, groups, public chats and bots by latest activity - and the title is its filter: "all",
-// "chats" (Private Chats: chats, groups and Message Requests), "publicChats" or "bots". They were pages
+// "chats" (Private Chats), "groups" (Group Chats, K e36493c5, owner 2026-12-03; they were under Private Chats
+// before), "publicChats" or "bots". Message Requests is on all of them but the last two. They were pages
 // for a few days before. Not saved: it opens on All, as K's @State does.
 let chatListFilter = "all";
 // A public room open in the detail pane (broadcasts.js reports it); owns the pane like a chat.
@@ -4909,6 +4905,7 @@ function maybeNotifyIncoming(conversationEntry, contact, message) {
     title,
     body: tipPostId ? tipNotificationBody(message) : body,
     tag: `kachat-chat-${String(contact?.address || conversationEntry.id).toLowerCase()}`,
+    sender: contact?.address,
     key: notificationKeyForMessage(message),
     silent: mode !== "sound",
     route: { kind: "chat", conversationId: conversationEntry.id, address: contact?.address || "" },
@@ -4991,12 +4988,35 @@ function ownNotificationClickHandler(clickId) {
   if (typeof clickId !== "string" || !clickId.startsWith(`${NOTIFICATION_PAGE_ID}:`)) return null;
   return pendingNotificationClicks.get(clickId) || null;
 }
-async function showAppNotification({ title, body, tag, key = "", silent = false, renotify = true, route = null, onClick = null } = {}) {
+// Whose picture a message's notification shows (ui/notification-pictures.js): the one K shows for them in a chat.
+let notificationPictures = null;
+function senderPictures() {
+  notificationPictures ||= createNotificationPictures({
+    sourceOf(address) {
+      const contact = (state.contacts || []).find((entry) => lowerAddress(entry.address) === lowerAddress(address));
+      return addressBookPhoto(address) || (kachatNamesUiEnabled() ? kachatCachedAvatarUrl(address) : "") || contact?.photo || "";
+    },
+  });
+  return notificationPictures;
+}
+/** The push worker's copies: the people in your chats, the newest first, then your groups' members. */
+async function syncNotificationPictures() {
+  const owner = engine.address;
+  if (!owner || webPushStatus().state !== "on") return;
+  const chats = [...state.conversations].sort((a, b) => conversationRecency(b) - conversationRecency(a)).map((entry) => contactForConversation(entry)?.address);
+  let members = [];
+  try { members = getGroupManager()?.listGroups().flatMap((group) => (group.members || []).map((member) => (typeof member === "string" ? member : member?.address))) || []; } catch { members = []; }
+  const pictures = await senderPictures().forWorker([...chats, ...members].filter((address) => address && address !== owner));
+  if (engine.address === owner) await saveWebPushPictures(pictures);
+}
+/** `sender`: a message's, whose picture it shows instead of K's icon. */
+async function showAppNotification({ title, body, tag, key = "", silent = false, renotify = true, route = null, onClick = null, sender = null } = {}) {
   // Push Notifications off silences every OS notification (iOS NotificationsHubPage footer).
   if (!pushNotificationsEnabled()) return false;
   if (key && !claimNotificationKey(`${tag || ""}|${key}`)) return false;
   // The app icon (KaChat iOS 148a5331's globe), as the system shows it beside a push.
   const options = { body: body || "", tag: tag || undefined, icon: "/icons/icon-192.png", silent: Boolean(silent) };
+  if (sender) { try { options.icon = (await senderPictures().pictureOf(sender)) || options.icon; } catch { /* K's icon */ } }
   const registration = await notificationWorkerRegistration();
   if (registration) {
     // A closed-app push already put this very message up (its generic "New message"): this
@@ -5214,14 +5234,14 @@ async function sendMultisigInChat(chat, text) {
 // activity, KaPosts). Honors the Play sound preference; falls back to the
 // in-app toast when browser notifications are unavailable/denied. `key` (default: the tag) keeps one
 // notification per event across tabs.
-function postDesktopNotification({ title, body, tag, key = null, onClick, route = null } = {}) {
+function postDesktopNotification({ title, body, tag, key = null, onClick, route = null, sender = null } = {}) {
   if (!pushNotificationsEnabled()) return;
   if (typeof Notification === "undefined" || Notification.permission !== "granted") {
     showCopyToast(body ? `${title}: ${body}` : title);
     return;
   }
   showAppNotification({
-    title, body, tag, route, onClick, key: key ?? tag ?? "",
+    title, body, tag, route, onClick, sender, key: key ?? tag ?? "",
     silent: (accountShellPrefs.notificationSound ?? true) === false,
   }).catch(() => showCopyToast(body ? `${title}: ${body}` : title));
 }
@@ -13368,28 +13388,51 @@ function receiveSwitchOption(address, { isChatting = false } = {}) {
         ? "Stops the notification when Kaspa is sent to this address outside a chat. It isn't listed in Notifications either."
         : "Stops the notification when Kaspa arrives on this address. It isn't listed in Notifications either.")
       : "Notifies you when Kaspa arrives on this address.";
-  return { id: "receive-switch", title: on ? "Turn Off Notifications" : "Turn On Notifications", subtitle, leadingHtml: manageAddressSheetIcon(on ? "bellSlash" : "bell") };
+  return {
+    id: "receive-switch", title: on ? "Turn Off Notifications" : "Turn On Notifications", hint: subtitle, showsHint: true, icon: addressMenuIcon(on ? "bellSlash" : "bell"),
+    action() { if (address && (!isChatting || address === engine.address)) flipAddressReceiveSwitch(address); },
+  };
 }
-/** The icon at the start of a Manage Addresses half-sheet row (K ActionSheetRow systemImage). */
-const MANAGE_ADDRESS_SHEET_ICONS = {
+/** The icons of an address's menus. */
+const ADDRESS_MENU_ICONS = {
   // arrow.up.circle
   sendCircle: '<circle cx="12" cy="12" r="9"/><path d="M12 16.5v-9M8 11l4-4 4 4"/>',
   bell: '<path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 2h-15z"/><path d="M10 20.5a2 2 0 0 0 4 0"/>',
   bellSlash: '<path d="M8.2 5.9A6 6 0 0 1 18 11v4.2M18 18.5H4.5l1.5-2V11c0-.9.2-1.8.6-2.6"/><path d="M10 20.5a2 2 0 0 0 4 0"/><path d="m3.5 3.5 17 17"/>',
   eyeSlash: '<path d="M3 12s3.2-6.5 9-6.5c1.6 0 3 .5 4.2 1.2M21 12s-1.2 2.4-3.6 4.3A8.7 8.7 0 0 1 12 18.5c-5.8 0-9-6.5-9-6.5"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/><path d="M4 4l16 16"/>',
-  // plus.circle
-  plusCircle: '<circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  key: '<circle cx="8.4" cy="8.4" r="4.4"/><path d="m11.6 11.6 8 8M16.8 16.8l2.2-2.2M14.2 14.2l1.9-1.9"/>',
+  number: '<path d="M9.5 4 7.5 20M16.5 4l-2 16M4.5 9h15.5M4 15h15.5"/>',
+  globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 3.7 5.6 3.7 9s-1.2 6.4-3.7 9c-2.5-2.6-3.7-5.6-3.7-9S9.5 5.6 12 3Z"/>',
   // shield
   shield: '<path d="M12 3 4.5 6v5.5c0 4.6 3.2 8.2 7.5 9.5 4.3-1.3 7.5-4.9 7.5-9.5V6z"/>',
 };
-function manageAddressSheetIcon(name) {
-  return `<span class="cold-action-icon" aria-hidden="true"><svg viewBox="0 0 24 24">${MANAGE_ADDRESS_SHEET_ICONS[name] || ""}</svg></span>`;
-}
+const addressMenuIcon = (name) => `<svg viewBox="0 0 24 24" aria-hidden="true">${ADDRESS_MENU_ICONS[name] || ""}</svg>`;
 function flipAddressReceiveSwitch(address) {
   if (!address) return;
   setAddressReceiveSwitch(!isAddressReceiveSwitchOn(address), address);
   renderSpendingList();
 }
+
+// A card's ⋮, in the panel beside it (K e36493c5, owner 2026-12-03; a sheet before): what isn't on the card.
+registerActionMenu("[data-spending-menu-toggle]", {
+  label: "Address Actions", placement: "card",
+  items(button) {
+    const index = Number(button.dataset.spendingMenuToggle) || 0;
+    const address = deriveSpendingAddressAt(index);
+    const funded = button.closest("[data-spending-row]")?.hasAttribute("data-spending-funded");
+    return [
+      ...(funded ? [{
+        id: "send-chatting", title: "Send to Chatting Address", hint: "Moves Kaspa from this address to your Chatting Address.", showsHint: true, icon: addressMenuIcon("sendCircle"),
+        action() { if (engine.address) openSendKaspaModal({ spendingIndex: index, lockSource: true, prefillAddress: engine.address }); },
+      }] : []),
+      ...(address ? [receiveSwitchOption(address, { isChatting: false })] : []),
+      { id: "hide", title: "Hide Address", hint: "Removes it from this list. Re-enable it in Address Visibility.", showsHint: true, icon: addressMenuIcon("eyeSlash"), action() { spendingListEl.querySelector(`[data-spending-action="hide"][data-index="${index}"]`)?.click(); } },
+    ];
+  },
+});
+// The Chatting Address's: only its Received switch (it can't be hidden or sent to itself).
+registerActionMenu("[data-chatting-menu-toggle]", { label: "Chatting Address", placement: "card", items: () => (engine.address ? [receiveSwitchOption(engine.address, { isChatting: true })] : []) });
 
 spendingListEl?.addEventListener("click", async (event) => {
   // A card's own buttons (K 824a30bb ManagedAddressCard): Copy, Send, Receive, Rename.
@@ -13454,47 +13497,6 @@ spendingListEl?.addEventListener("click", async (event) => {
       renderSpendingList();
       showCopyToast("Address hidden. Re-enable it in Address Visibility.");
     }
-    return;
-  }
-
-  const menuToggle = event.target.closest("[data-spending-menu-toggle]");
-  if (menuToggle) {
-    event.stopPropagation();
-    const index = Number(menuToggle.dataset.spendingMenuToggle) || 0;
-    const state = getSpendingState();
-    const address = deriveSpendingAddressAt(index);
-    // No Set as Primary any more (iOS 6333dd3); Hide for every address (245a5d2).
-    // The ⋮ keeps Send to Chatting Address and Hide (K 824a30bb): Copy, Send, Receive and Rename
-    // are the card's buttons.
-    const options = [
-      // KaChat iOS 5b7c772c / KaPay 17bda71: this address's Kaspa to the chatting address.
-      { id: "send-chatting", title: "Send to Chatting Address", subtitle: "Moves Kaspa from this address to your Chatting Address.", leadingHtml: manageAddressSheetIcon("sendCircle"), disabled: !menuToggle.closest("[data-spending-row]")?.hasAttribute("data-spending-funded") },
-      // its Received switch (K b2d6775c)
-      ...(address ? [receiveSwitchOption(address, { isChatting: false })] : []),
-      // tinted orange (K tint: .orange): it takes the address off the list, undone in Address Visibility
-      { id: "hide", title: "Hide Address", subtitle: "Removes it from this list. Re-enable it in Address Visibility.", leadingHtml: manageAddressSheetIcon("eyeSlash"), className: "cold-action-row-warn manage-address-hide-row" },
-    ];
-    // The card's own name (K entry.displayLabel: its label, else "Address #N"), over the short
-    // address in monospace (K addressRowActionsSheet).
-    const choice = await chooseDialog({ title: spendingLabelFor(state, index), messageHtml: address ? `<span class="manage-address-sheet-address">${escapeHtml(spendingShortAddress(address))}</span>` : "", options });
-    if (choice === "send-chatting") {
-      if (engine.address) openSendKaspaModal({ spendingIndex: index, lockSource: true, prefillAddress: engine.address });
-      return;
-    }
-    if (choice === "receive-switch") { flipAddressReceiveSwitch(address); return; }
-    if (choice) spendingListEl.querySelector(`[data-spending-action="${choice}"][data-index="${index}"]`)?.click();
-    return;
-  }
-
-  // The Chatting Address's ⋮: only its Received switch (K b2d6775c chattingActionsSheet; it can't be
-  // hidden or sent to itself).
-  if (event.target.closest("[data-chatting-menu-toggle]")) {
-    event.stopPropagation();
-    closeAllSpendingMenus();
-    const address = engine.address;
-    if (!address) return;
-    const choice = await chooseDialog({ title: "Chatting Address", options: [receiveSwitchOption(address, { isChatting: true })] });
-    if (choice === "receive-switch" && address === engine.address) flipAddressReceiveSwitch(address);
     return;
   }
 
@@ -14083,29 +14085,18 @@ function renderSpendingDiscoverStatus() {
   }
 }
 
-// The floating +'s half sheet (K newAddressSheet, owner 2026-11-26): a Regular or a
-// Quantum-Protected address, each saying what it's for, and the warning that kUSDT can't go to or
-// from a quantum-protected one. Discover's progress is under the Total Balance, not in a sheet.
-async function openSpendingActionsSheet() {
-  const choice = await chooseDialog({
-    title: "New Address",
-    options: [
-      { id: "generate-regular", title: "Regular Address", subtitle: "Works with everything: Kaspa and kUSDT.", leadingHtml: manageAddressSheetIcon("plusCircle") },
-      { id: "generate", title: "Quantum-Protected Address", subtitle: "Keeps its key hidden until it spends. Kaspa only.", leadingHtml: manageAddressSheetIcon("shield") },
-    ],
-    footerHtml: '<p class="new-address-warning"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10.3 3.9a2 2 0 0 1 3.4 0l8 13.6a2 2 0 0 1-1.7 3H4a2 2 0 0 1-1.7-3z"/><path class="new-address-warning-mark" d="M12 9v4.5M12 17h.01"/></svg><span>kUSDT can\'t be sent to or received on a quantum-protected address.</span></p>',
-  });
-  if (choice === "generate") spendingGenerateBtn?.click();
-  else if (choice === "generate-regular") revealNextSpendingAddress({ quantum: false });
-}
+// The floating + (K e36493c5, owner 2026-12-03; a sheet before): a Regular or a Quantum-Protected address in the
+// action button's panel, each saying what it's for, and that kUSDT can't go to or from a quantum-protected one.
+registerActionMenu("[data-spending-actions-toggle]", {
+  label: "New Address", width: 312, warning: "kUSDT can't be sent to or received on a quantum-protected address.",
+  items: () => [
+    { id: "regular", title: "Regular Address", hint: "Works with everything: Kaspa and kUSDT.", showsHint: true, icon: addressMenuIcon("plus"), action() { revealNextSpendingAddress({ quantum: false }); } },
+    { id: "quantum", title: "Quantum-Protected Address", hint: "Keeps its key hidden until it spends. Kaspa only.", showsHint: true, icon: addressMenuIcon("shield"), action() { spendingGenerateBtn?.click(); } },
+  ],
+});
 function spendingDiscoveryFoundText(foundCount) {
   return foundCount === 0 ? "No addresses with a balance or username yet" : `${foundCount} found so far`;
 }
-spendingActionsToggle?.addEventListener("click", (event) => {
-  event.stopPropagation();
-  if (spendingActionsToggle.disabled) return;
-  openSpendingActionsSheet();
-});
 // Discover Addresses at the top right (K 824a30bb: a pull on the list there; Desktop has no pull):
 // the scan, its progress under the Total Balance and its summary in a toast, as K's pull.
 document.querySelector("[data-spending-discover]")?.addEventListener("click", (event) => {
@@ -15554,10 +15545,10 @@ document.querySelector("[data-help-kusdt]")?.addEventListener("click", () => { o
 const APP_VERSION = "5.5";
 // The build shown: "5.5 (1)". Bumped by one on every push, so About says exactly which build is
 // running; it started over at 1 for the Beta-5.5 test site (after 5.5 (390) on desktop.kachat.app).
-const APP_DISPLAY_BUILD = 18;
+const APP_DISPLAY_BUILD = 19;
 // Never shown, never reset: bumped by one on every push too, so an open K compares builds in order
 // (ui/app-update.js reads version.json's build) - a reset count would leave everyone on 390 behind.
-const APP_BUILD = 408;
+const APP_BUILD = 409;
 // "5.2.2 (194)", as iOS AppVersion.display writes it.
 const APP_VERSION_LABEL = `${APP_VERSION} (${APP_DISPLAY_BUILD})`;
 // Stay on the newest build without a manual reload (ui/app-update.js): never while a message of
@@ -17600,12 +17591,13 @@ function drawManageAddressTxRows(listEl, address, transactions, { incomplete = f
     row.type = "button";
     row.className = "manage-address-row";
     const icon = document.createElement("span");
-    icon.className = `manage-address-row-icon ${info?.isOutgoing ? "outgoing" : "incoming"}`;
-    icon.textContent = info?.isOutgoing ? "↑" : "↓";
+    const kind = historyKind(tx, { isOutgoing: info ? Boolean(info.isOutgoing) : null, moved: Boolean(breakdown?.moved), network: NETWORK_ID });
+    icon.className = `manage-address-row-icon ${kind.tone}`;
+    icon.innerHTML = historyIconHtml(kind);
     const meta = document.createElement("span");
     meta.className = "manage-address-row-meta";
     const label = document.createElement("strong");
-    label.textContent = info == null ? "Transaction" : info.isOutgoing ? (breakdown?.moved ? "Moved" : "Sent") : "Received";
+    label.textContent = kind.title;
     meta.append(label);
     for (const line of breakdown?.change || []) {
       const changeEl = document.createElement("span");
@@ -17652,7 +17644,8 @@ function drawManageAddressTxRows(listEl, address, transactions, { incomplete = f
       openTransactionActionsSheet({
         txId: tx.transaction_id,
         outgoing: Boolean(info?.isOutgoing),
-        amountSompi: info ? Number(info.amountSompi) : null,
+        // one that only moved between this wallet's own addresses is no buy or sell (K audit 2026-12-04 M16)
+        amountSompi: info && !breakdown?.moved ? Number(info.amountSompi) : null,
         blockTime: tx.block_time ? Number(tx.block_time) : null,
         sourceAddress: address,
       });
@@ -18078,19 +18071,22 @@ function openPrivatekeyModal(overrideKey = null, hintText = null) {
 }
 
 document.querySelector("[data-open-privatekey]")?.addEventListener("click", () => openPrivatekeyModal());
-// iOS addressActionsSheet: the same three rows, each saying what it is.
-document.querySelector("[data-open-address-actions]")?.addEventListener("click", async () => {
-  const choice = await chooseDialog({
-    title: "Address Actions",
-    options: [
-      { id: "private", title: "View Private Key", subtitle: "The key that spends this address. Never share it." },
-      { id: "public", title: "View Public Key", subtitle: "The public half of this address, for anyone who asks for it." },
-      { id: "explorer", title: "View in Explorer", subtitle: "Opens this address on your chosen block explorer." },
-    ],
-  });
-  if (choice === "private") openPrivatekeyModal();
-  else if (choice === "public") openPublicKeySheet();
-  else if (choice === "explorer" && engine.address) window.open(explorerAddressUrl(engine.address), "_blank", "noopener,noreferrer");
+// The options at the top right of an address's page, in the panel under them (K e36493c5 AddressOptions).
+const addressOption = (id, title, hint, icon, action) => ({ id, title, hint, showsHint: true, icon: addressMenuIcon(icon), action });
+const addressPageOptions = ({ address, onPrivate, onPublic }) => [
+  // left out where K doesn't hold the key (Cold Storage)
+  ...(onPrivate ? [addressOption("private", "View Private Key", "The key that spends this address. Never share it.", "key", onPrivate)] : []),
+  // a quantum-safe address shows no public key: its point is that it stays hidden until it spends
+  ...(onPublic ? [addressOption("public", "View Public Key", "The public half of this address, for anyone who asks for it.", "number", onPublic)] : []),
+  ...(address ? [addressOption("explorer", "View in Explorer", "Opens this address on your chosen block explorer.", "globe", () => window.open(explorerAddressUrl(address), "_blank", "noopener,noreferrer"))] : []),
+];
+registerActionMenu("[data-open-address-actions]", { label: "Address Actions", placement: "card", items: () => addressPageOptions({ address: engine.address, onPrivate: () => openPrivatekeyModal(), onPublic: openPublicKeySheet }) });
+registerActionMenu("[data-spending-detail-options]", {
+  label: "Address Actions", placement: "card",
+  items: () => addressPageOptions({
+    address: spendingDetailAddress, onPrivate: () => document.querySelector("[data-spending-detail-privatekey]")?.click(),
+    onPublic: isQuantumIndex(spendingDetailIndex) ? null : () => openSpendingPublicKeySheet(spendingDetailIndex),
+  }),
 });
 
 // The chatting address's public key (iOS ChattingAddressPublicKeyView): nothing is unlocked to
@@ -18114,22 +18110,6 @@ document.addEventListener("click", async (event) => {
   try { await copyTextToClipboard(copy.dataset.copyPublicKey); showCopyToast("Public key copied"); } catch {}
 });
 
-// The one options button on a spending address's page (iOS 4f8e14bb AddressActionsSheet). A
-// quantum-safe address shows no public key: its point is that the key stays hidden until it spends.
-document.querySelector("[data-spending-detail-options]")?.addEventListener("click", async () => {
-  const index = spendingDetailIndex;
-  const choice = await chooseDialog({
-    title: "Address Actions",
-    options: [
-      { id: "private", title: "View Private Key", subtitle: "The key that spends this address. Never share it." },
-      isQuantumIndex(index) ? null : { id: "public", title: "View Public Key", subtitle: "The public half of this address, for anyone who asks for it." },
-      { id: "explorer", title: "View in Explorer", subtitle: "Opens this address on your chosen block explorer." },
-    ],
-  });
-  if (choice === "private") document.querySelector("[data-spending-detail-privatekey]")?.click();
-  else if (choice === "public") openSpendingPublicKeySheet(index);
-  else if (choice === "explorer" && spendingDetailAddress) window.open(explorerAddressUrl(spendingDetailAddress), "_blank", "noopener,noreferrer");
-});
 function openSpendingPublicKeySheet(index) {
   const mnemonic = activeAccountMnemonic();
   if (!mnemonic) { showCopyToast("This account has no 12 or 24 words, so its keys aren't available."); return; }
@@ -19731,7 +19711,7 @@ function conversationRowHtml(conversationEntry, { selecting = false, selected = 
 /** The groups the list shows: all but those pinned up into the circles, and while searching, every
  *  match, pinned or not (iOS d1844582). */
 function visibleChatGroups() {
-  if (!chatListShows("chats")) return [];
+  if (!chatListShows("groups")) return [];
   let mgr = null;
   try { mgr = getGroupManager(); } catch { mgr = null; }
   if (!mgr) return [];
@@ -19752,9 +19732,9 @@ function visibleChatRooms() {
   return pinned.size ? rooms.filter((room) => !pinned.has(`r:${room.name}`)) : rooms;
 }
 
-/** Whether the filter lets "chats" (and groups), "rooms" or "bots" through (K showsChats/Rooms/Bots). */
+/** Whether the filter lets "chats", "groups", "rooms" or "bots" through (K showsChats/Rooms/Bots). */
 function chatListShows(kind) {
-  return chatListFilter === "all" || chatListFilter === { chats: "chats", rooms: "publicChats", bots: "bots" }[kind];
+  return chatListFilter === "all" || chatListFilter === { chats: "chats", groups: "groups", rooms: "publicChats", bots: "bots" }[kind];
 }
 /** Something opened from outside with the filter hiding it (a notification, a link): back to All. */
 function showInChatList(kind) {
@@ -19812,6 +19792,7 @@ function chatListFilterOptions() {
     // tray.full, bubble.left.and.bubble.right, number, cpu
     { id: "all", title: "All", icon: icon('<path d="M3.5 13.5 6 5.8A1.8 1.8 0 0 1 7.7 4.5h8.6A1.8 1.8 0 0 1 18 5.8l2.5 7.7V18a1.8 1.8 0 0 1-1.8 1.8H5.3A1.8 1.8 0 0 1 3.5 18z"/><path d="M3.5 13.5h4.8a1 1 0 0 1 .9.6l.5 1.2a1 1 0 0 0 .9.6h2.8a1 1 0 0 0 .9-.6l.5-1.2a1 1 0 0 1 .9-.6h4.8M8.5 8h7M7.8 10.6h8.4"/>') },
     { id: "chats", title: "Private Chats", icon: icon('<path d="M14.5 4h-9A2.5 2.5 0 0 0 3 6.5v5A2.5 2.5 0 0 0 5.5 14H6v3l3.5-3h5a2.5 2.5 0 0 0 2.5-2.5v-5A2.5 2.5 0 0 0 14.5 4z"/><path d="M17 8.5h1.5A2.5 2.5 0 0 1 21 11v4.5a2.5 2.5 0 0 1-2.5 2.5H18v2.5L15 18h-3.5a2.5 2.5 0 0 1-2.4-1.8"/>') },
+    { id: "groups", title: "Group Chats", icon: icon('<circle cx="12" cy="8.5" r="3"/><path d="M6.8 18.5c.5-3.1 2.5-4.9 5.2-4.9s4.7 1.8 5.2 4.9"/><circle cx="4.8" cy="9.8" r="2"/><path d="M1.8 16.8c.3-1.9 1.300-3.2 3-3.5"/><circle cx="19.2" cy="9.8" r="2"/><path d="M22.2 16.8c-.3-1.9-1.300-3.2-3-3.5"/>') },
     { id: "publicChats", title: "Public Chats", icon: icon('<path d="M9.5 4 7.5 20M16.5 4l-2 16M4.5 9h15.5M4 15h15.5"/>') },
     { id: "bots", title: "Bots", icon: icon('<rect x="6.5" y="6.5" width="11" height="11" rx="2"/><rect x="9.6" y="9.6" width="4.8" height="4.8" rx=".8"/><path d="M9.5 3.5v3M14.5 3.5v3M9.5 17.5v3M14.5 17.5v3M3.5 9.5h3M3.5 14.5h3M17.5 9.5h3M17.5 14.5h3"/>') },
   ];
@@ -19825,18 +19806,18 @@ function publicRoomUnreadCount() {
 function syncChatListFilterControls() {
   paintTitlePickers("chats-filter");
   const input = document.querySelector(".chats-pinned-search .search-input");
-  const prompt = chatListFilter === "publicChats" ? "Search public chats" : chatListFilter === "bots" ? "Search bots" : "Search chats";
+  const prompt = chatListFilter === "groups" ? "Search group chats" : chatListFilter === "publicChats" ? "Search public chats" : chatListFilter === "bots" ? "Search bots" : "Search chats";
   if (input && input.placeholder !== prompt) input.placeholder = prompt;
   const sidebar = document.querySelector("[data-app-sidebar]");
   if (sidebar) sidebar.dataset.chatListFilter = chatListFilter;
   const fab = document.querySelector("[data-new-chat-fab]");
-  const fabLabel = chatListFilter === "publicChats" ? "Add Public Chat" : "New";
+  const fabLabel = chatListFilter === "groups" ? "New Group Chat" : chatListFilter === "publicChats" ? "Add Public Chat" : "New";
   if (fab && fab.getAttribute("aria-label") !== fabLabel) { fab.title = fabLabel; fab.setAttribute("aria-label", fabLabel); }
 }
 /** Shows what `filter` lets through. Select ends on any change of it (its own selection), the list
  *  fades in, and an open chat, group or room stays in the pane. */
 function setChatListFilter(filter) {
-  const next = ["chats", "publicChats", "bots"].includes(filter) ? filter : "all";
+  const next = ["chats", "groups", "publicChats", "bots"].includes(filter) ? filter : "all";
   if (next === chatListFilter) { syncChatListFilterControls(); return; }
   chatListFilter = next;
   // the rooms' rows checked against the indexer, so a deleted message leaves a preview too (K d089011f)
@@ -19914,7 +19895,7 @@ function renderChats() {
   setChatToolRowsForGroupsTab(false);
   // the title's filter and the search prompt
   syncChatListFilterControls();
-  const showsChats = chatListShows("chats");
+  const showsChats = chatListShows("chats"), showsGroups = chatListShows("groups");
 
   const visibleConversations = visibleChatConversations();
   const visibleGroups = visibleChatGroups();
@@ -19927,7 +19908,7 @@ function renderChats() {
   // People who wrote first and haven't been accepted: one row, always there, right above your
   // own chat - hidden only while searching or selecting (iOS 74bd52c). It stays with no chats
   // too: the empty state sits below it (iOS emptyStateView overlay).
-  const showsRequestsRow = showsChats && !searching && !chatSelectionModeActive;
+  const showsRequestsRow = (showsChats || showsGroups) && !searching && !chatSelectionModeActive;
   const requestCount = showsRequestsRow ? messageRequestConversations().length + pendingGroupInvites().length : 0;
   const requestsRowHtml = showsRequestsRow ? `
         <button class="chat-row message-requests-row" type="button" data-open-message-requests>
@@ -19949,6 +19930,8 @@ function renderChats() {
   emptyState.hidden = !(showsEmpty && showsChats);
   const emptyRoomsState = document.querySelector("[data-empty-rooms-state]");
   if (emptyRoomsState) emptyRoomsState.hidden = !(showsEmpty && chatListFilter === "publicChats");
+  const emptyGroupsState = document.querySelector("[data-empty-groups-state]");
+  if (emptyGroupsState) emptyGroupsState.hidden = !(showsEmpty && chatListFilter === "groups");
   chatList.hidden = !requestsRowHtml && noRows;
   // Bots run on mainnet only: a testnet account's list says so.
   if (showsEmpty && chatListFilter === "bots") {
@@ -19989,7 +19972,7 @@ function renderChats() {
     ...bots.map((entry, order) => ({ at: Number(entry.last?.createdAt || 0) || -2, order, html: () => botRowHtml(entry) })),
   ].sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)) || b.at - a.at || a.order - b.order);
   // iOS: "{n} chat(s)" under the list, wherever the chats show.
-  const countLineHtml = !showsChats ? "" : `<p class="chat-list-count">${countedText(rows.length, "1 chat", "{n} chats")}</p>`;
+  const countLineHtml = !(showsChats || showsGroups) ? "" : `<p class="chat-list-count">${countedText(rows.length, "1 chat", "{n} chats")}</p>`;
   const listHtml = requestsRowHtml + rows.map((row) => row.html()).join("") + countLineHtml;
   if (listHtml !== lastChatListHtml) {
     chatList.innerHTML = listHtml;
@@ -20848,8 +20831,6 @@ function openConversation(conversationId) {
   if (conversationId !== activeConversationId) {
     cancelReply();
     try { clearPendingPhoto(); } catch { /* composer section not evaluated yet */ }
-    // so does a waiting tip (K's pendingTip is the chat screen's own state); one going out keeps on
-    if (!pendingChatTip.value?.sending) pendingChatTip.value = null;
     closeComposerEmojiPopover();
   }
 
@@ -22030,7 +22011,7 @@ function openTippingSettings() {
     unitButton.setAttribute("aria-label", tipInFiat ? `Tip in ${code}, switch to ${KAS_UNIT}` : `Tip in ${KAS_UNIT}, switch to ${selectedCurrency.toUpperCase()}`);
     // What a tip sends: in KAS, or the currency amount with what it comes to in KAS today.
     const typed = kapostsTipFieldAmount(amount.value);
-    // ...and how far it goes without asking (K 518fdc8c: 10 KAS, on a post and in a chat).
+    // ...and how far it goes without asking (K 518fdc8c: 10 KAS).
     footer.textContent = `${!tipInFiat
       ? "Tap the unit to set the tip in your currency instead."
       : typed && tipPrice
@@ -22197,9 +22178,7 @@ const INSTANT_TIP_HOLD_MS = 2 * 60 * 1000;
 // `sourceIndex`: Tips From's spending address (KaPost 071e901), else null for the chatting address.
 // From a spending address the tip is private: a plain payment with the chat notice, no post named
 // (the caller passes no `tip`) and nothing counted.
-// `{ chat: true }`: a Tip from a 1:1 chat's + (K 518fdc8c), said on the app's toast, since KaPost's
-// toasts show only on KaPost.
-async function sendInstantTip(address, name, amountKasNumber, tip = null, fiatText = null, sourceIndex = null, { chat = false } = {}) {
+async function sendInstantTip(address, name, amountKasNumber, tip = null, fiatText = null, sourceIndex = null) {
   const clean = String(address || "").trim();
   if (!clean || !isValidKaspaAddressString(clean) || clean === engine.address) throw new Error("No one to tip.");
   const amountKas = trimKas8(Number(amountKasNumber));
@@ -22281,8 +22260,7 @@ async function sendInstantTip(address, name, amountKasNumber, tip = null, fiatTe
     const finalTxid = verifiedTxid || txid;
     // iOS sendDefaultTip: "Tipped 1.5 KAS to <name>" with View on the explorer.
     const amountText = fiatText ? `${amountKas} ${KAS_UNIT} (${fiatText})` : `${amountKas} ${KAS_UNIT}`;
-    if (chat) showCopyToast(`Tipped ${amountText} to ${displayName || shortAddress(clean)}`);
-    else showKaPostsActionToast(`Tipped ${amountText} to ${displayName || shortAddress(clean)}${sourceIndex != null ? " privately" : ""}`, finalTxid);
+    showKaPostsActionToast(`Tipped ${amountText} to ${displayName || shortAddress(clean)}${sourceIndex != null ? " privately" : ""}`, finalTxid);
     appendEngineLog(`Instant tip sent: ${explorerTxUrl(finalTxid)}`);
     return finalTxid;
   } catch (error) {
@@ -24259,7 +24237,6 @@ function closeChatsForAccountSwitch() {
   // A staged photo / Nextcloud upload and a recording (or one still waiting on the mic prompt)
   // belong to the old account's chat; Send must not carry them into the new account.
   step(() => clearPendingPhoto());
-  step(() => { pendingChatTip.value = null; syncComposerSlots(); }); // a waiting tip too (K 518fdc8c)
   step(() => exitChatAudioMode());
   step(() => closeComposerEmojiPopover());
   // The old account's notification handlers point at its chats: a later tap goes by its route.
@@ -24474,7 +24451,7 @@ function resolvedChatPins() {
     const opened = mgr ? openedGroupIds() : null;
     for (const id of groupIds) {
       const g = mgr?.getGroup(id.slice(2));
-      if (g) items.push({ id, kind: "group", shows: "chats", key: g.groupId, title: g.name || "Group", unread: groupDisplayUnread(g, opened), group: g });
+      if (g) items.push({ id, kind: "group", shows: "groups", key: g.groupId, title: g.name || "Group", unread: groupDisplayUnread(g, opened), group: g });
     }
   }
   const roomNames = chatRoomPins();
@@ -25415,7 +25392,10 @@ function describeThrown(error) {
   return String(error);
 }
 
-function queueConversationMessage(conversationId, text, { feeOverrideKas = null } = {}) {
+/** `replyTo`: the message its composer is answering (takeReply). Nothing else sent into a chat is a reply: a chess
+ *  move made with one waiting went out as one, and an upload ending in another chat took that chat's reply or
+ *  unfinished edit away (K audit 2026-12-04 H1). */
+function queueConversationMessage(conversationId, text, { feeOverrideKas = null, replyTo = null } = {}) {
   const conversationEntry = state.conversations.find((entry) => entry.id === conversationId);
   if (!conversationEntry) return;
 
@@ -25429,21 +25409,14 @@ function queueConversationMessage(conversationId, text, { feeOverrideKas = null 
   // gate); a declined chat has no composer to send from ("Conversation declined").
   if (contact?.address) acceptChat(contact.address);
   let finalText = text;
-  // Never a call message (iOS 40b1461): a call_invite/request/end sent while a reply was queued in
-  // the chat went out as a reply, and the other side never saw a call. The reply stays queued for
-  // the person's next text.
-  if (replyingToMessageId) {
-    const replyTarget = conversationEntry.messages.find((entry) => entry.id === replyingToMessageId);
-    if (replyTarget) {
-      finalText = JSON.stringify({
-        type: "reply",
-        replyToId: replyTarget.txid || replyTarget.id,
-        replyToSender: replyTarget.direction === "outgoing" ? (engine.address || "") : (contact?.address || ""),
-        replyToPreview: replyPreviewTextFor(replyTarget),
-        text,
-      });
-    }
-    cancelReply();
+  if (replyTo) {
+    finalText = JSON.stringify({
+      type: "reply",
+      replyToId: replyTo.txid || replyTo.id,
+      replyToSender: replyTo.direction === "outgoing" ? (engine.address || "") : (contact?.address || ""),
+      replyToPreview: replyPreviewTextFor(replyTo),
+      text,
+    });
   }
 
   const message = createMessage({
@@ -25476,7 +25449,7 @@ function queueConversationMessage(conversationId, text, { feeOverrideKas = null 
 
 /** A long voice note's or multi-part photo's parts: every part shows at once (Sending), then
  *  they go in index order, each spending the change of the one before. A part never carries a
- *  reply, and a reply that was queued is dropped (iOS: the next message isn't one either). */
+ *  reply (its composer has taken it: the next message isn't one either). */
 function queueOneToOneParts(conversationId, texts) {
   const conversationEntry = state.conversations.find((entry) => entry.id === conversationId);
   if (!conversationEntry) return;
@@ -25484,7 +25457,6 @@ function queueOneToOneParts(conversationId, texts) {
   promoteRelationshipFromIncomingEvidence(contact, conversationEntry);
   if (contact?.relationshipState === "incoming-request") contact.relationshipState = "established";
   if (contact?.address) acceptChat(contact.address);
-  if (replyingToMessageId) cancelReply();
   const start = Date.now();
   const ids = texts.map((text, offset) => {
     const message = createMessage({
@@ -26993,8 +26965,6 @@ async function sendKasPayment(conversationId, rawAmount, { note = "", onSubmitte
 const composerMediaRouteMenu = document.querySelector("[data-composer-media-route-menu]");
 const COMPOSER_PLUS_ICONS = {
   dollars: `<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.2"/><path d="M14.8 9.2c-.4-1-1.5-1.6-2.8-1.6-1.6 0-2.8.8-2.8 2.1 0 2.8 5.8 1.5 5.8 4.4 0 1.3-1.3 2.2-3 2.2-1.4 0-2.6-.7-3-1.8M12 6v1.6M12 16.3V18"/></svg>`,
-  tip: `<svg viewBox="0 0 24 24"><rect x="3.5" y="8" width="17" height="4.5" rx="1"/><path d="M5 12.5v7a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-7M12 8v12.5"/><path d="M12 8c-1.2-2.6-4.6-3.6-5.4-1.6C6 8 9 8 12 8Zm0 0c1.2-2.6 4.6-3.6 5.4-1.6C18 8 15 8 12 8Z"/></svg>`,
-  request: `<svg viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/></svg>`,
   timer: `<svg viewBox="0 0 24 24"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2M9 2h6"/></svg>`,
   handshake: `<svg viewBox="0 0 24 24"><path d="M7 11.5 3.5 15a2 2 0 0 0 2.83 2.83L9.5 14.7"/><path d="m9.5 14.7 1.5 1.5a2 2 0 0 0 2.83-2.83l-3.9-3.9a3 3 0 0 0-4.24 0L4.5 11.5"/><path d="M13.5 8.5 16 6a2 2 0 0 1 2.83 0l1.67 1.67a2 2 0 0 1 0 2.83L18 13"/><path d="M11 6.5 12.5 5a2 2 0 0 1 2.83 0"/></svg>`,
 };
@@ -27010,6 +26980,8 @@ function composerChessItems() {
     { id: "chess-casual", title: "Casual", hint: "No timer.", showsHint: true, icon: CHESS_ICON_HTML, action: () => startChessGameFromSheet(null) },
   ];
 }
+/** No Tip and no Request Payment (K bbb15042, owner 2026-12-04: redundant): tips are on posts and profiles, and a
+ *  payment request is made in Wallet > Transact and its link pasted in a chat. */
 function composerPlusItems() {
   const conversationEntry = state.conversations.find((entry) => entry.id === activeConversationId);
   if (!conversationEntry) return [];
@@ -27019,11 +26991,6 @@ function composerPlusItems() {
   // A bot only takes text and Kaspa (iOS d1844582).
   if (isKachatBot(contact?.address)) return items;
   if (kusdtWallet) items.push({ id: "dollars", title: "Send Dollars", hint: "Send dollars (kUSDT) to this contact.", icon: COMPOSER_PLUS_ICONS.dollars, action: openComposerDollars });
-  // Tip (K 518fdc8c): what Settings > Chats & Posts > Tipping sets, as on a post.
-  if (!selfChat) {
-    items.push({ id: "tip", title: "Tip", hint: "Tip this contact, as set in Settings > Chats & Posts > Tipping.", icon: COMPOSER_PLUS_ICONS.tip,
-      action: () => { tipFromChat().catch((error) => showCopyToast(userFacingError(error) || "Couldn't open Tip.", { style: "error" })); } });
-  }
   items.push(
     { id: "camera", title: "Camera", hint: "Take a photo and send it.", icon: ACTION_TILE_ICONS.camera, action: () => chooseComposerMedia("camera") },
     { id: "photo", title: "Photo", hint: "Pick an image from your library and send it.", icon: ACTION_TILE_ICONS.photo, action: () => chooseComposerMedia("photo") },
@@ -27033,8 +27000,6 @@ function composerPlusItems() {
   );
   if (isNextcloudConnected()) items.push({ id: "file", title: "File", hint: "Send any file from your Nextcloud. It shows as a preview.", icon: ACTION_TILE_ICONS.file, action: () => openNextcloudMediaPicker() });
   items.push(
-    { id: "request", title: "Request Payment", hint: "Ask this contact for an exact amount, with what it's for.", icon: COMPOSER_PLUS_ICONS.request,
-      action: () => { if (activeConversationId) openCreatePaymentRequest({ conversationId: activeConversationId }); } },
     { id: "chess", title: "Play Chess", hint: "Invite this contact to a game on chain.", icon: CHESS_ICON_HTML, next: composerChessItems(), nextNote: "Timed games count down only while the board is open on your turn." },
   );
   // Only where first contact still needs one (iOS: canSendRequestToCommunicate && !inboxSupported).
@@ -27086,8 +27051,7 @@ composerDollarsMenu?.querySelector("[data-composer-dollars-token]")?.addEventLis
   closeComposerMenu();
   openChatDollarSend();
 });
-/** The kUSDT send locked to this chat's contact, with its bubble and notice here (Send Dollars;
- *  also a Tip when Tipping's Tip In is kUSDT, K 518fdc8c). */
+/** The kUSDT send locked to this chat's contact, with its bubble and notice here (Send Dollars). */
 function openChatDollarSend() {
   if (!kusdtWallet) return;
   const conversationEntry = state.conversations.find((entry) => entry.id === activeConversationId);
@@ -27106,109 +27070,6 @@ function openChatDollarSend() {
   });
 }
 
-// --- Tip in a 1:1 chat (K 518fdc8c ChatDetailView.tipFromChat) -----------------------------------
-// The + sheet's Tip does what Settings > Chats & Posts > Tipping says, as a KaPost's Tip does:
-// Tip In kUSDT is the chat's Send Dollars, Ask Each Time asks first, Kaspa follows the default tip.
-// A default (at most 10 KAS) waits in the composer as a Tip card until the send button (owner,
-// 2026-11-23: never straight from the +); the trash takes it back. It goes from Tips From as an
-// ordinary payment in this chat - no post, nothing counted - with no password, as plain sends go.
-// With no default (or one over the limit) the tip screen asks the amount. The card's amount is
-// fixed when it appears (K audit 2026-11-24: a currency default is priced then).
-/** The waiting tip `{ conversationId, address, name, sompi, fiatText, sending }`, kept on the
- *  function (the composer reads it during boot). */
-function pendingChatTip() { return pendingChatTip.value || null; }
-/** The waiting tip of the chat on screen, else null. */
-function activeChatTip() {
-  const tip = pendingChatTip.value || null;
-  return tip && activeConversationId && tip.conversationId === activeConversationId ? tip : null;
-}
-function renderPendingChatTip() {
-  const tip = activeChatTip();
-  const row = document.querySelector("[data-pending-tip-preview]");
-  if (row && tip) {
-    const amount = row.querySelector("[data-pending-tip-amount]");
-    if (amount) amount.textContent = `${trimKas8(tip.sompi / 1e8)} ${KAS_UNIT}`;
-    const fiat = row.querySelector("[data-pending-tip-fiat]");
-    if (fiat) { fiat.textContent = tip.fiatText || ""; fiat.hidden = !tip.fiatText; }
-    const spinner = row.querySelector("[data-pending-tip-spinner]");
-    if (spinner) spinner.hidden = !tip.sending;
-    const trash = row.querySelector("[data-pending-tip-remove]");
-    if (trash) trash.hidden = Boolean(tip.sending);
-  }
-  syncComposerSlots();
-}
-document.querySelector("[data-pending-tip-remove]")?.addEventListener("click", () => {
-  if (pendingChatTip.value?.sending) return;
-  pendingChatTip.value = null;
-  renderPendingChatTip();
-});
-async function tipFromChat() {
-  const conversationEntry = state.conversations.find((entry) => entry.id === activeConversationId);
-  const contact = contactForConversation(conversationEntry);
-  if (!conversationEntry || !contact?.address || isSelfConversation(conversationEntry)) return;
-  if (activeChatTip()) return; // one is already waiting
-  if (pendingPhotoAttachment || chatAudioMode) { showCopyToast("Send or remove what's in the message field first."); return; }
-  const conversationId = conversationEntry.id;
-  const address = contact.address;
-  const name = displayNameForAddress(contact) || shortAddress(address);
-  const tipIn = kusdtWallet ? kaPostsTipInInUse() : TIP_IN_KASPA;
-  const defaultTip = tipIn === TIP_IN_KASPA ? kaPostsDefaultTip() : null;
-  const price = defaultTip?.fiat ? await fetchKasPrice(defaultTip.currency).catch(() => null) : null;
-  if (activeConversationId !== conversationId) return; // left the chat meanwhile
-  const step = chatTipStep({ tipIn, plan: instantTipPlan({ defaultTip, price }) });
-  if (step.step === "dollars") { openChatDollarSend(); return; }
-  if (step.step === "ask") {
-    const balanceSompi = currentBalanceKas == null ? null : sompiFromUserText(String(currentBalanceKas));
-    const choice = await openTipAssetChooser({ kaspaBalanceText: balanceSompi == null ? "--" : kusdtKasAmountText(balanceSompi, KAS_UNIT) });
-    if (activeConversationId !== conversationId) return;
-    if (choice === TIP_IN_KASPA) openTipModal({ address, name });
-    else if (choice === TIP_IN_KUSDT) openChatDollarSend();
-    return;
-  }
-  if (step.step === "sheet") { openTipModal({ address, name, error: step.notice || "" }); return; }
-  if (step.step === "error") {
-    const fiatText = defaultTip?.fiat ? fiatAmountText(defaultTip.fiat, defaultTip.currency) : "";
-    showCopyToast(step.reason === "noPrice"
-      ? `Tip didn't send: there is no recent KAS price to turn ${fiatText} into KAS.`
-      : `Tip didn't send: the smallest tip the network takes is ${trimKas8(KAPOSTS_TIP_MIN_SOMPI / 1e8)} ${KAS_UNIT}. Change your default tip in Settings > Chats & Posts > Tipping.`, { style: "error" });
-    return;
-  }
-  // "card": waits in the composer until Send
-  pendingChatTip.value = {
-    conversationId, address, name, sompi: step.sompi, sending: false,
-    fiatText: defaultTip?.fiat ? fiatAmountText(defaultTip.fiat, defaultTip.currency) : null,
-  };
-  renderPendingChatTip();
-}
-/** Send on a waiting tip: it goes out and the card leaves; a failure keeps it to try again or take
- *  back; an unknown outcome takes it away too, so it can't be sent twice. */
-async function sendPendingChatTip() {
-  const tip = activeChatTip();
-  if (!tip || tip.sending) return;
-  // Tips From: one that can't be read must not quietly become a tip from somewhere else.
-  if (kaPostsTipSourceUnavailable()) {
-    showCopyToast("Tip didn't send: your Tips From address can't be read right now.", { style: "error" });
-    return;
-  }
-  tip.sending = true;
-  renderPendingChatTip();
-  let done = false;
-  try {
-    await sendInstantTip(tip.address, tip.name, tip.sompi / 1e8, null, tip.fiatText, kaPostsTipSourceIndex(), { chat: true });
-    done = true;
-  } catch (error) {
-    if (error?.code === "SEND_CANCELLED") { /* nothing went: the card stays */ }
-    else if (error?.code === SEND_OUTCOME_UNKNOWN) { done = true; showCopyToast(SEND_OUTCOME_UNKNOWN_MESSAGE, { style: "error" }); }
-    else {
-      const why = userFacingError(error);
-      showCopyToast(why ? `Tip didn't send: ${why}` : "Tip didn't send. Try again in a moment.", { style: "error" });
-    }
-  } finally {
-    tip.sending = false;
-    if (done && pendingChatTip.value === tip) pendingChatTip.value = null;
-    renderPendingChatTip();
-  }
-}
 function pickComposerGif() {
   if (!activeConversationId || !photoFileInput) return;
   photoViaNextcloud = false;
@@ -28274,7 +28135,7 @@ function setPendingPhoto(attachment) {
 }
 /** iOS canAcceptImageAttachment: not declined, not in audio mode, no photo already pending. */
 function canAcceptChatImageAttachment() {
-  if (!activeConversationId || pendingPhotoAttachment || pendingPhotoSending || chatAudioMode || activeChatTip()) return false;
+  if (!activeConversationId || pendingPhotoAttachment || pendingPhotoSending || chatAudioMode) return false;
   const conversationEntry = state.conversations.find((entry) => entry.id === activeConversationId);
   return contactForConversation(conversationEntry)?.relationshipState !== "declined";
 }
@@ -28307,21 +28168,16 @@ function syncComposerSlots() {
     const declined = contactForConversation(conversationEntry)?.relationshipState === "declined";
     const audio = !declined && chatAudioMode;
     const hasPhoto = !declined && Boolean(pendingPhotoAttachment);
-    // A default tip waiting for Send (K 518fdc8c) stands in the field, as a photo does.
-    const tip = !declined && !audio ? activeChatTip() : null;
-    const hasTip = Boolean(tip);
-    const tipRow = composer.querySelector("[data-pending-tip-preview]");
-    if (tipRow) tipRow.hidden = !hasTip;
     const voiceState = audio ? chatVoiceState() : "idle";
     const declinedEl = composer.querySelector("[data-composer-declined]");
     if (declinedEl) declinedEl.hidden = !declined;
     composer.classList.toggle("composer-declined", declined);
-    composer.classList.toggle("composer-field-replaced", declined || hasPhoto || hasTip || audio);
+    composer.classList.toggle("composer-field-replaced", declined || hasPhoto || audio);
     const hasText = /\S/.test(String(input?.value || ""));
-    composer.classList.toggle("composer-has-content", !declined && (audio || hasPhoto || hasTip || hasText));
-    syncComposerPayPreview(document.querySelector("[data-composer-pay-preview]"), declined || audio || hasTip ? "" : input?.value);
+    composer.classList.toggle("composer-has-content", !declined && (audio || hasPhoto || hasText));
+    syncComposerPayPreview(document.querySelector("[data-composer-pay-preview]"), declined || audio ? "" : input?.value);
     const emoji = composer.querySelector("[data-composer-emoji]");
-    if (emoji) emoji.hidden = declined || audio || hasPhoto || hasTip;
+    if (emoji) emoji.hidden = declined || audio || hasPhoto;
     const send = composer.querySelector(".composer-send");
     if (send) {
       const icon = audio ? (voiceState === "recording" ? "stop" : voiceState === "idle" ? "mic" : "send") : "send";
@@ -28332,10 +28188,9 @@ function syncComposerSlots() {
       // A photo can't be sent twice while it goes (iOS canSend), nor before its Nextcloud upload
       // is back (iOS 7abc06e8); nor a recording still encoding.
       const uploading = hasPhoto && nextcloudStaged?.phase === "uploading";
-      send.disabled = (hasPhoto && pendingPhotoSending) || uploading || voiceState === "encoding" || Boolean(tip?.sending);
+      send.disabled = (hasPhoto && pendingPhotoSending) || uploading || voiceState === "encoding";
       send.classList.toggle("composer-send-busy", uploading);
-      // What it does now, said (K audit 2026-11-24 #32): "Send", or "Send Tip" for a waiting tip.
-      send.setAttribute("aria-label", icon === "stop" ? "Stop recording" : icon === "mic" ? "Record" : hasTip ? "Send Tip" : "Send");
+      send.setAttribute("aria-label", icon === "stop" ? "Stop recording" : icon === "mic" ? "Record" : "Send");
     }
   } catch { /* the composer section may not be evaluated yet */ }
 }
@@ -28945,6 +28800,7 @@ async function sendChatVoicePreview() {
     if (shortfall) { showFailedToSend(shortfall); return; }
   }
   // Back to the text composer once it is on its way (iOS sendAudio: switchMode(.message)).
+  const replyTo = takeReply(conversationId);
   chatAudioMode = false;
   clearVoicePreview(voiceRecordingPanel);
   renderChatVoiceField();
@@ -28958,7 +28814,7 @@ async function sendChatVoicePreview() {
     setStatus("Uploading voice note to Nextcloud…");
     try {
       const url = await uploadNextcloudMedia(blob, `voice_${Date.now()}.${voiceFileName(mimeType).split(".").pop()}`, mimeType);
-      queueConversationMessage(conversationId, url);
+      queueConversationMessage(conversationId, url, { replyTo });
       setStatus("Voice note sent via Nextcloud.");
       return;
     } catch (error) {
@@ -28975,7 +28831,7 @@ async function sendChatVoicePreview() {
   }
   if (chainParts) {
     const envelopes = VoiceNotes.voicePartEnvelopes(chainParts);
-    if (envelopes.length === 1) queueConversationMessage(conversationId, envelopes[0]);
+    if (envelopes.length === 1) queueConversationMessage(conversationId, envelopes[0], { replyTo });
     else queueOneToOneParts(conversationId, envelopes);
     return;
   }
@@ -28996,7 +28852,7 @@ async function sendChatVoicePreview() {
     mimeType,
     content: dataUrl,
   });
-  queueConversationMessage(conversationId, envelope);
+  queueConversationMessage(conversationId, envelope, { replyTo });
 }
 
 voiceRecordingPanel?.addEventListener("click", (event) => {
@@ -30552,8 +30408,6 @@ composer.addEventListener("submit", async (event) => {
   if (contactForConversation(state.conversations.find((entry) => entry.id === activeConversationId))?.relationshipState === "declined") return;
   // Audio mode: the button stops, sends, or records (iOS handleSend .audio).
   if (chatAudioMode) { handleChatAudioSend(); return; }
-  // A waiting tip goes on Send, and only then (K 518fdc8c sendPendingTip).
-  if (activeChatTip()) { sendPendingChatTip(); return; }
 
   if (pendingPhotoAttachment) {
     if (pendingPhotoSending) return;
@@ -30568,7 +30422,7 @@ composer.addEventListener("submit", async (event) => {
     // Via Nextcloud: the share link the upload brought back (it renders as a media bubble on the
     // recipient's side). A photo whose upload failed goes on chain, so it never silently vanishes.
     if (staged?.phase === "ready" && staged.url) {
-      queueConversationMessage(conversationId, staged.url);
+      queueConversationMessage(conversationId, staged.url, { replyTo: takeReply(conversationId) });
       setStatus(staged.kind === "video" ? "Video sent via Nextcloud." : "Photo sent via Nextcloud.");
       clearPendingPhoto();
       return;
@@ -30578,12 +30432,12 @@ composer.addEventListener("submit", async (event) => {
     setPendingPhotoSending(true);
     try {
       const sent = attachment.isGif ? await sendTieredGif(attachment.gifBytes, {
-        send: (envelope) => queueConversationMessage(conversationId, envelope),
-        sendParts: (envelopes) => queueOneToOneParts(conversationId, envelopes),
+        send: (envelope) => queueConversationMessage(conversationId, envelope, { replyTo: takeReply(conversationId) }),
+        sendParts: (envelopes) => { takeReply(conversationId); queueOneToOneParts(conversationId, envelopes); },
         onError: (message) => showFailedToSend(message),
       }) : await sendTieredPhoto(attachment.originalBlob || attachment.dataUrl, {
-        send: (envelope) => queueConversationMessage(conversationId, envelope),
-        sendParts: (envelopes) => queueOneToOneParts(conversationId, envelopes),
+        send: (envelope) => queueConversationMessage(conversationId, envelope, { replyTo: takeReply(conversationId) }),
+        sendParts: (envelopes) => { takeReply(conversationId); queueOneToOneParts(conversationId, envelopes); },
         onError: (message) => showFailedToSend(message),
       });
       if (sent && pendingPhotoAttachment === attachment) clearPendingPhoto();
@@ -30616,7 +30470,7 @@ composer.addEventListener("submit", async (event) => {
   }
   const feeOverride = composerFeeOverrideKas;
   composerFeeOverrideKas = null;
-  queueConversationMessage(activeConversationId, text, { feeOverrideKas: feeOverride });
+  queueConversationMessage(activeConversationId, text, { feeOverrideKas: feeOverride, replyTo: takeReply(activeConversationId) });
 });
 
 function clearConversationDraft(conversationId) {
@@ -33534,13 +33388,15 @@ function webPushMirror() {
   }
   // The rooms that may ring: joined, bell on (KaPost b78fdb0 wantsRoomPush). A push from a room
   // left or switched off since is silent.
-  let rooms = null;
-  try { rooms = broadcastPushWatch().channels; } catch { rooms = null; }
+  let rooms = null, roomsHidden = {};
+  try { ({ channels: rooms, hidden: roomsHidden } = broadcastPushWatch()); } catch { rooms = null; }
   return {
     account: (engine.address || "").toLowerCase(),
     kapostsHidden,
     kapostsNames,
     rooms,
+    // who is hidden or blocked there: not by @'ing you either (K audit 2026-12-04 M13)
+    roomsHidden: Object.fromEntries(Object.entries(roomsHidden || {}).map(([room, people]) => [room, people.map(lowerAddress)])),
     unit: KAS_UNIT,
     sound: (accountShellPrefs.notificationSound ?? true) !== false,
     // Settings > Notifications' Posts switches, Mentions included: a kind switched off never rings, even when
@@ -33583,6 +33439,7 @@ initWebPush({
   wallet: () => (engine.privateKeyHex && engine.address ? { privateKeyHex: engine.privateKeyHex, address: engine.address } : null),
   collect: collectWebPushRegistration,
   mirror: webPushMirror,
+  onSynced: () => { syncNotificationPictures().catch(() => { /* K's icon */ }); },
   focusKey: webPushFocusKey,
   log: (text) => appendEngineLog(text),
   // and username reminders follow it: on or off, the pushes they stand in for come or not (K d88891ea L9)
@@ -34224,6 +34081,8 @@ queueMicrotask(async () => {
   try {
     initColdStorage({
       engine, escapeHtml, shortAddress, accountScopedKey,
+      // a regular address is its own public key
+      addressPageOptions: (address, { publicKey }) => addressPageOptions({ address, onPublic: publicKey ? () => showPublicKeySheet(authorKeyFromAddress(address), "This is the public half of this address. It cannot spend anything.") : null }),
       multisigWatched: () => multisigManager?.watched() || [],
       refreshMultisig: () => { for (const wallet of multisigManager?.wallets || []) if (multisigManager.available()) multisigManager.refresh(wallet.id); },
       // KasSigner's Send: the recipient card's Address Book button (iOS 00767a4).
@@ -34978,6 +34837,7 @@ function maybeNotifyGroupIncoming(groupId, senderAddress, text, id, createdAt) {
     // One per group (the tag a closed-app push for this group uses too); one per message across tabs.
     tag: `kachat-group-${groupId}`,
     key: String(id || createdAt || ""),
+    sender: senderAddress,
     route: { kind: "group", groupId },
     onClick: () => { setActiveAppTab("chats"); try { openGroupChat(groupId); } catch {} },
   });
@@ -35023,6 +34883,7 @@ function maybeRecordGroupMention(groupId, senderAddress, text, id, createdAt, { 
     title: "Group mention",
     body: `${senderName} mentioned you in ${groupName}`,
     tag: `kachat-group-mention-${id}`,
+    sender: senderAddress,
     route: { kind: "group", groupId },
     onClick: () => { setActiveAppTab("chats"); try { openGroupChat(groupId); } catch {} },
   });
@@ -35942,7 +35803,7 @@ function openGroupChat(groupId) {
   const mgr = getGroupManager();
   const g = mgr && mgr.getGroup(groupId);
   if (!g) return;
-  showInChatList("chats");
+  showInChatList("groups");
   // Re-opening the group already open (a photo control arriving in a sync, a notification tap, the
   // header refresh after a Group Info action) repaints it but keeps what is being composed there.
   const switching = groupId !== activeGroupId;
@@ -37959,16 +37820,17 @@ function closeNewChatSheet() {
 }
 
 // Chats' + raises New Chat, New Group Chat and Add Public Chat out of itself (K db9dc228 newButton); with only
-// the public chats showing it's Add Public Chat. Nothing to add to the bots (ui/styles.css hides it).
+// the groups or the public chats showing it's New Group Chat or Add Public Chat. Nothing to add to the bots (ui/styles.css hides it).
 registerActionMenu("[data-new-chat-fab]", {
   label: "New",
-  intercept: () => { if (chatListFilter !== "publicChats") return false; openAddRoomSheet(); return true; },
+  intercept: () => { const only = { groups: openGroupCreate, publicChats: openAddRoomSheet }[chatListFilter]; only?.(); return Boolean(only); },
   items: () => [
     { id: "chat", title: "New Chat", hint: "Message someone by their address or name.", icon: newChatSheetIcon("chat"), action: () => showContactModal() },
     { id: "group", title: "New Group Chat", hint: "Start a group with the people you choose.", icon: newChatSheetIcon("group"), action: () => openGroupCreate() },
     { id: "room", title: "Add Public Chat", hint: "Join a public chat, or create your own.", icon: newChatSheetIcon("public"), action: () => openAddRoomSheet() },
   ],
 });
+document.querySelector("[data-empty-groups-add]")?.addEventListener("click", () => openGroupCreate());
 document.querySelector("[data-empty-rooms-add]")?.addEventListener("click", () => openAddRoomSheet());
 
 // Add Public Chat (K 824a30bb PublicRoomBrowserView, owner 2026-11-26): Public Chats starts empty, so this is
