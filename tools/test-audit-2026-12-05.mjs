@@ -146,6 +146,12 @@ test("username actions: the Review's account signs or nothing does; an unlanded 
   assert.match(live, /wallet: sheet\.wallet \}\)/);
   assert.match(live, /feeTier: tier, wallet: claimWallet \}\)/);
 });
+test("Select is on the bar's own row, never pushed down by the page's top padding", () => {
+  const css = read("ui/styles.css");
+  // Build 310 left `.app-topbar .topbar-select-cluster,` heading the app body's padding-top rule.
+  assert.doesNotMatch(css, /\.topbar-select-cluster,\s*body(?:\.chats-tab)? \.app-body/);
+  assert.match(css, /\.app-topbar \.topbar-select-cluster \{ margin-left: auto; flex: 0 0 auto; \}/);
+});
 test("the Cold Storage page still says what KasSigner is", () => {
   assert.match(read("index.html"), /data-cold-elsewhere[\s\S]*href="https:\/\/youtu\.be\/eTplBPaoUH8"[^>]*>[\s\S]*What is KasSigner\?<\/a>/);
 });

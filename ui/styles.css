@@ -11482,7 +11482,8 @@ button.kl-tile:focus-visible, .kl-tile-open:focus-visible { outline: 2px solid v
     white-space: nowrap;
   }
   .app-topbar .toolbar-balance > span { overflow: hidden; text-overflow: ellipsis; }
-  .app-topbar .topbar-select-cluster,
+  /* Select on the bar's own row, at its end: level with Contacts and the balance. */
+  .app-topbar .topbar-select-cluster { margin-left: auto; flex: 0 0 auto; }
   body .app-body,
   body.chats-tab .app-body { padding-top: var(--topbar-h); padding-bottom: 0; }
   body.chats-tab .app-sidebar { padding-top: 0; padding-bottom: 0; margin-bottom: 0; }
@@ -11562,17 +11563,28 @@ button.kl-tile:focus-visible, .kl-tile-open:focus-visible { outline: 2px solid v
 .chats-title-row { display: flex; align-items: center; gap: 8px; min-width: 0; margin: 6px 16px 4px; }
 /* Chats' Invite (K 7e0a520b): what's shown keeps its whole name, Invite takes what's left, then the envelope alone. */
 .chats-title-row { container-type: inline-size; }
-.chats-title-row:has(.chats-invite-button:not([hidden])) { gap: 4px; padding-right: 50px; }
+.chats-title-row:has(.chats-invite-button:not([hidden])) { gap: 4px; }
 .chats-title-row:has(.chats-invite-button:not([hidden])) .title-picker-heading { flex-shrink: 0; }
 .chats-invite-button { flex: 0 0 auto; margin-left: auto; height: 32px; padding: 0 12px; display: inline-flex; align-items: center; gap: 6px; border: 0; border-radius: 999px; background: color-mix(in srgb, var(--kaspa-ink) 15%, transparent); color: var(--kaspa-ink); font: inherit; font-size: 15px; font-weight: 600; cursor: pointer; }
 .chats-invite-button[hidden] { display: none; }
 .chats-invite-button svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .chats-invite-button:focus-visible { outline: 2px solid var(--kaspa-ink); outline-offset: 2px; }
-@container (max-width: 260px) {
+/* The row runs to the list's edge, under Select's row: "Chats  All" with Search and Invite needs about
+   302px, a longer filter name (Private, Group or Public Chats) at most 375px. */
+@container (max-width: 316px) {
   .chats-invite-button { width: 32px; padding: 0; justify-content: center; }
   .chats-invite-button span { display: none; }
   .chats-title-row:has(.chats-invite-button:not([hidden])) .chats-search-button { width: 32px; }
   .chats-title-row:has(.chats-invite-button:not([hidden])) .title-picker-title { font-size: 28px; }
+  /* and a little less air in the title, so Private Chats still fits on the narrowest list */
+  .chats-title-row:has(.chats-invite-button:not([hidden])) .title-picker { gap: 4px; padding-right: 0; }
+  .chats-title-row:has(.chats-invite-button:not([hidden])) .title-picker-tab { margin-left: 0; padding: 6px 10px; }
+}
+@container (max-width: 374px) {
+  .chats-title-row:has(.chats-invite-button:not([hidden])):has(.title-picker:is([data-title-picker-value="chats"], [data-title-picker-value="groups"], [data-title-picker-value="publicChats"])) .chats-invite-button { width: 32px; padding: 0; justify-content: center; }
+  .chats-title-row:has(.chats-invite-button:not([hidden])):has(.title-picker:is([data-title-picker-value="chats"], [data-title-picker-value="groups"], [data-title-picker-value="publicChats"])) .chats-invite-button span { display: none; }
+  .chats-title-row:has(.chats-invite-button:not([hidden])):has(.title-picker:is([data-title-picker-value="chats"], [data-title-picker-value="groups"], [data-title-picker-value="publicChats"])) .chats-search-button { width: 32px; }
+  .chats-title-row:has(.chats-invite-button:not([hidden])):has(.title-picker:is([data-title-picker-value="chats"], [data-title-picker-value="groups"], [data-title-picker-value="publicChats"])) .title-picker-title { font-size: 28px; }
 }
 .chats-search-button { flex: 0 0 auto; width: 34px; height: 32px; padding: 0; display: grid; place-items: center; border: 0; border-radius: 999px; background: color-mix(in srgb, var(--kaspa-ink) 15%, transparent); color: var(--kaspa-ink); cursor: pointer; }
 .chats-search-button svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
@@ -11582,9 +11594,9 @@ button.kl-tile:focus-visible, .kl-tile-open:focus-visible { outline: 2px solid v
    only the bar's own controls take clicks, the rest falls through. */
 .app-topbar { pointer-events: none; }
 .app-topbar > * { pointer-events: auto; }
-/* The row keeps clear of the top bar's Select (about 46px, over the row's right end), so the tab
-   naming the filter never runs under it. */
-.chats-title-row { padding-right: 58px; box-sizing: border-box; }
+/* Select is on the bar's own row above (level with Contacts and the balance), so the title row runs
+   to the list's edge. */
+.chats-title-row { box-sizing: border-box; }
 .pinned-search[hidden] { display: none; }
 .pinned-search { display: flex; align-items: center; gap: 10px; }
 .pinned-search input::-webkit-search-cancel-button { -webkit-appearance: none; display: none; }
@@ -12560,7 +12572,8 @@ html.keyboard-open .chat-funding-gate { gap: 8px; margin-top: 8px; padding: 12px
   }
   body[data-app-tab="kaposts"]:not(.chats-tab) .app-topbar { width: min(100%, 720px); padding-left: 42px; padding-right: 42px; }
   .app-topbar .toolbar-balance { flex: 1 1 auto; min-width: 0; max-width: none; justify-content: flex-start; }
-  .app-topbar .topbar-select-cluster,
+  /* Select on the bar's own row, at its end: level with Contacts and the balance. */
+  .app-topbar .topbar-select-cluster { margin-left: auto; flex: 0 0 auto; }
 
   body .app-body { padding-top: var(--topbar-h); padding-bottom: var(--dock-inset); }
   body.chats-tab .app-body { padding-top: 0; padding-bottom: var(--dock-inset); }
