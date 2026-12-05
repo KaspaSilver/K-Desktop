@@ -1116,7 +1116,11 @@ async function cancelRegistration(id) {
     await rt.actions.cancel(id);
     registrationUi.set(id, { working: false, error: null });
   } catch (error) {
-    registrationUi.set(id, { working: false, error: errorText(error) });
+    // a commit that never reached the chain has nothing to cancel: the claim is dropped, once a node says so for certain
+    // (K Extension audit 2026-12-05)
+    let removed = false;
+    if (error?.code === "notOnChain") { try { removed = await rt.actions.removeUnlandedClaim(id); } catch { removed = false; } }
+    registrationUi.set(id, { working: false, error: removed ? null : errorText(error) });
   }
   renderRegistrationProgress();
   renderClaimsList();
@@ -1796,6 +1800,8 @@ function openTxSheet(cfg) {
   const rt = kachatNames();
   if (!rt || !kit) return null;
   const sheet = {
+    /** the account the Review is for: another one signed in since signs nothing */
+    wallet: kachatNames()?.actions.myAddress ?? null,
     plan: null, op: null, planError: null, building: false, sending: false, txId: null, sendError: null,
     key: undefined, seq: 0, timer: null, layer: null, closed: false,
     /** the fee rate `plan` was built at: the send uses exactly this (iOS 7e2b6cd, IOS-061) */
@@ -2000,7 +2006,7 @@ function openTxSheet(cfg) {
       // sends at the fee rate shown - refused if the rebuilt fee is higher (iOS 7e2b6cd, IOS-061)
       const maxPrice = typeof sheet.plan?.priceFee === "bigint" ? sheet.plan.priceFee : null;
       const maxNetworkFee = typeof sheet.plan?.networkFee === "bigint" ? sheet.plan.networkFee : null;
-      const txId = await rt.actions.perform(op, { maxPrice, fee, exactFeerate: sheet.planFeerate ?? null, maxNetworkFee });
+      const txId = await rt.actions.perform(op, { maxPrice, fee, exactFeerate: sheet.planFeerate ?? null, maxNetworkFee, wallet: sheet.wallet });
       sheet.txId = txId;
       try { cfg.onDone?.(txId); } catch { /* the sheet still shows it */ }
       // The swipe-up screen shows the transaction and its progress until Done (iOS 5bab351).
@@ -2847,6 +2853,8 @@ function openClaimSheet({ name, gap, owner = "market" }) {
   if (running) { openRegistrationProgress(running.id); return; }
   let years = 1;
   let feeTier = FeeTier.normal;
+  /** the account this claim is for: another one signed in since claims nothing */
+  const claimWallet = rt.actions.myAddress ?? null;
   /** the person picked a speed: a busy network no longer moves it for them */
   let feeTouched = false;
   let quote = null;
@@ -3000,7 +3008,7 @@ function openClaimSheet({ name, gap, owner = "market" }) {
     if (closed) return;
     if (quote !== q) { fail(priceChanged); return; }
     try {
-      const commitTxId = await rt.actions.startRegistration({ name, years: q.years, maxPrice: q.price, feeTier: tier });
+      const commitTxId = await rt.actions.startRegistration({ name, years: q.years, maxPrice: q.price, feeTier: tier, wallet: claimWallet });
       starting = false;
       const started = rt.actions.pending.find((x) => x.commitTxId === commitTxId)
         ?? [...rt.actions.pending].reverse().find((x) => x.name === name && isOpen(x));

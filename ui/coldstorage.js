@@ -426,8 +426,11 @@ function quantumDisplayLabel(address) {
 async function freshQuantumChangeAddress(fromAddress) {
   const found = quantumRecordFor(fromAddress);
   if (!found) return null;
+  // never one the person hid: an address added by mistake (a multisig, a friend's) is hidden, not change (K Extension
+  // audit 2026-12-05)
+  const hidden = new Set((found.account.hidden || []).map(Number));
   return pickFreshQuantumChange({
-    records: found.account.quantumAddresses,
+    records: (found.account.quantumAddresses || []).filter((_, position) => !hidden.has(COLD_QUANTUM_INDEX_BASE + position)),
     source: fromAddress,
     reserved: reservedQuantumChange,
     fundedAddresses: async (candidates) => {

@@ -15785,10 +15785,10 @@ document.querySelector("[data-help-kusdt]")?.addEventListener("click", () => { o
 const APP_VERSION = "5.5";
 // The build shown: "5.5 (1)". Bumped by one on every push, so About says exactly which build is
 // running; it started over at 1 for the Beta-5.5 test site (after 5.5 (390) on desktop.kachat.app).
-const APP_DISPLAY_BUILD = 32;
+const APP_DISPLAY_BUILD = 33;
 // Never shown, never reset: bumped by one on every push too, so an open K compares builds in order
 // (ui/app-update.js reads version.json's build) - a reset count would leave everyone on 390 behind.
-const APP_BUILD = 422;
+const APP_BUILD = 423;
 // "5.2.2 (194)", as iOS AppVersion.display writes it.
 const APP_VERSION_LABEL = `${APP_VERSION} (${APP_DISPLAY_BUILD})`;
 // Stay on the newest build without a manual reload (ui/app-update.js): never while a message of
@@ -16788,9 +16788,14 @@ let sendKaspaRecipient = null;
 
 function sendKaspaTotalFeeKas() {
   if (sendKaspaBaseFeeKas == null) return 0;
-  if (sendKaspaCustomFeeKas != null) return Math.max(sendKaspaCustomFeeKas, sendKaspaBaseFeeKas);
-  return sendKaspaBaseFeeKas * (SEND_FEE_MULTIPLIERS[sendKaspaFeeTier] || 1);
+  // a quantum-safe source's change too small to stand is paid once, as part of the fee, whatever the speed: a faster
+  // one only raises it when the network's fee times the speed is more (K Extension audit 2026-12-05)
+  const least = sendKaspaBaseFeeKas + sendKaspaFoldedKas;
+  if (sendKaspaCustomFeeKas != null) return Math.max(sendKaspaCustomFeeKas, least);
+  return Math.max(sendKaspaBaseFeeKas * (SEND_FEE_MULTIPLIERS[sendKaspaFeeTier] || 1), least);
 }
+/** A quantum-safe source's change too small to stand, folded into the fee (its estimate). */
+var sendKaspaFoldedKas = 0;
 // engine.send() auto-applies the SDK base fee; we pass the priority tip that lifts the total up to
 // the displayed policy fee (mass * 100/gram), so what's shown is what's actually paid (iOS parity).
 function sendKaspaGetFeeKas() {
@@ -16869,6 +16874,8 @@ async function estimateSendKaspaBaseFee() {
   const amountKas = sendKaspaFeeAmountKas();
   if (!sendKaspaRecipient || amountKas == null) {
     sendKaspaBaseFeeKas = null;
+  sendKaspaFoldedKas = 0;
+    sendKaspaFoldedKas = 0;
     sendKaspaFeeCtl.setEstimating(false);
     applySendKaspaFeeField();
     return;
@@ -16878,17 +16885,20 @@ async function estimateSendKaspaBaseFee() {
   let sdkBase = 0;
   let failure = "";
   let leftBehind = 0;
+  let folded = 0;
   try {
     const selection = sendKaspaGetSelection();
     const detail = await sendKaspaEstimateFee(trimKas8(amountKas), selection.length ? selection : null);
     const policy = Number(detail?.policyFeeKas);
     if (isFinite(policy) && policy > 0) { base = policy; sdkBase = Number(detail?.sdkFeeKas) || 0; }
     leftBehind = Number(detail?.coinsLeftBehind) || 0;
+    folded = Number(detail?.foldedChangeKas) || 0;
   } catch (error) { base = null; failure = userFacingError(error) || ""; }
   if (token !== sendKaspaFeeToken || sendKaspaMaxMode) return; // superseded, or Max was filled meanwhile
   sendKaspaBaseFeeKas = base;
   sendKaspaSdkBaseKas = sdkBase;
   sendKaspaCoinsLeftBehind = leftBehind; // K 5d9bb760 M2
+  sendKaspaFoldedKas = folded;
   // No fee, so no swipe: says why, with Try Again (iOS d23e6f7a), never off for good.
   setSendKaspaFeeError(base == null ? (failure || SEND_FEE_UNKNOWN_TEXT) : "");
   if (sendKaspaRule) paintSendKaspaAmountStep();
@@ -16930,6 +16940,8 @@ function scheduleSendKaspaFeeEstimate() {
     // No recipient or no amount: "--" at once (iOS feeEstimationKey task).
     sendKaspaFeeToken += 1;
     sendKaspaBaseFeeKas = null;
+  sendKaspaFoldedKas = 0;
+    sendKaspaFoldedKas = 0;
     sendKaspaFeeCtl.setEstimating(false);
     applySendKaspaFeeField();
     return;
@@ -17107,6 +17119,7 @@ async function fillMaxAmountNow() {
   };
   const keepMaxFee = () => {
     if (!maxFee || sendKaspaBaseFeeKas === maxFee.base) return;
+    sendKaspaFoldedKas = 0; // Max spends everything: nothing is folded
     sendKaspaBaseFeeKas = maxFee.base;
     sendKaspaSdkBaseKas = maxFee.sdkBase;
     applySendKaspaFeeField();
@@ -17319,6 +17332,7 @@ function resetSendKaspaExtras() {
   updateSendKaspaMaxButton();
   setSendKaspaError("");
   sendKaspaBaseFeeKas = null;
+  sendKaspaFoldedKas = 0;
   sendKaspaSdkBaseKas = 0;
   sendKaspaCustomFeeKas = null;
   selectSendKaspaFeeTier("normal");

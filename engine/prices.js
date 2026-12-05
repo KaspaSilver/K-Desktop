@@ -440,6 +440,12 @@ function storeDailyPrices(prices, currency) {
  *  import with more than a handful of trading days. Days it can't cover (older than a year, or
  *  the range call failed) are simply absent from the result, for the per-day fallback to pick up.
  *  Port of PortfolioAddressImporter.resolveDailyPrices. */
+/** A day CoinGecko's keyless tier has no price for any more: more than a year ago (a day's margin). */
+export function isBeyondPriceHistory(dayKey, now = Date.now()) {
+  const at = dayKeyToMs(dayKey);
+  return Number.isFinite(at) && now - at > (KEYLESS_HISTORY_WINDOW_DAYS - 1) * 86_400_000;
+}
+
 export async function resolveDailyPrices(dayKeys, currency) {
   const code = normalizeCurrency(currency);
   const unique = [...new Set(dayKeys || [])].sort();
@@ -454,11 +460,11 @@ export async function resolveDailyPrices(dayKeys, currency) {
   const points = await fetchMarketChart(Math.min(daysBack, KEYLESS_HISTORY_WINDOW_DAYS), code);
   if (!points.length) return resolved;
 
-  // Last sample per UTC day = that day's close (daily-granularity ranges have exactly one sample
-  // per day; shorter ranges arrive hourly and collapse the same way, since points are ordered
-  // oldest-first and each write overwrites the previous one for that day).
+  // The FIRST sample of each UTC day, about 00:00: what a daily range gives (one sample a day, at 00:00) and what
+  // /history gives too. Hourly ranges (90 days or less) used to keep the last one, about 23:00, so the same day was
+  // cached for good with prices a day apart depending on the range (K Extension audit 2026-12-05).
   const byDay = {};
-  for (const [ts, value] of points) byDay[utcDayKey(ts)] = value;
+  for (const [ts, value] of points) { const key = utcDayKey(ts); if (byDay[key] === undefined) byDay[key] = value; }
   // Cache the WHOLE fetched range, not just the days asked for - future imports and backfill
   // passes for other addresses then price those days with no network call at all.
   storeDailyPrices(byDay, code);
@@ -477,6 +483,8 @@ export async function resolveDailyPriceSingle(dayKey, currency) {
   const code = normalizeCurrency(currency);
   const cached = peekDailyPrices([dayKey], code)[dayKey];
   if (cached !== undefined) return cached;
+  // CoinGecko's keyless tier refuses anything older (401, "within the past 365 days"; checked 2026-12-05)
+  if (isBeyondPriceHistory(dayKey)) return null;
 
   const lookup = async () => {
     const url = `${BASE_URL}/coins/kaspa/history?date=${encodeURIComponent(dayKeyToCoinGecko(dayKey))}&localization=false`;

@@ -1524,7 +1524,9 @@ export async function estimateOnchainFeeDetail({ kaspa, rpc, withRpc = null, sou
       changeAddress: quantumChangeStandInAddress() || sourceAddress,
       payload: payloadBytes > 0 ? new Uint8Array(payloadBytes) : null,
     });
-    return { feeSompi: plan.feeSompi, massGrams: plan.massGrams, coinsLeftBehind: quantumCoinsLeftBehind(entries), foldedChangeSompi: plan.foldedChangeSompi };
+    // the network's fee and the folded change apart: a faster speed multiplies the fee, never the change (K Extension
+    // audit 2026-12-05: the Review asked for amount + 2 x the rest)
+    return { feeSompi: plan.feeSompi - plan.foldedChangeSompi, massGrams: plan.massGrams, coinsLeftBehind: quantumCoinsLeftBehind(entries), foldedChangeSompi: plan.foldedChangeSompi };
   }
   // Coin control: estimate against exactly the chosen UTXOs (matches iOS passing manualUtxos to
   // its fee estimate) so the fee reflects those inputs' mass, not an automatic selection.
@@ -1606,6 +1608,8 @@ export async function estimateSendFeeDetail(opts) {
     policyFeeSompi: effectiveSompi,
     // a quantum-safe source's coins one transaction can't carry (K 5d9bb760 M2): the Review names them
     coinsLeftBehind: detail.coinsLeftBehind || 0,
+    // change too small to stand, which goes to the fee whatever the speed (a quantum-safe source)
+    foldedChangeKas: sompiToKaspaDisplay(opts.kaspa, BigInt(detail.foldedChangeSompi || 0n)),
   };
 }
 

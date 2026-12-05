@@ -1220,7 +1220,10 @@ export class KachatNamesActions {
    *  again; `maxNetworkFee` (sompi) refuses a rebuild whose network fee is above the one shown
    *  (the inputs can change between the two builds) with `ActionError.feeChanged`, like
    *  `maxPrice` does for the price (iOS 7e2b6cd, IOS-061). */
-  async perform(op, { maxPrice = null, fee = null, exactFeerate = null, maxNetworkFee = null } = {}) {
+  async perform(op, { maxPrice = null, fee = null, exactFeerate = null, maxNetworkFee = null, wallet = null } = {}) {
+    // `wallet`: the account the Review was shown for; another one signed in since signs nothing (K Extension audit
+    // 2026-12-05)
+    if (wallet != null && String(wallet).toLowerCase() !== String(this.myAddress ?? "").toLowerCase()) throw ActionError.keyMismatch();
     const s = this.signerFor(op);
     const cap = maxPrice == null ? null : BigInt(maxPrice);
     const feeCap = maxNetworkFee == null ? null : BigInt(maxNetworkFee);
@@ -1451,8 +1454,15 @@ export class KachatNamesActions {
     for (const o of mine) {
       if (!o.name) continue;
       if (!ownerByName.has(o.name)) {
+        // An indexer's answer is checked on chain before anything is sent on it; one that can't be (a name it calls
+        // free) waits for the chain copy (K Extension audit 2026-12-05). Noted before the lookup: it can switch.
+        const fromIndexer = this.registry.source?.kind === "indexer";
         let r;
         try { r = await this.registry.lookup(o.name); } catch { continue; }
+        if (fromIndexer || this.registry.source?.kind === "indexer") {
+          if (r.kind !== "registered") continue;
+          try { await this.registry.confirmOnChain(r.info, this.service); } catch { continue; }
+        }
         // MAINNET.md C1: once the name has expired the seller could accept the offer and then
         // reclaim the name, so it counts as declined - it comes back (iOS 0312a3f)
         const active = r.kind === "registered" && r.info.status(this.registry.graceMs, BigInt(nowMs())) === Status.active;
@@ -1573,7 +1583,8 @@ export class KachatNamesActions {
    *  grace can be claimed: the driver frees the old record first (iOS eea52b2). `feeTier`
    *  (FeeTier, default normal): the fee speed of the commit now and - at the network's rate then -
    *  of the register (and a reclaim); kept on the record (iOS e426432). */
-  async startRegistration({ name: raw, years, maxPrice, feeTier = FeeTier.normal }) {
+  async startRegistration({ name: raw, years, maxPrice, feeTier = FeeTier.normal, wallet = null }) {
+    if (wallet != null && String(wallet).toLowerCase() !== String(this.myAddress ?? "").toLowerCase()) throw ActionError.keyMismatch();
     // paid by, and the name belonging to, the chatting address (iOS 6e938ff)
     const s = this.buyerSigner();
     // kept with the wallet's claims (the record and its salt), whichever address pays (iOS
@@ -1938,7 +1949,10 @@ export class KachatNamesActions {
 
   /** Whether a node's mempool holds `txId` (the engine's `getMempoolEntry`, else its `withRpc`;
    *  false when neither answers). */
-  async _inMempool(txId) {
+  async _inMempool(txId) { return (await this._inMempoolAnswer(txId)) === true; }
+
+  /** Whether a node holds `txId` in its mempool: true, false, or null when it couldn't be asked. */
+  async _inMempoolAnswer(txId) {
     const id = String(txId ?? "").toLowerCase();
     if (!/^[0-9a-f]{64}$/.test(id)) return false;
     try {
@@ -1950,8 +1964,26 @@ export class KachatNamesActions {
         }, { retries: 0, label: "Mempool lookup" });
         return !!(entry?.mempoolEntry || entry?.entry);
       }
-    } catch { /* not in this node's mempool (or no answer) */ }
-    return false;
+      return null;
+    } catch (error) {
+      // "not found" is an answer; anything else isn't
+      return /not found|no such|not in/i.test(String(error?.message || error || "")) ? false : null;
+    }
+  }
+
+  /** A failed claim whose commit never reached the chain, dropped from the list (K Extension audit 2026-12-05): only once
+   *  a node says for certain that no send of its commit is on chain or in its mempool. Anything unknown refuses, so a
+   *  commit still on its way is never forgotten with its salt. True when it was removed. */
+  async removeUnlandedClaim(p) {
+    const stored = this._find(typeof p === "string" ? p : p.id);
+    if (!stored || stored.stage !== Stage.failed) return false;
+    const found = await this._findCommit(stored);
+    if (found.kind !== "gone") return false;
+    for (const tx of (stored.commitTxIds?.length ? stored.commitTxIds : [stored.commitTxId]).filter(Boolean)) {
+      if ((await this._inMempoolAnswer(tx)) !== false) return false;
+    }
+    this._finishCancelled(stored);
+    return true;
   }
 
   /** Sends the commit again - same name, owner and salt, so the same commit script - with the

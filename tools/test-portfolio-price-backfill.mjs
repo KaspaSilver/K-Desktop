@@ -56,7 +56,7 @@ globalThis.removeEventListener = () => {};
 // CoinGecko: account A's day has no price anywhere; account B's day is in the range answer.
 const DAY = 86_400_000;
 const now = Date.now();
-const dayA = Math.floor((now - 400 * DAY) / DAY) * DAY + 3_600_000; // older than the keyless window
+const dayA = Math.floor((now - 200 * DAY) / DAY) * DAY + 3_600_000; // in the window, but no price anywhere
 const dayB = Math.floor((now - 3 * DAY) / DAY) * DAY + 3_600_000;
 const requests = [];
 let rangeAnswers = false;

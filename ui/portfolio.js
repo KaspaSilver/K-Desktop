@@ -22,6 +22,7 @@ import {
   peekKasMarketStats,
   resolveDailyPrices,
   resolveDailyPriceSingle,
+  isBeyondPriceHistory,
   utcDayKey,
   PRICE_REQUEST_SPACING_MS,
 } from "../engine/prices.js";
@@ -66,6 +67,9 @@ const PRICE_PENDING_NOTE = "Price loading, will fill in automatically";
 // imported by an older version keep their warning icon and get backfilled too — same two-
 // generation scheme as iOS's priceUnavailableNote / legacyPriceUnavailableNote.
 const LEGACY_PRICE_UNAVAILABLE_NOTE = "Price unavailable — set manually";
+// A day more than a year back, which the free price source no longer answers for: it stops waiting, and says so (K
+// Extension audit 2026-12-05). Not a pending marker, so the backfill leaves it be.
+const PRICE_TOO_OLD_NOTE = "No price for this day: set it by hand";
 
 /** True when `notes` marks a row whose price is still pending (either sentinel generation), alone or after the
  *  row's transaction ID. */
@@ -2704,6 +2708,12 @@ async function runPriceBackfillPass(stillCurrent) {
     for (const tx of p.transactions || []) {
       if (!isPricePending(tx.notes)) continue;
       const dayPrice = prices[utcDayKey(tx.timestamp)];
+      if (!Number.isFinite(dayPrice) && isBeyondPriceHistory(utcDayKey(tx.timestamp))) {
+        const settled = settledNote(tx.notes);
+        tx.notes = settled ? `${settled} · ${PRICE_TOO_OLD_NOTE}` : PRICE_TOO_OLD_NOTE;
+        changed = true;
+        continue;
+      }
       if (!Number.isFinite(dayPrice)) continue;
       tx.fiatValue = (Number(tx.amountKas) || 0) * dayPrice;
       tx.fiatCurrency = currency;

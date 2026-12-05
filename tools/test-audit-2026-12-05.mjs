@@ -94,6 +94,62 @@ test("a Max to its own address (a Compound) never marks its coins on an unknown 
   assert.match(read("engine/transactions.js"), /label: "Max send broadcast", log, marksUnknownOutcome: destinationAddress !== sourceAddress \}\)/);
 });
 
+// --- K Extension's audit, the rest ------------------------------------------------------------------------------
+test("a username's grace before any manifest is mainnet's 90 days, never 10", async () => {
+  const { KachatNamesRegistry } = await import("../engine/kachat-names/registry.js");
+  const reg = new KachatNamesRegistry({ fetch: async () => { throw new Error("offline"); }, restBase: () => "", indexerBase: () => "", getUtxosByAddresses: async () => [], storage: null, manifest: null, now: () => Date.now(), log: () => {} });
+  assert.equal(reg.graceMs, 7_776_000_000n);
+});
+test("a price more than a year back isn't asked for, and each day is its 00:00 price whatever the range", async () => {
+  const prices = await import("../engine/prices.js");
+  assert.equal(prices.isBeyondPriceHistory("2024-01-01", Date.UTC(2026, 11, 5)), true);
+  assert.equal(prices.isBeyondPriceHistory("2026-06-01", Date.UTC(2026, 11, 5)), false);
+  const realFetch = globalThis.fetch;
+  let asked = 0;
+  globalThis.fetch = async () => { asked += 1; throw new Error("no network in tests"); };
+  try { assert.equal(await prices.resolveDailyPriceSingle("2023-03-03", "usd"), null); } finally { globalThis.fetch = realFetch; }
+  assert.equal(asked, 0, "not asked: CoinGecko refuses it");
+  assert.match(read("engine/prices.js"), /if \(byDay\[key\] === undefined\) byDay\[key\] = value;/);
+  assert.match(read("ui/portfolio.js"), /isBeyondPriceHistory\(utcDayKey\(tx\.timestamp\)\)\) \{[\s\S]{0,200}PRICE_TOO_OLD_NOTE/);
+});
+test("KasSigner codes: a 0x01 request with trailing bytes or more than the supply is refused, and two v1.0.7 transmissions are never joined", async () => {
+  const kspt = await import("../ui/kspt.js");
+  const input = { prevTxId: "ab".repeat(32), prevIndex: 0, amountSompi: 100_000_000n, sequence: 0n, sigOpCount: 1, spkVersion: 0, spkScriptHex: `20${"11".repeat(32)}ac` };
+  const output = { valueSompi: 50_000_000n, spkVersion: 0, spkScriptHex: `20${"22".repeat(32)}ac` };
+  const good = kspt.encodeUnsignedKspt({ inputs: [input], outputs: [output] });
+  assert.equal(kspt.decodeKspt(good).outputs[0].valueSompi, 50_000_000n);
+  assert.throws(() => kspt.decodeKspt(Uint8Array.of(...good, 0)), /trailing/);
+  const huge = kspt.encodeUnsignedKspt({ inputs: [input], outputs: [{ ...output, valueSompi: 2n ** 63n }] });
+  assert.throws(() => kspt.decodeKspt(huge), /total supply/);
+  const frames = new kspt.QrFrameAccumulator(() => false);
+  const frame = (n, total, byte) => Uint8Array.of(n, total, 2, byte, byte);
+  frames.addFrame(frame(0, 2, 1));
+  frames.addFrame(frame(0, 2, 9)); // another transmission's frame 0
+  const joined = frames.addFrame(frame(1, 2, 9));
+  assert.ok(!joined || joined.every((b) => b === 9), "only the second transmission's frames");
+});
+test("Cold Storage's quantum change never goes to an address the person hid", () => {
+  assert.match(read("ui/coldstorage.js"), /records: \(found\.account\.quantumAddresses \|\| \[\]\)\.filter\(\(_, position\) => !hidden\.has\(COLD_QUANTUM_INDEX_BASE \+ position\)\)/);
+});
+test("a quantum-safe send's folded change is paid once, not times the speed", () => {
+  const total = fnSource("sendKaspaTotalFeeKas");
+  assert.match(total, /const least = sendKaspaBaseFeeKas \+ sendKaspaFoldedKas;/);
+  assert.match(total, /Math\.max\(sendKaspaBaseFeeKas \* \(SEND_FEE_MULTIPLIERS\[sendKaspaFeeTier\] \|\| 1\), least\)/);
+  assert.match(read("engine/transactions.js"), /feeSompi: plan\.feeSompi - plan\.foldedChangeSompi/);
+});
+test("username actions: the Review's account signs or nothing does; an unlanded claim goes only on a certain answer; offers act on chain-checked answers", () => {
+  const actions = read("engine/kachat-names/actions.js");
+  assert.match(actions, /async perform\(op, \{[^}]*wallet = null \} = \{\}\) \{\s*\/\/[^\n]*\n[^\n]*\n\s*if \(wallet != null && String\(wallet\)\.toLowerCase\(\) !== String\(this\.myAddress/);
+  assert.match(actions, /async removeUnlandedClaim\(p\) \{[\s\S]*if \(found\.kind !== "gone"\) return false;[\s\S]*if \(\(await this\._inMempoolAnswer\(tx\)\) !== false\) return false;/);
+  assert.match(actions, /if \(r\.kind !== "registered"\) continue;\s*try \{ await this\.registry\.confirmOnChain\(r\.info, this\.service\); \} catch \{ continue; \}/);
+  const live = read("ui/kachat-names-live.js");
+  assert.match(live, /wallet: sheet\.wallet \}\)/);
+  assert.match(live, /feeTier: tier, wallet: claimWallet \}\)/);
+});
+test("the Cold Storage page still says what KasSigner is", () => {
+  assert.match(read("index.html"), /data-cold-elsewhere[\s\S]*href="https:\/\/youtu\.be\/eTplBPaoUH8"[^>]*>[\s\S]*What is KasSigner\?<\/a>/);
+});
+
 let failed = 0;
 for (const [name, run] of tests) {
   try { await run(); console.log(`ok - ${name}`); } catch (error) { failed += 1; console.log(`not ok - ${name}\n${error.stack}`); }

@@ -244,10 +244,13 @@ export function decodeKspt(bytes) {
   const payloadHex = bytesToHex(reader.readBytes(payloadLen));
 
   const inputs = [];
+  let inputTotal = 0n, outputTotal = 0n;
   for (let i = 0; i < numInputs; i++) {
     const prevTxId = bytesToHex(reader.readBytes(32));
     const prevIndex = reader.readU32LE();
     const amountSompi = reader.readU64LE();
+    // amounts within the total supply, as 0x06 checks (K Extension audit 2026-12-05)
+    inputTotal = addKsptValue(inputTotal, amountSompi);
     const sequence = reader.readU64LE();
     const sigOpCount = reader.readU8();
     const spkVersion = reader.readU16LE();
@@ -276,12 +279,15 @@ export function decodeKspt(bytes) {
   const outputs = [];
   for (let i = 0; i < numOutputs; i++) {
     const valueSompi = reader.readU64LE();
+    outputTotal = addKsptValue(outputTotal, valueSompi);
     const spkVersion = reader.readU16LE();
     const spkLen = reader.readU8();
     if (spkLen > 64) throw new Error(`scriptPublicKey must be <=64 bytes, got ${spkLen}`);
     const spkScriptHex = bytesToHex(reader.readBytes(spkLen));
     outputs.push({ valueSompi, spkVersion, spkScriptHex });
   }
+  // nothing after the last output, as 0x06 (K Extension audit 2026-12-05)
+  if (reader.remaining !== 0) throw new Error(`KSPT has ${reader.remaining} trailing bytes`);
 
   return { version: KSPT_VERSION, signed, txVersion, lockTime, subnetworkIdHex, gas, payloadHex, inputs, outputs, records: [] };
 }
@@ -768,9 +774,14 @@ export class QrFrameAccumulator {
     // A frame from a different scan (mismatched total) — reset rather than mixing
     // two different transactions' fragments together.
     if (this.totalFrames !== total) this.reset();
+    // The same frame again with other bytes: another transmission with as many frames, not this one's (K Extension
+    // audit 2026-12-05). Its frames start over, so two payloads are never joined.
+    const fragment = bytes.slice(FRAME_HEADER_SIZE, FRAME_HEADER_SIZE + fragLen);
+    const had = this.received.get(frameNum);
+    if (had && (had.length !== fragment.length || had.some((byte, i) => byte !== fragment[i]))) this.reset();
     this.layout = "v107";
     this.totalFrames = total;
-    this.received.set(frameNum, bytes.slice(FRAME_HEADER_SIZE, FRAME_HEADER_SIZE + fragLen));
+    this.received.set(frameNum, fragment);
     return this.assembled();
   }
 

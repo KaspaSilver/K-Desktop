@@ -97,8 +97,10 @@ export const profilesUnavailablePauseMs = 600_000;
 /** Any other failed profile-only lookup pauses that address this long (5 minutes). */
 export const profileMissPauseMs = 300_000;
 const profileMissesMax = 2000;
-/** Grace when no manifest is loaded yet (10 days). */
-const defaultGraceMs = 864_000_000n;
+/** Grace when no manifest is loaded yet. */
+// Mainnet's 90 days (its manifest), before any manifest is read: a shorter guess dropped names 10 to 90 days past their
+// expiry until it loaded (K Extension audit 2026-12-05). Never shorter than a network's real one.
+const defaultGraceMs = 7_776_000_000n;
 /** The REST history is read this many transactions a page (`restTransactions`) ... */
 export const restPageSize = 50;
 /** ... for at most 1,000 transactions per address: past the newest dust anyone would pay to send
