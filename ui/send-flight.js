@@ -25,7 +25,7 @@ export function expectSend(field, area) {
   if (!field || !area || reduced()) { expected = null; return; }
   const box = field.getBoundingClientRect();
   if (!box.width) { expected = null; return; }
-  expected = { area, at: now(), from: { left: box.left, bottom: box.bottom, top: box.top } };
+  expected = { area, at: now(), from: { left: box.left, right: box.right, bottom: box.bottom, top: box.top } };
 }
 
 /**
@@ -66,24 +66,43 @@ export function landed(area, key, tail) {
   for (const item of arriving) grow(item);
 }
 
-/** Your own: a copy of its bubble from the text field to its place, then the bubble itself. */
+// As in the owner's recording of iMessage (K 5d533a44): the text field turns into the bubble, field-wide, the moment Send
+// is pressed, narrows to its side, then rises. Narrowing is critically damped (no overshoot); the rise starts 60 ms in, with a
+// little give on a short hop and none on a long one.
+const NARROW = "cubic-bezier(.25,1,.5,1)";
+const RISE_SHORT = "cubic-bezier(.22,1,.36,1.04)";
+const RISE_LONG = "cubic-bezier(.22,1,.36,1)";
+/** Your own: a copy of its bubble, field-wide where it was typed, narrowing to its side and rising to its place; then the
+ *  bubble itself. */
 function fly({ id, row, bubble }, from, to, state) {
   if (!to?.width) return;
   const look = getComputedStyle(bubble);
+  // the rise: one layer carries the fill and the copy up together
+  const layer = document.createElement("div");
+  layer.className = "send-flight-layer";
+  layer.setAttribute("aria-hidden", "true");
+  Object.assign(layer.style, { position: "fixed", left: "0", top: `${to.top}px`, width: "0", height: `${to.height}px`, margin: "0", zIndex: "3300", pointerEvents: "none", overflow: "visible" });
+  // the field turned bubble: in the bubble's colour, from the field's left edge to its right, narrowing to the bubble
+  const fill = document.createElement("div");
+  const fromLeft = from.left - 12;
+  const fromRight = Number.isFinite(from.right) ? from.right + 12 : to.right;
+  const startWidth = Math.max(to.width, fromRight - fromLeft);
+  Object.assign(fill.style, { position: "absolute", top: "0", height: `${to.height}px`, left: `${to.left}px`, width: `${to.width}px`, borderRadius: `${Math.min(16, to.height / 2)}px`, background: look.backgroundColor });
   const copy = bubble.cloneNode(true);
   copy.removeAttribute("data-message-id");
   copy.removeAttribute("id");
-  copy.setAttribute("aria-hidden", "true");
   copy.classList.add("send-flight-copy");
   for (const name of LOOK) copy.style[name] = look[name];
-  Object.assign(copy.style, { position: "fixed", left: `${to.left}px`, top: `${to.top}px`, width: `${to.width}px`, height: `${to.height}px`, margin: "0", zIndex: "3300", pointerEvents: "none" });
-  document.body.append(copy);
+  // its own size: a bubble's max-width in % would read the layer's, which is nothing
+  Object.assign(copy.style, { position: "absolute", left: `${to.left}px`, top: "0", width: `${to.width}px`, height: `${to.height}px`, maxWidth: "none", minWidth: "0", margin: "0" });
+  layer.append(fill, copy);
+  document.body.append(layer);
   hideRow({ row, bubble });
   state.flying.add(id);
-  const dx = from.left - to.left;
-  const dy = from.bottom - to.bottom;
+  const across = fromLeft - to.left;
+  const up = from.bottom + 8 - to.bottom;
   const done = () => {
-    copy.remove();
+    layer.remove();
     state.flying.delete(id);
     const shown = new Set();
     for (const item of [{ row, bubble }, ...(state.items || []).filter((entry) => entry.id === id && entry.bubble)]) {
@@ -93,8 +112,12 @@ function fly({ id, row, bubble }, from, to, state) {
     }
   };
   try {
-    copy.animate([{ transform: `translate(${dx}px, ${dy}px)`, opacity: 0.7 }, { transform: "none", opacity: 1 }], { duration: 480, easing: SPRING }).finished.then(done, done);
-  } catch { done(); return; }
+    fill.animate([{ left: `${fromLeft}px`, width: `${startWidth}px` }, { left: `${to.left}px`, width: `${to.width}px` }], { duration: 300, easing: NARROW, fill: "backwards" });
+    copy.animate([{ transform: `translateX(${across}px)` }, { transform: "none" }], { duration: 300, easing: NARROW, fill: "backwards" });
+    layer.animate([{ transform: `translateY(${up}px)` }, { transform: "none" }], { duration: 460, delay: 60, easing: Math.abs(up) < 220 ? RISE_SHORT : RISE_LONG, fill: "backwards" });
+    // lands at 0.72 s: the row shows, then the copy goes
+    setTimeout(done, 720);
+  } catch { done(); }
 }
 
 /** A row whose bubble is still on its way: nothing of it shows yet. */

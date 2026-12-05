@@ -8,7 +8,7 @@ globalThis.performance = { now: () => clock };
 globalThis.matchMedia = () => ({ matches: false });
 globalThis.getComputedStyle = () => ({});
 const body = { children: [], append(node) { this.children.push(node); } };
-globalThis.document = { visibilityState: "visible", body };
+globalThis.document = { visibilityState: "visible", body, createElement: (tag) => { const node = element(`flight ${tag}`); node.append = (...nodes) => node.children.push(...nodes); node.remove = () => { body.children = body.children.filter((child) => child !== node); }; return node; } };
 
 function element(name, { height = 40, top = 0, left = 0, width = 120, classes = [] } = {}) {
   const node = {
@@ -32,7 +32,7 @@ function row(id, incoming, top) {
   return { id, row: node, bubble, incoming };
 }
 const area = { scrollHeight: 1000, scrollTop: 600, clientHeight: 400 };
-const field = { getBoundingClientRect: () => ({ left: 300, top: 900, bottom: 940, width: 400 }) };
+const field = { getBoundingClientRect: () => ({ left: 300, right: 700, top: 900, bottom: 940, width: 400 }) };
 const { expectSend, landed } = await import("../ui/send-flight.js");
 
 const tests = [];
@@ -48,11 +48,17 @@ test("your own flies from the text field, and the chat rises with it", () => {
   expectSend(field, area);
   const sent = row("c", false, 120);
   landed(area, "c:1", [row("a", true, 0), row("b", false, 60), sent]);
-  assert.equal(body.children.length, 1, "a copy of its bubble in flight");
+  assert.equal(body.children.length, 1, "one layer in flight: the field turned bubble, and its text");
   assert.equal(sent.bubble.style.visibility, "hidden");
   assert.equal(sent.row.children[1].style.opacity, "0", "its time waits");
-  const flight = by("copy")[0];
-  assert.equal(flight.frames[0].transform, "translate(300px, 780px)");
+  // K 5d533a44: field-wide where it was typed (12 past each edge), narrowing to its side, then rising 60 ms in
+  const [layer] = body.children;
+  const fill = layer.children[0];
+  assert.deepEqual(by("flight div").find((entry) => entry.node === fill).frames, [{ left: "288px", width: "424px" }, { left: "0px", width: "120px" }]);
+  assert.equal(by("copy")[0].frames[0].transform, "translateX(288px)");
+  const rise = by("flight div").find((entry) => entry.node === layer);
+  assert.equal(rise.frames[0].transform, "translateY(788px)");
+  assert.equal(rise.options.delay, 60);
   assert.ok(by("row").length >= 3, "the rows rise");
 });
 test("drawn again mid-flight (its status changed): still hidden, never shown twice", () => {
