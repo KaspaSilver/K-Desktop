@@ -2805,11 +2805,45 @@ function openPendingGiftLink() {
     return;
   }
   dropPendingGiftLink();
+  // the link came through: no need to ask whether there was one
+  setClaimGiftOffer(engine.address, null);
   closeOpenSheets();
   if (invite) openInviteLink(parsed);
   else openGiftLink(parsed);
 }
 window.addEventListener("hashchange", () => { if (GIFT_LAUNCH_HASH.test(location.hash)) routeLaunchGiftLink(); });
+// --- "Did you get invited to K? Claim your gift." (owner, 2026-12-05) -------------------------------------------
+// In case a gift or invite link didn't come through with a new account (opened in another browser, or the link lost
+// on the way), a new account gets this once its Setup Guide is done. It stays, across reloads, until its X; Claim
+// opens Receive Kaspa Gift, which takes a gift's or an invite's link. A launch link that did open a gift for the
+// account takes it away: there's nothing to ask. Created accounts only, not restored ones.
+const CLAIM_GIFT_OFFER_KEY = "kachat-claim-gift-offer-v1";
+const claimGiftToast = document.querySelector("[data-claim-gift-toast]");
+function claimGiftOffers() {
+  try { const saved = JSON.parse(localStorage.getItem(CLAIM_GIFT_OFFER_KEY) || "{}"); return saved && typeof saved === "object" ? saved : {}; } catch { return {}; }
+}
+function setClaimGiftOffer(address, value) {
+  const key = canonicalAccountAddress(address);
+  if (!key) return;
+  const offers = claimGiftOffers();
+  if (value) offers[key] = value; else delete offers[key];
+  try { localStorage.setItem(CLAIM_GIFT_OFFER_KEY, JSON.stringify(offers)); } catch { /* storage blocked: shown for this visit only */ }
+  paintClaimGiftToast();
+}
+function paintClaimGiftToast() {
+  if (!claimGiftToast) return;
+  const address = engine.address ? canonicalAccountAddress(engine.address) : "";
+  const show = Boolean(address) && claimGiftOffers()[address] === "show" && (isOffered("gifts") || isOffered("invites"))
+    && !isAppLocked() && !(loggedOutScreen && !loggedOutScreen.hidden) && !(mainAppShell && mainAppShell.hidden)
+    && !isOnboardingRunPending() && !(setupGuideModal && !setupGuideModal.hidden)
+    // a launch link still on its way to its gift's screen: it says the rest
+    && readPendingGiftLink() == null;
+  if (claimGiftToast.hidden === show) claimGiftToast.hidden = !show;
+}
+claimGiftToast?.querySelector("[data-claim-gift-toast-claim]")?.addEventListener("click", () => { closeOpenSheets(); receiveGift(); });
+claimGiftToast?.querySelector("[data-claim-gift-toast-close]")?.addEventListener("click", () => setClaimGiftOffer(engine.address, null));
+// Sign-in, a lock, switching accounts and the Setup Guide all change whether it shows: a cheap look now and then.
+window.setInterval(paintClaimGiftToast, 1000);
 /** An invite's link in pasted text (Receive Kaspa Gift takes both, K 7e0a520b), through the same parse as a clicked one. */
 function inviteLinkIn(text) {
   if (!invitesOpen()) return null;
@@ -15073,6 +15107,11 @@ function applyDockLayout() {
   // Log Out stays under Settings, the dock's last (the computer's left dock only; ui/styles.css).
   const logOut = tabbar.querySelector("[data-dock-logout]");
   if (logOut) tabbar.appendChild(logOut);
+  // Kaspa Gifts under Kasshi: after the screens, above Profile (the computer's left dock only), while gifts are offered.
+  const gifts = tabbar.querySelector("[data-dock-gifts]");
+  const profileTab = tabbar.querySelector('.sidebar-tab[data-app-tab="profile"]');
+  if (gifts && profileTab) profileTab.before(gifts);
+  if (gifts) gifts.hidden = !isOffered("gifts");
 
   renderHubGrid();
   publishDockHeight();
@@ -15871,10 +15910,10 @@ document.querySelector("[data-help-kusdt]")?.addEventListener("click", () => { o
 const APP_VERSION = "5.5";
 // The build shown: "5.5 (1)". Bumped by one on every push, so About says exactly which build is
 // running; it started over at 1 for the Beta-5.5 test site (after 5.5 (390) on desktop.kachat.app).
-const APP_DISPLAY_BUILD = 37;
+const APP_DISPLAY_BUILD = 38;
 // Never shown, never reset: bumped by one on every push too, so an open K compares builds in order
 // (ui/app-update.js reads version.json's build) - a reset count would leave everyone on 390 behind.
-const APP_BUILD = 427;
+const APP_BUILD = 428;
 // "5.2.2 (194)", as iOS AppVersion.display writes it.
 const APP_VERSION_LABEL = `${APP_VERSION} (${APP_DISPLAY_BUILD})`;
 // Stay on the newest build without a manual reload (ui/app-update.js): never while a message of
@@ -31556,6 +31595,8 @@ async function enterNewAccount(account) {
   // lost on a page reload, so without it a reload mid-guide would be a
   // permanent way past a mandatory run.
   markOnboardingRunPending("create");
+  // "Did you get invited to K? Claim your gift." once the guide is done, unless a gift link opens first
+  setClaimGiftOffer(engine.address, "show");
   openSetupGuide({ onboardingRun: true });
 }
 
@@ -33041,6 +33082,12 @@ async function openLogoutModal() {
 }
 
 document.querySelectorAll('[data-shell-action="logout"]').forEach((button) => button.addEventListener("click", openLogoutModal));
+// Kaspa Gifts in the computer's left dock (owner, 2026-12-05): the same screen as Wallet's Kaspa Gifts square.
+document.querySelector("[data-dock-gifts]")?.addEventListener("click", () => {
+  if (!giftsOpen()) { showCopyToast("Kaspa gifts aren't available right now.", { style: "error" }); return; }
+  closeOpenSheets();
+  openGifts();
+});
 
 // --- Switching accounts (K 1de489f0 AccountMenu, owner 2026-12-03) -------------------------------
 // Hold the dock's Profile and slide to one of the accounts saved on this device, or let go and click one;

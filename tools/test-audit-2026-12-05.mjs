@@ -159,7 +159,7 @@ test("Log Out is the computer's dock's last item, under Settings, and not on a p
   assert.doesNotMatch(dock.match(/<button class="sidebar-tab dock-logout"[^>]*>/)[0], /data-app-tab/, "not a tab");
   assert.match(fnSource("applyDockLayout"), /const logOut = tabbar\.querySelector\("\[data-dock-logout\]"\);\s*if \(logOut\) tabbar\.appendChild\(logOut\);/);
   const css = read("ui/styles.css");
-  assert.match(css, /\n\.sidebar-tabbar \.dock-logout \{ display: none; \}/);
+  assert.match(css, /\n\.sidebar-tabbar \.dock-logout, \.sidebar-tabbar \.dock-gifts \{ display: none; \}/);
   assert.match(css, /body\.chats-tab \.sidebar-tabbar \.sidebar-tab\.dock-logout \{ display: flex; color: var\(--ios-red\); \}/);
 });
 test("the Cold Storage page still says what KasSigner is", () => {

@@ -13089,13 +13089,36 @@ body.has-backup-banner .app-body { padding-top: calc(var(--topbar-h) + var(--bac
   /* Log Out under Settings (owner, 2026-12-05), red as Profile's Log Out row is. */
   body .sidebar-tabbar .sidebar-tab.dock-logout,
   body.chats-tab .sidebar-tabbar .sidebar-tab.dock-logout { display: flex; color: var(--ios-red); }
+  /* Kaspa Gifts under Kasshi (owner, 2026-12-05), when gifts are offered. */
+  body .sidebar-tabbar .sidebar-tab.dock-gifts:not([hidden]),
+  body.chats-tab .sidebar-tabbar .sidebar-tab.dock-gifts:not([hidden]) { display: flex; }
+  body .sidebar-tabbar .dock-gifts .sidebar-tab-icon svg,
   body .sidebar-tabbar .dock-logout .sidebar-tab-icon svg { fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
 
   /* Settings opens in place beside the dock rather than under it. */
   body.settings-tab .account-overlay[data-account-overlay] { left: var(--rail-w); padding-bottom: 0; }
 }
-/* Log Out is the computer's left dock's only (above); a phone's bar keeps its five. */
-.sidebar-tabbar .dock-logout { display: none; }
+/* Log Out and Kaspa Gifts are the computer's left dock's only (above); a phone's bar keeps its five. */
+.sidebar-tabbar .dock-logout, .sidebar-tabbar .dock-gifts { display: none; }
+/* "Did you get invited to K? Claim your gift." after a new account's Setup Guide: stays until its X. Under any
+   sheet (Receive Kaspa Gift opens over it), centred on the screen beside the dock, and above Wallet's Transact button
+   (96px up on a computer, 72px over the bar on a phone) so it never covers it. */
+.claim-gift-toast {
+  position: fixed; z-index: 19; left: 50%; bottom: calc(var(--dock-inset, 0px) + 84px); transform: translateX(-50%);
+  display: flex; align-items: center; gap: 10px; width: max-content; max-width: calc(100vw - 24px); box-sizing: border-box;
+  padding: 8px 8px 8px 12px; border: 1px solid color-mix(in srgb, var(--text) 10%, transparent); border-radius: 999px;
+  background: var(--toast-fill, rgba(31, 38, 45, .94)); color: var(--text); box-shadow: 0 10px 28px rgba(0,0,0,.32);
+  -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px); font-size: 14px; font-weight: 600;
+}
+.claim-gift-toast[hidden] { display: none; }
+.claim-gift-toast-icon { flex: 0 0 auto; width: 30px; height: 30px; display: grid; place-items: center; border-radius: 50%; background: color-mix(in srgb, var(--kaspa-ink) 18%, transparent); color: var(--kaspa-ink); }
+.claim-gift-toast-icon svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.claim-gift-toast-text { min-width: 0; line-height: 1.3; }
+.claim-gift-toast-claim { flex: 0 0 auto; height: 32px; padding: 0 14px; border: 0; border-radius: 999px; background: var(--kaspa-ink); color: var(--bg-plain, #000); font: inherit; font-weight: 700; cursor: pointer; }
+.claim-gift-toast-close { flex: 0 0 auto; width: 30px; height: 30px; padding: 0; display: grid; place-items: center; border: 0; border-radius: 50%; background: color-mix(in srgb, var(--text) 10%, transparent); color: var(--muted); cursor: pointer; }
+.claim-gift-toast-close svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; }
+.claim-gift-toast-claim:focus-visible, .claim-gift-toast-close:focus-visible { outline: 2px solid var(--kaspa-ink); outline-offset: 2px; }
+@media (min-width: 860px) { .claim-gift-toast { left: calc(50% + var(--rail-w, 0px) / 2); bottom: 108px; } }
 /* Phones: five in the bottom bar, so each takes an equal share and "Public Chats" fits. */
 @media (max-width: 859px) {
   body .sidebar-tabbar .sidebar-tab,

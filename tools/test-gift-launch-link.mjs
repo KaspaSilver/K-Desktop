@@ -56,13 +56,43 @@ test("it waits for sign-in, unlocking, a new account and the Setup Guide, then s
   assert.match(open, /if \(!engine\.address \|\| isAppLocked\(\) \|\| \(loggedOutScreen && !loggedOutScreen\.hidden\) \|\| \(mainAppShell && mainAppShell\.hidden\)\s*\|\| isOnboardingRunPending\(\) \|\| \(setupGuideModal && !setupGuideModal\.hidden\)\)/);
   assert.match(open, /if \(invite\) openInviteLink\(parsed\);\s*else openGiftLink\(parsed\);/);
   // the screens themselves only open on the person's click
-  assert.doesNotMatch(open, /manager\.open|claim|\.take\(/i);
+  assert.doesNotMatch(open, /manager\.open\(|\.claim\(|\.take\(|\.openNow\(/);
 });
 test("Receive Kaspa Gift takes a pasted invite link too", () => {
   assert.match(app, /inviteIn: inviteLinkIn, openInvite: openInviteLink,/);
   const inviteLinkIn = fnSource("inviteLinkIn");
   assert.match(inviteLinkIn, /if \(!invitesOpen\(\)\) return null;/);
   assert.match(inviteLinkIn, /return isInviteCode\(url\) \? parseInviteLink\(url\) : null;/);
+});
+
+test("a new account is asked \"Did you get invited to K? Claim your gift.\" after its guide, until its X", () => {
+  const html = read("index.html");
+  assert.match(html, /<span class="claim-gift-toast-text">Did you get invited to K\? Claim your gift\.<\/span>/);
+  assert.match(html, /data-claim-gift-toast-claim>Claim<\/button>/);
+  assert.match(html, /data-claim-gift-toast-close aria-label="Dismiss"/);
+  // created accounts only, flagged before the guide
+  assert.match(fnSource("enterNewAccount"), /setClaimGiftOffer\(engine\.address, "show"\);\s*openSetupGuide\(\{ onboardingRun: true \}\);/);
+  assert.doesNotMatch(fnSource("commitImport"), /setClaimGiftOffer/);
+  // shown only once the guide is done and nothing else is in the way, and not while a launch link is still on its way
+  const paint = fnSource("paintClaimGiftToast");
+  assert.match(paint, /claimGiftOffers\(\)\[address\] === "show"/);
+  assert.match(paint, /!isOnboardingRunPending\(\) && !\(setupGuideModal && !setupGuideModal\.hidden\)/);
+  assert.match(paint, /readPendingGiftLink\(\) == null/);
+  // only the X takes it away; Claim opens Receive Kaspa Gift and leaves it; a launch link that opened takes it away
+  assert.match(app, /\[data-claim-gift-toast-claim\]"\)\?\.addEventListener\("click", \(\) => \{ closeOpenSheets\(\); receiveGift\(\); \}\);/);
+  assert.match(app, /\[data-claim-gift-toast-close\]"\)\?\.addEventListener\("click", \(\) => setClaimGiftOffer\(engine\.address, null\)\);/);
+  assert.match(fnSource("openPendingGiftLink"), /setClaimGiftOffer\(engine\.address, null\);\s*closeOpenSheets\(\);\s*if \(invite\)/);
+});
+test("Kaspa Gifts is in the computer's left dock under Kasshi, while gifts are offered", () => {
+  const html = read("index.html");
+  assert.match(html, /<button class="sidebar-tab dock-gifts" type="button" data-dock-gifts aria-label="Kaspa Gifts"[^>]*hidden>/);
+  const layout = fnSource("applyDockLayout");
+  assert.match(layout, /if \(gifts && profileTab\) profileTab\.before\(gifts\);\s*if \(gifts\) gifts\.hidden = !isOffered\("gifts"\);/);
+  assert.ok(read("ui/dock-arrangement.js").includes('"explorer", "apps", "kasshi",\n  "profile", "settings",'), "Kasshi is the last screen above Profile");
+  assert.match(app, /querySelector\("\[data-dock-gifts\]"\)\?\.addEventListener\("click", \(\) => \{[\s\S]{0,200}openGifts\(\);/);
+  const css = read("ui/styles.css");
+  assert.match(css, /\.sidebar-tabbar \.dock-logout, \.sidebar-tabbar \.dock-gifts \{ display: none; \}/);
+  assert.match(css, /body\.chats-tab \.sidebar-tabbar \.sidebar-tab\.dock-gifts:not\(\[hidden\]\) \{ display: flex; \}/);
 });
 
 let failed = 0;
