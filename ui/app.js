@@ -15187,7 +15187,8 @@ async function freshReceiveAddress({ revealing = true } = {}) {
     if (!address) return false;
     spendingUsageCache.delete(address); // live answer: a QR is scanned the instant it appears
     const usage = await spendingUsageFor(address);
-    return usage.used !== true;
+    // only one known unused: an answer the busy API couldn't give isn't a no (K 1756bbed)
+    return usage.used === false;
   };
   // The address handed out is revealed - past its end the list grows to it (the slots between stay
   // hidden), so it's watched for payments - but kept off Manage Addresses while it waits for its
@@ -15753,10 +15754,10 @@ document.querySelector("[data-help-kusdt]")?.addEventListener("click", () => { o
 const APP_VERSION = "5.5";
 // The build shown: "5.5 (1)". Bumped by one on every push, so About says exactly which build is
 // running; it started over at 1 for the Beta-5.5 test site (after 5.5 (390) on desktop.kachat.app).
-const APP_DISPLAY_BUILD = 28;
+const APP_DISPLAY_BUILD = 29;
 // Never shown, never reset: bumped by one on every push too, so an open K compares builds in order
 // (ui/app-update.js reads version.json's build) - a reset count would leave everyone on 390 behind.
-const APP_BUILD = 418;
+const APP_BUILD = 419;
 // "5.2.2 (194)", as iOS AppVersion.display writes it.
 const APP_VERSION_LABEL = `${APP_VERSION} (${APP_DISPLAY_BUILD})`;
 // Stay on the newest build without a manual reload (ui/app-update.js): never while a message of

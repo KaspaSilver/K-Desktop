@@ -213,9 +213,19 @@ export function readMultisigImport(source) {
       return readKey(base58Encode(concat(body, checksum(body))), false);
     }
     try { text = new TextDecoder("utf-8", { fatal: true }).decode(source); } catch { throw multisigError("badKey"); }
+    // A scanned code is a whole key or a whole wallet, nothing else: one frame of a wallet's code, or one cut short,
+    // holds keys too, and was read as one (K 1756bbed).
+    const code = text.split(/\r\n|\r|\n/).filter((line) => !line.trim().startsWith("#")).join("").replace(/\s+/g, "");
+    const keys = keysInText(code);
+    if (!(code.startsWith(DESCRIPTOR_PREFIX) ? code.endsWith(")") : keys.length === 1 && keys[0] === code)) {
+      throw multisigError(code.includes(DESCRIPTOR_PREFIX) ? "notADescriptor" : "badKey");
+    }
+    text = code;
   }
   // read wherever it stands in the text: pasted from a chat it may have words around it
   const clean = codeInText(text);
+  // a wallet's code cut short is no key: its first key isn't the wallet (K 1756bbed)
+  if (clean.startsWith(DESCRIPTOR_PREFIX) || straight(text).includes(DESCRIPTOR_PREFIX)) return { kind: "group", group: MultisigGroup.fromDescriptor(clean) };
   if (clean.startsWith("[")) {
     const rest = clean.slice(9);
     if (!/^\[[0-9a-fA-F]{8}/.test(clean)) throw multisigError("badKey");

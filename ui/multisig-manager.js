@@ -317,8 +317,9 @@ export function createMultisigManager(deps) {
   async function readCoinsOf(id) {
     const account = owner;
     if (Date.now() - (historyReadAt.get(id) || 0) > HISTORY_EVERY_MS) await readHistory(id);
-    // each pass can only widen a branch
-    for (let pass = 0; pass < 10; pass += 1) {
+    // Coins further ahead than the history knows of send it to be read again: what one node says never moves where
+    // change goes by itself (it could push it past where other signers and a restore look; K 1756bbed).
+    for (let pass = 0; pass < 2; pass += 1) {
       const entry = wallet(id);
       if (!entry || !stillOurs(account)) return false;
       const places = watchedPlaces(entry);
@@ -331,13 +332,16 @@ export function createMultisigManager(deps) {
       coins.set(id, found);
       balances.set(id, sum(found, (coin) => coin.amountSompi));
       saveBalances();
-      const before = JSON.stringify(wallet(id).highest);
-      widen(id, found.map((coin) => coin.place));
-      if (JSON.stringify(wallet(id).highest) === before) {
-        noteGone(id, new Set(places.map(placeKey)), new Set(found.map(utxoKey)));
-        changed({ balances: true });
-        return true;
+      const ahead = found.some((coin) => { const last = wallet(id).highest[branchKey(coin.place.cosigner, coin.place.chain)]; return last == null || coin.place.index > last; });
+      if (ahead && pass === 0) {
+        const before = JSON.stringify(wallet(id).highest);
+        await readHistory(id);
+        if (!stillOurs(account) || !wallet(id)) return false;
+        if (JSON.stringify(wallet(id).highest) !== before) continue;
       }
+      noteGone(id, new Set(places.map(placeKey)), new Set(found.map(utxoKey)));
+      changed({ balances: true });
+      return true;
     }
     changed({ balances: true });
     return true;
@@ -374,7 +378,8 @@ export function createMultisigManager(deps) {
     const own = transaction.outputs.flatMap((output) => (output.place ? [output.place] : []));
     const fine = () => { const entry = wallet(id); return !entry || own.every((place) => isWithinReach(entry, place)); };
     if (fine()) return;
-    if (!(await refresh(id, { deep: true }))) throw multisigError("unreadable");
+    // only a history that was read says it's out of reach: a busy or unreachable API is no verdict (K 1756bbed)
+    if (!(await refresh(id, { deep: true })) || !historyReadAt.has(id)) throw multisigError("unreadable");
     if (!fine()) throw multisigError("changeOutOfReach");
   }
   /** Waiting spends whose coins the last read didn't find: a cosigner has sent it. Never deleted by itself: a node

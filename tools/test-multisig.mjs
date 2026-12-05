@@ -89,6 +89,14 @@ await test("as Copy and Paste carry them, with words around them, broken over li
   for (const pasted of [walletText(group), `Here it is: ${group.descriptor} ok?`, group.descriptor.replaceAll(",", ",\n"), group.descriptor]) assert.ok(readMultisigImport(pasted).group.equals(group), pasted.slice(0, 30));
   const key = keyText(V.benchKeys[0]);
   for (const pasted of [key, `Mine:\n${key}\nbye`, key.replaceAll("'", "\u2019")]) assert.deepEqual(readMultisigImport(pasted), { kind: "key", kpub: V.benchKeys[0], marked: true });
+  // a wallet's code cut short is no key, pasted or scanned; a scan is a whole key or a whole wallet (K 1756bbed)
+  const cut = group.descriptor.slice(0, -40);
+  assert.equal(code(() => readMultisigImport(cut)), "notADescriptor");
+  const bytes = (text) => new TextEncoder().encode(text);
+  assert.equal(code(() => readMultisigImport(bytes(cut))), "notADescriptor");
+  assert.ok(readMultisigImport(bytes(`# KasSigner multisig\n${group.descriptor}\n`)).group.equals(group));
+  assert.equal(code(() => readMultisigImport(bytes(`one frame ${V.benchKeys[0]}`))), "badKey");
+  assert.deepEqual(readMultisigImport(bytes(V.benchKeys[0])), { kind: "key", kpub: V.benchKeys[0], marked: false });
   assert.equal(keysInText(V.benchKeys.map(keyText).join("\n")).length, 3);
   assert.match(inviteText(2, 3), /2 of 3 multisig wallet/);
   for (const ordinary of ["Hi", "", "4b5", "multisig", "[1] KSPT", "S1NQVAY", "# note", "hello"]) { assert.ok(code(() => readMultisigImport(ordinary)), ordinary); assert.equal(ksptFromText(ordinary), null, ordinary); }

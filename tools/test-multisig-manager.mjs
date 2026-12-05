@@ -50,7 +50,8 @@ await test("a wallet's records read back whole; a changed key is no wallet", () 
 });
 
 await test("restored from its descriptor it finds all it holds, past 20 used and emptied addresses (H2)", async () => {
-  const used = Array.from({ length: 33 }, (_, i) => group.address(at(1, 1, i)));
+  // the coin's own address was used too: only the chain's history moves where change goes (K 1756bbed)
+  const used = Array.from({ length: 34 }, (_, i) => group.address(at(1, 1, i)));
   const w = world({ coins: [coinAt(at(1, 1, 33), 12)], used });
   const m = createMultisigManager(w.deps);
   const wallet = m.add(group, { own: 0 });
@@ -58,6 +59,21 @@ await test("restored from its descriptor it finds all it holds, past 20 used and
   assert.equal(await m.refresh(wallet.id), true);
   assert.equal(m.balance(wallet.id), 12n * KAS);
   assert.equal(m.wallet(wallet.id).highest[3], 33);
+});
+
+await test("a coin a node shows further ahead only sends the history to be read again; it never moves change by itself (K 1756bbed)", async () => {
+  const used = Array.from({ length: 3 }, (_, i) => group.address(at(0, 1, i)));
+  const w = world({ coins: [coinAt(at(0, 1, 5), 2)], used });
+  let reads = 0;
+  const ask = w.deps.lastActivity;
+  w.deps.lastActivity = async (addresses) => { reads += 1; return ask(addresses); };
+  const m = createMultisigManager(w.deps);
+  const wallet = m.add(group, { own: 0 });
+  assert.equal(await m.refresh(wallet.id), true);
+  const firstReads = reads;
+  assert.equal(m.balance(wallet.id), 2n * KAS, "it's still counted");
+  assert.equal(m.wallet(wallet.id).highest[1], 2, "change stays where the history says");
+  assert.ok(firstReads >= 2, "the history read again for the coin ahead");
 });
 
 await test("an empty answer with no history read isn't an empty wallet", async () => {

@@ -1090,7 +1090,7 @@ function pruneCache() {
 
 // Blocked accounts are hidden in every room (KaPosts-iPhone 9e22075 PublicChatStore.blockedSenders).
 // They are not rows in hiddenByRoom: Room Info's Hidden Users lists that room's own hides, and a
-// block is undone under Blocked in KaPost's menu.
+// block is undone in Settings > Chats & Posts > Blocked.
 function hiddenIn(channel) {
   return roomHiddenSenders(hiddenByRoom[channel], deps?.blockedAccounts?.());
 }
@@ -2441,7 +2441,7 @@ function openBroadcastSenderMenu(address, x, y, message = null) {
     else if (choice === "report") reportBroadcastMessage(message);
     else if (choice === "block") {
       deps.blockAccount?.(address);
-      deps.showToast?.("Blocked. Undo it in the Feed's menu, under Blocked.");
+      deps.showToast?.("Blocked. Undo it in Settings > Chats & Posts > Blocked.");
     }
   });
 }
