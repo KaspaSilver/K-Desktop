@@ -148,7 +148,7 @@ import { createWaitingPeriodManager } from "./waiting-period-manager.js";
 import { WAIT_MINIMUM_DEPOSIT_SOMPI } from "../engine/waiting-period.js";
 import { initCovenantScreens, openCovenants, openWaitingPeriods, covenantsSquareText, waitTitle, ruleReviewNote, DEPOSIT_REVIEW_NOTE, holdOutcomeHtml } from "./covenant-screens.js";
 import { CHESS_ICON_HTML } from "./arcade-icon.js";
-import { registerActionMenu, attachHoldMenu, openMessageHold, stillWhileHeld, showActionMenu, closeActionMenu, actionMenuIsOpen } from "./action-menu.js";
+import { registerActionMenu, attachHoldMenu, openMessageHold, stillWhileHeld, showActionMenu, closeActionMenu, actionMenuIsOpen, askInPanel } from "./action-menu.js";
 import { growField } from "./grow-field.js";
 import { isLocalHostname } from "./nextcloud-availability.js";
 import { initNextcloud, noteContactActivity, resetNextcloudForAccount, uploadNextcloudMedia, isNextcloudConnected, nextcloudHostname, openNextcloudMediaPicker, nextcloudDirectOnly, storedNextcloudLoginsFor, revokeNextcloudLogins } from "./nextcloud.js";
@@ -15941,10 +15941,10 @@ document.querySelector("[data-help-kusdt]")?.addEventListener("click", () => { o
 const APP_VERSION = "5.5";
 // The build shown: "5.5 (1)". Bumped by one on every push, so About says exactly which build is
 // running; it started over at 1 for the Beta-5.5 test site (after 5.5 (390) on desktop.kachat.app).
-const APP_DISPLAY_BUILD = 39;
+const APP_DISPLAY_BUILD = 40;
 // Never shown, never reset: bumped by one on every push too, so an open K compares builds in order
 // (ui/app-update.js reads version.json's build) - a reset count would leave everyone on 390 behind.
-const APP_BUILD = 429;
+const APP_BUILD = 430;
 // "5.2.2 (194)", as iOS AppVersion.display writes it.
 const APP_VERSION_LABEL = `${APP_VERSION} (${APP_DISPLAY_BUILD})`;
 // Stay on the newest build without a manual reload (ui/app-update.js): never while a message of
@@ -19574,7 +19574,6 @@ profileAccountName?.addEventListener("keydown", (event) => {
 // Zero-balance chat gate: with a confirmed 0 KAS chatting balance, composing is disabled
 // and a funding card (QR + address + copy) shows above the composer. "--"/unknown never
 // gates — only a real zero does. Clears itself the moment the balance refresh finds funds.
-let fundingGateQrDrawnFor = null;
 
 /// True only for a CONFIRMED zero chatting balance ("--"/unknown never gates).
 function isChattingBalanceZero() {
@@ -19627,14 +19626,6 @@ function showFundingGateModal() {
   fundingGateModalEl.hidden = false;
 }
 
-/** iOS ZeroBalanceFundingCardView: the address with a copy icon beside it (no separate button). */
-function fillFundingGateAddress(el, address) {
-  if (el.dataset.address === address) return;
-  el.dataset.address = address || "";
-  el.innerHTML = `<span>${escapeHtml(address || "")}</span><svg class="chat-funding-gate-copy-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg>`;
-  el.setAttribute("aria-label", "Copy chatting address");
-}
-
 // An empty bot chat, on an account with Kaspa to send a message with (iOS d1844582 botPrompt).
 function syncBotChatPrompt() {
   const el = document.querySelector("[data-message-empty]");
@@ -19654,31 +19645,21 @@ function updateChatFundingGate() {
   if (!fundingGateEl) return;
   syncBotChatPrompt();
   const kas = Number(currentBalanceKas);
-  const shouldGate = Boolean(activeConversationId) && Boolean(engine.address)
-    && Number.isFinite(kas) && kas === 0;
-  fundingGateEl.hidden = !shouldGate;
+  const zero = Boolean(engine.address) && Number.isFinite(kas) && kas === 0;
+  // a message request has no composer to wait (K 4b37172c: not in a request)
+  const entry = activeConversationId ? state.conversations.find((item) => item.id === activeConversationId) : null;
+  const shouldGate = Boolean(activeConversationId) && zero;
+  // K ChatFundingBanner: while the Chatting Address is empty, and while a Buy it opened is still up
+  fundingGateEl.hidden = !(Boolean(activeConversationId) && Boolean(engine.address) && (zero || fundFlowOpen()) && !(entry && isMessageRequest(entry)));
   composer?.classList.toggle("composer-gated", shouldGate);
   const input = composer?.elements?.message;
   if (input) input.disabled = shouldGate;
-  if (!shouldGate) return;
-
-  const addressEl = fundingGateEl.querySelector("[data-funding-gate-address]");
-  if (addressEl) fillFundingGateAddress(addressEl, engine.address);
-  const canvas = fundingGateEl.querySelector("[data-funding-gate-qr]");
-  if (canvas && fundingGateQrDrawnFor !== engine.address) {
-    fundingGateQrDrawnFor = engine.address;
-    engine.drawQrFor(canvas, engine.address, { dark: "#06110f", light: "#ffffff" })
-      .then(() => { canvas.style.width = "180px"; canvas.style.height = "180px"; })
-      .catch(() => { fundingGateQrDrawnFor = null; });
-  }
 }
-
-document.querySelector("[data-funding-gate]")?.addEventListener("click", async (event) => {
-  if (event.target.closest("[data-funding-gate-address]")) {
-    if (!engine.address) return;
-    try { await copyTextToClipboard(engine.address); showCopyToast(addressCopiedToastText(engine.address)); }
-    catch (error) { appendEngineLog(error.message); }
-  }
+// The banner's Show QR (K 4b37172c): the Chatting Address's full-screen QR, in every chat.
+document.addEventListener("click", (event) => {
+  if (!event.target.closest?.("[data-funding-show-qr]") || !engine.address) return;
+  fundFlow.screen = "receive";
+  openChattingAddressScreen();
 });
 
 // The last balance a node reported for each account, shown at once on the next launch while the
@@ -20497,9 +20478,9 @@ function renderChats() {
 
   // Everything the filter lets through, by latest activity (K db9dc228 allEntries) - except your own
   // chat, "Your Address", which always sits first, right under Message Requests (the owner's call,
-  // 2026-11-12; iOS sorts it by date with the rest).
+  // 2026-11-12; K 5d533a44 too), but not in search results, which go by date.
   const rows = [
-    ...visibleConversations.map((conversationEntry, order) => ({ pinned: isSelfConversation(conversationEntry), at: conversationRecency(conversationEntry), order, html: () => conversationRowHtml(conversationEntry, {
+    ...visibleConversations.map((conversationEntry, order) => ({ pinned: !searching && isSelfConversation(conversationEntry), at: conversationRecency(conversationEntry), order, html: () => conversationRowHtml(conversationEntry, {
       selecting: chatSelectionModeActive,
       selected: selectedChatConversationIds.has(conversationEntry.id),
       active: conversationEntry.id === activeConversationId,
@@ -26035,8 +26016,9 @@ function queueOneToOneParts(conversationId, texts) {
 }
 
 /** Puts away whatever a choice from the + asked next. */
+/** Puts away whatever the + opened: its panel (the next steps are in it, K 4b37172c). */
 function closeComposerMenu() {
-  for (const menu of composerStepMenus()) menu.hidden = true;
+  closeActionMenu();
 }
 
 function setComposerHint(message) {
@@ -27517,7 +27499,6 @@ async function sendKasPayment(conversationId, rawAmount, { note = "", onSubmitte
 // The "+" (K 1de489f0 plusItems, owner 2026-12-03; a sheet of tiles before): the app's panel over it, tapped or
 // held and slid to a choice. What a choice asks next (which dollars, on chain or Nextcloud, a chess time
 // control) is a card in its place, with Cancel.
-const composerMediaRouteMenu = document.querySelector("[data-composer-media-route-menu]");
 const COMPOSER_PLUS_ICONS = {
   dollars: `<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.2"/><path d="M14.8 9.2c-.4-1-1.5-1.6-2.8-1.6-1.6 0-2.8.8-2.8 2.1 0 2.8 5.8 1.5 5.8 4.4 0 1.3-1.3 2.2-3 2.2-1.4 0-2.6-.7-3-1.8M12 6v1.6M12 16.3V18"/></svg>`,
   timer: `<svg viewBox="0 0 24 24"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2M9 2h6"/></svg>`,
@@ -27545,13 +27526,16 @@ function composerPlusItems() {
   const items = [{ id: "pay", title: "Send Kaspa", hint: "Send Kaspa to this contact.", picture: KASPA_LOGO_PICTURE, action: () => openPaymentSheet() }];
   // A bot only takes text and Kaspa (iOS d1844582).
   if (isKachatBot(contact?.address)) return items;
-  if (kusdtWallet) items.push({ id: "dollars", title: "Send Dollars", hint: "Send dollars (kUSDT) to this contact.", icon: COMPOSER_PLUS_ICONS.dollars, action: openComposerDollars });
+  // Which dollars, as the panel's next step (K 4b37172c dollarItems): each dollar token with its balance, kUSDT today
+  if (kusdtWallet) items.push({ id: "dollars", title: "Send Dollars", hint: "Send dollars (kUSDT) to this contact.", icon: COMPOSER_PLUS_ICONS.dollars, next: composerDollarItems(), nextNote: "Which stablecoin are you sending?" });
+  // with a Nextcloud server, on chain or via Nextcloud is the panel's next step too (K 4b37172c ComposerMediaRouteStep.choices)
+  const media = (kind) => (isNextcloudConnected() ? { next: mediaRouteItems(kind, "oneToOne", (viaNextcloud) => startComposerMedia(kind, viaNextcloud)) } : { action: () => startComposerMedia(kind, false) });
   items.push(
-    { id: "camera", title: "Camera", hint: "Take a photo and send it.", icon: ACTION_TILE_ICONS.camera, action: () => chooseComposerMedia("camera") },
-    { id: "photo", title: "Photo", hint: "Pick an image from your library and send it.", icon: ACTION_TILE_ICONS.photo, action: () => chooseComposerMedia("photo") },
+    { id: "camera", title: "Camera", hint: "Take a photo and send it.", icon: ACTION_TILE_ICONS.camera, ...media("camera") },
+    { id: "photo", title: "Photo", hint: "Pick an image from your library and send it.", icon: ACTION_TILE_ICONS.photo, ...media("photo") },
     // GIF (KaChat iOS d7c56280): always on chain, so no on-chain-or-Nextcloud step.
     { id: "gif", title: "GIF", hint: "Send an animated GIF from your library.", icon: ACTION_TILE_ICONS.gif, action: pickComposerGif },
-    { id: "voice", title: "Voice Message", hint: "Record a voice message and send it.", icon: ACTION_TILE_ICONS.mic, action: () => chooseComposerMedia("voice") },
+    { id: "voice", title: "Voice Message", hint: "Record a voice message and send it.", icon: ACTION_TILE_ICONS.mic, ...media("voice") },
   );
   if (isNextcloudConnected()) items.push({ id: "file", title: "File", hint: "Send any file from your Nextcloud. It shows as a preview.", icon: ACTION_TILE_ICONS.file, action: () => openNextcloudMediaPicker() });
   items.push(
@@ -27569,43 +27553,16 @@ function putComposerKeyboardAway() {
   const field = document.activeElement;
   if (field instanceof HTMLElement && field.matches("textarea, input")) field.blur();
 }
-registerActionMenu("[data-composer-plus]", {
-  label: "Send", placement: "above", width: 236, items: composerPlusItems, onOpen: putComposerKeyboardAway,
-  // the card a choice opened is put away by the + again
-  intercept: () => { const open = composerStepOpen(); if (open) closeComposerMenu(); return open; },
-});
-function composerStepMenus() {
-  return [...document.querySelectorAll("[data-composer-media-route-menu], [data-composer-dollars-menu]")];
+registerActionMenu("[data-composer-plus]", { label: "Send", placement: "above", width: 236, items: composerPlusItems, onOpen: putComposerKeyboardAway });
+// Send Dollars (KaChat iOS 5b7c772c, K 4b37172c): which stablecoin (kUSDT today) in the panel's next step, then the kUSDT
+// send with the recipient locked to this chat's address. Picking it runs Discover unless one ran in the last 5 minutes for
+// this account, so kUSDT that arrived anywhere since is found on the spot.
+function composerDollarItems() {
+  return [{
+    id: "kusdt", title: "kUSDT", hint: kusdtTotalText(), showsHint: true, picture: kusdtCoinIconHtml(28), startsGroup: true,
+    action: () => { kusdtWallet?.discoverIfStale().catch(() => {}); openChatDollarSend(); },
+  }];
 }
-function composerStepOpen() { return composerStepMenus().some((menu) => !menu.hidden); }
-document.querySelectorAll("[data-composer-step-cancel]").forEach((button) => button.addEventListener("click", () => closeComposerMenu()));
-// Send Dollars (KaChat iOS 5b7c772c): which stablecoin (kUSDT today), then the kUSDT send with the
-// recipient locked to this chat's address. Opening the step runs Discover unless one ran in the
-// last 5 minutes for this account, so kUSDT that arrived anywhere since is found on the spot.
-const composerDollarsMenu = document.querySelector("[data-composer-dollars-menu]");
-function paintComposerDollars() {
-  if (!composerDollarsMenu || composerDollarsMenu.hidden) return;
-  const spinner = composerDollarsMenu.querySelector("[data-composer-dollars-spinner]");
-  if (spinner) spinner.hidden = !kusdtLooking();
-  const balance = composerDollarsMenu.querySelector("[data-composer-dollars-balance]");
-  if (balance) balance.textContent = kusdtTotalText();
-}
-let composerDollarsSubscribed = false;
-function openComposerDollars() {
-  if (!composerDollarsMenu || !kusdtWallet) return;
-  const icon = composerDollarsMenu.querySelector("[data-composer-dollars-icon]");
-  if (icon && !icon.firstChild) icon.innerHTML = kusdtCoinIconHtml(40);
-  if (!composerDollarsSubscribed) { composerDollarsSubscribed = true; kusdtWallet.subscribe(paintComposerDollars); }
-  composerDollarsMenu.hidden = false;
-  paintComposerDollars();
-  // Not tied to this step: picking closes it, and the From step after it waits on the same check.
-  kusdtWallet.discoverIfStale().catch(() => {});
-  composerDollarsMenu.querySelector("[data-composer-dollars-token]")?.focus();
-}
-composerDollarsMenu?.querySelector("[data-composer-dollars-token]")?.addEventListener("click", () => {
-  closeComposerMenu();
-  openChatDollarSend();
-});
 /** The kUSDT send locked to this chat's contact, with its bubble and notice here (Send Dollars). */
 function openChatDollarSend() {
   if (!kusdtWallet) return;
@@ -27657,55 +27614,26 @@ const COMPOSER_MEDIA_ROUTE_COPY = {
 // A Nextcloud voice note runs to 5 minutes everywhere in the app (iOS ComposerMediaLimits).
 const NEXTCLOUD_VOICE_MAX_SECONDS = 300;
 
-/** The on-chain-or-Nextcloud question as a sheet, for the composers whose "+" is a sheet (groups)
- *  and for public chats' mic. Resolves "chain", "nextcloud", "cancel" or null (dismissed). */
 /** "Up to 2:50, sent on chain." for a voice note on this path (iOS "Up to %@, sent on chain."). */
 function voiceChainSubtitle(path) {
   if (!VoiceNotes.longVoiceNotesSupported()) return null;
   return `Up to ${VoiceNotes.formatLimit(VOICE_PATHS[path].maxSeconds)}, sent on chain.`;
 }
-async function chooseMediaRouteDialog(kind, { voicePath = "group" } = {}) {
-  const copy = COMPOSER_MEDIA_ROUTE_COPY[kind];
-  if (!copy) return null;
-  const chainSubtitle = (kind === "voice" && voiceChainSubtitle(voicePath)) || copy.chainSubtitle;
-  return chooseDialog({
-    title: copy.title,
-    options: [
-      { id: "chain", title: copy.chainTitle, subtitle: chainSubtitle },
-      { id: "nextcloud", title: copy.nextcloudTitle, subtitle: copy.nextcloudSubtitle },
-      { id: "cancel", title: "Cancel" },
-    ],
-  });
-}
 
-let composerMediaRouteKind = null;
-// A "+" media row: asks on chain or via Nextcloud when a server is connected, otherwise goes
-// straight to the on-chain path (iOS chooseMedia).
-function chooseComposerMedia(kind) {
-  if (!COMPOSER_MEDIA_ROUTE_COPY[kind]) return;
-  if (!isNextcloudConnected() || !composerMediaRouteMenu) {
-    closeComposerMenu();
-    startComposerMedia(kind, false);
-    return;
-  }
+// On chain or via Nextcloud, as the + panel's next step (K 4b37172c ComposerMediaRouteStep.choices): no Cancel, the back
+// row returns and a click outside closes. `start(viaNextcloud)`.
+const MEDIA_ROUTE_ICONS = {
+  chain: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 13.5a4 4 0 0 0 6 .4l3-3a4 4 0 0 0-5.7-5.7l-1.7 1.7"/><path d="M14 10.5a4 4 0 0 0-6-.4l-3 3a4 4 0 0 0 5.7 5.7l1.7-1.7"/></svg>',
+  nextcloud: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M5 13 7.5 5.5A2 2 0 0 1 9.4 4h5.2a2 2 0 0 1 1.9 1.5L19 13M7 16.5h.01"/></svg>',
+};
+function mediaRouteItems(kind, voicePath, start) {
   const copy = COMPOSER_MEDIA_ROUTE_COPY[kind];
-  composerMediaRouteKind = kind;
-  const set = (selector, text) => { const el = composerMediaRouteMenu.querySelector(selector); if (el) el.textContent = text; };
-  set("[data-media-route-title]", copy.title);
-  set("[data-media-route-chain-title]", copy.chainTitle);
-  set("[data-media-route-chain-subtitle]", (kind === "voice" && voiceChainSubtitle("oneToOne")) || copy.directChainSubtitle || copy.chainSubtitle);
-  set("[data-media-route-nextcloud-title]", copy.nextcloudTitle);
-  set("[data-media-route-nextcloud-subtitle]", copy.nextcloudSubtitle);
-  composerMediaRouteMenu.hidden = false;
-  composerMediaRouteMenu.querySelector("[data-media-route]")?.focus();
+  const chainHint = (kind === "voice" && voiceChainSubtitle(voicePath)) || (voicePath === "oneToOne" && copy.directChainSubtitle) || copy.chainSubtitle;
+  return [
+    { id: "chain", title: copy.chainTitle, hint: chainHint, showsHint: true, icon: MEDIA_ROUTE_ICONS.chain, startsGroup: true, action: () => start(false) },
+    { id: "nextcloud", title: copy.nextcloudTitle, hint: copy.nextcloudSubtitle, showsHint: true, icon: MEDIA_ROUTE_ICONS.nextcloud, action: () => start(true) },
+  ];
 }
-composerMediaRouteMenu?.querySelectorAll("[data-media-route]").forEach((row) => {
-  row.addEventListener("click", () => {
-    const kind = composerMediaRouteKind;
-    closeComposerMenu();
-    if (kind) startComposerMedia(kind, row.dataset.mediaRoute === "nextcloud");
-  });
-});
 
 const cameraFileInput = document.querySelector("[data-camera-file-input]");
 // iOS startMedia: the camera, the library, or a recording, with the route chosen for it. Videos
@@ -28793,23 +28721,38 @@ function photoTierFeeText(sompi) {
   return `(~${text} ${KAS_UNIT})`;
 }
 /** The JPEG for the tier the person picks, or null when they cancel. */
+// Photo / GIF Quality is the app's panel in the middle (K 5d533a44 panelQuestion): High, Medium and Low with their
+// pictures and fees (the estimate, then the real fee once that size is made), and Cancel last.
+const PHOTO_TIER_ICONS = {
+  // photo.fill, photo, photo.badge.arrow.down
+  high: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2.5" fill="currentColor" stroke="none"/><path d="m5.5 16.5 4-4 3 3 2-2 4 3" stroke="var(--bg-plain, #000)"/><circle cx="15.5" cy="9.5" r="1.4" fill="var(--bg-plain, #000)" stroke="none"/></svg>',
+  medium: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="m5.5 16.5 4-4 3 3 2-2 4 3"/><circle cx="15.5" cy="9.5" r="1.3"/></svg>',
+  low: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 19H5.5A2.5 2.5 0 0 1 3 16.5v-9A2.5 2.5 0 0 1 5.5 5h13A2.5 2.5 0 0 1 21 7.5V12"/><path d="m5.5 16 4-4 3 3"/><path d="M18 14v6m-2.5-2.5L18 20l2.5-2.5"/></svg>',
+};
+const PANEL_XMARK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>';
+function askPhotoTier(title) {
+  return askInPanel({
+    title,
+    choices: [
+      ...PHOTO_TIERS.map((tier) => ({ id: tier.id, title: tier.title, hint: photoTierFeeText(tier.budgetSompi), showsHint: true, icon: PHOTO_TIER_ICONS[tier.id] })),
+      { id: "cancel", title: "Cancel", icon: PANEL_XMARK, startsGroup: true },
+    ],
+  });
+}
 async function choosePhotoTier(source, { group = false } = {}) {
   const budgets = PHOTO_TIERS.map((tier) => photoTierMaxBytes(tier.id, { group }));
   const prepared = (async () => prepareJpegForTiers(await loadPhotoSource(source), budgets))();
   prepared.catch(() => {});
-  const choice = chooseDialog({
-    title: "Photo Quality",
-    options: PHOTO_TIERS.map((tier) => ({ id: tier.id, title: tier.title, subtitle: photoTierFeeText(tier.budgetSompi) })),
-  });
+  const choice = askPhotoTier("Photo Quality");
   prepared.then((results) => {
     for (const tier of PHOTO_TIERS) {
       const bytes = results[photoTierMaxBytes(tier.id, { group })];
-      const row = document.querySelector(`[data-app-dialog-choice="${tier.id}"] small`);
+      const row = document.querySelector(`[data-action-menu-item="${tier.id}"] small`);
       if (bytes && row) row.textContent = photoTierFeeText(photoEstimatedFeeSompi(bytes.length, { group }));
     }
   }).catch(() => {});
   const picked = await choice;
-  if (!picked) return null;
+  if (!picked || picked === "cancel") return null;
   const results = await prepared;
   return results[photoTierMaxBytes(picked, { group })] || null;
 }
@@ -28847,19 +28790,16 @@ async function chooseGifTier(bytes, { group = false } = {}) {
   const budgets = PHOTO_TIERS.map((tier) => photoTierMaxBytes(tier.id, { group }));
   const prepared = prepareGifForTiers(bytes, budgets);
   prepared.catch(() => {});
-  const choice = chooseDialog({
-    title: "GIF Quality",
-    options: PHOTO_TIERS.map((tier) => ({ id: tier.id, title: tier.title, subtitle: photoTierFeeText(tier.budgetSompi) })),
-  });
+  const choice = askPhotoTier("GIF Quality");
   prepared.then((results) => {
     for (const tier of PHOTO_TIERS) {
       const gif = results[photoTierMaxBytes(tier.id, { group })];
-      const row = document.querySelector(`[data-app-dialog-choice="${tier.id}"] small`);
+      const row = document.querySelector(`[data-action-menu-item="${tier.id}"] small`);
       if (gif && row) row.textContent = photoTierFeeText(photoEstimatedFeeSompi(gif.length, { group }));
     }
   }).catch(() => {});
   const picked = await choice;
-  if (!picked) return null;
+  if (!picked || picked === "cancel") return null;
   const results = await prepared;
   return results[photoTierMaxBytes(picked, { group })] || GIF_TOO_LONG;
 }
@@ -30698,10 +30638,6 @@ document.querySelector("[data-composer-emoji]")?.addEventListener("click", (even
   });
 });
 
-document.addEventListener("click", (event) => {
-  if (!composerStepOpen() || composerStepMenus().some((menu) => menu.contains(event.target))) return;
-  closeComposerMenu();
-});
 
 function hideFeeEstimateBanner() {
   if (feeEstimateDebounceTimer) window.clearTimeout(feeEstimateDebounceTimer);
@@ -34638,6 +34574,7 @@ queueMicrotask(async () => {
       shortAddress,
       accountScopedKey,
       isChattingBalanceZero,
+      fundFlowOpen,
       showFundingGate: showFundingGateModal,
       showToast: showCopyToast,
       appendEngineLog,
@@ -34657,7 +34594,6 @@ queueMicrotask(async () => {
       createVoiceRecorder,
       // Public chats' mic asks on chain or via Nextcloud while a server is connected (iOS 8b13460).
       isNextcloudConnected,
-      chooseMediaRoute: (kind) => chooseMediaRouteDialog(kind, { voicePath: "room" }),
       nextcloudVoiceMaxSeconds: NEXTCLOUD_VOICE_MAX_SECONDS,
       uploadNextcloudMedia,
       // Reactions: identical wire parser and fixed tapback set across all clients.
@@ -36326,30 +36262,15 @@ function renderGroupList() {
 // --- group thread (shares the right-side detail pane with the 1:1 conversation view) ---
 // Zero-balance gate for the group composer (iOS zeroBalanceGateCard): reading stays usable,
 // composing is blocked, and the card says where to send the KAS.
-let groupFundingGateQrDrawnFor = null;
 function syncGroupFundingGate() {
   const gate = document.querySelector("[data-group-funding-gate]");
   if (!gate) return;
   const kas = Number(currentBalanceKas);
   const gated = Boolean(activeGroupId) && Boolean(engine.address) && Number.isFinite(kas) && kas === 0;
-  gate.hidden = !gated;
+  gate.hidden = !(gated || (Boolean(activeGroupId) && Boolean(engine.address) && fundFlowOpen()));
   groupComposer?.classList.toggle("composer-gated", gated);
   if (groupComposerInput) groupComposerInput.disabled = gated;
-  if (!gated) return;
-  const addressEl = gate.querySelector("[data-group-funding-gate-address]");
-  if (addressEl) fillFundingGateAddress(addressEl, engine.address);
-  const canvas = gate.querySelector("[data-group-funding-gate-qr]");
-  if (canvas && groupFundingGateQrDrawnFor !== engine.address) {
-    groupFundingGateQrDrawnFor = engine.address;
-    engine.drawQrFor(canvas, engine.address, { dark: "#06110f", light: "#ffffff" })
-      .then(() => { canvas.style.width = "160px"; canvas.style.height = "160px"; })
-      .catch(() => { groupFundingGateQrDrawnFor = null; });
-  }
 }
-document.querySelector("[data-group-funding-gate]")?.addEventListener("click", async (event) => {
-  if (!event.target.closest("[data-group-funding-gate-address]") || !engine.address) return;
-  try { await copyTextToClipboard(engine.address); showCopyToast(addressCopiedToastText(engine.address)); } catch {}
-});
 
 // The group fee pill (iOS feeBubble): estimated for the encrypted envelope while typing, tap
 // to set a fee that rides on the next message, hidden with Show Fee Estimate off.
@@ -39302,19 +39223,18 @@ function startGroupMedia(kind, viaNextcloud) {
 // File once a Nextcloud server is connected. No Send Kaspa or chess: a group has no single recipient. With
 // Nextcloud connected, Camera / Photo / Voice Message ask on chain or via Nextcloud; without it they go
 // straight on chain.
-async function chooseGroupMedia(kind) {
-  if (!isNextcloudConnected()) { startGroupMedia(kind, false); return; }
-  const route = await chooseMediaRouteDialog(kind);
-  if (route === "chain" || route === "nextcloud") startGroupMedia(kind, route === "nextcloud");
+/** A group's media row: straight on chain, or with a Nextcloud server the route as the panel's next step (K 4b37172c). */
+function groupMedia(kind) {
+  return isNextcloudConnected() ? { next: mediaRouteItems(kind, "group", (viaNextcloud) => startGroupMedia(kind, viaNextcloud)) } : { action: () => startGroupMedia(kind, false) };
 }
 function groupPlusItems() {
   if (!activeGroupId) return [];
   const items = [
-    { id: "camera", title: "Camera", hint: "Take a photo and send it to the group.", icon: ACTION_TILE_ICONS.camera, action: () => chooseGroupMedia("camera") },
-    { id: "photo", title: "Photo", hint: "Pick an image from your library and send it to the group.", icon: ACTION_TILE_ICONS.photo, action: () => chooseGroupMedia("photo") },
+    { id: "camera", title: "Camera", hint: "Take a photo and send it to the group.", icon: ACTION_TILE_ICONS.camera, ...groupMedia("camera") },
+    { id: "photo", title: "Photo", hint: "Pick an image from your library and send it to the group.", icon: ACTION_TILE_ICONS.photo, ...groupMedia("photo") },
     // KaChat iOS d7c56280: always on chain, so no on-chain-or-Nextcloud step.
     { id: "gif", title: "GIF", hint: "Send an animated GIF from your library to the group.", icon: ACTION_TILE_ICONS.gif, action: () => startGroupMedia("gif", false) },
-    { id: "voice", title: "Voice Message", hint: "Record a voice message and send it to the group.", icon: ACTION_TILE_ICONS.mic, action: () => chooseGroupMedia("voice") },
+    { id: "voice", title: "Voice Message", hint: "Record a voice message and send it to the group.", icon: ACTION_TILE_ICONS.mic, ...groupMedia("voice") },
   ];
   if (isNextcloudConnected()) items.push({ id: "file", title: "File", hint: "Send any file from your Nextcloud. It shows as a preview.", icon: ACTION_TILE_ICONS.file, action: pickGroupFile });
   return items;

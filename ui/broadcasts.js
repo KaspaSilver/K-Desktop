@@ -2952,27 +2952,17 @@ function renderRoom() {
   }
 }
 
-// Zero-balance gate (iOS ZeroBalanceFundingCardView above a greyed compose bar): reading stays
-// fully usable, only composing is blocked, and the card says where to send the KAS.
-let fundingGateQrDrawnFor = null;
+// Nothing on the Chatting Address (K 4b37172c ChatFundingBanner): a slim banner under the room's header with Show QR and
+// Buy Kaspa; reading stays fully usable, only composing waits.
 function syncBroadcastFundingGate() {
   const gate = document.querySelector("[data-broadcast-funding-gate]");
   const bar = composerInput?.closest(".kaposts-reply-bar");
   if (!gate) return;
   const address = deps.chattingAddress?.() || deps.engine.address || "";
   const gated = Boolean(activeChannel) && Boolean(address) && Boolean(deps.isChattingBalanceZero?.());
-  gate.hidden = !gated;
+  gate.hidden = !(gated || (Boolean(activeChannel) && Boolean(address) && Boolean(deps.fundFlowOpen?.())));
   bar?.classList.toggle("gated", gated);
   if (composerInput) composerInput.disabled = gated;
-  if (!gated) return;
-  const addressEl = gate.querySelector("[data-broadcast-funding-gate-address]");
-  if (addressEl) addressEl.textContent = address;
-  const canvas = gate.querySelector("[data-broadcast-funding-gate-qr]");
-  if (canvas && fundingGateQrDrawnFor !== address && deps.drawQr) {
-    fundingGateQrDrawnFor = address;
-    deps.drawQr(canvas, address).then(() => { canvas.style.width = "160px"; canvas.style.height = "160px"; })
-      .catch(() => { fundingGateQrDrawnFor = null; });
-  }
 }
 
 // The fee pill (iOS feeBubble): "fee: -------- KAS" shimmering while the estimate is in flight,
@@ -3073,23 +3063,41 @@ function syncComposerButtons() {
   if (sendBtn) sendBtn.hidden = !hasText;
 }
 
-// The room's own recording bar (iOS recordingBar), drawn here rather than by the 1:1/group
-// composers' shared panel: trash, a red mic, "Recording... Ns" (or "Encoding…" once stopped) and
-// the send arrow. It takes the composer's place while it is up. There is no preview step in a
-// room: the arrow - or the length cap - sends the note at once.
-function showRecordingBar(state) { // "recording" | "encoding" | null
+// The room's own recording bar (K 5d533a44 recordingBar, VoiceNoteRecorder with public chats' limits): while recording a
+// red ring, "Recording... 00:12 / 02:50", the trash and Stop; "Encoding…" once stopped; then "Audio ready • 00:12" with play
+// and pause, and the arrow sends. It takes the composer's place while it is up. Rooms record on chain only.
+const mmss = (value) => { const total = Math.max(0, Math.round(Number(value) || 0)); return `${String(Math.floor(total / 60)).padStart(2, "0")}:${String(total % 60).padStart(2, "0")}`; };
+function showRecordingBar(state) { // "recording" | "encoding" | "ready" | null
   if (!voicePanelEl) return;
   const bar = composerInput?.closest(".kaposts-reply-bar");
   voicePanelEl.hidden = !state;
   if (bar) bar.hidden = Boolean(state);
   if (!state) return;
+  voicePanelEl.dataset.state = state;
   const timeEl = voicePanelEl.querySelector("[data-broadcast-voice-time]");
-  // "Recording... 00:10 / 02:50" toward the limit (KaPost 1b15521).
-  const limit = voiceViaNextcloud && deps.isNextcloudConnected?.() ? (Number(deps.nextcloudVoiceMaxSeconds) || VOICE_MAX_DURATION_SECONDS) : onchainVoiceMaxSeconds();
-  const mmss = (value) => { const total = Math.max(0, Math.round(Number(value) || 0)); return `${String(Math.floor(total / 60)).padStart(2, "0")}:${String(total % 60).padStart(2, "0")}`; };
-  if (timeEl) timeEl.textContent = state === "encoding" ? "Encoding…" : `Recording... ${mmss(voiceRecordedSeconds)} / ${mmss(limit)}`;
+  const play = voicePanelEl.querySelector("[data-broadcast-voice-play]");
+  const ring = voicePanelEl.querySelector("[data-broadcast-voice-ring]");
+  const spinner = voicePanelEl.querySelector("[data-broadcast-voice-spinner]");
+  if (ring) ring.hidden = state !== "recording";
+  if (spinner) spinner.hidden = state !== "encoding";
+  if (play) play.hidden = state !== "ready";
+  if (timeEl) {
+    if (state === "encoding") timeEl.textContent = "Encoding…";
+    else if (state === "ready") timeEl.textContent = `Audio ready • ${mmss(voicePreview?.audio && !voicePreview.audio.paused ? voicePreview.audio.currentTime : voicePreview?.seconds)}`;
+    else timeEl.textContent = `Recording... ${mmss(voiceRecordedSeconds)} / ${mmss(onchainVoiceMaxSeconds())}`;
+  }
+  if (play) {
+    const playing = Boolean(voicePreview?.audio && !voicePreview.audio.paused);
+    play.setAttribute("aria-label", playing ? "Pause" : "Play");
+    play.innerHTML = playing ? '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5h3v13H8zM13 5.5h3v13h-3z"/></svg>' : '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z"/></svg>';
+  }
   const send = voicePanelEl.querySelector("[data-broadcast-voice-stop]");
-  if (send) send.disabled = state === "encoding";
+  if (send) {
+    send.disabled = state === "encoding";
+    const label = state === "recording" ? "Stop Recording" : "Send Voice Message";
+    send.setAttribute("aria-label", label);
+    send.title = label;
+  }
 }
 
 // A Nextcloud share link's worst-case payload size (iOS nextcloudLinkPayloadSize).
@@ -3139,9 +3147,7 @@ function endRecordingFee() {
 function ensureVoiceRecorder() {
   if (voiceRecorder || !deps.createVoiceRecorder) return voiceRecorder;
   voiceRecorder = deps.createVoiceRecorder({
-    maxDurationSeconds: () => (voiceViaNextcloud && deps.isNextcloudConnected?.()
-      ? (Number(deps.nextcloudVoiceMaxSeconds) || VOICE_MAX_DURATION_SECONDS)
-      : onchainVoiceMaxSeconds()),
+    maxDurationSeconds: () => onchainVoiceMaxSeconds(),
     onElapsed: (elapsed) => {
       voiceRecordedSeconds = elapsed;
       if (voiceRecordingChannel) {
@@ -3163,18 +3169,9 @@ async function startVoiceRecording() {
   const recorder = ensureVoiceRecorder();
   // A second tap while the mic prompt is up is ignored rather than opening another stream.
   if (!recorder || recorder.isRecording() || recorder.isStarting?.()) return;
-  // With a Nextcloud server connected the mic asks on chain or via Nextcloud, like the "+" sheet's
-  // Voice Message in 1:1 and group chats (iOS 8b13460); Back closes the question. Without one it
-  // records on chain straight away.
-  const channel = activeChannel;
-  if (deps.isNextcloudConnected?.() && deps.chooseMediaRoute) {
-    const route = await deps.chooseMediaRoute("voice");
-    if (route !== "chain" && route !== "nextcloud") return;
-    if (activeChannel !== channel || recorder.isRecording() || recorder.isStarting?.()) return;
-    voiceViaNextcloud = route === "nextcloud";
-  } else {
-    voiceViaNextcloud = false;
-  }
+  // On chain only, with no Nextcloud question at the mic (K 5d533a44: rooms record as 1:1 and groups do, on chain).
+  discardVoicePreview();
+  voiceViaNextcloud = false;
   voiceRecordingChannel = activeChannel;
   voiceRecordedSeconds = 0;
   const error = await recorder.start();
@@ -3191,8 +3188,9 @@ async function startVoiceRecording() {
   updateRecordingFeeEstimate(0);
 }
 
-// The arrow on the bar, and the length cap, both end here: the note goes straight out (iOS
-// stopAndSendRecording). The trash ends here too, cancelled.
+// Stop, and the length cap (2:50 stops instead of sending, K 5d533a44), end here: the note is encoded and waits as
+// "Audio ready", with the exact fee of its parts. The trash ends here too, cancelled.
+let voicePreview = null; // { channel, owner, blob, mimeType, seconds, envelopes, audio, url }
 async function handleVoiceRecordingFinished({ blob, mimeType, cancelled }) {
   const channel = voiceRecordingChannel;
   voiceRecordingChannel = null;
@@ -3203,14 +3201,68 @@ async function handleVoiceRecordingFinished({ blob, mimeType, cancelled }) {
     showRecordingBar(null);
     return;
   }
+  const owner = deps.engine.address;
   showRecordingBar("encoding");
+  let envelopes = null;
   try {
-    await sendBroadcastVoice({ blob, mimeType, channel, seconds });
-  } finally {
-    if (!voiceRecorder?.isRecording()) showRecordingBar(null);
+    if (VoiceNotes.longVoiceNotesSupported()) envelopes = VoiceNotes.voicePartEnvelopes((await VoiceNotes.prepareVoiceParts(blob, VOICE_PATHS.room)).parts);
+  } catch (error) {
+    deps.appendEngineLog?.(`Room voice note encoding failed: ${error.message}`);
+    deps.showToast?.("Couldn't prepare that recording. Please try again.");
+    showRecordingBar(null);
+    return;
+  }
+  // left the room, or another account came in, while it encoded: nothing waits
+  if (activeChannel !== channel || deps.engine.address !== owner) { showRecordingBar(null); return; }
+  const url = URL.createObjectURL(blob);
+  voicePreview = { channel, owner, blob, mimeType, seconds, envelopes, url, audio: null };
+  showRecordingBar("ready");
+  // the exact fee of the parts this note makes
+  if (envelopes && deps.showFeeEstimate?.() && deps.estimateFeeKas) {
+    const preview = voicePreview, token = ++feeToken;
+    renderFeePill(null, { estimating: true });
+    sumPartFees(envelopes.map((text) => new TextEncoder().encode(text).length + 40), deps.estimateFeeKas).then((fee) => {
+      if (token !== feeToken || voicePreview !== preview) return;
+      feeEstimateKas = fee == null ? null : String(fee);
+      renderFeePill(feeOverrideKas ?? feeEstimateKas);
+    }).catch(() => {});
   }
 }
-async function sendBroadcastVoice({ blob, mimeType, channel, seconds }) {
+/** Play / pause the recorded note; the label follows where it is. */
+function toggleVoicePreviewPlayback() {
+  const preview = voicePreview;
+  if (!preview) return;
+  if (!preview.audio) {
+    preview.audio = new Audio(preview.url);
+    preview.audio.addEventListener("timeupdate", () => { if (voicePreview === preview) showRecordingBar("ready"); });
+    preview.audio.addEventListener("ended", () => { if (voicePreview === preview) { preview.audio.currentTime = 0; showRecordingBar("ready"); } });
+    preview.audio.addEventListener("pause", () => { if (voicePreview === preview) showRecordingBar("ready"); });
+  }
+  if (preview.audio.paused) preview.audio.play().catch(() => {}); else preview.audio.pause();
+  showRecordingBar("ready");
+}
+function discardVoicePreview() {
+  const preview = voicePreview;
+  voicePreview = null;
+  if (!preview) return;
+  try { preview.audio?.pause(); } catch { /* gone */ }
+  URL.revokeObjectURL(preview.url);
+  endRecordingFee();
+  showRecordingBar(null);
+}
+/** The arrow on "Audio ready": the note goes out, from the account that recorded it, to the room it was recorded in. */
+async function sendVoicePreview() {
+  const preview = voicePreview;
+  if (!preview) return;
+  if (preview.channel !== activeChannel || preview.owner !== deps.engine.address) { discardVoicePreview(); return; }
+  voicePreview = null;
+  try { preview.audio?.pause(); } catch { /* gone */ }
+  showRecordingBar(null);
+  endRecordingFee();
+  try { await sendBroadcastVoice({ blob: preview.blob, mimeType: preview.mimeType, channel: preview.channel, seconds: preview.seconds, envelopes: preview.envelopes }); }
+  finally { URL.revokeObjectURL(preview.url); }
+}
+async function sendBroadcastVoice({ blob, mimeType, channel, seconds, envelopes: prepared = null }) {
   // Via Nextcloud the bytes go to the server and the room gets the share link (an audio card on
   // every client). Otherwise, or when the upload fails, the note goes on chain in the same
   // envelope 1:1 and group voice notes use. Wording as iOS stopAndSendRecording.
@@ -3238,9 +3290,8 @@ async function sendBroadcastVoice({ blob, mimeType, channel, seconds }) {
       }
     }
     // 16 kbps Opus in 60 ms frames, as parts of up to 14.5 s (KaPost 1b15521).
-    if (VoiceNotes.longVoiceNotesSupported()) {
-      const { parts } = await VoiceNotes.prepareVoiceParts(blob, VOICE_PATHS.room);
-      const envelopes = VoiceNotes.voicePartEnvelopes(parts);
+    if (prepared || VoiceNotes.longVoiceNotesSupported()) {
+      const envelopes = prepared || VoiceNotes.voicePartEnvelopes((await VoiceNotes.prepareVoiceParts(blob, VOICE_PATHS.room)).parts);
       if (!voiceRecorder?.isRecording()) showRecordingBar(null);
       if (envelopes.length === 1) {
         await sendBroadcastText(channel, envelopes[0], { feeKas: feeOverrideKas });
@@ -3278,6 +3329,8 @@ let voiceRecordedSeconds = 0;
 function cancelVoiceRecordingIfActive() {
   // Also a start still on the mic prompt, so it can't go on to record with no bar showing it.
   if (voiceRecorder?.isRecording() || voiceRecorder?.isStarting?.()) voiceRecorder.stop(true);
+  // and a note waiting as "Audio ready" (leaving the room cancels it, K 5d533a44)
+  discardVoicePreview();
 }
 
 // ---------------------------------------------------------------------------
@@ -4107,12 +4160,6 @@ export function initBroadcasts(dependencies) {
 
   composerInput?.addEventListener("input", () => { syncComposerButtons(); scheduleBroadcastFeeEstimate({ typing: true }); });
   document.querySelector("[data-broadcast-fee]")?.addEventListener("click", editBroadcastFee);
-  document.querySelector("[data-broadcast-funding-gate]")?.addEventListener("click", async (event) => {
-    if (!event.target.closest("[data-broadcast-funding-gate-address], [data-broadcast-funding-gate-copy]")) return;
-    const address = deps.chattingAddress?.() || "";
-    if (!address) return;
-    try { await deps.copyText?.(address); deps.showToast?.(deps.addressCopiedToastText?.(address) || "Address copied"); } catch {}
-  });
   // The room's header chip opens Room Info; the dead space beside it jumps to the first message.
   document.querySelector("[data-broadcast-room-info]")?.addEventListener("click", () => { indexerCheck = { state: "idle" }; renderRoomInfoPanel(); });
   // Not animated and nothing lit up (iOS jumpToRoomStart): it lands on the first message.
@@ -4184,8 +4231,13 @@ export function initBroadcasts(dependencies) {
   voiceBtn?.addEventListener("click", startVoiceRecording);
   // The recording bar: the arrow stops and sends, the trash throws the recording away.
   voicePanelEl?.addEventListener("click", (event) => {
-    if (event.target.closest("[data-broadcast-voice-stop]")) { if (voiceRecorder?.isRecording()) voiceRecorder.stop(false); return; }
-    if (event.target.closest("[data-broadcast-voice-cancel]")) { if (voiceRecorder?.isRecording()) voiceRecorder.stop(true); }
+    if (event.target.closest("[data-broadcast-voice-stop]")) {
+      if (voiceRecorder?.isRecording()) voiceRecorder.stop(false); // into "Audio ready"
+      else if (voicePreview) void sendVoicePreview();
+      return;
+    }
+    if (event.target.closest("[data-broadcast-voice-play]")) { toggleVoicePreviewPlayback(); return; }
+    if (event.target.closest("[data-broadcast-voice-cancel]")) { if (voiceRecorder?.isRecording()) voiceRecorder.stop(true); else discardVoicePreview(); }
   });
 
   // The list lives in the chats sidebar and the room in the detail pane now; one handler on both.

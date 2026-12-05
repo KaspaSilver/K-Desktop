@@ -290,7 +290,7 @@ await test("the rooms alone: Add Public Chat, its empty card, and the rooms' cou
   assert.match(html, /data-empty-rooms-state hidden>[\s\S]*?<h1>No public chats yet<\/h1>\s*<p>Add rooms the indexer keeps, like #kaspa, or create your own\. Nothing is added unless you choose it\.<\/p>\s*<button class="primary-button empty-rooms-add" type="button" data-empty-rooms-add>\+ Add Public Chat<\/button>/);
   assert.match(fnSource(app, "renderChats"), /emptyRoomsState\.hidden = !\(showsEmpty && chatListFilter === "publicChats"\);/);
   // Your Address stays first (owner, 2026-11-12)
-  assert.match(fnSource(app, "renderChats"), /pinned: isSelfConversation\(conversationEntry\)/);
+  assert.match(fnSource(app, "renderChats"), /pinned: !searching && isSelfConversation\(conversationEntry\)/); // not in search results (K 5d533a44)
   assert.match(fnSource(app, "chatsTabUnreadTotal"), /return chatsTabUnreadCount\(\{ chats, groups: totalGroupUnread\(\) \}\);/);
   assert.doesNotMatch(fnSource(app, "chatsTabUnreadTotal"), /broadcastNotifyingUnreadTotal/);
   assert.match(fnSource(app, "scheduleAppBadgeUpdate"), /total \+= publicRoomUnreadCount\(\);/);

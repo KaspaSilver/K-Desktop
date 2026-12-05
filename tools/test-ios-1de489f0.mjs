@@ -66,7 +66,7 @@ await test("Settings from Profile on a phone: back at the left, the dot at the r
 });
 
 await test("the + panel: over its button, following it, rows closing up; nothing lights until the pointer has moved", () => {
-  assert.match(app, /registerActionMenu\("\[data-composer-plus\]", \{\n\s*label: "Send", placement: "above", width: 236, items: composerPlusItems/);
+  assert.match(app, /registerActionMenu\("\[data-composer-plus\]", \{\s*label: "Send", placement: "above", width: 236, items: composerPlusItems/);
   assert.match(app, /registerActionMenu\("\[data-group-plus\]", \{ label: "Send", placement: "above", width: 236, items: groupPlusItems/);
   const placed = (at, needs) => {
     const classes = new Set();
@@ -80,7 +80,8 @@ await test("the + panel: over its button, following it, rows closing up; nothing
   assert.equal(picked({ x: 0, y: 0 }, { clientX: 10, clientY: 10 }), null);
   assert.equal(picked({ x: 0, y: 0 }, { clientX: 10, clientY: -20 }), "row");
   assert.doesNotMatch(html + app + read("ui/nextcloud.js"), /data-composer-plus-menu|data-group-plus-menu|data-nextcloud-pick/, "the tiles are gone");
-  assert.equal((html.match(/data-composer-step-cancel>Cancel</g) || []).length, 2, "chess asks in the panel itself now (K 345a03c3)");
+  // chess (K 345a03c3), which dollars and on chain or Nextcloud (K 4b37172c) all ask in the panel itself now
+  assert.equal((html.match(/data-composer-step-cancel>Cancel</g) || []).length, 0, "no step cards left");
 });
 
 await test("Contacts' + is the panel; Portfolio's has one Add Kaspa Address, with your own on its screen", () => {

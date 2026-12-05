@@ -13894,3 +13894,51 @@ body.guest-explorer .app-detail > :not([data-app-tab-screen="explorer"]) { displ
 .cold-elsewhere-store span { display: grid; text-align: left; }
 .cold-elsewhere-store small { font-size: 11px; font-weight: 500; }
 .cold-elsewhere-store:focus-visible { outline: 2px solid var(--kaspa-ink); outline-offset: 3px; }
+
+/* Nothing on the Chatting Address (K 4b37172c ChatFundingBanner, owner 2026-12-05): a slim banner under the chat's header
+   with Show QR and Buy Kaspa, never a card over the chat. In 1:1 and groups the header floats over the thread, so the
+   banner sits just under it and the thread's top inset grows by its height: every message stays in view and clickable.
+   In a room it's in flow under the header. */
+.chat-funding-banner {
+  display: grid; gap: 10px; box-sizing: border-box; padding: 12px 14px; border-radius: 18px;
+  border: 0.8px solid rgba(255,255,255,.18); background: color-mix(in srgb, var(--bg-plain, #000) 72%, #2a2f33);
+  -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px); text-align: center;
+  animation: chat-funding-banner-in .25s ease-out;
+}
+.chat-funding-banner[hidden] { display: none; }
+.chat-funding-banner strong { font-size: 15px; font-weight: 600; line-height: 1.3; }
+.chat-funding-banner-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.chat-funding-banner-actions button {
+  height: 38px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 0 12px; border: 0;
+  border-radius: 999px; font: inherit; font-size: 15px; font-weight: 600; cursor: pointer;
+}
+.chat-funding-banner-actions svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.chat-funding-show-qr { background: color-mix(in srgb, var(--kaspa-ink) 16%, transparent); color: var(--kaspa-ink); }
+.chat-funding-banner .chat-funding-buy { background: var(--kaspa-ink); color: #000; }
+.chat-funding-banner-actions button:focus-visible { outline: 2px solid var(--kaspa-ink); outline-offset: 2px; }
+@keyframes chat-funding-banner-in { from { opacity: 0; transform: translateY(-8px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .chat-funding-banner { animation: none; } }
+:root { --chat-funding-banner-h: 96px; }
+.conversation-view > .chat-funding-banner, .group-chat-inner > .chat-funding-banner {
+  position: absolute; z-index: 5; top: calc(var(--chat-header-h) + 4px); left: 12px; right: 12px; margin: 0 auto; max-width: 560px;
+}
+.conversation-view:has(> .chat-funding-banner:not([hidden])) .message-area,
+.group-chat-inner:has(> .chat-funding-banner:not([hidden])) .group-message-area {
+  padding-top: calc(var(--chat-header-h) + var(--chat-funding-banner-h) + 18px);
+}
+.broadcast-funding-banner { margin: 4px 0 6px; }
+
+/* A room's recording bar (K 5d533a44): a red ring while recording, a spinner while encoding, play / pause once the note is
+   ready; Stop while recording, the send arrow once it's ready. */
+.broadcast-recording-ring { width: 12px; height: 12px; flex: 0 0 auto; border-radius: 50%; border: 2px solid var(--ios-red); box-sizing: border-box; animation: broadcast-ring 1.2s ease-in-out infinite; }
+.broadcast-recording-ring[hidden], .broadcast-recording-play[hidden], .broadcast-recording-spinner[hidden] { display: none; }
+@keyframes broadcast-ring { 50% { background: var(--ios-red); } }
+@media (prefers-reduced-motion: reduce) { .broadcast-recording-ring { animation: none; background: var(--ios-red); } }
+.broadcast-recording-play { width: 30px; height: 30px; flex: 0 0 auto; padding: 0; border: 0; border-radius: 50%; display: grid; place-items: center; background: color-mix(in srgb, var(--kaspa-ink) 18%, transparent); color: var(--kaspa-ink); cursor: pointer; }
+.broadcast-recording-play svg { width: 14px; height: 14px; fill: currentColor; }
+.broadcast-recording-spinner { width: 14px; height: 14px; margin: 0; }
+.broadcast-recording-time { flex: 1; min-width: 0; font-variant-numeric: tabular-nums; }
+.broadcast-recording-field .broadcast-recording-trash { margin-left: auto; }
+.broadcast-recording-bar[data-state="recording"] .broadcast-voice-send-icon,
+.broadcast-recording-bar:not([data-state="recording"]) .broadcast-voice-stop-icon { display: none; }
+.broadcast-voice-stop-icon { fill: currentColor; stroke: none; }

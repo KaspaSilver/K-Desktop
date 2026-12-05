@@ -207,7 +207,7 @@ const plusItems = (over = {}) => {
   const ctx = {
     state: { conversations: [{ id: "c" }] }, activeConversationId: "c", contactForConversation: () => ({ address: "kaspa:q" }), isSelfConversation: () => false, isKachatBot: () => false,
     kusdtWallet: {}, isNextcloudConnected: () => false, inboxSupportKnown: () => true, isPrivateChat: () => false, handshakeButtonLabel: () => "Send Handshake",
-    COMPOSER_PLUS_ICONS: {}, ACTION_TILE_ICONS: {}, KASPA_LOGO_PICTURE: "<img>", openComposerDollars() {}, pickComposerGif() {}, CHESS_ICON_HTML: "", composerChessItems: () => [], ...over,
+    COMPOSER_PLUS_ICONS: {}, ACTION_TILE_ICONS: {}, KASPA_LOGO_PICTURE: "<img>", composerDollarItems: () => [], mediaRouteItems: () => [], startComposerMedia() {}, pickComposerGif() {}, CHESS_ICON_HTML: "", composerChessItems: () => [], ...over,
   };
   return [...vm.runInNewContext(`${fnSource(app, "composerPlusItems")}; composerPlusItems()`, ctx)].map((item) => item.title);
 };

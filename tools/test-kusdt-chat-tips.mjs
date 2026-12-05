@@ -383,18 +383,18 @@ await check("exact strings: Send Dollars, its From step, the tip chooser", () =>
   ]) assert.ok(screens.includes(text), text);
 });
 
-await check("the + panel's Send Dollars (its place: tools/test-k54-chat-features.mjs), then its card with Cancel", () => {
+await check("the + panel's Send Dollars (its place: tools/test-k54-chat-features.mjs), then which dollars in the same panel (K 4b37172c)", () => {
   assert.ok(app.includes('title: "Send Dollars", hint: "Send dollars (kUSDT) to this contact."'));
-  const step = html.slice(html.indexOf("data-composer-dollars-menu"), html.indexOf("data-composer-media-route-menu"));
-  for (const text of ['<p class="composer-plus-title">Send Dollars</p>', '<p class="composer-plus-caption">Which stablecoin are you sending?</p>',
-    "<strong>kUSDT</strong><small>Bridged USDT</small>", "data-composer-step-cancel>Cancel</button>"]) assert.ok(step.includes(text), text);
+  assert.ok(app.includes('next: composerDollarItems(), nextNote: "Which stablecoin are you sending?"'));
+  assert.ok(app.includes('id: "kusdt", title: "kUSDT", hint: kusdtTotalText(), showsHint: true'));
+  assert.ok(!html.includes("data-composer-dollars-menu"), "no card of its own");
 });
 
 await check("app.js hooks: notice routing, the notification, the payer's record, the payee's check, Tip In", () => {
   for (const text of [
     'if (poolEnvelope.kind === "tokenNotice") return handleTokenPaymentNotice(conversationEntry, message, poolEnvelope.notice);',
     '(poolEnvelope.kind === "tokenNotice" && validTokenPaymentNotice(poolEnvelope.notice, engine.address))',
-    "kusdtWallet.discoverIfStale()",
+    "kusdtWallet?.discoverIfStale()",
     "onSent: (txid, index, amount) => recordTokenPayment({ owner, conversationId, contactAddress, txId: txid, index, amount })",
     "keepUnsentPaymentNotice(owner, { contactAddress: address, payload, txId: txid })",
     "await sendPaymentNoticeEnvelope(conversationEntry, contact, payload, owner);",
