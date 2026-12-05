@@ -33,6 +33,9 @@
 /* One gift: what's in it, its code and link. */
 .gift-detail .ss-body, .gift-open .ss-body { align-items: center; text-align: center; }
 .gift-open .ss-body { justify-content: center; gap: 18px; }
+/* Centered between the title and Done; scrolls only when it doesn't fit (K 66c47099). */
+.gift-detail .ss-body > :first-child { margin-top: auto; }
+.gift-detail .ss-body > :last-child { margin-bottom: auto; }
 .gift-amount { font-size: 34px; line-height: 1.15; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .gift-amount.big { font-size: 40px; }
 .gift-line { margin: 0; font-size: 15px; line-height: 1.4; color: var(--muted); }
@@ -57,7 +60,9 @@
 .gift-from strong { min-width: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .gift-from svg { flex: none; width: 13px; height: 13px; stroke-width: 2.6; color: var(--kaspa-ink); }
 .gift-question { font-size: 15px; color: var(--muted); }
-.gift-pills { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+.gift-pills { position: relative; display: flex; gap: 8px; max-width: 100%; overflow-x: auto; scrollbar-width: none; padding: 0 2px; }
+.gift-pills::-webkit-scrollbar { display: none; }
+.gift-pill { flex: none; }
 .gift-pill { padding: 8px 13px; border: 1px solid rgba(112,199,186,.35); border-radius: 999px; background: var(--fill-tertiary); color: var(--text); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
 .gift-pill.on { border-color: transparent; background: var(--kaspa); color: #000; }
 .gift-date { color-scheme: dark; font-size: 17px; }
@@ -103,3 +108,4 @@
 .covenant-outcome { display: grid; gap: 8px; text-align: center; }
 .covenant-outcome strong { font-size: 17px; }
 .covenant-outcome p { margin: 0; font-size: 15px; line-height: 1.4; color: var(--muted); }
+.covenants-soon .ss-body { justify-content: center; }

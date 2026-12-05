@@ -28,7 +28,7 @@ function givenFrom(raw) {
  */
 export function createGiftManager(deps, { storage = globalThis.localStorage, now = () => Date.now(), wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms)) } = {}) {
   let account = null, given = [], over = {}, openedHere = new Set();
-  let states = new Map(), busy = new Set(), justSent = new Map(), links = new Map(), running = null;
+  let states = new Map(), busy = new Set(), justSent = new Map(), links = new Map(), running = null, wake = null;
   const listeners = new Set();
   const changed = () => { for (const listener of [...listeners]) { try { listener(); } catch { /* a screen already gone */ } } };
   const key = (base) => deps.scopedKey(base);
@@ -44,6 +44,7 @@ export function createGiftManager(deps, { storage = globalThis.localStorage, now
     const current = deps.account() || null;
     if (current === account) return account;
     account = current;
+    clearTimeout(wake); wake = null;
     states = new Map(); busy = new Set(); justSent = new Map(); links = new Map();
     given = []; over = {}; openedHere = new Set();
     if (account) readSaved();
@@ -76,7 +77,7 @@ export function createGiftManager(deps, { storage = globalThis.localStorage, now
   /** A gift on its way to a send: its link and the address it goes to. Null without the words. */
   function draft(until) {
     load();
-    const expiresAt = freeGiftExpiry(until, given.map((item) => item.expiresAt));
+    const expiresAt = freeGiftExpiry(until, given.map((item) => item.expiresAt), now());
     const link = expiresAt == null ? null : ownLink(expiresAt);
     return link ? { link, address: link.gift.address, expiresAt } : null;
   }
@@ -204,7 +205,7 @@ export function createGiftManager(deps, { storage = globalThis.localStorage, now
     if (!owner || readJson(LOOKED_KEY, false) || deps.isNew?.()) { if (owner && !readJson(LOOKED_KEY, false)) write(LOOKED_KEY, true); return; }
     const root = deps.root(), sender = deps.ownKey();
     if (!root || !sender) return;
-    const rows = await deps.findAddresses({ root, sender, from: GIFT_FIRST_SLOT, to: now() + GIFT_LONGEST + 2 * DAY });
+    const rows = await deps.findAddresses({ root, sender, from: GIFT_FIRST_SLOT, to: now() + GIFT_LONGEST + 2 * DAY, now: now() });
     const all = new Map(rows), addresses = [...all.keys()];
     for (let start = 0; start < addresses.length; start += 1_000) {
       if (owner !== account) return;
@@ -249,6 +250,22 @@ export function createGiftManager(deps, { storage = globalThis.localStorage, now
         try { await spend(gift, "takeBack", deps.privateKey()); } catch (error) { deps.log?.(`Taking a gift back: ${error?.message || error}`); }
       }
     }
+    if (owner === account) wakeForNext();
+  }
+  /** One given for a few minutes ends with K still open: it comes back then, not on the next opening (K ecf192bc). One
+   *  the network wouldn't give back yet (its clock runs behind) is tried again each minute for half an hour. */
+  function wakeForNext() {
+    clearTimeout(wake);
+    wake = null;
+    const at = now();
+    const waits = given.flatMap((item) => {
+      if (over[item.address] || !(item.txId || item.isUnsure)) return [];
+      const left = item.expiresAt + 185_000 - at;
+      if (left > 0) return left < 43_200_000 ? [left] : [];
+      return left > -1_800_000 ? [60_000] : [];
+    });
+    if (!waits.length) return;
+    wake = setTimeout(() => { wake = null; run(); }, Math.min(...waits));
   }
   /** On opening K and coming back to it: notes still owed, sends whose outcome was lost, what became of the ones out
    *  there, and gifts nobody opened, which come home by themselves. One tab at a time. */
@@ -276,11 +293,14 @@ export function createGiftManager(deps, { storage = globalThis.localStorage, now
   const lockedSompi = () => sent().reduce((sum, item) => { const now_ = state(item.address); return isGiftOver(now_) ? sum : sum + (now_.kind === "waiting" ? now_.sompi : item.amountSompi); }, 0n);
 
   return {
-    load, run, refresh, open, state, sent, lockedSompi, ownLink, draft, willSend, didSend, didLose, noteOwn, isExpired, given: (address) => { load(); return find(address); },
+    load, run, refresh, open, state, sent, lockedSompi, ownLink, draft,
+    /** When one given for a moment would end: the first free one at or after it. */
+    freeExpiry: (from) => { load(); return freeGiftExpiry(from, given.map((item) => item.expiresAt), now()); },
+    willSend, didSend, didLose, noteOwn, isExpired, given: (address) => { load(); return find(address); },
     addresses: () => given.map((item) => item.address), isBusy: (address) => busy.has(address), wasOpenedHere: (address) => openedHere.has(address), hasAny: () => { load(); return given.length > 0; },
     /** Saved in another tab. */
     reload(storageKey) { if (account && [GIVEN_KEY, OVER_KEY, OPENED_KEY].some((base) => key(base) === storageKey)) { readSaved(); changed(); } },
-    reset() { account = null; load(); },
+    reset() { clearTimeout(wake); wake = null; account = null; load(); },
     subscribe(listener) { listeners.add(listener); return () => listeners.delete(listener); },
   };
 }

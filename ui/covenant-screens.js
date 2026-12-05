@@ -40,8 +40,13 @@ export function waitLeft(until, at = Date.now()) {
   return (days ? [counted(days, "day"), hours && counted(hours, "hour")] : hours ? [counted(hours, "hour"), rest && counted(rest, "minute")] : [counted(rest, "minute")]).filter(Boolean).join(", ");
 }
 const holdLine = (hold) => { const left = waitLeft(holdLeavesAt(hold)); return hold.isUnsure ? "Checking…" : left ? `Leaves in ${left}` : "Its wait is over. K is sending it."; };
-/** Under Covenants on Wallet: what's under a rule, else how many there are. */
-export const covenantsSquareText = () => { const total = manager.total(); return total > 0n ? kas(total) : String(manager.waits().length); };
+/** Covenants aren't out yet (K 66c47099, owner 2026-12-04: gifts first): Wallet's square says Coming soon, and nothing new
+ *  goes under one. Whoever already has Kaspa under one still gets its screens, to send it or take it out. */
+export const COVENANTS_COMING_SOON = true;
+/** Someone who tried one before still has Kaspa in it, or may have (a balance not read yet counts). */
+const hasKaspaUnderRules = () => manager.waiting().length > 0 || manager.waits().some((wait) => manager.balance(wait) !== 0n);
+/** Under Covenants on Wallet: what's under a rule, else Coming soon, else how many there are. */
+export const covenantsSquareText = () => { const total = manager.total(); return total > 0n ? kas(total) : COVENANTS_COMING_SOON ? "Coming soon" : String(manager.waits().length); };
 /** Send Kaspa's Review, and the end of a send from a rule. */
 export const ruleReviewNote = (wait) => `It waits for ${waitLength(wait)} first. Until it leaves you can cancel it in Wallet, Covenants.`;
 export const DEPOSIT_REVIEW_NOTE = "From then on it can only be sent from Covenants, and always waits first. That goes for you too.";
@@ -53,11 +58,14 @@ export function openCovenants() {
   if (!deps.account()) return;
   const screen = presentStep("covenants", {
     label: "Covenants", page: true,
-    html: () => stepScreenHtml({
+    html: () => (COVENANTS_COMING_SOON && !hasKaspaUnderRules() ? stepScreenHtml({
+      title: "Covenants", back: "close", cancelTitle: null, bar: "", className: "covenants-page covenants-empty covenants-soon",
+      body: `<span class="gift-badge">${ICONS.hourglass}</span><h3 class="covenant-title">Coming soon</h3><p class="gift-line">Set a rule for some of your Kaspa. Kaspa's network keeps it, so nobody can get around it. Not even you.</p>`,
+    }) : stepScreenHtml({
       title: "Covenants", back: "close", cancelTitle: null, bar: "", className: "covenants-page",
       body: `<p class="gift-line covenant-intro">Set a rule for some of your Kaspa. Kaspa's network keeps it, so nobody can get around it. Not even you.</p>
         <button type="button" class="gift-row covenant-kind" data-step="waiting"><span class="gift-row-icon">${ICONS.hourglass}</span><span class="gift-row-copy"><strong>Waiting Period</strong><small>A send waits before it leaves, so you have time to cancel it.</small>${manager.total() > 0n ? `<em>${esc(kas(manager.total()))}</em>` : ""}</span>${ICONS.chevron}</button>`,
-    }),
+    })),
     on: { waiting: () => openWaitingPeriods() },
     onClosed: () => unsubscribe(),
   });
@@ -82,7 +90,7 @@ function ruleCardHtml(wait) {
     <span class="address-card-head"><strong class="address-card-name">${esc(waitTitle(wait))}</strong>${manager.canRemove(wait) ? `<button type="button" class="covenant-dots" data-covenant-menu="${wait}" data-action-menu-button aria-haspopup="menu" aria-label="More">${ICONS.dots}</button>` : ""}</span>
     <span class="quantum-tag safe">Quantum Protected</span>
     <span class="address-card-amount">${esc(held == null ? `-- ${KAS_UNIT}` : kas(held))}</span>${held == null ? "" : `<span class="covenant-worth">${esc(deps.worth(held))}</span>`}
-    <span class="address-card-actions">${button("add", "plus", "Add Kaspa")}${button("send", "up", "Send", none)}${button("out", "out", "Take Out", none)}</span></div>`;
+    <span class="address-card-actions">${COVENANTS_COMING_SOON ? "" : button("add", "plus", "Add Kaspa")}${button("send", "up", "Send", none)}${button("out", "out", "Take Out", none)}</span></div>`;
 }
 function holdCardHtml(hold) {
   const isBusy = manager.isBusy(hold.txId), done = Math.min(100, Math.max(0, ((Date.now() - hold.startedAt) / (hold.wait * 10))));
@@ -104,12 +112,12 @@ export function openWaitingPeriods() {
     label: "Waiting Period", page: true,
     html() {
       const waits = manager.waits(), waiting = manager.waiting(), past = manager.past(), started = waits.length || waiting.length || past.length;
-      const more = started && waits.length < WAIT_CHOICES.length ? `<button type="button" class="ss-cancel covenant-add" data-step="set-up" aria-label="Set Up a Waiting Period" title="Set Up a Waiting Period">${ICONS.plus}</button>` : "";
+      const more = !COVENANTS_COMING_SOON && started && waits.length < WAIT_CHOICES.length ? `<button type="button" class="ss-cancel covenant-add" data-step="set-up" aria-label="Set Up a Waiting Period" title="Set Up a Waiting Period">${ICONS.plus}</button>` : "";
       const part = (title, html) => (html ? `<h3 class="covenant-heading">${title}</h3>${html}` : "");
       return stepScreenHtml({
         title: "Waiting Period", back: "close", cancelTitle: null, headRight: more, className: started ? "covenants-page" : "covenants-page covenants-empty",
         body: started ? part("On Hold", waiting.map(holdCardHtml).join("")) + part("Your Waiting Periods", waits.map(ruleCardHtml).join("")) + part("History", past.map(pastRowHtml).join("")) : introHtml(),
-        bar: started ? "" : '<button type="button" class="ss-continue" data-step="set-up">Set Up a Waiting Period</button>',
+        bar: started || COVENANTS_COMING_SOON ? "" : '<button type="button" class="ss-continue" data-step="set-up">Set Up a Waiting Period</button>',
       });
     },
     on: {

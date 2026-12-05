@@ -2,7 +2,7 @@
 // runs the same transactions through Kaspa's own script engine: write them with `node tools/test-kaspa-gift.mjs out.json`.
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { KaspaGift, KaspaGiftLink, parseGiftLink, giftLinkPreview, giftEntryOf, parseGiftNote, giftNoteText, freeGiftExpiry, GIFT_FIRST_SLOT } from "../engine/kaspa-gift.js";
+import { KaspaGift, KaspaGiftLink, parseGiftLink, giftLinkPreview, giftEntryOf, parseGiftNote, giftNoteText, freeGiftExpiry, giftSlotCount, giftQuarter, GIFT_FIRST_SLOT, GIFT_LIFETIMES } from "../engine/kaspa-gift.js";
 import { publicKeyOf, covenantRootFromSeed } from "../engine/contract-spend.js";
 import { covenantWork } from "../engine/covenant-work.js";
 import { addressOf } from "../engine/kachat-names/registry-state.js";
@@ -58,12 +58,27 @@ await test("the note to oneself is read only whole, and never shows", () => {
   for (const bad of ["hi", '{"type":"reply"}', '{"type":"kaspa_gift_link"}']) assert.equal(parseGiftNote(bad), null);
   assert.equal(parsePaymentPoolEnvelope('{"type":"kaspa_gift_link"}').kind, "giftNote");
 });
-await test("a gift ends on a whole hour, so the words find it", () => {
-  const at = freeGiftExpiry(END + 1, [END + 3_600_000, END + 3_600_001, END + 3_600_003]);
-  assert.equal(at, END + 3_600_002);
-  const root = fill(4), rows = new Map(covenantWork("giftAddresses", { root, sender: pubs[1], from: GIFT_FIRST_SLOT, to: GIFT_FIRST_SLOT + 7_200_000 }));
-  assert.equal(rows.size, 12);
-  assert.equal(rows.get(KaspaGiftLink.own(root, pubs[1], GIFT_FIRST_SLOT + 3_600_002).gift.address), GIFT_FIRST_SLOT + 3_600_002);
+await test("a gift ends on a quarter hour, or a short one on the minute, so the words find it (K ecf192bc)", () => {
+  // the hour's four milliseconds, a quarter's two, a minute's one
+  assert.deepEqual([giftSlotCount(END), giftSlotCount(END + 900_000), giftSlotCount(END + 60_000)], [4, 2, 1]);
+  const far = END - 10 * 86_400_000;
+  assert.equal(freeGiftExpiry(END + 2_700_001, [END + 3_600_000, END + 3_600_001, END + 3_600_003], far), END + 3_600_002);
+  // a quarter for one that's long, not the hour after it (12:15 was 1:00)
+  assert.ok([END + 900_000, END + 900_001].includes(freeGiftExpiry(END + 1, [], far)));
+  // one for a day at most ends on the minute
+  assert.equal(freeGiftExpiry(END + 7 * 60_000 + 1, [], END - 60_000), END + 8 * 60_000);
+  assert.equal(GIFT_LIFETIMES[0], 5 * 60_000);
+  // a day's quarters, then every minute of it too (K KaspaGiftSelfTest)
+  const root = fill(4), day = GIFT_FIRST_SLOT + 86_400_000, noon = day + 43_200_000;
+  const look = (now) => new Map(covenantWork("giftAddresses", { root, sender: pubs[1], from: day, to: day + 86_400_000 - 1, now }));
+  const quarters = look(noon + 400 * 86_400_000), grid = look(noon);
+  assert.equal(quarters.size, 240);
+  assert.equal(grid.size, 240 + 1_440 - 96);
+  for (const key of quarters.keys()) assert.ok(grid.has(key));
+  const quarter = giftQuarter(day + (12 * 3600 + 15 * 60) * 1000), later = giftQuarter(day + (12 * 3600 + 15 * 60 + 1) * 1000);
+  assert.equal(quarter, day + 44_100_000);
+  assert.equal(later, day + 45_000_000);
+  for (const moment of [quarter, quarter + 1, later, day + 3_600_003, day + 43_500_000 + 60_000]) assert.equal(grid.get(KaspaGiftLink.own(root, pubs[1], moment).gift.address), moment);
 });
 
 await test("histories and the Explorer name a gift: anyone's once it's spent, one's own before (K 77cb89a5)", () => {
@@ -127,6 +142,32 @@ await test("given: saved before it leaves, listed, noted once there's Kaspa for 
   w.history = [{ is_accepted: true, block_time: w.at, inputs: [{ previous_outpoint_address: draft.address, previous_outpoint_amount: "500000000", signature_script: hex(w.sent[0].scripts[0]) }], outputs: [{ script_public_key_address: w.account }] }];
   await w.manager.run();
   assert.deepEqual([w.bells.length, w.manager.lockedSompi(), w.make().state(draft.address).kind], [1, 0n, "returned"]);
+});
+await test("one given for a few minutes comes back with K still open (K ecf192bc wakeForNext)", async () => {
+  const realSet = globalThis.setTimeout, realClear = globalThis.clearTimeout, timers = [];
+  globalThis.setTimeout = (run, ms) => { timers.push({ run, ms }); return timers.length; };
+  globalThis.clearTimeout = (id) => { if (timers[id - 1]) timers[id - 1].cleared = true; };
+  try {
+    const w = world(), draft = w.manager.draft(w.at + 5 * 60_000);
+    assert.equal(draft.expiresAt % 60_000, 0); // on the minute
+    w.manager.willSend(draft, 500_000_000n);
+    w.manager.didSend(draft, "ab".repeat(32));
+    w.put(draft.address);
+    await w.manager.run();
+    const live = () => timers.filter((timer) => !timer.cleared);
+    // three minutes after its time, when the network's clock is past it
+    assert.equal(live().at(-1).ms, draft.expiresAt + 185_000 - w.at);
+    w.at = draft.expiresAt + 185_000;
+    const due = live().at(-1);
+    due.cleared = true; // it fired
+    due.run();
+    await new Promise((resolve) => realSet(resolve, 50));
+    assert.equal(w.sent[0].model.lockTime, BigInt(draft.expiresAt));
+    // until the network says it's back, a look each minute; none for an account gone
+    assert.deepEqual(live().map((timer) => timer.ms), [60_000]);
+    w.manager.reset();
+    assert.equal(live().length, 0);
+  } finally { globalThis.setTimeout = realSet; globalThis.clearTimeout = realClear; }
 });
 await test("a send whose answer was lost: kept when it's there, dropped after a day and two looks when not", async () => {
   const w = world(), lost = w.manager.draft(w.at + DAY);

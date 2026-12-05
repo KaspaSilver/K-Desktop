@@ -1,15 +1,21 @@
 // The long sums behind Kaspa Gifts and Covenants: thousands of keys, worked out off the page (covenant-worker.js), or in
 // slices on it where there's no worker. Pure.
-import { KaspaGiftLink, GIFT_SLOT_HOUR, GIFT_SLOTS_PER_HOUR } from "./kaspa-gift.js";
+import { KaspaGiftLink, GIFT_SLOT_QUARTER, GIFT_SLOT_MINUTE, GIFT_MINUTES_BACK, GIFT_MINUTES_AHEAD, giftSlotCount, giftMoment } from "./kaspa-gift.js";
 import { waitingChain } from "./waiting-period.js";
 
-/** Every address one's own gift links could have, with the moment each ends on: `[[address, expiresAt], ...]`. */
-function* giftAddresses({ root, sender, from, to }) {
+/** Every address one's own gift links could have, with the moment each ends on: `[[address, expiresAt], ...]`. Every
+ *  quarter from `from` to `to`, then every other minute from 30 days before `now` to 2 days after it (K ecf192bc). */
+function* giftAddresses({ root, sender, from, to, now = Date.now() }) {
   const rows = [];
-  for (let at = from; at <= to; at += GIFT_SLOT_HOUR) {
-    for (let slot = 0; slot < GIFT_SLOTS_PER_HOUR; slot += 1) rows.push([KaspaGiftLink.own(root, sender, at + slot).gift.address, at + slot]);
-    yield;
+  function* look(start, end, step, skipping) {
+    for (let at = start; at <= end; at += step) {
+      if (skipping && at % skipping === 0) continue;
+      for (let slot = 0; slot < giftSlotCount(at); slot += 1) rows.push([KaspaGiftLink.own(root, sender, at + slot).gift.address, at + slot]);
+      yield;
+    }
   }
+  yield* look(from, to, GIFT_SLOT_QUARTER);
+  yield* look(Math.max(from, giftMoment(now - GIFT_MINUTES_BACK, GIFT_SLOT_MINUTE)), Math.min(to, giftMoment(now + GIFT_MINUTES_AHEAD, GIFT_SLOT_MINUTE)), GIFT_SLOT_MINUTE, GIFT_SLOT_QUARTER);
   return rows;
 }
 const WORK = { giftAddresses, waitingChain };

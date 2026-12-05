@@ -130,11 +130,11 @@ import { initMultisigScreens, closeMultisigScreens, resetMultisig } from "./mult
 import "./gifts.css";
 import { isOffered } from "./offered.js";
 import { closeStepScreens } from "./step-screen.js";
-import { parseGiftLink, hasGiftLink, giftLinkPreview, giftSenderKey, GIFT_MINIMUM_SOMPI, GIFT_NOTE_RESERVE_SOMPI, GIFT_USUAL_LIFETIME } from "../engine/kaspa-gift.js";
+import { parseGiftLink, hasGiftLink, giftLinkPreview, giftSenderKey, GIFT_MINIMUM_SOMPI, GIFT_NOTE_RESERVE_SOMPI, GIFT_USUAL_LIFETIME, GIFT_SHORTEST } from "../engine/kaspa-gift.js";
 import { covenantRoot, submitContractSpend } from "../engine/contract-spend.js";
 import { runCovenantWork } from "../engine/covenant-work.js";
 import { createGiftManager } from "./gift-manager.js";
-import { initGiftScreens, openGifts, openGift, openGiftLink, receiveGift, giftCardHtml, giftSetupHtml, pickGiftDay, giftReturnsText, giftsSquareText, GIFT_ICON } from "./gift-screens.js";
+import { initGiftScreens, openGifts, openGift, openGiftLink, receiveGift, giftCardHtml, giftSetupHtml, pickGiftDay, earliestGiftDay, pickedGiftDay, giftReturnsText, giftsSquareText, GIFT_ICON } from "./gift-screens.js";
 import { setOwnCovenants } from "../engine/covenant-reader.js";
 import { createWaitingPeriodManager } from "./waiting-period-manager.js";
 import { WAIT_MINIMUM_DEPOSIT_SOMPI } from "../engine/waiting-period.js";
@@ -15633,10 +15633,10 @@ document.querySelector("[data-help-kusdt]")?.addEventListener("click", () => { o
 const APP_VERSION = "5.5";
 // The build shown: "5.5 (1)". Bumped by one on every push, so About says exactly which build is
 // running; it started over at 1 for the Beta-5.5 test site (after 5.5 (390) on desktop.kachat.app).
-const APP_DISPLAY_BUILD = 24;
+const APP_DISPLAY_BUILD = 25;
 // Never shown, never reset: bumped by one on every push too, so an open K compares builds in order
 // (ui/app-update.js reads version.json's build) - a reset count would leave everyone on 390 behind.
-const APP_BUILD = 414;
+const APP_BUILD = 415;
 // "5.2.2 (194)", as iOS AppVersion.display writes it.
 const APP_VERSION_LABEL = `${APP_VERSION} (${APP_DISPLAY_BUILD})`;
 // Stay on the newest build without a manual reload (ui/app-update.js): never while a message of
@@ -16171,7 +16171,7 @@ let sendKaspaGift = null;
 let sendKaspaRule = null;
 let sendKaspaDeposit = null;
 let sendKaspaHold = null; // the send a rule just put on hold: what the last screen says about it
-const sendKaspaGiftExpiry = () => (sendKaspaGift.lifetime ? Date.now() + sendKaspaGift.lifetime : Math.max(sendKaspaGift.day, Date.now() + 3_600_000));
+const sendKaspaGiftExpiry = () => (sendKaspaGift.lifetime ? Date.now() + sendKaspaGift.lifetime : pickedGiftDay(sendKaspaGift.day));
 /** The link and its address, for the time picked. */
 function makeSendKaspaGift() {
   const draft = giftManager?.draft(sendKaspaGiftExpiry()) || null;
@@ -16371,7 +16371,12 @@ function paintSendKaspaAmountStep() {
   if (chips) {
     const name = sendKaspaRecipientName();
     chips.classList.toggle("gift-setup", Boolean(sendKaspaGift));
-    if (sendKaspaGift) chips.innerHTML = giftSetupHtml({ from: sendKaspaSourceTitle(), lifetime: sendKaspaGift.lifetime, expiresAt: sendKaspaGift.draft?.expiresAt || sendKaspaGiftExpiry() });
+    if (sendKaspaGift) {
+      chips.innerHTML = giftSetupHtml({ from: sendKaspaSourceTitle(), lifetime: sendKaspaGift.lifetime, expiresAt: sendKaspaGift.draft?.expiresAt || sendKaspaGiftExpiry() });
+      // the one picked in view, whichever it is (K ecf192bc)
+      const row = chips.querySelector(".gift-pills"), on = row?.querySelector(".gift-pill.on");
+      if (on) row.scrollLeft = on.offsetLeft - (row.clientWidth - on.offsetWidth) / 2;
+    }
     else chips.innerHTML = `${stepChipHtml({ label: "To", value: name || sendKaspaRecipient || "", isAddress: !name })}${stepChipHtml({ label: "From", value: sendKaspaSourceTitle() })}`;
   }
   const request = sendKaspaPaymentRequest;
@@ -16405,7 +16410,8 @@ sendKaspaAmountBody.querySelector("[data-send-kaspa-chips]").addEventListener("c
   if (!pill) return;
   const gift = sendKaspaGift;
   if (pill.dataset.giftLifetime === "date") {
-    const day = await pickGiftDay(gift.day);
+    // no date picked yet: the calendar opens on today (K ecf192bc)
+    const day = await pickGiftDay(gift.lifetime == null ? gift.day : earliestGiftDay());
     if (day == null || sendKaspaGift !== gift || sendKaspaModal?.hidden) return;
     Object.assign(gift, { lifetime: null, day });
   } else gift.lifetime = Number(pill.dataset.giftLifetime);
@@ -17303,6 +17309,11 @@ const sendKaspaController = makeSendController({
     }
     // a gift only ever goes to the address made for it, and is saved before its Kaspa leaves
     if (sendKaspaGift) {
+      // left on the Review until a gift for a few minutes was nearly over: its time starts again (K ecf192bc)
+      if (sendKaspaGift.draft && sendKaspaGift.draft.expiresAt < Date.now() + GIFT_SHORTEST / 2) {
+        if (!makeSendKaspaGift()) return Promise.reject(new Error("Sign in again to do this."));
+        destination = sendKaspaGift.draft.address;
+      }
       if (destination !== sendKaspaGift.draft?.address) return Promise.reject(new Error("The gift's address changed. Go back and try again."));
       giftManager.willSend(sendKaspaGift.draft, sendKaspaMaxMode && sendKaspaMaxPin ? sendKaspaMaxPin.amountSompi : kasToSompi(normalizeKasAmount(amountKas)));
     }
@@ -17424,7 +17435,7 @@ function openSendKaspaModal(options = {}) {
   sendKaspaRule = options?.rule || null;
   sendKaspaDeposit = options?.deposit || null;
   sendKaspaHold = null;
-  sendKaspaGift = options?.gift ? { lifetime: GIFT_USUAL_LIFETIME, day: Date.now() + 14 * 86_400_000, draft: null } : null;
+  sendKaspaGift = options?.gift ? { lifetime: GIFT_USUAL_LIFETIME, day: earliestGiftDay(), draft: null } : null;
   sendKaspaChoosingFrom = false;
   renderSendKaspaPaymentRequest();
   sendKaspaSwipe.reset();

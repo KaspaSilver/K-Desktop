@@ -1,7 +1,7 @@
 // Kaspa Gifts' screens (K 7d1617b9 KaspaGiftViews.swift, owner 2026-12-04): Wallet's list of every gift given, one gift
 // with its QR code and link, receiving one, and a gift link opened anywhere. Giving is Send Kaspa's (ui/app.js, `gift`).
 import { presentStep, stepScreenHtml, escapeText as esc } from "./step-screen.js";
-import { GIFT_LIFETIMES, GIFT_LONGEST, parseGiftLink, giftLinkPreview } from "../engine/kaspa-gift.js";
+import { GIFT_LIFETIMES, GIFT_LONGEST, GIFT_SHORTEST, giftQuarter, parseGiftLink, giftLinkPreview } from "../engine/kaspa-gift.js";
 import { isGiftOver } from "./gift-manager.js";
 import { formatSompiPlain } from "./send-kaspa-components.js";
 import { KAS_UNIT } from "../engine/network.js";
@@ -32,7 +32,8 @@ export const giftDay = (ms) => dated(ms, { weekday: "long", month: "long", day: 
 /** With the time when it's close. */
 export const giftShortDay = (ms) => dated(ms, { month: "short", day: "numeric", ...(Math.abs(ms - Date.now()) < 2 * 86_400_000 ? { hour: "numeric", minute: "2-digit" } : {}) });
 export function giftLength(ms) {
-  const [count, unit] = ms >= 30 * 86_400_000 ? [1, "Month"] : ms === 7 * 86_400_000 ? [1, "Week"] : ms >= 86_400_000 ? [Math.round(ms / 86_400_000), "Day"] : [Math.round(ms / 3_600_000), "Hour"];
+  const [count, unit] = ms >= 30 * 86_400_000 ? [1, "Month"] : ms === 7 * 86_400_000 ? [1, "Week"] : ms >= 86_400_000 ? [Math.round(ms / 86_400_000), "Day"]
+    : ms >= 3_600_000 ? [Math.round(ms / 3_600_000), "Hour"] : [Math.round(ms / 60_000), "Minute"];
   return `${count} ${unit}${count === 1 ? "" : "s"}`;
 }
 export const giftReturnsText = (expiresAt) => `Not opened by ${giftDay(expiresAt)}, it's yours again.`;
@@ -223,26 +224,33 @@ export function giftSetupHtml({ from, lifetime, expiresAt }) {
     <span class="gift-question">How long do they have to open it?</span>
     <span class="gift-pills">${GIFT_LIFETIMES.map((ms) => pill(giftLength(ms), ms, lifetime === ms)).join("")}${pill(lifetime == null ? giftShortDay(expiresAt) : "Choose a Date", "date", lifetime == null)}</span>`;
 }
-/** The day picked, in milliseconds; null on Cancel. */
+/** The first quarter of an hour at least five minutes away (K ecf192bc). */
+export const earliestGiftDay = () => giftQuarter(Date.now() + GIFT_SHORTEST);
+/** The day and time picked, unless it's all but here by now. */
+export const pickedGiftDay = (day) => (day > Date.now() + GIFT_SHORTEST / 2 ? day : earliestGiftDay());
+/** The day picked, in milliseconds; null on Cancel. The calendar's time goes in quarters of an hour, the moments a gift
+ *  can end on, and under it is when the gift ends (K ecf192bc QuarterHourCalendar). */
 export function pickGiftDay(current) {
   const local = (ms) => new Date(ms - new Date(ms).getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
-  const least = () => Date.now() + 3_600_000, most = () => Date.now() + GIFT_LONGEST;
+  const most = () => Date.now() + GIFT_LONGEST;
   return new Promise((resolve) => {
-    let picked = null, value = local(Math.max(current, least()));
+    let picked = null, value = local(Math.max(current, earliestGiftDay()));
     const chosen = () => new Date(value).getTime();
-    const ok = () => chosen() >= least() - 60_000 && chosen() <= most();
+    const ok = () => Number.isFinite(chosen()) && chosen() >= earliestGiftDay() - 15 * 60_000 && chosen() <= most();
+    const ends = () => { const at = ok() ? manager.freeExpiry(pickedGiftDay(giftQuarter(chosen()))) : null; return at == null ? "" : giftReturnsText(at); };
     const screen = presentStep("gift-day", {
       label: "Choose a Date",
       html: () => stepScreenHtml({
         title: "Gift Kaspa", back: "close", continueTitle: "Continue",
-        body: `<h3 class="ss-question">How long do they have to open it?</h3><input type="datetime-local" class="field-input gift-date" data-gift-date aria-label="Choose a Date" min="${local(least())}" max="${local(most())}" value="${value}"><p class="ss-note" data-gift-date-note>From an hour to a year from now.</p>`,
+        body: `<h3 class="ss-question">How long do they have to open it?</h3><input type="datetime-local" class="field-input gift-date" data-gift-date aria-label="Choose a Date" step="900" min="${local(earliestGiftDay())}" max="${local(most())}" value="${value}"><p class="ss-note" data-gift-date-note>${esc(ends())}</p>`,
       }),
       onInput: (event) => {
         if (!event.target.matches("[data-gift-date]")) return;
         value = event.target.value;
         screen.layer.querySelector(".ss-continue").disabled = !ok();
+        screen.layer.querySelector("[data-gift-date-note]").textContent = ends();
       },
-      on: { next: () => { if (ok()) { picked = chosen(); screen.close(); } } },
+      on: { next: () => { if (ok()) { picked = giftQuarter(chosen()); screen.close(); } } },
       onClosed: () => resolve(picked),
     });
   });

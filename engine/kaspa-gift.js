@@ -6,11 +6,13 @@ import { concat, hex, unhex, p2shScript, bytesEqual } from "./kachat-names/codec
 import { addressOf, keyOf, p2shAddress, addressPrefix } from "./kachat-names/registry-state.js";
 import { deriveKey, publicKeyOf, buildContractSweep } from "./contract-spend.js";
 
-const HOUR = 3_600_000, DAY = 24 * HOUR;
-/** How long someone has to open one: what's offered, a week unless another is picked, and the most. */
-export const GIFT_LIFETIMES = Object.freeze([HOUR, DAY, 3 * DAY, 7 * DAY, 30 * DAY]);
+const MINUTE = 60_000, QUARTER = 15 * MINUTE, HOUR = 3_600_000, DAY = 24 * HOUR;
+/** How long someone has to open one: what's offered, a week unless another is picked, and the most (K ecf192bc: 5, 15
+ *  and 30 minutes too). */
+export const GIFT_LIFETIMES = Object.freeze([5 * MINUTE, QUARTER, 30 * MINUTE, HOUR, DAY, 3 * DAY, 7 * DAY, 30 * DAY]);
 export const GIFT_USUAL_LIFETIME = 7 * DAY;
 export const GIFT_LONGEST = 365 * DAY;
+export const GIFT_SHORTEST = 5 * MINUTE;
 /** Enough to be worth opening after the network fee. */
 export const GIFT_MINIMUM_SOMPI = 20_000_000n;
 /** What Max leaves on the Chatting Address for the note that brings a gift back from the words, as one coin a
@@ -128,19 +130,33 @@ export function parseGiftNote(text) {
 }
 export const giftNoteText = ({ address, amountSompi, expiresAt, txId }) => `{"type":"${GIFT_NOTE_TYPE}","address":${JSON.stringify(address)},"amountSompi":${BigInt(amountSompi)},"expiresAt":${Number(expiresAt)},"txId":${JSON.stringify(txId)}}`;
 
-// MARK: - The days a gift can end on
+// MARK: - The moments a gift can end on
 
-/** So the words alone find one (K audit 2026-12-04 M1): a whole hour, and one of four milliseconds in it, so gifts for
- *  the same hour have addresses of their own. Never changed. */
+/** So the words alone find one (K audit 2026-12-04 M1, K ecf192bc): a quarter of an hour (owner, 2026-12-04: 12:15 is
+ *  12:15; whole hours before), and one of a few milliseconds in it, so gifts for the same quarter have addresses of their
+ *  own. One for a day at most can end on any minute: there are too many of those to look through for all time, so the
+ *  words look at the ones around now. Add to them; never drop one. */
 export const GIFT_SLOT_HOUR = HOUR;
-export const GIFT_SLOTS_PER_HOUR = 4;
+export const GIFT_SLOT_QUARTER = QUARTER;
+export const GIFT_SLOT_MINUTE = MINUTE;
+/** A gift given for no longer than this ends on the minute. */
+export const GIFT_SHORT = DAY + 5 * MINUTE;
+/** How far back, and ahead, the words look at every minute. */
+export const GIFT_MINUTES_BACK = 30 * DAY;
+export const GIFT_MINUTES_AHEAD = 2 * DAY;
 /** The first hour a gift could end in: 2026-12-04, 00:00 UTC. */
 export const GIFT_FIRST_SLOT = 1_796_342_400_000;
-/** The first free one at or after a moment: any of the hour's, since another device may be giving one for it too. */
-export function freeGiftExpiry(from, taken) {
-  const used = new Set(taken);
-  for (let hour = Math.ceil(Math.max(0, from) / HOUR), tries = 0; tries < 200; hour += 1, tries += 1) {
-    const free = [0, 1, 2, 3].map((slot) => hour * HOUR + slot).filter((at) => !used.has(at));
+/** Four on the hour, as it was when there was nothing else; two on the other quarters, so there's less to look through. */
+export const giftSlotCount = (moment) => (moment % HOUR === 0 ? 4 : moment % QUARTER === 0 ? 2 : 1);
+/** The first step at or after a moment. */
+export const giftMoment = (from, step) => Math.ceil(Math.max(0, from) / step) * step;
+/** The first quarter at or after a moment. */
+export const giftQuarter = (from) => giftMoment(from, QUARTER);
+/** The first free one at or after a moment: any of its milliseconds, since another device may be giving one for it too. */
+export function freeGiftExpiry(from, taken, now = Date.now()) {
+  const used = new Set(taken), step = from - now <= GIFT_SHORT ? MINUTE : QUARTER;
+  for (let at = giftMoment(from, step), tries = 0; tries < 200; at += step, tries += 1) {
+    const free = Array.from({ length: giftSlotCount(at) }, (_, slot) => at + slot).filter((moment) => !used.has(moment));
     if (free.length) return free[Math.floor(Math.random() * free.length)];
   }
   return null;
