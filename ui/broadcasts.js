@@ -7,6 +7,7 @@
 // cross-platform JSON payload as 1:1, sent as normal broadcast messages), and voice notes
 // via Nextcloud media upload.
 
+import { expectSend, landed } from "./send-flight.js";
 import { giftLinkPreview, hasGiftLink } from "../engine/kaspa-gift.js";
 import { growField } from "./grow-field.js";
 import { IS_TESTNET, KAS_UNIT } from "../engine/network.js";
@@ -2109,6 +2110,7 @@ function buildMessageRow(m) {
   const mine = m.senderAddress === deps.engine.address;
   const row = document.createElement("div");
   row.className = `broadcast-msg-row${mine ? " mine" : ""}`;
+  row.dataset.flightId = String(m.txId || m.id || "");
   const avatar = document.createElement("span");
   avatar.className = "broadcast-avatar-slot group-avatar-clickable";
   avatar.innerHTML = deps.avatarHtmlForAddress?.(m.senderAddress, "message-avatar") || "";
@@ -2940,6 +2942,10 @@ function renderRoom() {
     lastRenderedNewestKey = newestKey;
     lastRenderedCount = messages.length;
     noteRoomScrollPlace();
+    // what just came in grows in, and your own flies in (K 7e0a520b)
+    landed(roomBodyEl, `room:${activeChannel}`, [...roomBodyEl.querySelectorAll(":scope > .broadcast-msg-row")].slice(-10).map((row) => ({
+      id: row.dataset.flightId, row, bubble: row.querySelector(":scope > :not(.broadcast-avatar-slot)"), incoming: !row.classList.contains("mine"),
+    })));
   }
 }
 
@@ -3457,6 +3463,7 @@ async function sendCurrentMessage() {
     return;
   }
   sendInFlight = true;
+  expectSend(composerInput, roomBodyEl);
   composerInput.value = "";
   syncComposerButtons();
   deps.saveDraft?.(`room:${activeChannel}`, "");

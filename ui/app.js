@@ -91,6 +91,7 @@ import { kaPostTermsHtml } from "./kapost-moderation.js";
 // No Terms of Use to agree to on the website (owner, 2026-11-21): iOS asks because the App Store
 // requires it of apps with posts and rooms; Desktop doesn't, so nothing asks before signing in,
 // KaPost, Profile or a public room. The terms are still there to read, in Settings.
+import { expectSend, landed as flightLanded } from "./send-flight.js";
 import { isKachatBot, kachatBotFor, kachatBotName, kachatBotIconHtml, KACHAT_BOTS } from "./kachat-bots.js";
 import {
   configureAddressBook, addressBookName, addressBookEntry, addressBookEntries, addressBookPhoto, addressBookIsEmpty, archiveAddressBook,
@@ -15638,10 +15639,10 @@ document.querySelector("[data-help-kusdt]")?.addEventListener("click", () => { o
 const APP_VERSION = "5.5";
 // The build shown: "5.5 (1)". Bumped by one on every push, so About says exactly which build is
 // running; it started over at 1 for the Beta-5.5 test site (after 5.5 (390) on desktop.kachat.app).
-const APP_DISPLAY_BUILD = 26;
+const APP_DISPLAY_BUILD = 27;
 // Never shown, never reset: bumped by one on every push too, so an open K compares builds in order
 // (ui/app-update.js reads version.json's build) - a reset count would leave everyone on 390 behind.
-const APP_BUILD = 416;
+const APP_BUILD = 417;
 // "5.2.2 (194)", as iOS AppVersion.display writes it.
 const APP_VERSION_LABEL = `${APP_VERSION} (${APP_DISPLAY_BUILD})`;
 // Stay on the newest build without a manual reload (ui/app-update.js): never while a message of
@@ -20529,6 +20530,12 @@ function reconcileChildren(container, nodes) {
   }
 }
 
+/** A chat list's last rows for the send flight (ui/send-flight.js), oldest first. */
+function flightTail(area, idOf) {
+  return [...area.querySelectorAll(":scope > .message-row")].slice(-10)
+    .map((row) => ({ id: idOf(row) || "", row, bubble: row.querySelector(".message-bubble"), incoming: row.classList.contains("incoming") }));
+}
+
 function renderMessages(conversationEntry) {
   // The header's name and bio were written just before this; re-measure so the thread's top inset
   // matches whatever height they came out at.
@@ -20572,6 +20579,7 @@ function renderMessages(conversationEntry) {
     messageArea.replaceChildren(messageEmpty);
     messageEmpty.hidden = false;
     syncBotChatPrompt();
+    flightLanded(messageArea, `c:${conversationEntry.id}`, []);
     return;
   }
 
@@ -20997,6 +21005,8 @@ function renderMessages(conversationEntry) {
     // so restoring the old offset keeps the reader exactly where they were.
     messageArea.scrollTop = previousScrollTop;
   }
+  // what just came in grows in, and your own flies in (K 7e0a520b)
+  flightLanded(messageArea, `c:${conversationEntry.id}`, flightTail(messageArea, (row) => row.querySelector(".message-bubble[data-message-id]")?.dataset.messageId));
   // Keep an open chess board in sync with newly-arrived moves/invites/resigns.
   refreshChessOverlay();
   // The header's checkerboard shows only while a game with this contact is on (iOS).
@@ -27671,16 +27681,20 @@ function renderChessChat() {
   for (const m of recent) {
     const row = document.createElement("div");
     row.className = `chess-chat-msg ${m.direction === "outgoing" ? "outgoing" : "incoming"}`;
+    row.dataset.flightId = String(m.id || "");
     row.textContent = giftLinkPreview(displayTextForMessage(m)) || displayTextForMessage(m);
     chessChatEl.appendChild(row);
   }
   chessChatEl.scrollTop = chessChatEl.scrollHeight;
+  flightLanded(chessChatEl, `chess:${chessBoardConversationId()}`, [...chessChatEl.querySelectorAll(".chess-chat-msg")].slice(-10)
+    .map((row) => ({ id: row.dataset.flightId, row, bubble: row, incoming: row.classList.contains("incoming") })));
 }
 chessChatForm?.addEventListener("submit", (event) => {
   event.preventDefault();
   const text = String(chessChatInput?.value || "").trim();
   const conversationId = chessBoardConversationId();
   if (!text || !conversationId || !state.conversations.some((entry) => entry.id === conversationId)) return;
+  expectSend(chessChatInput, chessChatEl);
   chessChatInput.value = "";
   queueConversationMessage(conversationId, text);
   renderChessChat();
@@ -30646,6 +30660,7 @@ composer.addEventListener("submit", async (event) => {
     // Via Nextcloud: the share link the upload brought back (it renders as a media bubble on the
     // recipient's side). A photo whose upload failed goes on chain, so it never silently vanishes.
     if (staged?.phase === "ready" && staged.url) {
+      expectSend(input, messageArea);
       queueConversationMessage(conversationId, staged.url, { replyTo: takeReply(conversationId) });
       setStatus(staged.kind === "video" ? "Video sent via Nextcloud." : "Photo sent via Nextcloud.");
       clearPendingPhoto();
@@ -30656,12 +30671,12 @@ composer.addEventListener("submit", async (event) => {
     setPendingPhotoSending(true);
     try {
       const sent = attachment.isGif ? await sendTieredGif(attachment.gifBytes, {
-        send: (envelope) => queueConversationMessage(conversationId, envelope, { replyTo: takeReply(conversationId) }),
-        sendParts: (envelopes) => { takeReply(conversationId); queueOneToOneParts(conversationId, envelopes); },
+        send: (envelope) => { expectSend(input, messageArea); return queueConversationMessage(conversationId, envelope, { replyTo: takeReply(conversationId) }); },
+        sendParts: (envelopes) => { expectSend(input, messageArea); takeReply(conversationId); queueOneToOneParts(conversationId, envelopes); },
         onError: (message) => showFailedToSend(message),
       }) : await sendTieredPhoto(attachment.originalBlob || attachment.dataUrl, {
-        send: (envelope) => queueConversationMessage(conversationId, envelope, { replyTo: takeReply(conversationId) }),
-        sendParts: (envelopes) => { takeReply(conversationId); queueOneToOneParts(conversationId, envelopes); },
+        send: (envelope) => { expectSend(input, messageArea); return queueConversationMessage(conversationId, envelope, { replyTo: takeReply(conversationId) }); },
+        sendParts: (envelopes) => { expectSend(input, messageArea); takeReply(conversationId); queueOneToOneParts(conversationId, envelopes); },
         onError: (message) => showFailedToSend(message),
       });
       if (sent && pendingPhotoAttachment === attachment) clearPendingPhoto();
@@ -30681,6 +30696,8 @@ composer.addEventListener("submit", async (event) => {
     return;
   }
 
+  // its bubble flies from here to its place (K 7e0a520b), never an edit's
+  if (!editingMessageId) expectSend(input, messageArea);
   input.value = "";
   autoGrowComposer();
   hideFeeEstimateBanner();
@@ -36966,6 +36983,7 @@ function renderGroupMessages() {
   } else {
     groupMessageArea.scrollTop = previousScrollTop;
   }
+  flightLanded(groupMessageArea, `g:${activeGroupId}`, flightTail(groupMessageArea, (row) => row.dataset.groupMsgKey));
 }
 
 // --- create / add-member modal ---
@@ -38759,6 +38777,7 @@ groupComposer?.addEventListener("submit", async (event) => {
       text: encoded,
     });
   }
+  expectSend(groupComposerInput, groupMessageArea);
   groupComposerInput.value = "";
   saveDraft(`group:${activeGroupId}`, "");
   autoGrowGroupComposer();
