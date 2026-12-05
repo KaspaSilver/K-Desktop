@@ -19,6 +19,10 @@ const CONNECTION_ERROR_PATTERNS = [
   /broken pipe/i,
   /timed out/i,
   /timeout/i,
+  // the SDK's own words for a socket that went away mid-call (K Extension audit 2026-12-05): a lost answer, never the
+  // node's verdict, or a send it may have taken reads "Failed" and Try Again pays twice
+  /disconnect/i,
+  /channel (?:receive|send) error/i,
 ];
 
 function now() { return Date.now(); }

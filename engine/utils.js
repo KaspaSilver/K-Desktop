@@ -1,4 +1,5 @@
 import { NETWORK_ID, ADDRESS_PREFIX, IS_TESTNET, otherNetworkReason, isValidKaspaAddress, lowercasedKaspaAddress } from "./network.js";
+import { kasTextFromSompi } from "./amounts.js";
 
 // The running network (engine/network.js): fixed for the life of the page.
 export { NETWORK_ID };
@@ -40,8 +41,9 @@ export function validateMainnetAddress(address) {
   return clean;
 }
 
+/** Sompi as plain KAS text ("1234.56789012"), exact. Never the SDK's sompiToKaspaString: it groups thousands
+ *  ("1,234.56789012"), which no parser here reads back, so any balance of 1,000 KAS or more read as unknown (audit
+ *  2026-12-05). `kaspa` is unused, kept for the callers. */
 export function sompiToKaspaDisplay(kaspa, totalSompi) {
-  if (kaspa?.sompiToKaspaString) return kaspa.sompiToKaspaString(totalSompi);
-  const s = totalSompi.toString().padStart(9, "0");
-  return `${s.slice(0, -8) || "0"}.${s.slice(-8).replace(/0+$/, "") || "0"}`;
+  return kasTextFromSompi(totalSompi);
 }

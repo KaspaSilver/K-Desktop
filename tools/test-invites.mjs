@@ -150,7 +150,7 @@ function world() {
     return coin;
   };
   w.addCoin = addCoin;
-  w.make = () => createInviteManager({
+  w.deps = {
     account: () => w.account, ownKey: () => pubs[0], root: () => root, scopedKey: (key) => `${w.account}:${key}`,
     utxos: async (addresses) => w.coins.filter((coin) => addresses.map((a) => String(a).toLowerCase()).includes(coin.address)),
     virtualDaa: async () => w.daa, history: async (address) => ({ transactions: w.histories[address] || [], complete: true }),
@@ -166,7 +166,9 @@ function world() {
     takeInvites: async ({ count }) => { w.taken.push(count); addCoin(w.book, BigInt(count) * INVITE_AMOUNT, { age: 0n }); return "ab".repeat(32); },
     ownsAny: () => w.owns, isOwnerAnywhere: async () => w.ownerAnywhere, mark: () => w.mark, setMark: (mark) => { w.mark = mark; },
     onOpenedNotice: (notice) => w.notices.push(notice), log: () => {},
-  }, { storage: w.storage, now: () => w.at, wait: async () => {} });
+  };
+  w.options = { storage: w.storage, now: () => w.at, wait: async () => {} };
+  w.make = () => createInviteManager(w.deps, w.options);
   w.manager = w.make();
   return w;
 }
@@ -248,6 +250,53 @@ test("not opened in 30 days: K sends it back to the pot by itself; links made el
   u.histories[u.book] = [{ transaction_id: "f".repeat(64), block_time: u.at, inputs: [{ previous_outpoint_address: u.book, previous_outpoint_hash: item.coin.split(":")[0], previous_outpoint_index: item.coin.split(":")[1] }], outputs: [{ script_public_key_address: item.address }] }];
   await u.manager.run();
   assert.equal(u.manager.made[0]?.address, item.address);
+});
+
+test("a speck sent to an opened invite leaves it opened, and doesn't free this browser's mark (audit 2026-12-05)", async () => {
+  const v = world();
+  const theirs = InviteLink.own(fill(8), "ee:5", pubs[3]);
+  v.addCoin(theirs.address, INVITE_LINK_AMOUNT);
+  await v.manager.open(theirs);
+  const openTx = v.sent[0];
+  // the chain shows the open; then someone sends 0.01 KAS to the same address
+  v.histories[theirs.address] = [{ transaction_id: openTx.txId, block_time: v.at, is_accepted: true, inputs: [{ previous_outpoint_address: theirs.address, previous_outpoint_amount: String(INVITE_LINK_AMOUNT) }], outputs: [{ script_public_key_address: v.account.toLowerCase(), amount: String(openTx.model.outputs[0].amount) }] }];
+  v.coins = v.coins.filter((coin) => coin.address !== theirs.address);
+  v.addCoin(theirs.address, 1_000_000n);
+  v.at += 120_000;
+  const u = v.make();
+  assert.equal((await u.refreshLink(theirs)).kind, "opened", "not waiting again");
+  await u.run();
+  assert.equal(v.mark?.link, theirs.address, "the mark stays");
+  assert.equal(v.mark?.isSure, true);
+  const another = InviteLink.own(fill(8), "ee:6", pubs[3]);
+  v.addCoin(another.address, INVITE_LINK_AMOUNT);
+  await assert.rejects(u.open(another), (error) => error.code === "openedOne");
+});
+test("the mark is down before an open goes out, and a refused open takes it back (audit 2026-12-05)", async () => {
+  const v = world();
+  const link = InviteLink.own(fill(8), "ee:7", pubs[3]);
+  v.addCoin(link.address, INVITE_LINK_AMOUNT);
+  const submit = v.manager;
+  let markAtSubmit = "unset";
+  const w2 = world();
+  w2.addCoin(link.address, INVITE_LINK_AMOUNT);
+  // a refused send: no mark left behind
+  const refusing = createInviteManager({ ...w2.deps, submit: async () => { markAtSubmit = w2.mark; throw new Error("refused"); } }, w2.options);
+  await assert.rejects(refusing.open(link));
+  assert.equal(markAtSubmit?.link, link.address, "set before it went out");
+  assert.equal(w2.mark, null, "taken back");
+  void submit;
+});
+test("another tab's invites aren't written over (audit 2026-12-05)", async () => {
+  const w = world();
+  w.addCoin(w.book, 2n * INVITE_AMOUNT);
+  const tabA = w.manager, tabB = w.make();
+  tabB.load();
+  const first = await tabA.make();
+  w.at += 1_000;
+  const second = await tabB.make();
+  const saved = w.make().made.map((item) => item.address).sort();
+  assert.deepEqual(saved, [first.address, second.address].sort());
 });
 
 let failed = 0;

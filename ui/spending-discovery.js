@@ -287,6 +287,7 @@ export async function discoverSpendingMatches({ derive, activity, fundedAmong, o
   const matchedIndices = new Set();
   const switched = () => typeof still === "function" && !still();
   const stoppedResult = () => ({ matchCount: 0, lastMatchIndex: -1, matchedIndices: new Set(), stopped: true });
+  let incomplete = false;
   if (switched()) return stoppedResult();
   const report = (checkingIndex, foundCount) => { try { onProgress?.({ checkingIndex, foundCount }); } catch { /* the readout never stops the scan */ } };
   const owners = async (list) => {
@@ -311,7 +312,14 @@ export async function discoverSpendingMatches({ derive, activity, fundedAmong, o
     const touched = orderedWindow.filter(([, address]) => touchedMap.has(address));
     let funded = new Set();
     if (touched.length) {
-      try { funded = (await fundedAmong(touched.map(([, address]) => address))) || new Set(); } catch { funded = new Set(); }
+      // A read that failed isn't "none funded" (audit 2026-12-05): the chain's end still goes past every address that saw
+      // activity, so none of their Kaspa is left out of the range, and the scan says it couldn't check them all. Which of
+      // them to show waits for a read that answers.
+      try { funded = (await fundedAmong(touched.map(([, address]) => address))) || new Set(); } catch {
+        funded = new Set();
+        incomplete = true;
+        lastMatchIndex = Math.max(lastMatchIndex, touched[touched.length - 1][0]);
+      }
     }
     report(touched.length ? touched[touched.length - 1][0] : 0, funded.size);
     const nameOwners = await owners(touched
@@ -340,7 +348,7 @@ export async function discoverSpendingMatches({ derive, activity, fundedAmong, o
         if (address) batch.push([i, address]);
       }
       let funded;
-      try { funded = (await fundedAmong(batch.map(([, address]) => address))) || new Set(); } catch { break; }
+      try { funded = (await fundedAmong(batch.map(([, address]) => address))) || new Set(); } catch { incomplete = true; break; }
       const nameOwners = await owners(batch
         .filter(([i, address]) => i < SPENDING_NAME_PROBE_DEPTH && !funded.has(address))
         .map(([, address]) => address));
@@ -360,7 +368,7 @@ export async function discoverSpendingMatches({ derive, activity, fundedAmong, o
     }
   }
   if (switched()) return stoppedResult();
-  return { matchCount, lastMatchIndex, matchedIndices, stopped: false };
+  return { matchCount, lastMatchIndex, matchedIndices, stopped: false, ...(incomplete ? { incomplete } : {}) };
 }
 
 /// The stored state after a scan: every match un-hidden (hiding is a tidying choice about empty
@@ -403,6 +411,7 @@ export async function discoverQuantumMatches({ derive, activity, fundedAmong, ba
   let highestUsed = -1;
   const switched = () => typeof still === "function" && !still();
   const stoppedResult = () => ({ matchCount: 0, matchedIndices: new Set(), highestUsed: -1, stopped: true });
+  let incomplete = false;
   for (let start = 0; start < limit; start += floor) {
     if (switched()) return stoppedResult();
     const derived = (await derive(base + start, base + start + floor)) || new Map();
@@ -418,14 +427,15 @@ export async function discoverQuantumMatches({ derive, activity, fundedAmong, ba
     if (touchedMap && touched.length) highestUsed = Math.max(highestUsed, touched[touched.length - 1][0] - base);
     if (touched.length) {
       let funded = null;
-      try { funded = (await fundedAmong(touched.map(([, address]) => address))) || new Set(); } catch { funded = null; }
+      try { funded = (await fundedAmong(touched.map(([, address]) => address))) || new Set(); } catch { funded = null; incomplete = true; }
+      // unreadable: none shown, but the chain's end already goes past every slot that saw activity (above)
       if (funded) for (const [i, address] of touched) if (funded.has(address)) matched.add(i);
     }
     if (!touchedMap || !touched.length) break;
   }
   if (switched()) return stoppedResult();
   if (matched.size) highestUsed = Math.max(highestUsed, Math.max(...matched) - base);
-  return { matchCount: matched.size, matchedIndices: matched, highestUsed, stopped: false };
+  return { matchCount: matched.size, matchedIndices: matched, highestUsed, stopped: false, ...(incomplete ? { incomplete } : {}) };
 }
 
 /// The whole Discover Addresses sweep - the legacy chain, then the quantum-safe one - for the
@@ -450,7 +460,7 @@ export async function runSpendingDiscovery({ stillSaved, derive, activity, funde
   const quantum = await discoverQuantumMatches({ derive, activity, fundedAmong, base, floor, limit, still: saved });
   if (quantum.stopped || !saved()) return { matchCount: legacy.matchCount, removed: true };
   if (quantum.matchCount || quantum.highestUsed >= 0) writeState(applyQuantumDiscovery(readState(), quantum, base, { newOnly }));
-  return { matchCount: legacy.matchCount + quantum.matchCount, removed: false };
+  return { matchCount: legacy.matchCount + quantum.matchCount, removed: false, ...(legacy.incomplete || quantum.incomplete ? { incomplete: true } : {}) };
 }
 
 /// The stored state after the quantum scan: matches un-hidden, the quantum bound raised past every

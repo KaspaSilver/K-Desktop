@@ -990,17 +990,17 @@ export class KachatNamesActions {
   }
 
   /** The wallet's node UTXOs (with covenant ids), less coins a scheduled KaPost reserved. */
-  async _walletUtxos(address) {
-    return excludeReservedUtxos(await this.engine.getUtxosWithCovenants([address]));
+  async _walletUtxos(address, { includingHeld = false } = {}) {
+    return excludeReservedUtxos(await this.engine.getUtxosWithCovenants([address], { includeJustSpent: includingHeld }));
   }
 
   /** Builder, environment and the wallet's funding UTXOs for one transaction, at `rate` (sompi per
    *  gram; default: the priority rate, `feerate()`). */
-  async _context(s, rate = null) {
+  async _context(s, rate = null, { includingHeld = false } = {}) {
     const builder = await this.service.builder();
     const env = await this.service.environment({ privateKey: s.privateKey, feerate: rate ?? await this.feerate() });
     this._setVirtualDaa(env.blockDaa);
-    const utxos = await this._walletUtxos(s.address);
+    const utxos = await this._walletUtxos(s.address, { includingHeld });
     const funding = fundingUtxos(utxos, { me: s.me, virtualDaaScore: env.blockDaa });
     return { builder, env, wallet: funding };
   }
@@ -1354,6 +1354,23 @@ export class KachatNamesActions {
 
   /** Whether the REST API has `txId` accepted: the registry's own check, or - where there is no
    *  registry (mainnet, an inert registry with no REST base) - the app's REST API directly. */
+  /** True only when the network shows `txId` spending inputs, none of them `commit` (a Utxo); unknown is false. */
+  async _spentAnotherCommit(txId, commit) {
+    let base = "";
+    try { base = trimSlash(getEndpoint("kaspaApi")); } catch { base = ""; }
+    if (!base || !commit?.outpoint) return false;
+    try {
+      const res = await fetch(`${base}/transactions/${txId}?inputs=true&outputs=false&resolve_previous_outpoints=no`, { headers: { Accept: "application/json" }, cache: "no-store" });
+      if (res.status !== 200) return false;
+      const inputs = (await res.json())?.inputs;
+      if (!Array.isArray(inputs) || !inputs.length) return false;
+      const want = `${hex(commit.outpoint.txid)}:${commit.outpoint.index}`;
+      return !inputs.some((input) => `${String(input.previous_outpoint_hash || "").toLowerCase()}:${Number(input.previous_outpoint_index)}` === want);
+    } catch {
+      return false;
+    }
+  }
+
   async _restAccepted(txId) {
     try { if (await this.registry?.isAccepted?.(txId)) return true; } catch { /* not known */ }
     if (KachatNamesService.isLaunched) return false;
@@ -1684,7 +1701,8 @@ export class KachatNamesActions {
     const stored = this._find(typeof p === "string" ? p : p.id);
     if (!stored) return;
     this._combinedFor.delete(stored.id); // Try Again may combine coins again (iOS f1c16ec)
-    this._set(stored, (q) => { q.stage = Stage.waiting; q.lastError = null; });
+    // a commit the network dropped three times is sent again (iOS resets commitResends; audit 2026-12-05)
+    this._set(stored, (q) => { q.stage = Stage.waiting; q.lastError = null; q.commitResends = 0; });
     this._startDriver();
   }
 
@@ -1811,7 +1829,10 @@ export class KachatNamesActions {
             })().catch(() => {});
             return;
           }
-          if (await this._ownsName(p.name)) {
+          const owns = await this._ownsName(p.name);
+          // a registry that couldn't be read is no answer: the next tick asks again (iOS ownsName nil; audit 2026-12-05)
+          if (owns == null) return;
+          if (owns) {
             this._finishRegistered(p);
           } else if (registers.length && sinceUpdate < 1_800_000) {
             // only this owner's register or cancel can spend the commit, and a register was sent:
@@ -1945,7 +1966,9 @@ export class KachatNamesActions {
       const salt = unhex32(stored.salt);
       const rate = await this._registrationFeerate(stored);
       const txId = await enqueueSend(s.address, async () => {
-        const { builder: b, env, wallet } = await this._context(s, rate);
+        // the coins the first send spent too (iOS includingHeld): the two conflict, so at most one lands and no second
+        // commit is left behind (audit 2026-12-05)
+        const { builder: b, env, wallet } = await this._context(s, rate, { includingHeld: true });
         const plan = b.commit({ env, wallet, name: p.name, salt });
         const script = plan.newCommit?.utxo?.entry?.script;
         if (!script || hex(script) !== p.commitScript) throw new Failure("commit: a different script");
@@ -1978,7 +2001,8 @@ export class KachatNamesActions {
       return r.kind === "registered" && this.ownAddress(r.info.owner) != null
         && r.info.status(this.registry.graceMs, BigInt(nowMs())) !== Status.lapsed;
     } catch {
-      return false;
+      // unreadable is no answer (iOS Bool?; audit 2026-12-05)
+      return null;
     }
   }
 
@@ -2031,7 +2055,18 @@ export class KachatNamesActions {
           // lands (audit 2026-11-25 #17). A cancel that fails is tried again on the next tick.
           // A register this claim sent that the network accepted means the node is just behind.
           for (const tx of (p.registerTxIds?.length ? p.registerTxIds : (p.registerTxId ? [p.registerTxId] : []))) {
-            if (await this._restAccepted(tx)) { this._finishRegistered(p); return; }
+            if (await this._restAccepted(tx)) {
+              // Registered. Most often the node is just behind and the commit it still lists is the one the register
+              // spent. When the register is known to have spent another one, this live commit is a second send of it:
+              // its coins go back first, and the salt stays until they have (audit 2026-12-05).
+              if (await this._spentAnotherCommit(tx, commit)) {
+                this._set(p, (q) => { q.lastError = `${p.name}.kachat is yours. Returning a second commit's coins...`; });
+                await this.cancel(p);
+                return;
+              }
+              this._finishRegistered(p);
+              return;
+            }
           }
           this._set(p, (q) => { q.lastError = `You already hold ${p.name}.kachat. Returning this claim's coins...`; });
           await this.cancel(p);

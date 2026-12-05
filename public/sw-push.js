@@ -13,7 +13,8 @@
 //   { account, unit, sound, names: {addr: name}, quiet: [addr], off: [addr], loud: [addr],
 //     blocked: [addr], groups: {blindedIdHex: {g: groupId, n: groupName, m: memberAddress, q?: 1}},
 //     addressLabels: {addr: label}, kapostsNames: {xOnlyPubkeyHex: name},
-//     kapostsKinds: {likes, dislikes, comments, reposts, follows, mentions}, rooms: [channel] }
+//     kapostsKinds: {likes, dislikes, comments, reposts, follows, mentions}, rooms: [channel],
+//     chats: [addr] (every chat that isn't a request; someone else writing first is one) }
 (function (root) {
   "use strict";
 
@@ -281,7 +282,10 @@
       if (type !== "payment" && has(m.requests, sender)) out.suppress = true;
       // A message from someone you haven't accepted: one "New message request" per sender (a tag
       // per sender, so a second message replaces rather than adds). Payments ring as payments.
-      if (p.inbox === "true" && type !== "payment") {
+      // Someone with no chat here writing first is a request, whatever the push says: a handshake from an old client
+      // carries no inbox flag (K messageRequestDecision; audit 2026-12-05). An older mirror without the list: as before.
+      const isStranger = Array.isArray(m.chats) && sender && !has(m.chats, sender);
+      if ((p.inbox === "true" || isStranger) && type !== "payment") {
         // Who Can Message You? set to usernames (K 518fdc8c): a first message from someone with no
         // .kachat name the app knows rings nothing. The sender is filed (`hiddenRequest`, kept by
         // public/sw.js) so the app can ring once when it learns their name (K audit 2026-11-24 #13).

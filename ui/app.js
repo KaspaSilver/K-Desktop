@@ -5346,6 +5346,8 @@ function initInvites() {
   });
   // histories and the Explorer call what's sent to the pot by its name
   setOwnCovenants("pot", [INVITES.potAddress]);
+  // another tab's invites (audit 2026-12-05)
+  window.addEventListener("storage", (event) => { if (event.key) inviteManager.reload(event.key); });
   inviteManager.subscribe(() => { try { renderChatsInviteButton(); } catch { /* not started */ } });
   // on opening K, coming back to it, and now and then while it stays open
   const look = () => { if (!document.hidden && invitesOpen() && engine.privateKeyHex && engine.kaspa && state.conversations) inviteManager.run(); };
@@ -6243,7 +6245,16 @@ function whoCanMessageMirror() {
       if (label) kachatNamed.push(address);
     }
   }
-  return { whoCanMessage: setting, requests, kachatNamed };
+  // Everyone with a chat here that isn't a request: anyone else writing first is a request while K is closed too, a
+  // handshake from an old client included (K messageRequestDecision; audit 2026-12-05).
+  const chats = [];
+  for (const entry of state.conversations || []) {
+    if (chats.length >= 3000) break;
+    if (isMessageRequest(entry)) continue;
+    const address = String(contactForConversation(entry)?.address || "").toLowerCase();
+    if (address) chats.push(address);
+  }
+  return { whoCanMessage: setting, requests, kachatNamed, chats };
 }
 /** Settings > Chats > Who Can Message You?: saved, and the list, the requests and the worker's
  *  copy follow at once. */
@@ -8449,6 +8460,8 @@ async function syncOneConversationWork(conversationEntry, { quiet, catchUp, cont
           // KAS" (iOS dcb329a, the "payment" push). A plain transfer is Address Activity's banner
           // (iOS 56b75c8), so it stays silent here.
           if (incoming.chatPayment && !catchUp && isLiveMessageTime(message.createdAt)) maybeNotifyIncoming(conversationEntry, contact, message);
+          // a live payment that came in counts as unread too, as any message does (K addMessageToConversation; audit 2026-12-05)
+          if (message.direction === "incoming" && !catchUp && isLiveMessageTime(message.createdAt)) liveAdded += 1;
         }
       }
     } catch (error) {
@@ -14486,12 +14499,13 @@ async function discoverSpendingAddressesFor(wallet, { onProgress = null, newOnly
   if (!wallet || engine.address !== wallet) return 0;
   const account = captureActiveSpendingAccount();
   if (!account || account.owner !== wallet) return 0;
+  spendingDiscoveryIncomplete = false;
   const stillSaved = () => spendingAccountStillSaved(wallet);
   // The legacy chain, then the quantum-safe one (iOS bba1b1e / da2c8e2 discoverQuantumAddresses):
   // QUANTUM_SCAN_FLOOR slots a step while a step shows activity, up to QUANTUM_SCAN_LIMIT. Funded
   // slots are shown again, and the chain's end goes past every slot that ever saw activity
   // (IOS-101). Its count joins the summary.
-  const { matchCount, removed } = await runSpendingDiscovery({
+  const { matchCount, removed, incomplete } = await runSpendingDiscovery({
     stillSaved,
     derive: (start, end) => deriveSpendingAddressesInRangeFor(account, start, end),
     activity,
@@ -14514,8 +14528,11 @@ async function discoverSpendingAddressesFor(wallet, { onProgress = null, newOnly
   if (spendingManageScreen && !spendingManageScreen.hidden) renderSpendingList();
   refreshSpendingSummary();
   // The count is addresses that hold a balance or a username, every one, not only new ones.
+  spendingDiscoveryIncomplete = Boolean(incomplete);
   return matchCount;
 }
+/** The last Discover Addresses couldn't read every balance (audit 2026-12-05): it says so rather than a confident count. */
+var spendingDiscoveryIncomplete = false;
 spendingScanBtn?.addEventListener("click", async () => {
   closeSpendingActionsMenu();
   if (!activeAccountMnemonic()) { showCopyToast("This account has no 12 or 24 words."); return; }
@@ -14532,9 +14549,11 @@ spendingScanBtn?.addEventListener("click", async () => {
         renderSpendingDiscoverStatus();
       },
     });
-    summary = matchCount === 0
-      ? "No addresses with a balance or username found."
-      : `Found ${matchCount} address${matchCount === 1 ? "" : "es"} with a balance or username.`;
+    summary = spendingDiscoveryIncomplete
+      ? `Couldn't check every address: the network didn't answer. Found ${matchCount} so far. Try again in a moment.`
+      : matchCount === 0
+        ? "No addresses with a balance or username found."
+        : `Found ${matchCount} address${matchCount === 1 ? "" : "es"} with a balance or username.`;
   } catch (error) {
     appendEngineLog(`Spending discovery failed: ${error?.message || error}`);
     summary = userFacingError(error);
@@ -15766,10 +15785,10 @@ document.querySelector("[data-help-kusdt]")?.addEventListener("click", () => { o
 const APP_VERSION = "5.5";
 // The build shown: "5.5 (1)". Bumped by one on every push, so About says exactly which build is
 // running; it started over at 1 for the Beta-5.5 test site (after 5.5 (390) on desktop.kachat.app).
-const APP_DISPLAY_BUILD = 31;
+const APP_DISPLAY_BUILD = 32;
 // Never shown, never reset: bumped by one on every push too, so an open K compares builds in order
 // (ui/app-update.js reads version.json's build) - a reset count would leave everyone on 390 behind.
-const APP_BUILD = 421;
+const APP_BUILD = 422;
 // "5.2.2 (194)", as iOS AppVersion.display writes it.
 const APP_VERSION_LABEL = `${APP_VERSION} (${APP_DISPLAY_BUILD})`;
 // Stay on the newest build without a manual reload (ui/app-update.js): never while a message of
@@ -17158,6 +17177,11 @@ async function fillMaxAmountNow() {
   const kept = GIFT_NOTE_RESERVE_SOMPI + 1_000_000n;
   if (sendKaspaGift && source == null && !plan.cappedAtInputLimit && plan.amountSompi >= kept + GIFT_MINIMUM_SOMPI) {
     const left = plan.amountSompi - kept, kas = kasTextFromSompi(left);
+    // an ordinary amount: a Max pinned before (a capped one, then coins picked on the Review) doesn't stay in force
+    // and refuse every swipe (audit 2026-12-05)
+    sendKaspaMaxMode = false;
+    sendKaspaMaxPin = null;
+    sendKaspaMaxCapped = false;
     sendKaspaAmountInput.value = sendKaspaUnit === "fiat" && sendKaspaPrice ? fiatTextFloorFromSompi(left, sendKaspaPrice, fiatDecimals) : kas;
     sendKaspaKasPin = { shown: sendKaspaAmountInput.value, kas };
     updateSendKaspaFiatHint();
@@ -37997,7 +38021,8 @@ function applyGroupSyncResult(result, { catchUp = false } = {}) {
           maybeNotifyGroupIncoming(decoded.groupId, decoded.senderAddress, decoded.plaintext, decoded.txId || decoded.msgIdHex || nowId(), createdAt);
           observeGroupPush(decoded.groupId, decoded.senderAddress, decoded.txId, createdAt);
         }
-        if (live && !groupOnScreen(decoded.groupId)) {
+        // a hidden member's messages aren't in the thread, so they aren't unread either (K computeUnreadCount; audit 2026-12-05)
+        if (live && !groupOnScreen(decoded.groupId) && !isGroupMemberHidden(decoded.groupId, decoded.senderAddress)) {
           setGroupUnread(decoded.groupId, groupUnreadFor(decoded.groupId) + 1);
         }
       }

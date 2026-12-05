@@ -864,7 +864,9 @@ async function sendMaxKaspaNow({ kaspa, rpc, withRpc = null, privateKey, sourceA
   if (finalFloor > feeSompi) throw new Error("Balance too low after network fees.");
   const signed = signSdkTransaction(kaspa, tx, privateKey, redeemScript);
   const submit = (activeRpc, { allowOrphan = false } = {}) => activeRpc.submitTransaction({ transaction: signed, allowOrphan });
-  const txid = await submitConfirmingAcceptance({ rpc, withRpc, submit, txid: signed.id, spends: plan.outpoints, label: "Max send broadcast", log });
+  // Max to its own address (a Compound) moves nothing out: an unknown outcome never marks its coins (K 46bde0ad L3;
+  // K Extension audit 2026-12-05)
+  const txid = await submitConfirmingAcceptance({ rpc, withRpc, submit, txid: signed.id, spends: plan.outpoints, label: "Max send broadcast", log, marksUnknownOutcome: destinationAddress !== sourceAddress });
   log("Max send txid:", txid, `(${plan.entries.length} input${plan.entries.length === 1 ? "" : "s"}, one output, fee ${feeSompi} sompi)`);
   return { txids: [txid], amountSompi: amount, feeSompi, outpoints: plan.outpoints };
 }

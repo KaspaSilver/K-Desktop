@@ -32,4 +32,18 @@ assert.equal(walletAmountText(undefined, format), "--");
 assert.equal(walletAmountText(0n, format), "0 sompi");
 assert.equal(walletAmountText(12n, format), "12 sompi");
 
+// 1,000 KAS and more (audit 2026-12-05): the SDK groups thousands ("1,234.5"), which nothing here reads back, so a
+// balance is plain text from sompi, and the real SDK is never asked for it.
+{
+  const { sompiToKaspaDisplay } = await import("../engine/utils.js");
+  const { getBalance } = await import("../engine/transactions.js");
+  const grouping = { sompiToKaspaString: () => "1,234.56789012" };
+  assert.equal(sompiToKaspaDisplay(grouping, 123456789012n), "1234.56789012");
+  assert.equal(Number(sompiToKaspaDisplay(grouping, 123456789012n)), 1234.56789012);
+  assert.equal(sompiToKaspaDisplay(grouping, 0n), "0");
+  const rpc = { getUtxosByAddresses: async () => ({ entries: [{ address: "kaspa:x", outpoint: { transactionId: "ab".repeat(32), index: 0 }, amount: 250000000000n, scriptPublicKey: { version: 0, script: "20" + "11".repeat(32) + "ac" }, blockDaaScore: 1n, isCoinbase: false }] }) };
+  const balance = await getBalance(grouping, rpc, "kaspa:x");
+  assert.equal(balance.totalKas, "2500");
+}
+
 console.log("wallet balance: ok");

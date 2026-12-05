@@ -52,10 +52,20 @@ export function createInviteManager(deps, { storage = globalThis.localStorage, n
   const key = (base) => deps.scopedKey(base);
   const readJson = (base, fallback) => { try { return JSON.parse(storage.getItem(key(base)) || "null") ?? fallback; } catch { return fallback; } };
   const write = (base, value) => { if (account && deps.account() === account) { try { storage.setItem(key(base), JSON.stringify(value)); } catch (error) { deps.log?.(`Invites couldn't be saved: ${error?.message || error}`); } } };
-  const save = () => { write(MADE_KEY, made); write(OVER_KEY, over); };
+  /** Another tab may have made or settled one since: what's saved is merged in first, never written over (audit
+   *  2026-12-05). A link this tab dropped stays dropped. */
+  let dropped = new Set();
+  const merged = () => {
+    const mine = new Set(made.map((item) => item.address));
+    const theirs = readJson(MADE_KEY, []).filter((item) => typeof item?.address === "string" && typeof item?.coin === "string" && !mine.has(item.address) && !dropped.has(item.address));
+    made = [...made, ...theirs];
+    over = { ...readJson(OVER_KEY, {}), ...over };
+  };
+  const save = () => { if (!account || deps.account() !== account) return; merged(); write(MADE_KEY, made); write(OVER_KEY, over); };
+  const drop = (address) => { dropped.add(address); made = made.filter((item) => item.address !== address); };
 
   function reset() {
-    account = null; made = []; over = {}; openedHere = new Set(); states = new Map(); spent = new Map(); justSent = new Map();
+    account = null; made = []; over = {}; dropped = new Set(); openedHere = new Set(); states = new Map(); spent = new Map(); justSent = new Map();
     potSompi = null; earners = []; savedCount = 0; isLoaded = false; isMaking = false; working = new Set();
     names = null; savedLookedAt = 0; expectedSaved = null; ownsUsername = false; isOwner = null; ownerCheck = null;
   }
@@ -176,7 +186,7 @@ export function createInviteManager(deps, { storage = globalThis.localStorage, n
       save();
       try { await deps.submit(spend, "Making an invite"); } catch (error) {
         if (error?.code === "SEND_OUTCOME_UNKNOWN") lookAgain(address);
-        else if (owner === account) { made = made.filter((item) => item.address !== address); save(); }
+        else if (owner === account) { drop(address); save(); }
         throw error;
       }
       if (owner !== account) throw failure.signedOut();
@@ -326,8 +336,9 @@ export function createInviteManager(deps, { storage = globalThis.localStorage, n
     if (owner !== account) return known;
     const recent = justSent.get(address);
     if (recent && now() - recent.at < 90_000 && (coins.length || isInviteOver(recent.state))) return recent.state;
+    // only the invite itself says it's waiting: anyone can send a speck to its address after it's opened (audit 2026-12-05)
     const held = coins.filter((coin) => BigInt(coin.amountSompi) >= INVITE_SPECK_SOMPI);
-    if (held.length) {
+    if (held.some((coin) => BigInt(coin.amountSompi) >= INVITE_GIVEN_SOMPI)) {
       const next = { kind: "waiting", sompi: sum(held) };
       states.set(address, next);
       // opened here, and the network dropped it
@@ -394,24 +405,44 @@ export function createInviteManager(deps, { storage = globalThis.localStorage, n
     while (owner === account && ownerCheck && now() < limit) await wait(100);
     if (owner !== account) throw failure.signedOut();
     if (isNotNew()) throw failure.notNew();
-    if (!(await spendLink(found, owner, "opened"))) return;
-    deps.setMark({ link: address, opener: owner.toLowerCase(), at: now(), isSure: false });
+    // One at a time across tabs, and the mark is down before the open goes out: two tabs can't each open a different
+    // one (audit 2026-12-05). A refused open takes it back.
+    const locks = globalThis.navigator?.locks;
+    const opened = await (locks ? locks.request("kachat-invite-open", () => openNow(found, owner, address)) : openNow(found, owner, address));
+    if (!opened) return;
     if (owner === account) setOpened(address, true);
     deps.onActivity?.();
     changed();
+  }
+  async function openNow(found, owner, address) {
+    const before = deps.mark();
+    if (before && before.link !== address) throw failure.openedOne();
+    deps.setMark({ link: address, opener: owner.toLowerCase(), at: now(), isSure: false });
+    let sent = false;
+    try { sent = await spendLink(found, owner, "opened"); } catch (error) {
+      if (error?.code !== "SEND_OUTCOME_UNKNOWN") deps.setMark(before);
+      throw error;
+    }
+    if (!sent) deps.setMark(before);
+    return sent;
   }
   /** Whether the invite this browser opened really came to it, once the chain can say. */
   async function settleMark() {
     const mark = deps.mark();
     if (!mark || mark.isSure || now() - mark.at < 90_000) return;
+    // the history first: a speck sent to the address after it was opened doesn't say it was dropped (audit 2026-12-05)
+    const spend = await spendOf(mark.link);
+    if (spend === undefined) return;
+    if (spend) {
+      const isSure = outputsTo(spend, mark.opener);
+      // someone else was faster
+      deps.setMark(isSure ? { ...mark, isSure } : null);
+      return;
+    }
+    // nothing spent it: the network dropped the open, if the invite itself is still there
     let coins;
     try { coins = await deps.utxos([mark.link]); } catch { return; }
-    if (coins.some((coin) => BigInt(coin.amountSompi) >= INVITE_SPECK_SOMPI && !coin.covenantId)) { deps.setMark(null); return; }
-    const spend = await spendOf(mark.link);
-    if (!spend) return;
-    const isSure = outputsTo(spend, mark.opener);
-    // someone else was faster
-    deps.setMark(isSure ? { ...mark, isSure } : null);
+    if (coins.some((coin) => BigInt(coin.amountSompi) >= INVITE_GIVEN_SOMPI && !coin.covenantId)) deps.setMark(null);
   }
   /** One's own link, not to be opened any more: back to the pot, for everyone. */
   async function cancel(found) {
@@ -427,7 +458,7 @@ export function createInviteManager(deps, { storage = globalThis.localStorage, n
     try {
       const held = (await coinsAt(address)).filter((coin) => BigInt(coin.amountSompi) >= INVITE_SPECK_SOMPI).sort((a, b) => (BigInt(b.amountSompi) > BigInt(a.amountSompi) ? 1 : -1));
       if (owner !== account) throw failure.signedOut();
-      if (!held.length) { await refreshLink(found); throw failure.gone(); }
+      if (!held.some((coin) => BigInt(coin.amountSompi) >= INVITE_GIVEN_SOMPI)) { await refreshLink(found); throw failure.gone(); }
       const spend = c.open({ coins: held.slice(0, 10), linkKey: found.claimKey, to: kind === "returned" ? c.potAddress : owner });
       // known before the network says so: never "Received Kaspa" of its own
       deps.markOwn?.(spend.txId);
@@ -482,7 +513,7 @@ export function createInviteManager(deps, { storage = globalThis.localStorage, n
       else if (now_.kind === "empty" && !item.txId && now() - item.createdAt > 3_600_000) {
         // it never left. Two looks: one lagging node isn't the last word
         const checks = (item.checks || 0) + 1;
-        made = checks > 2 ? made.filter((entry) => entry.address !== item.address) : made.map((entry) => (entry.address === item.address ? { ...entry, checks } : entry));
+        if (checks > 2) drop(item.address); else made = made.map((entry) => (entry.address === item.address ? { ...entry, checks } : entry));
         if (checks > 2) states.delete(item.address);
         save();
       }
@@ -537,6 +568,13 @@ export function createInviteManager(deps, { storage = globalThis.localStorage, n
   return {
     load, refresh, make, keep, run, open, cancel, checkIsNew, isOwn, link, state, refreshLink,
     reset() { reset(); changed(); },
+    /** Saved in another tab. */
+    reload(storageKey) {
+      if (!account || ![MADE_KEY, OVER_KEY, OPENED_KEY].some((base) => key(base) === storageKey)) return;
+      merged();
+      openedHere = new Set(readJson(OPENED_KEY, []));
+      changed();
+    },
     /** Ready to give: the ones saved, and what usernames have earned since. */
     get readyCount() { return savedCount + earners.reduce((total, entry) => total + entry.count, 0); },
     get nextDate() { const dates = earners.map((entry) => entry.next).filter((at) => at != null); return dates.length ? Math.min(...dates) : null; },

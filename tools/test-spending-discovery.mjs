@@ -132,4 +132,20 @@ assert.deepEqual(
   assert.deepEqual(await fetchAddressActivity([], { baseUrl: "x", fetchImpl: ok }), new Map());
 }
 
+// --- A balance read that fails isn't "nothing funded" (audit 2026-12-05): the range goes past every address that saw
+// activity, and the scan says it couldn't check them all. ---
+{
+  const touched = new Set([1, 5]);
+  const result = await discoverSpendingMatches({
+    derive,
+    activity: async (list) => new Map(list.filter((a) => touched.has(indexOf(a))).map((a) => [a, 1])),
+    fundedAmong: async () => { throw new Error("timed out"); },
+    ownersAmong: async () => new Set(),
+  });
+  // none shown until a read answers, but the range goes past both, and the scan says so
+  assert.equal(result.matchCount, 0);
+  assert.equal(result.lastMatchIndex, 5);
+  assert.equal(result.incomplete, true);
+}
+
 console.log("spending discovery ok");

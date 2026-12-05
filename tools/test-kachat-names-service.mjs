@@ -864,6 +864,25 @@ async function main() {
       await sentOne._register(sentOne._find("sent-one"), c0.utxo);
       r.eq(sentOne._find("sent-one").stage, A.Stage.registered, "claim whose own register was accepted: registered");
       r.eq(cancels.length, 1, "claim whose own register was accepted: no cancel");
+      // audit 2026-12-05: registered by a register that spent ANOTHER commit of this claim: the live one is a second
+      // send, so its coins go back and the salt stays until they have
+      const second = regAt(ownedLookup);
+      second.cancel = async (p) => { cancels.push(p.id); return "cc".repeat(32); };
+      second._restAccepted = async () => true;
+      second._spentAnotherCommit = async () => true;
+      second._upsert(recordFor("second", price, { registerTxId: "ab".repeat(32), registerTxIds: ["ab".repeat(32)] }));
+      await second._register(second._find("second"), c0.utxo);
+      r.eq(cancels.at(-1), "second", "claim registered with a second commit live: that commit is cancelled");
+      r.check(second._find("second").salt === C.hex(c0.salt), "claim registered with a second commit live: the salt kept");
+      // Try Again sends a dropped commit again: its count starts over
+      const again = regAt();
+      again._upsert(recordFor("again", price, { stage: A.Stage.failed, commitResends: 3 }));
+      again._startDriver = () => {};
+      again.retry("again");
+      r.eq(again._find("again").commitResends, 0, "Try Again: the commit's resends start over");
+      // a registry that can't be read is no answer
+      const unread = regAt(async () => { throw new Error("stale"); });
+      r.eq(await unread._ownsName(c0.name), null, "a registry that can't be read: ownsName is unknown, not false");
       // a second claim of a name with one already running is refused before any commit
       const twice = regAt();
       twice._upsert(recordFor("running", price));

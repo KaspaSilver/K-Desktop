@@ -902,7 +902,10 @@ export function broadcastPushWatch() {
   const hidden = {};
   // every room with someone hidden, not only those whose bell is on: a message that @'s you is pushed whatever the
   // bell (K audit 2026-12-04 M13)
-  for (const name of new Set([...channels, ...Object.keys(hiddenByRoom || {}).filter((room) => joinedChannels.includes(room))])) {
+  // every joined room once someone is blocked: a blocked account is hidden in all of them, and an @ of yours there is
+  // pushed whatever the bell (audit 2026-12-05)
+  const anyBlocked = (deps.blockedAccounts?.() || []).length > 0;
+  for (const name of new Set([...channels, ...(anyBlocked ? joinedChannels : Object.keys(hiddenByRoom || {}).filter((room) => joinedChannels.includes(room)))])) {
     const list = [...hiddenIn(name)];
     if (list.length) hidden[name] = list.sort();
   }
