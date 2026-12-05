@@ -131,10 +131,17 @@ import { initMultisigScreens, closeMultisigScreens, resetMultisig } from "./mult
 import "./gifts.css";
 import { isOffered } from "./offered.js";
 import { closeStepScreens } from "./step-screen.js";
-import { parseGiftLink, hasGiftLink, giftLinkPreview, giftSenderKey, GIFT_MINIMUM_SOMPI, GIFT_NOTE_RESERVE_SOMPI, GIFT_USUAL_LIFETIME, GIFT_SHORTEST } from "../engine/kaspa-gift.js";
+import { parseGiftLink, hasGiftLink, isInviteCode, giftLinkPreview, giftSenderKey, GIFT_MINIMUM_SOMPI, GIFT_NOTE_RESERVE_SOMPI, GIFT_USUAL_LIFETIME, GIFT_SHORTEST } from "../engine/kaspa-gift.js";
 import { covenantRoot, submitContractSpend } from "../engine/contract-spend.js";
 import { runCovenantWork } from "../engine/covenant-work.js";
 import { createGiftManager } from "./gift-manager.js";
+import { createInviteManager } from "./invite-manager.js";
+import { initInviteScreens, openInvites, openInviteLink, inviteKeepNoteHtml, keepInvites, inviteCardHtml, INVITE_ICON } from "./invite-screens.js";
+import { INVITES, parseInviteLink, INVITE_LEAST_ADDED_SOMPI } from "../engine/invites.js";
+import { convert as nameServiceUtxo } from "../engine/kachat-names/service.js";
+import { templateScript as nameTemplateScript } from "../engine/kachat-names/manifest.js";
+import { nameState as nameStateOf, nameFieldsName as nameOfFields, hex as hexOfBytes } from "../engine/kachat-names/codec.js";
+import { p2shAddress as p2shAddressOf } from "../engine/kachat-names/registry-state.js";
 import { initGiftScreens, openGifts, openGift, openGiftLink, receiveGift, giftCardHtml, giftSetupHtml, pickGiftDay, earliestGiftDay, pickedGiftDay, giftReturnsText, giftsSquareText, GIFT_ICON } from "./gift-screens.js";
 import { setOwnCovenants } from "../engine/covenant-reader.js";
 import { createWaitingPeriodManager } from "./waiting-period-manager.js";
@@ -2509,6 +2516,8 @@ function parseKaChatInternalLink(raw) {
   if (/^(?:kachat:\/\/hub\/|https?:\/\/(?:(?:www\.)?kachat\.app|share\.kdigitalfreedom\.app)\/hub\/)/i.test(text)) return parseHubLink(text);
   // A Kaspa Gift anyone with the link can open (K 7d1617b9). While gifts aren't offered it's an ordinary link: the
   // site's page says how to open it.
+  // An invite has the same link with another code (K 7e0a520b); ordinary links too while invites aren't offered.
+  if (hasGiftLink(text) && isInviteCode(text)) { const invite = invitesOpen() ? parseInviteLink(text) : null; return invite ? { kind: "invite", invite } : null; }
   if (hasGiftLink(text)) { const gift = giftsOpen() ? parseGiftLinkCached(text) : null; return gift ? { kind: "gift", gift } : null; }
   // A query after the path is allowed and ignored here: KaPosts' Chat button sends a profile link
   // with `?chat=1` (iOS 724d477e), which opens the chat only when it comes from outside the app;
@@ -2568,6 +2577,7 @@ function openKaChatInternalLink(link) {
   if (!link) return;
   if (link.kind === "hub") { openHubCardLink(link); return; }
   if (link.kind === "gift") { openGiftLink(link.gift); return; }
+  if (link.kind === "invite") { openInviteLink(link.invite); return; }
   if (link.kind === "kapost" && !postsFeatureOn()) showHubSectionOffToast("kaposts"); // K 09c9e601 M2
   else if (link.kind === "kapost") { setActiveAppTab("kaposts"); try { openKaPostFromNotification(link.txId); } catch {} }
   else if (link.kind === "broadcast") { closeOpenSheets(); openPublicChatsTab(); try { openBroadcastRoomFromLink(link.channel); } catch {} }
@@ -2771,7 +2781,7 @@ function buildHiddenPhotoTile(senderName, message = null) {
 function buildInternalLinkCard(link) {
   if (link?.kind === "pay") return buildPaymentRequestCard(link.request);
   if (link?.kind === "hub") return buildHubLinkCard(link);
-  if (link?.kind === "gift") return buildGiftLinkCard(link);
+  if (link?.kind === "gift" || link?.kind === "invite") return buildGiftLinkCard(link);
   const card = document.createElement("button");
   card.type = "button";
   card.className = "message-link-card internal-link-card";
@@ -2833,7 +2843,7 @@ function buildGiftLinkCard(link) {
   const card = document.createElement("button");
   card.type = "button";
   card.className = "message-link-card internal-link-card gift-link-card";
-  card.innerHTML = giftCardHtml();
+  card.innerHTML = link.kind === "invite" ? inviteCardHtml() : giftCardHtml();
   card.addEventListener("click", (event) => { event.stopPropagation(); openKaChatInternalLink(link); });
   return card;
 }
@@ -5250,6 +5260,106 @@ function initGifts() {
   window.setInterval(look, 5 * 60_000);
   window.setTimeout(look, 12_000);
 }
+// --- Invites (K 7e0a520b, fb6829bf): what ui/invite-*.js need of the wallet ---------------------------------------
+let inviteManager = null;
+function invitesOpen() { return isOffered("invites") && Boolean(engine.address) && Boolean(inviteManager); }
+/** The coins at addresses, from a node: with their age and whose covenant each is (the REST API leaves that out). */
+async function inviteCoinsAt(addresses) {
+  const found = await engine.getUtxosWithCovenants(addresses);
+  return found.map((u) => ({
+    transactionId: String(u.outpoint.transactionId).toLowerCase(), index: Number(u.outpoint.index), amountSompi: BigInt(u.amount),
+    scriptHex: String(u.scriptPublicKey || "").toLowerCase(), blockDaaScore: BigInt(u.blockDaaScore ?? 0), covenantId: u.covenantId || null, raw: u,
+  }));
+}
+let inviteManifest = null;
+async function inviteNamesManifest() {
+  const runtime = kachatNames();
+  if (!runtime) return null;
+  inviteManifest = await runtime.service.loadManifest();
+  return inviteManifest;
+}
+/** The username's own transfer to its owner beside the pot's invite(), signed by whoever owns it, and sent. */
+async function takeInvitesFromPot({ earner, pot, count, keeper, contracts }) {
+  const runtime = kachatNames();
+  if (!runtime) throw new Error("Usernames aren't available right now.");
+  const { actions, service } = runtime;
+  const signer = actions.ownerSigner(earner.fields.owner);
+  const env = await service.environment({ privateKey: signer.privateKey, feerate: await actions.feerate() });
+  const plan = (await service.builder()).invite({
+    env, name: { fields: earner.fields, value: BigInt(earner.coin.amountSompi), utxo: nameServiceUtxo(earner.coin.raw) }, pot: nameServiceUtxo(pot.raw), count, keeper, contracts,
+  });
+  const txId = await service.signAndSubmit(plan, { privateKey: signer.privateKey, env });
+  actions.follow(txId, plan);
+  return txId;
+}
+/** This account holds a username, on any of its addresses, as last known (K KachatExpiredNamesModel.ownsAny): Chats' Invite. */
+const OWNS_USERNAME_KEY = "kachat-owns-username-v1";
+function ownsAnyUsername() {
+  if (kachatOwnedCountFor && kachatOwnedCountFor === engine.address) return kachatOwnedCount > 0;
+  try { return localStorage.getItem(accountScopedKey(OWNS_USERNAME_KEY)) === "1"; } catch { return false; }
+}
+/** The invite this browser opened (K InviteOpenedHere): the network can't tell who's new. Testnet is there to try it again and again. */
+const INVITE_MARK_KEY = "kachat-invite-opened-here-v1";
+function inviteMark() {
+  if (INVITES.network !== "mainnet") return null;
+  try { return JSON.parse(localStorage.getItem(INVITE_MARK_KEY) || "null"); } catch { return null; }
+}
+function setInviteMark(mark) {
+  if (INVITES.network !== "mainnet") return;
+  try { if (mark) localStorage.setItem(INVITE_MARK_KEY, JSON.stringify(mark)); else localStorage.removeItem(INVITE_MARK_KEY); } catch { /* private mode */ }
+}
+function initInvites() {
+  inviteManager = createInviteManager({
+    account: () => engine.address || null, ownKey: () => giftSenderKey(engine.address), root: accountCovenantRoot, scopedKey: (key) => accountScopedKey(key),
+    utxos: inviteCoinsAt, virtualDaa: () => engine.currentVirtualDaaScore(),
+    history: (address) => fetchAddressHistoryResult(address, { baseUrl: getEndpoint("kaspaApi"), maxTransactions: 1_000 }),
+    submit: (spend, label) => submitContractSpend(engine, spend, { label }), markOwn: (txId) => markOwnTransaction(txId),
+    ownNames: async () => ((await kachatNames()?.actions.ownNamesAndOffers({ heldOnly: true }))?.names || []).map((info) => ({ name: info.name, fields: info.fields })),
+    registryCovenantId: async () => { const m = await inviteNamesManifest(); return m ? hexOfBytes(m.registryCovenantId) : ""; },
+    nameScript: (fields) => nameTemplateScript(inviteManifest.name, nameStateOf(fields)),
+    nameAddress: (fields) => p2shAddressOf(nameTemplateScript(inviteManifest.name, nameStateOf(fields))),
+    nameOf: (fields) => nameOfFields(fields),
+    takeInvites: takeInvitesFromPot, ownsAny: ownsAnyUsername,
+    isOwnerAnywhere: async () => {
+      const runtime = kachatNames();
+      if (!runtime) return null;
+      const keys = await runtime.actions.ownNameKeys();
+      if (!keys.length) return null;
+      let answer = false;
+      for (const key of keys) {
+        try { if ((await runtime.registry.heldNames(key)).length) return true; } catch { answer = null; }
+      }
+      return answer;
+    },
+    mark: inviteMark, setMark: setInviteMark,
+    onOpenedNotice: ({ id, at }) => recordGlobalNotification({ id, source: "wallet", title: "Your invite was opened", body: "Someone new is on K because of you.", timestamp: at }),
+    onActivity: ownAddressActivity, log: appendEngineLog,
+  });
+  initInviteScreens({
+    manager: inviteManager, account: () => engine.address || null, explorerTxUrl,
+    openAddToPot: () => openSendKaspaModal({ invitePot: true, prefillAddress: INVITES.potAddress, prefillName: "Shared Pot", onClosed: () => inviteManager.refresh() }),
+    openGiftKaspa: () => openSendKaspaModal({ gift: true }),
+    openUsernames: () => document.querySelector("[data-open-domains-screen]")?.click(),
+    openChat: (address) => openChatWithAddress({ address }),
+    inviterName: (address) => kachatCachedDisplayLabel(address) || null,
+    log: appendEngineLog,
+  });
+  // histories and the Explorer call what's sent to the pot by its name
+  setOwnCovenants("pot", [INVITES.potAddress]);
+  inviteManager.subscribe(() => { try { renderChatsInviteButton(); } catch { /* not started */ } });
+  // on opening K, coming back to it, and now and then while it stays open
+  const look = () => { if (!document.hidden && invitesOpen() && engine.privateKeyHex && engine.kaspa && state.conversations) inviteManager.run(); };
+  document.addEventListener("visibilitychange", look);
+  window.setInterval(look, 30 * 60_000);
+  window.setTimeout(look, 20_000);
+  renderChatsInviteButton();
+}
+/** Chats' Invite, beside search, for whoever owns a username (K InviteChatsButton: the only way to Invites). */
+function renderChatsInviteButton() {
+  const button = document.querySelector("[data-chats-invite]");
+  if (button) button.hidden = !(invitesOpen() && ownsAnyUsername());
+}
+
 // --- Covenants (K 7d1617b9): what ui/waiting-period-manager.js and covenant-screens.js need of the wallet ---------
 let waitingPeriods = null;
 /** Only an account with words can have one. */
@@ -7263,7 +7373,7 @@ function activateWalletDataScope(address, { migrateLegacy = true } = {}) {
   try { resetChessTournamentsForAccount(); } catch { /* not yet initialized */ }
   try { resetPortfolioForAccount(); } catch { /* not yet initialized */ }
   try { resetMultisig(); } catch { /* not yet initialized */ }
-  try { closeStepScreens({ force: true }); giftManager?.reset(); waitingPeriods?.reset(); } catch { /* not yet initialized */ }
+  try { closeStepScreens({ force: true }); giftManager?.reset(); waitingPeriods?.reset(); inviteManager?.reset(); } catch { /* not yet initialized */ }
   try { resetColdStorageForAccount(); } catch { /* not yet initialized */ }
   try { resetSwapsForAccount(); } catch { /* not yet initialized */ }
   // kUSDT's figures are the account's own (ui/kusdt-wallet.js drops the old ones on its next read);
@@ -15418,6 +15528,7 @@ async function refreshKachatOwnedCount() {
       kachatOwnedCount = cached;
       kachatOwnedCountFor = address;
       renderProfileDomains();
+      try { renderChatsInviteButton(); } catch { /* not started */ }
     }
   }
   try {
@@ -15430,7 +15541,10 @@ async function refreshKachatOwnedCount() {
     if (kachatOwnedCountFor === address && kachatOwnedCount === count) return;
     kachatOwnedCount = count;
     kachatOwnedCountFor = address;
+    // kept, so Chats' Invite is there at once on the next opening (K 7e0a520b ownsAny)
+    try { localStorage.setItem(accountScopedKey(OWNS_USERNAME_KEY), count > 0 ? "1" : "0"); } catch { /* private mode */ }
     renderProfileDomains();
+    try { renderChatsInviteButton(); } catch { /* not started */ }
   } catch {
     // Registry unreadable right now: keep the last count.
   }
@@ -15639,10 +15753,10 @@ document.querySelector("[data-help-kusdt]")?.addEventListener("click", () => { o
 const APP_VERSION = "5.5";
 // The build shown: "5.5 (1)". Bumped by one on every push, so About says exactly which build is
 // running; it started over at 1 for the Beta-5.5 test site (after 5.5 (390) on desktop.kachat.app).
-const APP_DISPLAY_BUILD = 27;
+const APP_DISPLAY_BUILD = 28;
 // Never shown, never reset: bumped by one on every push too, so an open K compares builds in order
 // (ui/app-update.js reads version.json's build) - a reset count would leave everyone on 390 behind.
-const APP_BUILD = 417;
+const APP_BUILD = 418;
 // "5.2.2 (194)", as iOS AppVersion.display writes it.
 const APP_VERSION_LABEL = `${APP_VERSION} (${APP_DISPLAY_BUILD})`;
 // Stay on the newest build without a manual reload (ui/app-update.js): never while a message of
@@ -16176,6 +16290,9 @@ let sendKaspaGift = null;
 // whose address can't be changed.
 let sendKaspaRule = null;
 let sendKaspaDeposit = null;
+// Kaspa for everyone's invites, to the shared pot, whose address can't be changed (K 7e0a520b InvitePotAddView).
+let sendKaspaInvitePot = false;
+const INVITE_POT_NOTE = "It becomes invites for new people. Nobody can take it out again, and that goes for you too.";
 let sendKaspaHold = null; // the send a rule just put on hold: what the last screen says about it
 const sendKaspaGiftExpiry = () => (sendKaspaGift.lifetime ? Date.now() + sendKaspaGift.lifetime : pickedGiftDay(sendKaspaGift.day));
 /** The link and its address, for the time picked. */
@@ -16195,6 +16312,7 @@ function sendKaspaAmountProblem() {
   if (amount == null) return "";
   if (sendKaspaRule) return sendKaspaFeeError;
   if (sendKaspaDeposit && amount < WAIT_MINIMUM_DEPOSIT_SOMPI) return `Add at least ${atLeast(WAIT_MINIMUM_DEPOSIT_SOMPI)}`;
+  if (sendKaspaInvitePot && amount < INVITE_LEAST_ADDED_SOMPI) return `Add at least ${atLeast(INVITE_LEAST_ADDED_SOMPI)}`;
   return sendKaspaGift && amount < GIFT_MINIMUM_SOMPI ? `A gift needs at least ${atLeast(GIFT_MINIMUM_SOMPI)}` : "";
 }
 
@@ -16202,7 +16320,7 @@ function sendKaspaAfterRecipient() { return sendKaspaSourceLocked || sendKaspaRu
 /** Where Back goes from a step (iOS backStep(from:)); null for the first one. */
 function sendKaspaBackFrom(step) {
   if (sendKaspaGift) return step === "from" || step === "review" ? "amount" : null;
-  if (step === "from") return sendKaspaRequestFromLink || sendKaspaDeposit ? null : "to";
+  if (step === "from") return sendKaspaRequestFromLink || sendKaspaDeposit || sendKaspaInvitePot ? null : "to";
   if (step === "amount") {
     if (!sendKaspaSourceLocked && !sendKaspaRule) return "from";
     return sendKaspaCompound || sendKaspaRequestFromLink ? null : "to";
@@ -16440,7 +16558,7 @@ function renderSendKaspaReview() {
   // a quantum-safe address's Compound moves its coins to a fresh quantum-safe slot (K 5d9bb760 M2)
   const quantumCompound = sendKaspaCompound && sendKaspaSourceIsQuantum();
   const to = sendKaspaGift ? "Whoever Opens It First" : sendKaspaCompound ? (quantumCompound ? "A new quantum-safe address of this account" : "This address (consolidating)") : null;
-  const note = sendKaspaRule ? ruleReviewNote(sendKaspaRule) : sendKaspaDeposit ? DEPOSIT_REVIEW_NOTE : sendKaspaGift?.draft ? giftReturnsText(sendKaspaGift.draft.expiresAt) : quantumCompound
+  const note = sendKaspaRule ? ruleReviewNote(sendKaspaRule) : sendKaspaDeposit ? DEPOSIT_REVIEW_NOTE : sendKaspaInvitePot ? INVITE_POT_NOTE : sendKaspaGift?.draft ? giftReturnsText(sendKaspaGift.draft.expiresAt) : quantumCompound
     ? "Compounding puts this address's key on chain, so its coins move to a new quantum-safe address of this account."
     : (sendKaspaSourceIsQuantum() && sendKaspaCoinsLeftBehind > 0 && sendKaspaBaseFeeKas != null ? coinsLeftBehindNote(sendKaspaCoinsLeftBehind) : "");
   let total = '<span class="ss-review-address">—</span>';
@@ -17235,7 +17353,7 @@ function applySendKaspaCompoundUi() {
   // "Send Kaspa" - which address pays is the From section's to say (iOS 6333dd3). An address's own
   // Send is "Send Kaspa from Address #N" (iOS 59593af SpendingAddressWithdrawView).
   // In steps (KaPay 05db583) the steps carry that title and the swipe-up screen is the Review.
-  sendKaspaSteps?.setTitle(sendKaspaGift ? "Gift Kaspa" : sendKaspaDeposit ? "Add Kaspa" : sendKaspaCompound ? "Compound UTXOs" : (sendKaspaPaymentRequest && !sendKaspaSwapDeposit ? "Payment Request" : "Send Kaspa"));
+  sendKaspaSteps?.setTitle(sendKaspaGift ? "Gift Kaspa" : sendKaspaDeposit ? "Add Kaspa" : sendKaspaInvitePot ? "Add to the Pot" : sendKaspaCompound ? "Compound UTXOs" : (sendKaspaPaymentRequest && !sendKaspaSwapDeposit ? "Payment Request" : "Send Kaspa"));
   sendKaspaSwipe.setScreenTitle(sendKaspaCompound ? "Compound UTXOs" : "Review");
   // From on every send but Compound UTXOs, whose balance shows in the Available pill instead.
   const from = sendKaspaModal?.querySelector("[data-send-kaspa-from]");
@@ -17263,7 +17381,7 @@ const sendKaspaController = makeSendController({
   statusEl: sendKaspaModal?.querySelector("[data-send-kaspa-status]") || null,
   cardHost: sendKaspaModal?.querySelector("[data-send-kaspa-resolution]") || null,
   // a gift's address is nobody's: no name is looked up for it
-  hidesCard: () => Boolean(sendKaspaGift || sendKaspaDeposit),
+  hidesCard: () => Boolean(sendKaspaGift || sendKaspaDeposit || sendKaspaInvitePot),
   addressBook: sendKaspaModal ? { root: sendKaspaModal, prefix: "send-kaspa" } : null,
   amount: sendKaspaAmountInput,
   error: document.querySelector("[data-send-kaspa-error]"),
@@ -17384,7 +17502,7 @@ const sendKaspaController = makeSendController({
     // the opener records it the moment the node has it, not when the sheet closes (audit 2026-11-29 #2)
     if (txid) { try { sendKaspaSubmitHooks?.onSubmitted?.(String(txid)); } catch { /* the opener's own problem */ } }
     if (sendKaspaGift?.draft) { if (txid) giftManager.didSend(sendKaspaGift.draft, txid); return; } // never a chat
-    if (sendKaspaRule || sendKaspaDeposit) return;
+    if (sendKaspaRule || sendKaspaDeposit || sendKaspaInvitePot) return;
     // A request paid as a chat payment already has its bubble in that chat.
     if (sendKaspaPaidAsChatPayment) { sendKaspaPaidAsChatPayment = false; return; }
     if (sendKaspaCompound || sendKaspaSourceIndex != null) return;
@@ -17440,6 +17558,7 @@ function openSendKaspaModal(options = {}) {
   sendKaspaSwapDeposit = sendKaspaRequestFromLink && Boolean(options?.swapDeposit);
   sendKaspaRule = options?.rule || null;
   sendKaspaDeposit = options?.deposit || null;
+  sendKaspaInvitePot = Boolean(options?.invitePot);
   sendKaspaHold = null;
   sendKaspaGift = options?.gift ? { lifetime: GIFT_USUAL_LIFETIME, day: earliestGiftDay(), draft: null } : null;
   sendKaspaChoosingFrom = false;
@@ -34321,6 +34440,7 @@ queueMicrotask(async () => {
   } catch (error) { appendEngineLog(`initPortfolio did not start: ${error?.message || error}`); }
   try { initMultisig(); } catch (error) { appendEngineLog(`Multisig did not start: ${error?.message || error}`); }
   try { initGifts(); } catch (error) { appendEngineLog(`Gifts did not start: ${error?.message || error}`); }
+  try { initInvites(); } catch (error) { appendEngineLog(`Invites did not start: ${error?.message || error}`); }
   try { initCovenants(); } catch (error) { appendEngineLog(`Covenants did not start: ${error?.message || error}`); }
   try {
     initColdStorage({
@@ -34607,6 +34727,10 @@ queueMicrotask(async () => {
       }, 5 * 60_000);
     }
     initKachatMarket({
+      // a username's page, while it has invites ready (K 7e0a520b InviteKeepNote)
+      inviteKeepNote: (name) => (invitesOpen() ? inviteKeepNoteHtml(name) : ""),
+      keepInvites: (name) => keepInvites(name),
+      refreshInvites: () => (invitesOpen() ? inviteManager.refresh() : null),
       escapeHtml, showToast: showCopyToast, confirmDialog, chooseDialog, alertDialog, promptDialog, infoSheet,
       openChat: (address) => openChatWithAddress({ address }),
       // The device lock in front of every .kachat transaction: iOS uses the gate the seed phrase and
@@ -35797,6 +35921,7 @@ function setChatSearchOpen(open) {
   if (searchInput?.value) { searchInput.value = ""; searchInput.dispatchEvent(new Event("input", { bubbles: true })); }
   searchInput?.blur();
 }
+document.querySelector("[data-chats-invite]")?.addEventListener("click", () => { if (invitesOpen()) openInvites(); });
 document.querySelector("[data-chats-search-toggle]")?.addEventListener("click", () => setChatSearchOpen(Boolean(document.querySelector("[data-chats-search]")?.hidden)));
 document.querySelector("[data-chats-search]")?.addEventListener("pinnedsearchcancel", () => setChatSearchOpen(false));
 

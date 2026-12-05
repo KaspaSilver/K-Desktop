@@ -29,6 +29,7 @@ import { KAS_UNIT, kasLabel, isNetworkAddress, NETWORK } from "../engine/network
 import { kachatNames, kachatNamesLaunched, kachatProfiles } from "./kachat-names-runtime.js";
 import { profileMissPauseMs } from "../engine/kachat-names/registry.js";
 import { addressNumber } from "../engine/quantum.js";
+import { isInviteEvent } from "../engine/kachat-names/registry-state.js";
 import { userFacingError, chooseDialog } from "./dialogs.js";
 import { Operation, Stage, isOpen, needsDriving, claimInFlight, validateKey, maxOfferDays, FeeTier, FeeChoice, TxStage } from "../engine/kachat-names/actions.js";
 import { paramsExpiresSoonMs, paramsRegisterCost } from "../engine/kachat-names/manifest.js";
@@ -437,6 +438,8 @@ function transferPlaceholder() { return NETWORK === "mainnet" ? "kaspa:qr... or 
 
 // (the marketplace's name rows became tiles - kachatNameTileHtml, iOS 27a4f39)
 
+/** A username sent to its own owner made invites (K 7e0a520b): an envelope, not a transfer's arrows. */
+const INVITE_GLYPH = '<svg viewBox="0 0 24 24" aria-hidden="true" style="fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round"><rect x="3" y="5.5" width="18" height="13" rx="2.2"/><path d="m3.8 7 8.2 6 8.2-6"/></svg>';
 /** KachatEventRow. */
 function eventRowHtml(event, { showName = false } = {}) {
   const to = event.op !== "offer" ? partyText(event.to) : null;
@@ -447,9 +450,9 @@ function eventRowHtml(event, { showName = false } = {}) {
     : event.years != null ? `<span class="kl-row-value kmkt-muted">+${esc(String(event.years))}</span>` : "";
   return `
     <div class="kmkt-row static compact kl-event-row">
-      <span class="kmkt-row-icon w28">${eventIcon(event.op)}</span>
+      <span class="kmkt-row-icon w28">${isInviteEvent(event) ? INVITE_GLYPH : eventIcon(event.op)}</span>
       <span class="kl-row-text">
-        <strong>${esc(eventTitle(event.op))}${showName && event.name ? ` ${esc(kachatNameDisplay(event.name))}` : ""}</strong>
+        <strong>${esc(isInviteEvent(event) ? "Invites" : eventTitle(event.op))}${showName && event.name ? ` ${esc(kachatNameDisplay(event.name))}` : ""}</strong>
         ${sub ? `<small>${esc(sub)}</small>` : ""}
       </span>
       ${right}
@@ -3142,7 +3145,8 @@ const OWNERSHIP_OPS = new Set(["register", "import", "transfer", "sale", "offer_
 export function currentOffers(offers, owner, history) {
   let since = null;
   for (const e of history ?? []) {
-    if (!OWNERSHIP_OPS.has(e?.op) || e.at == null) continue;
+    // invites being made never moved it: offers made before still stand (K 7e0a520b)
+    if (!OWNERSHIP_OPS.has(e?.op) || e.at == null || isInviteEvent(e)) continue;
     const at = BigInt(e.at);
     if (since == null || at > since) since = at;
   }
@@ -3400,6 +3404,14 @@ export function createNameDetail(initial, { mode = "market", owner = "market", h
       </section>`;
   };
 
+  /** Invites ready: renewing, listing or moving it starts their count over, so Keep Them first (K 7e0a520b). Asked once
+   *  per page; nothing at all until there's something to say. */
+  const inviteNote = () => {
+    if (!canActAsOwner() || !d.info?.name) return "";
+    if (!d.invitesAsked) { d.invitesAsked = true; Promise.resolve(deps().refreshInvites?.()).then(() => d.render?.()).catch(() => {}); }
+    return deps().inviteKeepNote?.(d.info.name) || "";
+  };
+
   const contentHtml = () => `
     ${nameCard()}
     ${isFree()
@@ -3408,6 +3420,7 @@ export function createNameDetail(initial, { mode = "market", owner = "market", h
           ? "This name was released or reclaimed. It's free to claim again."
           : "This name expired and wasn't renewed, so anyone can claim it at the normal price. The old owner's bond goes back to them.")}</p>`
       : `${actionButtons()}
+         ${inviteNote()}
          ${d.primaryMessage ? `<p class="kl-note">${esc(d.primaryMessage)}</p>` : ""}
          ${ownerCard()}
          ${offersSection()}`}
@@ -3580,6 +3593,13 @@ export function createNameDetail(initial, { mode = "market", owner = "market", h
     if (act) {
       if (act.disabled) return true;
       runAction(act.dataset.klAct);
+      return true;
+    }
+    const keep = target.closest("[data-invite-keep]");
+    if (keep) {
+      if (keep.disabled) return true;
+      Promise.resolve(deps().keepInvites?.(keep.dataset.inviteKeep)).finally(() => d.render?.());
+      window.setTimeout(() => d.render?.(), 50);
       return true;
     }
     if (target.closest("[data-kl-copy-owner]")) {

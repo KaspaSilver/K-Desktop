@@ -109,7 +109,20 @@ export function parseGiftLink(text) {
 /** Whether a text has one in it: its secret is never shown in a list, a quote or a notification. */
 export const hasGiftLink = (text) => String(text || "").includes("/gift/open#");
 /** The line those show instead, or null. */
-export const giftLinkPreview = (text, { sentYou = false } = {}) => (hasGiftLink(text) ? `🎁 ${sentYou ? "Sent you a Kaspa gift" : "Kaspa gift"}` : null);
+export function giftLinkPreview(text, { sentYou = false } = {}) {
+  if (!hasGiftLink(text)) return null;
+  // an invite has the same link, told apart by its code (K 7e0a520b; engine/invites.js hasInviteLink)
+  if (isInviteCode(text)) return `💌 ${sentYou ? "Sent you an invite" : "Invite to K"}`;
+  return `🎁 ${sentYou ? "Sent you a Kaspa gift" : "Kaspa gift"}`;
+}
+/** Whether a text's gift link is an invite: the first two characters of its code hold the version (3 or 4). */
+export function isInviteCode(text) {
+  const value = String(text || ""), at = value.indexOf("/gift/open#");
+  if (at < 0) return false;
+  const code = value.slice(at + 11, at + 13);
+  if (code.length !== 2) return false;
+  return code[0] === "A" ? "wxyz0123456789-_".includes(code[1]) : code[0] === "B" && "ABCDEFGHIJKLMNOP".includes(code[1]);
+}
 /** The x-only key in a Chatting Address, as the script has it; null for any other address. */
 export const giftSenderKey = (address) => { try { return keyOf(String(address || "").toLowerCase()) || null; } catch { return null; } };
 

@@ -109,3 +109,27 @@
 .covenant-outcome strong { font-size: 17px; }
 .covenant-outcome p { margin: 0; font-size: 15px; line-height: 1.4; color: var(--muted); }
 .covenants-soon .ss-body { justify-content: center; }
+
+/* Invites (K 7e0a520b InviteViews): how many are ready, the shared pot, the links made. */
+.sk-card.invite-ready { display: grid; justify-items: center; gap: 4px; padding: 18px; text-align: center; }
+.invite-ready > span { font-size: 15px; color: var(--muted); }
+.invite-ready strong { font-size: 52px; line-height: 1.05; font-weight: 700; font-variant-numeric: tabular-nums; }
+.invite-ready p { margin: 0; font-size: 15px; line-height: 1.4; color: var(--muted); white-space: pre-line; }
+.sk-card.invite-pot { display: flex; flex-direction: row; align-items: center; justify-content: space-between; gap: 14px; padding: 16px; text-align: left; }
+.invite-pot-about { flex: 1; min-width: 0; display: grid; justify-items: start; gap: 3px; padding: 0; border: 0; background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.invite-pot-about span { display: inline-flex; align-items: center; gap: 5px; font-size: 15px; color: var(--muted); }
+.invite-pot-about span svg { width: 15px; height: 15px; }
+.invite-pot-about strong { font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.invite-pot-add { flex: none; display: inline-flex; align-items: center; gap: 6px; height: 44px; padding: 0 18px; border: 0; border-radius: 999px; background: color-mix(in srgb, var(--kaspa-ink) 18%, transparent); color: var(--kaspa-ink); font: inherit; font-size: 17px; font-weight: 600; cursor: pointer; }
+.invite-pot-add svg { width: 17px; height: 17px; }
+.invite-pot-about:focus-visible, .invite-pot-add:focus-visible, .invite-keep-button:focus-visible { outline: 2px solid var(--kaspa-ink); outline-offset: 2px; }
+.invites-page svg, .invite-keep svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.gift-row-copy small.invite-row-line { font-size: 15px; color: var(--text); white-space: normal; }
+.invite-say-hi { display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
+.invite-say-hi svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; }
+/* On a username's own page while it has invites ready: renewing, listing or moving it starts their count over. */
+.invite-keep { display: grid; gap: 12px; margin: 12px 0; padding: 14px 16px; border-radius: 16px; background: color-mix(in srgb, var(--kaspa-ink) 10%, transparent); }
+.invite-keep p { display: flex; gap: 10px; margin: 0; font-size: 15px; line-height: 1.4; }
+.invite-keep p svg { flex: 0 0 18px; width: 18px; height: 18px; margin-top: 1px; color: var(--kaspa-ink); }
+.invite-keep-button { justify-self: start; height: 38px; padding: 0 18px; border: 0; border-radius: 999px; background: var(--kaspa); color: #000; font: inherit; font-size: 15px; font-weight: 600; cursor: pointer; }
+.invite-keep-button:disabled { opacity: .55; cursor: default; }

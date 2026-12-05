@@ -11556,6 +11556,20 @@ button.kl-tile:focus-visible, .kl-tile-open:focus-visible { outline: 2px solid v
 /* The fixed "Chats" title over the fixed search field (iOS PinnedListHeader, KaChat-iPhone d063b897). */
 /* The Chats title, which is the list's filter (K db9dc228 TitlePicker, ui/title-picker.css). */
 .chats-title-row { display: flex; align-items: center; gap: 8px; min-width: 0; margin: 6px 16px 4px; }
+/* Chats' Invite (K 7e0a520b): what's shown keeps its whole name, Invite takes what's left, then the envelope alone. */
+.chats-title-row { container-type: inline-size; }
+.chats-title-row:has(.chats-invite-button:not([hidden])) { gap: 4px; padding-right: 50px; }
+.chats-title-row:has(.chats-invite-button:not([hidden])) .title-picker-heading { flex-shrink: 0; }
+.chats-invite-button { flex: 0 0 auto; margin-left: auto; height: 32px; padding: 0 12px; display: inline-flex; align-items: center; gap: 6px; border: 0; border-radius: 999px; background: color-mix(in srgb, var(--kaspa-ink) 15%, transparent); color: var(--kaspa-ink); font: inherit; font-size: 15px; font-weight: 600; cursor: pointer; }
+.chats-invite-button[hidden] { display: none; }
+.chats-invite-button svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.chats-invite-button:focus-visible { outline: 2px solid var(--kaspa-ink); outline-offset: 2px; }
+@container (max-width: 260px) {
+  .chats-invite-button { width: 32px; padding: 0; justify-content: center; }
+  .chats-invite-button span { display: none; }
+  .chats-title-row:has(.chats-invite-button:not([hidden])) .chats-search-button { width: 32px; }
+  .chats-title-row:has(.chats-invite-button:not([hidden])) .title-picker-title { font-size: 28px; }
+}
 .chats-search-button { flex: 0 0 auto; width: 34px; height: 32px; padding: 0; display: grid; place-items: center; border: 0; border-radius: 999px; background: color-mix(in srgb, var(--kaspa-ink) 15%, transparent); color: var(--kaspa-ink); cursor: pointer; }
 .chats-search-button svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
 .chats-search-button:focus-visible { outline: 2px solid var(--kaspa-ink); outline-offset: 2px; }

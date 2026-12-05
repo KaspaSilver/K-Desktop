@@ -75,6 +75,8 @@ const ICONS = {
   hammer: svg('<path d="M13.5 6.5 17 3l4 4-3.5 3.5"/><path d="M15.5 8.5 5 19a1.4 1.4 0 0 1-2-2L13.5 6.5"/><path d="M13.5 6.5 11 4l2-1.5 4.5 4.5"/>'),
   gift: svg('<path d="M4 11.5h16V20a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1zM3 7.5h18v4H3zM12 7.5V21"/><path d="M12 7.5C9 7.5 7 6.2 7 4.7A2 2 0 0 1 9 2.8c2 0 3 2.2 3 4.7Zm0 0c3 0 5-1.3 5-2.8a2 2 0 0 0-2-1.9c-2 0-3 2.2-3 4.7Z"/>'),
   undo: svg('<path d="M4 9h10a5 5 0 0 1 0 10H8"/><path d="m8 4.5-4.5 4.5L8 13.5"/>'),
+  plus: svg('<path d="M12 5v14M5 12h14"/>'),
+  envelope: svg('<rect x="3" y="5.5" width="18" height="13" rx="2.2"/><path d="m3.8 7 8.2 6 8.2-6"/>'),
   cross: svg('<path d="m6 6 12 12M18 6 6 18"/>'),
   cube: svg('<path d="M12 3 20 7.5v9L12 21l-8-4.5v-9Z"/><path d="M4 7.5 12 12l8-4.5M12 12v9"/>'),
   bolt: svg('<path d="M13 2.5 5 13.5h6l-1 8 8-11h-6Z" fill="currentColor" stroke="none"/>'),

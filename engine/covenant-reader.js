@@ -5,9 +5,10 @@ import { hex, unhex } from "./kachat-names/codec.js";
 import { keyOf } from "./kachat-names/registry-state.js";
 import { KaspaGift, GIFT_TAGS } from "./kaspa-gift.js";
 import { waitingMove } from "./waiting-period.js";
+import { inviteMove } from "./invites.js";
 
 /** Ordinary signatures are never this long (hex), and nothing of K's is longer. */
-export const isCovenantScript = (script) => { const length = String(script || "").length; return length >= 400 && length < 8_000; };
+export const isCovenantScript = (script) => { const length = String(script || "").length; return length >= 300 && length < 8_000; };
 
 /** A signature script's last two pushes: how the contract is spent, and the contract. */
 function lastPushes(script) {
@@ -19,6 +20,8 @@ function lastPushes(script) {
     if (count >= 1 && count <= 75) at += 1;
     else if (count === 0x4c && at + 1 < bytes.length) { count = bytes[at + 1]; at += 2; }
     else if (count === 0x4d && at + 2 < bytes.length) { count = bytes[at + 1] | (bytes[at + 2] << 8); at += 3; }
+    // small numbers (how many invites) are one byte, with nothing after it
+    else if (count === 0x00 || (count >= 0x51 && count <= 0x60)) { count = 0; at += 1; }
     else return null;
     if (at + count > bytes.length) return null;
     before = last; last = bytes.slice(at, at + count);
@@ -36,23 +39,37 @@ export function covenantKind({ signatureScripts = [], outputs = [], payloadHex =
     if (entry) return entry === "takeBack" || outputs.some((address) => { try { return hex(keyOf(String(address).toLowerCase()) || []) === hex(gift.sender); } catch { return false; } }) ? "giftReturned" : "giftOpened";
     const move = waitingMove(pushes.redeem, pushes.tag, payloadHex);
     if (move) return move;
+    const invite = inviteMove(pushes.redeem, pushes.tag);
+    if (invite) {
+      if (invite.move === "made") return "inviteMade";
+      if (invite.move === "returned") return "inviteReturned";
+      if (invite.move === "merged") return "inviteAdded";
+      // cancelled by whoever made it: opened to the pot
+      const pot = invite.contracts.potAddress;
+      return outputs.some((address) => String(address).toLowerCase() === pot) ? "inviteReturned" : "inviteOpened";
+    }
   }
   return null;
 }
 /** What a send to the address this script was spent from was. */
 export function fundedCovenantKind(signatureScript) {
   const kind = covenantKind({ signatureScripts: [signatureScript] });
-  return kind === "giftOpened" || kind === "giftReturned" ? "giftSent" : kind === "waitingAdded" || kind === "waitingHeld" ? "waitingAdded" : null;
+  if (kind === "giftOpened" || kind === "giftReturned") return "giftSent";
+  if (kind === "waitingAdded" || kind === "waitingHeld") return "waitingAdded";
+  // a link is only ever made out of the saved ones; the pot is known by its address
+  return kind === "inviteOpened" || kind === "inviteReturned" ? "inviteMade" : null;
 }
 
-/** The addresses of this account's own gifts and waiting periods: what goes to one is told by what it is, opened or not. */
-const own = { gifts: new Set(), rules: new Set() };
+/** The addresses of this account's own gifts and waiting periods, and the invite pot (`"pot"`): what goes to one is told by what it is, opened or not. */
+const own = { gifts: new Set(), rules: new Set(), pot: new Set() };
 export function setOwnCovenants(name, addresses) { own[name] = new Set([...addresses].map((address) => String(address).toLowerCase())); }
 export function ownCovenantKind(outputs) {
   for (const output of outputs || []) {
     const address = String(output || "").toLowerCase();
     if (own.gifts.has(address)) return "giftSent";
     if (own.rules.has(address)) return "waitingAdded";
+    // everyone's invite pot: the same for every account (K 7e0a520b)
+    if (own.pot.has(address)) return "inviteAdded";
   }
   return null;
 }

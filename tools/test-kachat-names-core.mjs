@@ -604,7 +604,8 @@ function runPeriodRules(v, m, r) {
   // the fixed budgets are the vectors' table, entry for entry (a v4 table has no gap.import)
   const recommended = v.recommendedBudgets;
   const table = B.recommendedBudgetsFor(m.registryVersion);
-  const roles = Object.values(B.BudgetRole).filter((x) => m.registryVersion >= 5 || x !== B.BudgetRole.gapImport);
+  // pot.invite is K's own invites (K 7e0a520b), not the CLI's: the vectors don't have it
+  const roles = Object.values(B.BudgetRole).filter((x) => (m.registryVersion >= 5 || x !== B.BudgetRole.gapImport) && x !== B.BudgetRole.potInvite);
   r.eq(Object.keys(recommended).sort().join(","), [...roles].sort().join(","), "budget roles = recommendedBudgets keys");
   for (const role of roles) {
     // never below the vectors' table (a pre-audit v4 set asks less than the audited code, iOS ef6b21e)
@@ -698,7 +699,8 @@ function runSteps(v, m, r) {
   const recommended = v.recommendedBudgets;
   // the fixed table for this registry version (v5's gap is bigger)
   const table = B.recommendedBudgetsFor(m.registryVersion);
-  const tableSize = Object.keys(table).filter((k) => m.registryVersion >= 5 || k !== B.BudgetRole.gapImport).length;
+  // less K's own pot.invite (K 7e0a520b), which the CLI's vectors don't have
+  const tableSize = Object.keys(table).filter((k) => (m.registryVersion >= 5 || k !== B.BudgetRole.gapImport) && k !== B.BudgetRole.potInvite).length;
   r.eq(tableSize, Object.keys(recommended).length, "recommended table size");
   r.check(v.steps.every((st) => st.op !== "setPrices"), "registry v4 vectors have no price changes");
   for (const st of v.steps.filter((x) => x.op === "import")) console.log(`SKIP   ${st.label}   (import: built by the CLI, decoded by the walker)`);

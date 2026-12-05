@@ -37,7 +37,7 @@ import {
   maxInputsFeeEntry, maxInputs, maxListPrice, sighashAll, concat, bytesEqual, bytesLess, utf8,
   validate, key as nameKey, commitment, commitRedeem, pushData, pushInt, p2shScript, p2pkScript, gapState,
   namePayload, offerPayload, nameState, offerState, nameFieldsFor, nameFieldsName, nameFieldsWithOwner,
-  nameFieldsWithPrice, nameFieldsExtended, nameFieldsRenewed, makeOfferFields, zero32,
+  nameFieldsWithPrice, nameFieldsExtended, nameFieldsRenewed, makeOfferFields, zero32, hex, unhex,
 } from "./codec.js";
 import {
   makeTx, makeTxInput, makeTxOutput, makeUtxo, makeUtxoEntry, makeOutpoint, makeCovenantBinding, outpointKey,
@@ -48,6 +48,9 @@ import {
   verifyManifest, templateRedeem, templateScript, templateTag, paramsExtendableYearsOf, paramsRenewOpens, paramsExpiresSoonMs,
   paramsRegisterCost, paramsRenewPrice, paramsRegisterOpen,
 } from "./manifest.js";
+
+/** The pot's invite() tag (engine/invite-contracts.js INVITE_TAGS.invite). */
+const INVITE_POT_TAG = "715c9f46";
 
 // MARK: - Compute budgets
 
@@ -71,6 +74,8 @@ export const BudgetRole = {
   offerDecline: "offer.decline",
   offerWithdraw: "offer.withdraw",
   offerRefund: "offer.refund",
+  /** K's invites (engine/invites.js): the shared pot, beside a username's transfer to its own owner (K 7e0a520b) */
+  potInvite: "pot.invite",
 };
 
 /** Per-input compute budgets by role. The CLI measures each input in the script engine; the app
@@ -86,6 +91,8 @@ export const recommendedBudgets = {
   "gap.register": 9, "gap.merge": 5, "gap.absorbed": 0, "gap.import": 0,
   "name.transfer": 12, "name.list": 12, "name.buy": 2, "name.extend": 2, "name.renew": 2, "name.release": 10, "name.reclaim": 0,
   "offer.accept": 17, "offer.decline": 10, "offer.withdraw": 10, "offer.refund": 0,
+  // measured 6 (K contracts/invite_test.rs)
+  "pot.invite": 7,
 };
 
 /** Registry v5: the gap is the v5 gap (7.7 kB: the 20-level import proof loop and a second name
@@ -693,6 +700,42 @@ export class Builder {
       payload: namePayload("transfer", nm),
     };
     return this._finish(d, wallet, { kind: "funded", maxInputs }, env);
+  }
+
+  /** Invites out of the shared pot (K 7e0a520b, INVITES.md): [name.transfer(its own owner), pot.invite] -> [the same name,
+   *  the saved invites, the rest of the pot]. The pot pays the network, so an empty wallet can do it. `keeper` is the key
+   *  the invites are saved for; `contracts` engine/invites.js's InviteContracts; `pot` a Utxo of the pot's. */
+  invite({ env, name: n, pot, count, keeper, contracts: c, most = 5, amount = 20_800_000n, leastPotCoin = 30_000_000n, maxFee = 3_000_000n }) {
+    this._requireOwner(env, n);
+    const nm = nameFieldsName(n.fields);
+    this._checkLive(nm, n.utxo, this.params.bond, this.registryId);
+    if (hex(this.registryId) !== c.registryCovenantId || !bytesEqual(pot.entry.script, c.potScript) || pot.entry.covenantId) {
+      throw new Failure("the invite pot is another registry's");
+    }
+    count = Number(count);
+    if (!(count >= 1 && count <= most) || BigInt(n.fields.price) !== 0n) throw new Failure("invites: nothing to take");
+    const earned = n.utxo.entry.blockDaaScore + BigInt(count) * c.week;
+    if (!(earned < env.blockDaa)) throw new Failure("invites: too soon");
+    const taken = BigInt(count) * amount;
+    if (pot.entry.amount < taken + leastPotCoin + maxFee) throw new Failure("invites: that pot coin is too small");
+    const d = {
+      op: `${count} invite(s) with ${nm}`,
+      inputs: [
+        this._nameInput(n, "transfer", [argBytes(n.fields.owner), argSignature()], BudgetRole.nameTransfer, "name transfer (owner sig)"),
+        plannedInput({ utxo: pot, unlock: { kind: "contract", redeem: c.potRedeem, tag: unhex(INVITE_POT_TAG), args: [argInt(count), argBytes(keeper), argInt(0)] }, role: BudgetRole.potInvite, label: "invite pot" }),
+      ],
+      outputs: [
+        { output: this._nameOutput(n.fields), label: `name ${nm}` },
+        { output: makeTxOutput({ value: taken, script: c.bookScript(keeper) }), label: "saved invites" },
+        { output: makeTxOutput({ value: pot.entry.amount - taken, script: c.potScript }), label: "the rest of the pot" },
+      ],
+      // the script only says "not before", and the network takes it from that moment on
+      lockTime: earned,
+      payload: namePayload("transfer", nm),
+    };
+    // the pot pays no more than this, however busy the network is (the transaction weighs about 11,000)
+    const capped = { ...env, feerate: Math.min(env.feerate, 250) };
+    return this._finish(d, [], { kind: "fromOutput", index: 2, cap: maxFee, floor: leastPotCoin }, capped);
   }
 
   /** The owner lists at `price` sompi (0 = delist). */

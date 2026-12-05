@@ -43,6 +43,12 @@ export const TX_KINDS = Object.freeze({
   waitingHeld: { title: "Put on Hold", plural: "Put on Hold", icon: "hourglass", explanation: "A send from a waiting period. It's on hold until its wait is over, and can be cancelled until it leaves." },
   waitingSent: { title: "Sent After Its Wait", plural: "Sent After Their Wait", icon: "hourglass", explanation: "A send from a waiting period whose wait was over, on its way to the person it was for." },
   waitingCancelled: { title: "Waiting Send Cancelled", plural: "Waiting Sends Cancelled", icon: "cross", explanation: "A send from a waiting period, cancelled before it left. The Kaspa stays under the waiting period." },
+  // K's invites (engine/invites.js, K 7e0a520b): added to the shared pot, taken out of it for someone or put behind a link,
+  // opened by someone new, and back in the pot
+  inviteAdded: { title: "Added to the Invite Pot", plural: "Added to the Invite Pot", icon: "plus", explanation: "Kaspa in the shared pot K's invites come out of. Anyone can add to it; it can only ever become invites." },
+  inviteMade: { title: "Invite Made", plural: "Invites Made", icon: "envelope", explanation: "A username's owner took invites out of the shared pot, or put one behind a link for someone new." },
+  inviteOpened: { title: "Invite Opened", plural: "Invites Opened", icon: "envelope", explanation: "Someone new opened an invite, and has their first Kaspa." },
+  inviteReturned: { title: "Invite Returned", plural: "Invites Returned", icon: "undo", explanation: "An invite nobody used went back into the shared pot." },
   coinbase: { title: "Mining Reward", plural: "Mining Rewards", icon: "hammer", explanation: "New KAS paid to miners for the blocks they found." },
   other: { title: "Transaction", plural: "Transactions", icon: "cube", explanation: "A Kaspa transaction." },
 });
@@ -58,7 +64,7 @@ export function isKKind(kind) {
  * Sent, Received or Moved; a message, a post, a swap and the rest go by their kind, with its icon. `isOutgoing`:
  * null when nothing left the address but the fee. `icon`: a TX_KINDS glyph, or null for the plain arrows.
  */
-const HISTORY_TITLES = { kachatMessage: "K Message", paymentNotice: "K Message", handshake: "Handshake", kapost: "Post", publicChat: "Public Chat", kachatName: "Username", kusdtTransfer: "kUSDT Transfer", kusdtSwap: "Swap", chessMove: "Chess Move", arcadeStamp: "Arcade Score", coinbase: "Mining Reward", giftSent: "Kaspa Gift Sent", giftOpened: "Kaspa Gift Opened", giftReturned: "Kaspa Gift Returned", waitingAdded: "Waiting Period", waitingHeld: "Waiting Period", waitingCancelled: "Waiting Period" };
+const HISTORY_TITLES = { kachatMessage: "K Message", paymentNotice: "K Message", handshake: "Handshake", kapost: "Post", publicChat: "Public Chat", kachatName: "Username", kusdtTransfer: "kUSDT Transfer", kusdtSwap: "Swap", chessMove: "Chess Move", arcadeStamp: "Arcade Score", coinbase: "Mining Reward", giftSent: "Kaspa Gift Sent", giftOpened: "Kaspa Gift Opened", giftReturned: "Kaspa Gift Returned", waitingAdded: "Waiting Period", waitingHeld: "Waiting Period", waitingCancelled: "Waiting Period", inviteAdded: "Added to the Invite Pot", inviteMade: "Invites", inviteReturned: "Invites", inviteOpened: "Invite Opened" };
 /** What classifyTransaction needs of a transaction as the REST servers tell it, to know K's own covenants. */
 const covenantPieces = (tx) => ({ signatureScripts: (tx?.inputs || []).map((input) => input?.signature_script).filter(Boolean), outputs: (tx?.outputs || []).map((output) => output?.script_public_key_address).filter(Boolean) });
 export function historyKind(tx, { isOutgoing = null, moved = false, network = "mainnet" } = {}) {

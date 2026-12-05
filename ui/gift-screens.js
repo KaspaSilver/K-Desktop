@@ -50,11 +50,11 @@ export const giftsSquareText = () => { const locked = manager.lockedSompi(); ret
 // MARK: - The QR code and its link
 
 /** For someone beside you with K, and for anyone else. `paintGiftQr` draws it. */
-const qrHtml = (link, copied) => `
-  <div class="gift-qr" data-gift-qr="${esc(link.url)}"><canvas width="480" height="480" role="img" aria-label="Gift Link"></canvas></div>
-  <p class="gift-note">Scan it in K with Transact, Receive, Receive Kaspa Gift, or send the link: it works without K too. The first to open it gets the Kaspa.</p>
+export const qrHtml = (link, copied, { label = "Gift Link", note = "Scan it in K with Transact, Receive, Receive Kaspa Gift, or send the link: it works without K too. The first to open it gets the Kaspa." } = {}) => `
+  <div class="gift-qr" data-gift-qr="${esc(link.url)}"><canvas width="480" height="480" role="img" aria-label="${esc(label)}"></canvas></div>
+  <p class="gift-note">${esc(note)}</p>
   <button type="button" class="ss-continue gift-copy" data-step="copy">${copied ? ICONS.check : ICONS.copy}<span>${copied ? "Copied" : "Copy Link"}</span></button>`;
-function paintGiftQr(root) {
+export function paintGiftQr(root) {
   const box = root.querySelector("[data-gift-qr]");
   if (box) Promise.resolve(deps.drawQr(box.querySelector("canvas"), box.dataset.giftQr)).catch((error) => deps.log?.(`Gift QR failed: ${error?.message || error}`));
 }
@@ -71,7 +71,7 @@ function follow(screen, gift) {
   ask();
   return () => { window.clearTimeout(timer); unsubscribe(); };
 }
-function copier(screen, text) {
+export function copier(screen, text) {
   let copied = 0;
   return {
     get copied() { return copied > 0; },
@@ -163,10 +163,12 @@ const linkIn = (text) => parseGiftLink((/(?:https?:\/\/[^\s<>"']+|kachat:\/\/[^\
 export async function receiveGift() {
   const found = await scanQrCode({
     title: "Receive Kaspa Gift", hint: "Scan the gift's QR code, or paste its link", manualTitle: "Paste it instead", manualLabel: "Gift link", manualPlaceholder: "https://share.kdigitalfreedom.app/gift/open#…",
-    validate: (text) => (linkIn(text) ? null : "This isn't a Kaspa gift."),
+    // an invite's link is a gift's with another code (K 7e0a520b)
+    validate: (text) => (linkIn(text) || deps.inviteIn?.(text) ? null : "This isn't a Kaspa gift."),
   });
   const link = found && linkIn(found);
   if (link) openGiftLink(link);
+  else if (found && deps.inviteIn?.(found)) deps.openInvite(deps.inviteIn(found));
 }
 /** A gift link clicked anywhere, or its QR code scanned: the gift, and Open. The one who made it can take it back here
  *  before its day. */

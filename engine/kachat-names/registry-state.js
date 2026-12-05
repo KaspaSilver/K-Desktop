@@ -151,6 +151,12 @@ export class OfferInfo {
   isDeclined(currentOwner) { return !bytesEqual(this.seller, currentOwner); }
 }
 
+/** A username sent to its own owner: invites being made, never a transfer (K 7e0a520b Event.isInvite). Works on plain
+ *  objects too (the cache's). */
+export function isInviteEvent(e) {
+  return e?.op === "transfer" && e.from != null && String(e.from).toLowerCase() === String(e.to ?? "").toLowerCase();
+}
+
 /** One registry event (history, activity). Parties are x-only keys (hex, walker) or addresses
  *  (indexer). `op`: register, import (registry v5), transfer, list, delist, sale, extend, renew, release, reclaim,
  *  offer_accepted, offer, offer_accept, offer_withdraw, offer_refund. */
@@ -169,6 +175,8 @@ export class Event {
     this.years = big(years);
   }
   get id() { return `${this.txId}:${this.op}:${this.name ?? ""}`; }
+  /** Sent to its own owner: how a username makes invites (K 7e0a520b, INVITES.md). It never left them. */
+  get isInvite() { return isInviteEvent(this); }
   /** A plain object (BigInt as decimal strings); the cache uses the compact `eventToJSON`. */
   toJSON() {
     const s = (v) => (v == null ? null : String(v));
