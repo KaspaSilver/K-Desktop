@@ -2735,6 +2735,87 @@ function openPendingRoomLink() {
 }
 // The same link pasted into an open Desktop's address bar changes only the fragment: no reload.
 window.addEventListener("hashchange", () => { if (/^#broadcast\//i.test(location.hash)) routeLaunchRoomLink(); });
+// --- A Kaspa gift or invite opened from the share site (K iPhone's request for the owner, 2026-12-05) ----------
+// share.kdigitalfreedom.app/gift/open#<code> on a computer has "Open K Desktop", which opens
+// https://desktop.kachat.app/#gift/open/<code>. The code stays after the "#", so no server sees it. As a room
+// link: off the address bar at once, kept for this tab only (sessionStorage, 30 minutes) through the sign-in
+// screen, a new account, unlocking and the Setup Guide, then the gift's (or the invite's) screen with its Open
+// button - the same screen a link pasted into Receive Kaspa Gift opens. Never opened by itself: the first to
+// open a gift gets it, so the person still clicks Open (K KaspaGiftLinkRouter).
+const PENDING_GIFT_LINK_KEY = "kachat-pending-gift-link-v1";
+const PENDING_GIFT_LINK_TTL_MS = 30 * 60_000;
+/** How long an account that's in waits for its gifts and invites to start before the link is dropped. */
+const PENDING_GIFT_LINK_START_MS = 2 * 60_000;
+const GIFT_LAUNCH_HASH = /^#gift\//i;
+var pendingGiftLinkTimer = 0;
+var pendingGiftLinkReadySince = 0;
+/** The share site's link for a launch address's code: what a paste into Receive Kaspa Gift would hold. "" when the
+ *  address has no code in the expected form. */
+function giftLinkFromLaunchHash(hash) {
+  const match = /^#gift\/open\/([^/?#]*)\/?$/i.exec(String(hash || ""));
+  let code = "";
+  try { code = match ? decodeURIComponent(match[1]).trim() : ""; } catch { code = ""; }
+  return /^[A-Za-z0-9_-]+$/.test(code) ? `https://share.kdigitalfreedom.app/gift/open#${code}` : "";
+}
+function readPendingGiftLink() {
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(PENDING_GIFT_LINK_KEY) || "null");
+    const age = Date.now() - Number(saved?.at || 0);
+    if (typeof saved?.link === "string" && age >= 0 && age < PENDING_GIFT_LINK_TTL_MS) return saved.link;
+    sessionStorage.removeItem(PENDING_GIFT_LINK_KEY);
+  } catch { /* nothing kept */ }
+  return null;
+}
+function dropPendingGiftLink() {
+  window.clearTimeout(pendingGiftLinkTimer);
+  pendingGiftLinkReadySince = 0;
+  try { sessionStorage.removeItem(PENDING_GIFT_LINK_KEY); } catch { /* gone anyway */ }
+}
+function routeLaunchGiftLink() {
+  if (GIFT_LAUNCH_HASH.test(location.hash)) {
+    const link = giftLinkFromLaunchHash(location.hash);
+    try { history.replaceState(history.state, "", `${location.pathname}${location.search || ""}`); } catch { /* cosmetic */ }
+    // a launch address with no whole code is kept too ("" ), so it's answered once someone is in
+    try { sessionStorage.setItem(PENDING_GIFT_LINK_KEY, JSON.stringify({ link, at: Date.now() })); } catch { /* storage blocked */ }
+    pendingGiftLinkReadySince = 0;
+  }
+  openPendingGiftLink();
+}
+function openPendingGiftLink() {
+  window.clearTimeout(pendingGiftLinkTimer);
+  const link = readPendingGiftLink();
+  if (link == null) return;
+  const later = () => { pendingGiftLinkTimer = window.setTimeout(openPendingGiftLink, 500); };
+  // The sign-in screen, a locked account, one still on its way in, or a new account's Setup Guide: it waits.
+  if (!engine.address || isAppLocked() || (loggedOutScreen && !loggedOutScreen.hidden) || (mainAppShell && mainAppShell.hidden)
+    || isOnboardingRunPending() || (setupGuideModal && !setupGuideModal.hidden)) { pendingGiftLinkReadySince = 0; later(); return; }
+  // what a paste into Receive Kaspa Gift says to a link that isn't one
+  const notOne = () => { dropPendingGiftLink(); showCopyToast("This isn't a Kaspa gift. Copy the whole gift link and paste it in Receive Kaspa Gift.", { style: "error" }); };
+  if (!link) { notOne(); return; }
+  const invite = isInviteCode(link);
+  const parsed = invite ? parseInviteLink(link) : parseGiftLink(link);
+  if (!parsed) { notOne(); return; }
+  if (!isOffered(invite ? "invites" : "gifts")) { dropPendingGiftLink(); showCopyToast(invite ? "Invites aren't available here yet." : "Kaspa gifts aren't available here yet.", { style: "error" }); return; }
+  // gifts and invites start a moment after the account does
+  if (!(invite ? invitesOpen() : giftsOpen())) {
+    if (!pendingGiftLinkReadySince) pendingGiftLinkReadySince = Date.now();
+    if (Date.now() - pendingGiftLinkReadySince < PENDING_GIFT_LINK_START_MS) { later(); return; }
+    dropPendingGiftLink();
+    showCopyToast("Couldn't open the gift here. Paste its link in Receive Kaspa Gift.", { style: "error" });
+    return;
+  }
+  dropPendingGiftLink();
+  closeOpenSheets();
+  if (invite) openInviteLink(parsed);
+  else openGiftLink(parsed);
+}
+window.addEventListener("hashchange", () => { if (GIFT_LAUNCH_HASH.test(location.hash)) routeLaunchGiftLink(); });
+/** An invite's link in pasted text (Receive Kaspa Gift takes both, K 7e0a520b), through the same parse as a clicked one. */
+function inviteLinkIn(text) {
+  if (!invitesOpen()) return null;
+  const url = trimLinkPunctuation((/(?:https?:\/\/[^\s<>"']+|kachat:\/\/[^\s<>"']+)/i.exec(String(text || "")) || [""])[0]);
+  return isInviteCode(url) ? parseInviteLink(url) : null;
+}
 /** Someone's profile link shows their User Info, contact or not (iOS 81df734); Open Chat is one
  *  click from there. Your own link lands on Chats. */
 function openProfileLink(address) {
@@ -5250,6 +5331,8 @@ function initGifts() {
   initGiftScreens({
     manager: giftManager, drawQr: (canvas, text) => engine.drawQrFor(canvas, text, { dark: "#06110f", light: "#ffffff" }), copyText: copyTextToClipboard, showToast: showCopyToast,
     explorerTxUrl, account: () => engine.address || null, openSend: () => openSendKaspaModal({ gift: true }), log: appendEngineLog,
+    // Receive Kaspa Gift takes an invite's link too (K 7e0a520b)
+    inviteIn: inviteLinkIn, openInvite: openInviteLink,
   });
   // histories and the Explorer call a send to one by its name
   giftManager.subscribe(() => { setOwnCovenants("gifts", giftManager.addresses()); try { renderCovenantSquares(); } catch { /* not started */ } });
@@ -15788,10 +15871,10 @@ document.querySelector("[data-help-kusdt]")?.addEventListener("click", () => { o
 const APP_VERSION = "5.5";
 // The build shown: "5.5 (1)". Bumped by one on every push, so About says exactly which build is
 // running; it started over at 1 for the Beta-5.5 test site (after 5.5 (390) on desktop.kachat.app).
-const APP_DISPLAY_BUILD = 36;
+const APP_DISPLAY_BUILD = 37;
 // Never shown, never reset: bumped by one on every push too, so an open K compares builds in order
 // (ui/app-update.js reads version.json's build) - a reset count would leave everyone on 390 behind.
-const APP_BUILD = 426;
+const APP_BUILD = 427;
 // "5.2.2 (194)", as iOS AppVersion.display writes it.
 const APP_VERSION_LABEL = `${APP_VERSION} (${APP_DISPLAY_BUILD})`;
 // Stay on the newest build without a manual reload (ui/app-update.js): never while a message of
@@ -34679,6 +34762,8 @@ queueMicrotask(async () => {
   try { initChessTournamentsSafe(); routeLaunchChallengeLink(); } catch (error) { appendEngineLog(`Chess Online did not start: ${error?.message || error}`); }
   // A room link opened in the browser, or one waiting since before a sign-in.
   try { routeLaunchRoomLink(); } catch (error) { appendEngineLog(`The room link did not open: ${error?.message || error}`); }
+  // A Kaspa gift or invite from the share site's Open K Desktop, or one waiting since before a sign-in.
+  try { routeLaunchGiftLink(); } catch (error) { appendEngineLog(`The gift link did not open: ${error?.message || error}`); }
   // Kaspa Hub, 5.2: the .kachat marketplace (UI only).
   try {
     // .kachat names are live on testnet-10 (iOS 5df42b4): one shared service/registry/actions runtime.
