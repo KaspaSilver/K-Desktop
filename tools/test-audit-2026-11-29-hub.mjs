@@ -111,7 +111,7 @@ test("#2 a switched-off section opens from its own entry point, never from outsi
   assert.match(read("ui/swaps.js"), /flowStart = "home";\n[\s\S]{0,300}if \(deps\.sectionSwitchedOff\?\.\(\)\) deps\.leaveSwap\?\.\(\);/);
   assert.match(app, /sectionSwitchedOff: \(\) => true,/);
   assert.match(app, /openKachatNames: \(\) => setActiveAppTab\("kachat-names", \{ fromEntryPoint: true \}\),/);
-  assert.match(fnSource("openOwnAddressHistory"), /if \(!setActiveAppTab\("cold-storage", \{ fromEntryPoint: true \}\)\) return true;\n\s*openColdAddressHistory\(address\)/);
+  assert.match(fnSource("openOwnAddressHistory"), /if \(!setActiveAppTab\("cold-storage", \{ fromEntryPoint: true \}\) \|\| !coldStorageOnDesktop\(\)\) return true;\n\s*openColdAddressHistory\(address\)/);
   // outside ways in stay refused: Hub cards, deep links, the restored spot
   assert.match(fnSource("openHubCardLink"), /if \(hubSectionSwitchedOff\(card\.tab\)\) \{ showHubSectionOffToast\(card\.tab\); return; \}/);
   assert.match(fnSource("restoreLastAppTab"), /!hubSectionSwitchedOff\(saved\)/);

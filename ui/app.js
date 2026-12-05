@@ -5201,7 +5201,7 @@ function initMultisig() {
     manager: multisigManager, escapeHtml, showToast: showCopyToast, log: appendEngineLog, usedState,
     copyText: copyTextToClipboard, addressCopiedText: addressCopiedToastText, explorerTxUrl,
     reviewPartyHtml: (options) => sendReviewPartyHtml(options), isWatchedKpub: (kpub) => isColdKpub(kpub), presentQr: (options) => presentColdQr(options),
-    openWallet: (id) => { if (setActiveAppTab("cold-storage", { fromEntryPoint: true })) openMultisigWallet(id); },
+    openWallet: (id) => { if (setActiveAppTab("cold-storage", { fromEntryPoint: true }) && coldStorageOnDesktop()) openMultisigWallet(id); },
     // `from`: the address it goes from, null for every one
     openSend: (id, from) => {
       const wallet = multisigManager.wallet(id);
@@ -11477,7 +11477,7 @@ function openOwnAddressHistory(address) {
   } else {
     // your own address's history: still opens with Cold Storage switched off in Kaspa Hub (its
     // addresses are still watched), as Cold Storage's screen without a dock item (entryPointScreen)
-    if (!setActiveAppTab("cold-storage", { fromEntryPoint: true })) return true;
+    if (!setActiveAppTab("cold-storage", { fromEntryPoint: true }) || !coldStorageOnDesktop()) return true;
     openColdAddressHistory(address)
       .then((opened) => { if (!opened) openColdAccountForAddress(address); })
       .catch(() => {});
@@ -12356,13 +12356,23 @@ document.querySelector('[data-app-tab-screen="wallet"]')?.addEventListener("clic
 });
 /** The squares' icons (the dock's own) and figures: what every portfolio is worth, how many Cold
  *  Storage accounts are watched. Your Usernames and Buy/Sell History paint their own. */
+/** Cold Storage on this site (ui/offered.js; owner 2026-12-05): off, its screen sends people to K on their phone. */
+function coldStorageOnDesktop() { return isOffered("coldStorage"); }
+/** True when Cold Storage itself is to be shown; otherwise its screen says where it is. */
+function paintColdStorageElsewhere() {
+  const on = coldStorageOnDesktop();
+  const root = document.querySelector("[data-cold-root]"), elsewhere = document.querySelector("[data-cold-elsewhere]");
+  if (root) root.hidden = !on;
+  if (elsewhere) elsewhere.hidden = on;
+  return on;
+}
 function renderWalletSquares() {
   for (const el of document.querySelectorAll("[data-wallet-square-icon]")) if (!el.innerHTML) el.innerHTML = tabIconMarkup(el.dataset.walletSquareIcon);
   const value = document.querySelector("[data-wallet-portfolio-value]");
   if (value) { try { value.textContent = portfoliosTotalText(); } catch { value.textContent = ""; } }
   renderCovenantSquares();
   const cold = document.querySelector("[data-wallet-cold-count]");
-  if (cold) { try { cold.textContent = String(coldStorageAccountCount()); } catch { cold.textContent = ""; } }
+  if (cold) { try { cold.textContent = coldStorageOnDesktop() ? String(coldStorageAccountCount()) : "In K on your phone"; } catch { cold.textContent = ""; } }
 }
 // Send asks what first, Kaspa or kUSDT, each with its balance (KaPay 3d126db SendAssetChooser).
 function walletSend() {
@@ -14716,7 +14726,7 @@ function setActiveAppTab(tab, { fromEntryPoint = false } = {}) {
   closeWalletAssets();
   if (screenTab === "portfolio") refreshPortfolio();
   try { showKasPrice(screenTab === "kas-price"); } catch { /* not started */ }
-  if (screenTab === "cold-storage") refreshColdStorage();
+  if (screenTab === "cold-storage") { if (paintColdStorageElsewhere()) refreshColdStorage(); }
   try { if (screenTab === "swaps") refreshSwaps(); } catch { /* not started */ }
   // Chess keeps the arena scanned only while its screen is up (iOS acquire/release).
   if (screenTab === "chess") showChessTournaments();
@@ -15754,10 +15764,10 @@ document.querySelector("[data-help-kusdt]")?.addEventListener("click", () => { o
 const APP_VERSION = "5.5";
 // The build shown: "5.5 (1)". Bumped by one on every push, so About says exactly which build is
 // running; it started over at 1 for the Beta-5.5 test site (after 5.5 (390) on desktop.kachat.app).
-const APP_DISPLAY_BUILD = 29;
+const APP_DISPLAY_BUILD = 30;
 // Never shown, never reset: bumped by one on every push too, so an open K compares builds in order
 // (ui/app-update.js reads version.json's build) - a reset count would leave everyone on 390 behind.
-const APP_BUILD = 419;
+const APP_BUILD = 420;
 // "5.2.2 (194)", as iOS AppVersion.display writes it.
 const APP_VERSION_LABEL = `${APP_VERSION} (${APP_DISPLAY_BUILD})`;
 // Stay on the newest build without a manual reload (ui/app-update.js): never while a message of

@@ -13839,3 +13839,18 @@ body.guest-explorer .app-detail > :not([data-app-tab-screen="explorer"]) { displ
 :is(.message-area, .broadcast-room-body) { --bubble-max: min(74%, 560px); }
 @media (max-width: 620px) { :is(.message-area, .broadcast-room-body) { --bubble-max: 82%; } }
 .message-row > :is(.message-bubble, .message-bubble-stack), .broadcast-msg-row > .broadcast-message { max-width: var(--bubble-max); }
+
+/* Cold Storage is in K on your phone (owner, 2026-12-05). */
+.cold-elsewhere { display: grid; justify-items: center; gap: 14px; max-width: 440px; margin: 0 auto; padding: 72px 24px 32px; text-align: center; }
+.cold-elsewhere[hidden] { display: none; }
+.cold-elsewhere-badge { width: 112px; height: 112px; display: grid; place-items: center; border-radius: 50%; background: color-mix(in srgb, var(--kaspa-ink) 16%, transparent); color: var(--kaspa-ink); }
+.cold-elsewhere-badge svg { width: 52px; height: 52px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.cold-elsewhere h2 { margin: 6px 0 0; font-size: 24px; font-weight: 700; line-height: 1.25; }
+.cold-elsewhere p { margin: 0; font-size: 16px; line-height: 1.45; color: var(--muted); }
+.cold-elsewhere-stores { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; margin-top: 12px; }
+.cold-elsewhere-store { display: inline-flex; align-items: center; gap: 10px; min-width: 170px; height: 54px; padding: 0 18px; border-radius: 14px; background: var(--text); color: var(--bg, #000); text-decoration: none; font-size: 19px; font-weight: 600; line-height: 1.1; }
+.cold-elsewhere-store svg { flex: none; width: 24px; height: 24px; fill: currentColor; }
+.cold-elsewhere-store svg.play-mark { width: 26px; height: 26px; }
+.cold-elsewhere-store span { display: grid; text-align: left; }
+.cold-elsewhere-store small { font-size: 11px; font-weight: 500; }
+.cold-elsewhere-store:focus-visible { outline: 2px solid var(--kaspa-ink); outline-offset: 3px; }
