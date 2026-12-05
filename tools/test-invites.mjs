@@ -165,7 +165,7 @@ function world() {
     nameScript: () => fill(0x5a, 35), nameAddress: () => "kaspa:pnamecoin", nameOf: () => "alice",
     takeInvites: async ({ count }) => { w.taken.push(count); addCoin(w.book, BigInt(count) * INVITE_AMOUNT, { age: 0n }); return "ab".repeat(32); },
     ownsAny: () => w.owns, isOwnerAnywhere: async () => w.ownerAnywhere, mark: () => w.mark, setMark: (mark) => { w.mark = mark; },
-    onOpenedNotice: (notice) => w.notices.push(notice), log: () => {},
+    onOpened: (notice) => w.notices.push(notice), log: () => {},
   };
   w.options = { storage: w.storage, now: () => w.at, wait: async () => {} };
   w.make = () => createInviteManager(w.deps, w.options);

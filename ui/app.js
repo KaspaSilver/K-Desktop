@@ -2786,6 +2786,8 @@ function openPendingGiftLink() {
   const link = readPendingGiftLink();
   if (link == null) return;
   const later = () => { pendingGiftLinkTimer = window.setTimeout(openPendingGiftLink, 500); };
+  // a new account's guide, before Choose Your Currency is passed: it's the guide's gift step
+  if (setupGuideModal && !setupGuideModal.hidden && takeSetupGuideGift()) return;
   // The sign-in screen, a locked account, one still on its way in, or a new account's Setup Guide: it waits.
   if (!engine.address || isAppLocked() || (loggedOutScreen && !loggedOutScreen.hidden) || (mainAppShell && mainAppShell.hidden)
     || isOnboardingRunPending() || (setupGuideModal && !setupGuideModal.hidden)) { pendingGiftLinkReadySince = 0; later(); return; }
@@ -5360,6 +5362,7 @@ function initGifts() {
     history: (address) => fetchAddressHistoryResult(address, { baseUrl: getEndpoint("kaspaApi"), maxTransactions: 1_000 }),
     submit: (spend, label) => submitContractSpend(engine, spend, { label }), sendNote: sendSelfNote, markOwn: (txId) => markOwnTransaction(txId),
     recordBack: ({ id, sompi, at }) => recordGlobalNotification({ id, source: "wallet", title: "Your gift came back", body: `Nobody opened your gift link, so ${formatSompiPlain(sompi)} ${KAS_UNIT} is yours again.`, timestamp: at }),
+    onOpened: (opened) => { void announceGiftOpened(opened); },
     onActivity: ownAddressActivity, findAddresses: (input) => runCovenantWork("giftAddresses", input), isNew: () => pendingOnboardingRunKind() === "create", log: appendEngineLog,
   });
   initGiftScreens({
@@ -5369,13 +5372,41 @@ function initGifts() {
     inviteIn: inviteLinkIn, openInvite: openInviteLink,
   });
   // histories and the Explorer call a send to one by its name
-  giftManager.subscribe(() => { setOwnCovenants("gifts", giftManager.addresses()); try { renderCovenantSquares(); } catch { /* not started */ } });
+  giftManager.subscribe(() => { setOwnCovenants("gifts", giftManager.addresses()); try { renderCovenantSquares(); } catch { /* not started */ } giftLinksMayHaveChanged(); });
   window.addEventListener("storage", (event) => { if (event.key) giftManager.reload(event.key); });
   // on opening K, coming back to it, and now and then while it stays open
   const look = () => { if (!document.hidden && giftsOpen() && engine.privateKeyHex && engine.kaspa && state.conversations) giftManager.run(); };
   document.addEventListener("visibilitychange", look);
   window.setInterval(look, 5 * 60_000);
   window.setTimeout(look, 12_000);
+}
+/** Who opened one of your gifts or invites (K d866f750 GiftLinkWatch.announceOpened): your name for them, else the
+ *  Address Book's, else a username confirmed on chain; null when none, so the line says "Someone". */
+async function giftOpenerName(address) {
+  if (!address) return null;
+  const lower = String(address).toLowerCase();
+  const contact = state.contacts.find((entry) => String(entry.address || "").toLowerCase() === lower);
+  if (contact?.nameIsCustom && String(contact.name || "").trim()) return String(contact.name).trim();
+  const saved = addressBookName(lower);
+  if (saved) return saved;
+  try { return (await verifyKachatLabel(lower)) || null; } catch { return null; }
+}
+/** "alice opened your gift: 5 KAS" in the bell (a day back at most) and as a banner (only within 3 minutes, and once:
+ *  a push that put it up already is the same key). */
+async function announceGiftOpened({ kind, txId, opener, sompi, at }) {
+  const account = engine.address;
+  if (!account || !txId) return;
+  const name = await giftOpenerName(opener);
+  if (engine.address !== account) return; // another account came in while the name was looked up
+  const isInvite = kind === "invite";
+  const title = isInvite ? "Your invite was opened" : "Your gift was opened";
+  const amount = `${formatSompiPlain(sompi)} ${KAS_UNIT}`;
+  const body = isInvite
+    ? (name ? `${name} joined K with your invite.` : "Someone new is on K because of you.")
+    : (name ? `${name} opened your gift: ${amount}` : `Someone opened your gift: ${amount}`);
+  const when = Number(at) || Date.now(), age = Date.now() - when;
+  if (age < 86_400_000) recordGlobalNotification({ id: `${kind}-opened-${txId}`, source: "wallet", title, body, timestamp: when });
+  if (age < 3 * 60_000) void showAppNotification({ title, body, tag: `kachat-gift-opened-${txId}`, key: txId });
 }
 // --- Invites (K 7e0a520b, fb6829bf): what ui/invite-*.js need of the wallet ---------------------------------------
 let inviteManager = null;
@@ -5449,7 +5480,7 @@ function initInvites() {
       return answer;
     },
     mark: inviteMark, setMark: setInviteMark,
-    onOpenedNotice: ({ id, at }) => recordGlobalNotification({ id, source: "wallet", title: "Your invite was opened", body: "Someone new is on K because of you.", timestamp: at }),
+    onOpened: (opened) => { void announceGiftOpened(opened); },
     onActivity: ownAddressActivity, log: appendEngineLog,
   });
   initInviteScreens({
@@ -5465,7 +5496,7 @@ function initInvites() {
   setOwnCovenants("pot", [INVITES.potAddress]);
   // another tab's invites (audit 2026-12-05)
   window.addEventListener("storage", (event) => { if (event.key) inviteManager.reload(event.key); });
-  inviteManager.subscribe(() => { try { renderChatsInviteButton(); } catch { /* not started */ } });
+  inviteManager.subscribe(() => { try { renderChatsInviteButton(); } catch { /* not started */ } giftLinksMayHaveChanged(); });
   // on opening K, coming back to it, and now and then while it stays open
   const look = () => { if (!document.hidden && invitesOpen() && engine.privateKeyHex && engine.kaspa && state.conversations) inviteManager.run(); };
   document.addEventListener("visibilitychange", look);
@@ -15910,10 +15941,10 @@ document.querySelector("[data-help-kusdt]")?.addEventListener("click", () => { o
 const APP_VERSION = "5.5";
 // The build shown: "5.5 (1)". Bumped by one on every push, so About says exactly which build is
 // running; it started over at 1 for the Beta-5.5 test site (after 5.5 (390) on desktop.kachat.app).
-const APP_DISPLAY_BUILD = 38;
+const APP_DISPLAY_BUILD = 39;
 // Never shown, never reset: bumped by one on every push too, so an open K compares builds in order
 // (ui/app-update.js reads version.json's build) - a reset count would leave everyone on 390 behind.
-const APP_BUILD = 428;
+const APP_BUILD = 429;
 // "5.2.2 (194)", as iOS AppVersion.display writes it.
 const APP_VERSION_LABEL = `${APP_VERSION} (${APP_DISPLAY_BUILD})`;
 // Stay on the newest build without a manual reload (ui/app-update.js): never while a message of
@@ -24892,7 +24923,6 @@ function openPublicChatsTab() {
 // "r:<room>". An old "r:<room>" left among the others from before is forgotten on the next save.
 // Everything here reads the DOM and module state at call time: the boot-time renderChats reaches it
 // before the code below has run.
-const CHAT_CIRCLE_PIN_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 3.5 20.5 9l-2.2 1.1-3.6 3.6.4 4.6-1.6 1.6-3.9-3.9-4.8 4.8-.8-.8 4.8-4.8-3.9-3.9 1.6-1.6 4.6.4 3.6-3.6Z"/></svg>';
 
 function chatCirclePins() {
   try {
@@ -25116,10 +25146,11 @@ function chatCirclesHtml(items, selecting) {
     } else {
       avatar = avatarHtmlFor(item.contact, "chat-circle-person");
     }
-    // In Select a tap picks it: the list's round check is on the picture, in the pin's place (K 345a03c3).
+    // In Select a tap picks it: the list's round check is on the picture (K 345a03c3). No pin badge otherwise: a circle
+    // up here is pinned already (K d866f750).
     const selected = selecting && circleIsSelected(item);
     const corner = !selecting && item.unread > 0 ? `<b class="chat-circle-badge">${item.unread > 99 ? "99+" : escapeHtml(item.unread)}</b>` : "";
-    const pin = selecting ? `<span class="chat-circle-check" aria-hidden="true"><span class="chat-row-checkbox${selected ? " checked" : ""}"></span></span>` : `<span class="chat-circle-pin" aria-hidden="true">${CHAT_CIRCLE_PIN_SVG || ""}</span>`;
+    const pin = selecting ? `<span class="chat-circle-check" aria-hidden="true"><span class="chat-row-checkbox${selected ? " checked" : ""}"></span></span>` : "";
     const label = `${item.title}${item.unread > 0 ? `, ${item.unread} unread` : ""}, pinned`;
     const classes = `chat-circle${selecting ? " selecting" : ""}${active && !selecting ? " active" : ""}`;
     const conversationAttr = isChat ? ` data-conversation-id="${escapeHtml(item.key)}"` : "";
@@ -31706,6 +31737,36 @@ let setupStepIndex = 0;
 // chatting-address picker.
 let setupGuideIsOnboardingRun = false;
 let setupGuideIsImportRun = false;
+// A gift or invite link a new account came with (K d866f750 WelcomeGuideView.Step.gift): the gift's own screen, after
+// Choose Your Currency and before How K Uses Kaspa. Left unopened there, it comes up again once the guide is done.
+// Onboarding runs only; a Help replay never gets it.
+let setupGuideGift = null; // { link, invite, parsed }
+let setupGuideGiftLeftUnopened = true;
+/** Takes a waiting launch link into this run's guide, while it hasn't passed Choose Your Currency yet. */
+function takeSetupGuideGift() {
+  if (!setupGuideIsOnboardingRun || setupGuideGift) return Boolean(setupGuideGift);
+  const currencyAt = SETUP_STEPS.findIndex((step) => step.extra === "currency");
+  if (setupStepIndex > currencyAt) return false;
+  const link = readPendingGiftLink();
+  if (!link) return false;
+  const invite = isInviteCode(link);
+  const parsed = invite ? parseInviteLink(link) : parseGiftLink(link);
+  if (!parsed || !isOffered(invite ? "invites" : "gifts")) return false; // the usual answer, once the guide is done
+  // kept for this tab till the guide ends (a reload mid-guide brings the guide and its gift back), its 30 minutes
+  // counted from here
+  try { sessionStorage.setItem(PENDING_GIFT_LINK_KEY, JSON.stringify({ link, at: Date.now() })); } catch { /* storage blocked */ }
+  setupGuideGift = { link, invite, parsed };
+  setupGuideGiftLeftUnopened = true;
+  return true;
+}
+/** The gift's screen over the guide; `then()` once it closes. Gifts or invites not started yet: skipped, still waiting. */
+function showSetupGuideGift(then) {
+  const gift = setupGuideGift;
+  if (!gift || !(gift.invite ? invitesOpen() : giftsOpen())) { then(); return; }
+  const onDone = (leftUnopened) => { setupGuideGiftLeftUnopened = leftUnopened; then(); };
+  if (gift.invite) openInviteLink(gift.parsed, { onDone });
+  else openGiftLink(gift.parsed, { onDone });
+}
 
 function wizardSetCurrency(key) {
   if (!CURRENCIES[key]) return;
@@ -31856,6 +31917,9 @@ function openSetupGuide(options = {}) {
   setupGuideIsOnboardingRun = options.onboardingRun === true;
   setupGuideIsImportRun = options.importRun === true;
   setupStepIndex = 0;
+  setupGuideGift = null;
+  setupGuideGiftLeftUnopened = true;
+  takeSetupGuideGift();
   renderSetupStep();
   if (setupGuideModal) {
     // Presented over the signed-out screen (z 2000, same band as .modal-backdrop),
@@ -31948,14 +32012,30 @@ function closeSetupGuide({ completed = false } = {}) {
   // (K 824a30bb: the first sync runs during the guide). A Help replay is someone re-reading the
   // guide on an account that has been syncing all along.
   if (completed && wasOnboardingRun) void runPostOnboardingSync({ quiet: true });
+  // the guide's gift: left unopened, it comes up again now; opened, there's nothing to ask about a gift
+  if (completed && setupGuideGift) {
+    if (setupGuideGiftLeftUnopened) {
+      try { sessionStorage.setItem(PENDING_GIFT_LINK_KEY, JSON.stringify({ link: setupGuideGift.link, at: Date.now() })); } catch { /* storage blocked */ }
+      setupGuideGift = null;
+      openPendingGiftLink();
+    } else { dropPendingGiftLink(); setClaimGiftOffer(engine.address, null); }
+  }
+  if (completed) { setupGuideGift = null; setupGuideGiftLeftUnopened = true; }
 }
 setupNextBtn?.addEventListener("click", async () => {
   if (setupStepIndex >= SETUP_STEPS.length - 1) { closeSetupGuide({ completed: true }); return; }
+  // after Choose Your Currency, the gift this account came with (K d866f750)
+  if (SETUP_STEPS[setupStepIndex]?.extra === "currency" && (setupGuideGift || takeSetupGuideGift())) {
+    showSetupGuideGift(() => { setupStepIndex += 1; renderSetupStep(); });
+    return;
+  }
   setupStepIndex += 1;
   renderSetupStep();
 });
 setupBackBtn?.addEventListener("click", () => {
   if (setupStepIndex <= 0) return;
+  // Previous from How K Uses Kaspa is the gift's screen again
+  if (setupGuideGift && SETUP_STEPS[setupStepIndex - 1]?.extra === "currency") { showSetupGuideGift(() => {}); return; }
   setupStepIndex -= 1;
   renderSetupStep();
 });
@@ -33886,11 +33966,42 @@ async function collectWebPushRegistration() {
     kapostsWatchAuthors: watchAuthors,
     kapostsBlockedPubkeys: (() => { try { return kaPostsHiddenXOnlyKeys(); } catch { return []; } })(),
     watchOnlyAddresses: watchOnly,
+    // the gift and invite links waiting to be opened (K d866f750): a push names whoever opens one
+    giftAddresses: Object.keys(waitingGiftLinks()).sort().slice(0, PUSH_LIMITS.giftAddresses),
     // Play sound reaches the push service too (K 8cb4c88e notify_sound).
     notifySound: (accountShellPrefs.notificationSound ?? true) !== false,
   };
 }
 
+/** This account's gift and invite links waiting to be opened, address -> "gift" | "invite" (K d866f750 GiftLinkWatch). */
+function waitingGiftLinks() {
+  const out = {};
+  try { if (giftManager && isOffered("gifts")) for (const address of giftManager.waitingAddresses()) out[address] = "gift"; } catch { /* not started */ }
+  try { if (inviteManager && isOffered("invites")) for (const address of inviteManager.waitingAddresses()) out[address] = "invite"; } catch { /* not started */ }
+  return out;
+}
+/** Every link the worker may be told was opened, waiting ones and those over since (a push can come after K saw it
+ *  end), at most 300, the waiting ones kept first (K shared_gift_links_v1). */
+const GIFT_LINK_KINDS_KEY = "kachat-gift-link-kinds-v1";
+function giftLinkKindsForPush() {
+  const waiting = waitingGiftLinks();
+  let saved = {};
+  try { saved = JSON.parse(localStorage.getItem(accountScopedKey(GIFT_LINK_KINDS_KEY)) || "{}") || {}; } catch { saved = {}; }
+  const merged = { ...saved, ...waiting };
+  let entries = Object.entries(merged).filter(([address, kind]) => typeof address === "string" && (kind === "gift" || kind === "invite"));
+  if (entries.length > 300) entries = [...entries.filter(([a]) => waiting[a]), ...entries.filter(([a]) => !waiting[a])].slice(0, 300);
+  const kinds = Object.fromEntries(entries);
+  try { localStorage.setItem(accountScopedKey(GIFT_LINK_KINDS_KEY), JSON.stringify(kinds)); } catch { /* best effort */ }
+  return kinds;
+}
+/** A link given or over: the push registration and the worker's list follow (only when the waiting set changed). */
+let lastWaitingGiftLinks = "";
+function giftLinksMayHaveChanged() {
+  const now = Object.keys(waitingGiftLinks()).sort().join(",");
+  if (now === lastWaitingGiftLinks) return;
+  lastWaitingGiftLinks = now;
+  try { scheduleWebPushSync(); } catch { /* not started yet */ }
+}
 /** What the worker may know to word a push (public/sw-push.js): names, flags, labels. */
 function webPushMirror() {
   const names = {};
@@ -33956,6 +34067,10 @@ function webPushMirror() {
       mentions: postsFeatureOn() && (accountShellPrefs.kaPostsNotifyMentions ?? true) !== false,
     },
     names, quiet, off, loud, blocked, groups: groups.mirror, addressLabels,
+    // which of your links a `gift_opened` push is about, a gift or an invite (K d866f750 shared_gift_links_v1)
+    giftLinks: giftLinkKindsForPush(),
+    // an invite that went back to the pot isn't anyone joining
+    invitePot: String(INVITES.potAddress || "").toLowerCase(),
     // Who Can Message You? (K 518fdc8c): requests stay quiet, nameless first messages too.
     ...whoCanMessageMirror(),
   };
@@ -33991,6 +34106,12 @@ initWebPush({
   onPush: (data = {}) => {
     // A KaPost push is the notice; the poll brings the bell's count and the list (K 961fc05a pollSoon).
     if (data.type === "kaposts") { try { pollKaPostNotificationsSoon(); } catch { /* KaPost not started */ } return; }
+    // one of your gifts or invites was opened (K d866f750): read what became of it now, which files the bell row
+    if (data.type === "gift_opened") {
+      try { if (giftsOpen()) void giftManager.run(); } catch { /* not started */ }
+      try { if (invitesOpen()) void inviteManager.run(); } catch { /* not started */ }
+      return;
+    }
     // heard here: proof for the push-aware polling, a room's or a group's too (a group push in
     // front never reaches the worker's arrivals ledger; audit 2026-11-29 #2)
     pushPollGate.heard(data.txId);

@@ -40,7 +40,7 @@ const countOf = (coins) => coins.reduce((total, coin) => { const n = BigInt(coin
  * ownNames(): the account's held usernames, `[{ name, fields }]`; nameScript(fields); registryCovenantId(): hex;
  * takeInvites({ name, coin, pot, count, keeper }): the username's invite transaction, sent, -> txid; ownsAny(): a username
  * on any of the account's addresses, as last known; isOwnerAnywhere(): asked now, true / false / null; mark / setMark: the
- * invite this browser opened, `{ link, opener, at, isSure }`; onOpenedNotice({ id, at }); onActivity(); log(text).
+ * invite this browser opened, `{ link, opener, at, isSure }`; onOpened({ kind, txId, opener, sompi, at }) for one someone else opened; onActivity(); log(text).
  */
 export function createInviteManager(deps, { storage = globalThis.localStorage, now = () => Date.now(), wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms)) } = {}) {
   const c = INVITES;
@@ -362,8 +362,10 @@ export function createInviteManager(deps, { storage = globalThis.localStorage, n
     if (isOurs && !deps.mark()) deps.setMark({ link: address, opener: owner.toLowerCase(), at: now(), isSure: true });
     const landed = (spend.outputs || []).reduce((total, output) => total + big(output.amount), 0n);
     if (!wentBack && !isOurs && made.some((entry) => entry.address === address)) {
-      const at = Number(spend.block_time) || now();
-      if (now() - at < 86_400_000) deps.onOpenedNotice?.({ id: `invite-opened-${address}`, at });
+      // who joined with it (K d866f750 GiftLinkWatch.announceOpened): the largest output not going back to the link
+      const opener = (spend.outputs || []).filter((output) => String(output.script_public_key_address || "").toLowerCase() !== address)
+        .sort((a, b) => (big(b.amount) > big(a.amount) ? 1 : -1))[0];
+      deps.onOpened?.({ kind: "invite", txId: String(spend.transaction_id || "").toLowerCase(), opener: String(opener?.script_public_key_address || "").toLowerCase() || null, sompi: landed, at: Number(spend.block_time) || now() });
     }
     settle(address, { kind: wentBack ? "returned" : "opened", sompi: landed });
     changed();
@@ -583,6 +585,8 @@ export function createInviteManager(deps, { storage = globalThis.localStorage, n
     get earners() { return earners; }, get made() { load(); return made; },
     /** The links that still exist, the newest first. */
     get sent() { load(); return made.filter((item) => item.txId).sort((a, b) => b.createdAt - a.createdAt); },
+    /** Made and not over yet: what the push service watches for its opening (K d866f750 waitingAddresses). */
+    waitingAddresses: () => { load(); return made.filter((item) => !over[item.address]).map((item) => item.address.toLowerCase()); },
     isWorking: (address) => working.has(address), wasOpenedHere: (address) => openedHere.has(address), get isNotNew() { return isNotNew(); },
     /** The pot couldn't cover what the next invite would take out of it. */
     get potIsLow() { return savedCount === 0 && potSompi != null && potSompi < need(Math.max(1, ...earners.map((entry) => entry.count))); },

@@ -164,7 +164,9 @@ function follow(screen, link) {
 
 // MARK: - An invite link clicked or scanned: who it's from, and Open. Then a first person to write to.
 
-export function openInviteLink(link) {
+/** `onDone(leftUnopened)`: in a new account's Setup Guide (K d866f750), called as it closes; an invite opened there
+ *  ends with Done alone, since a chat can't open over the guide. */
+export function openInviteLink(link, { onDone = null } = {}) {
   if (!deps.account()) return;
   const address = link.address;
   let problem = "", isOpening = false;
@@ -188,7 +190,7 @@ export function openInviteLink(link) {
       const opened = state.kind === "opened" && isOurs;
       const bar = state.kind === "waiting" && !isOwn && !manager.isNotNew
         ? `<button type="button" class="ss-bar-cancel" data-step="close"${isBusy ? " disabled" : ""}>Cancel</button><button type="button" class="ss-continue" data-step="open"${isBusy ? " disabled" : ""}>${isBusy ? "Opening…" : "Open"}</button>`
-        : isOurs ? `<button type="button" class="ss-bar-cancel invite-say-hi" data-step="hi">${ICONS.chat}<span>Say Hi</span></button><button type="button" class="ss-continue" data-step="close">Done</button>`
+        : isOurs && !onDone ? `<button type="button" class="ss-bar-cancel invite-say-hi" data-step="hi">${ICONS.chat}<span>Say Hi</span></button><button type="button" class="ss-continue" data-step="close">Done</button>`
           : `<button type="button" class="ss-continue" data-step="close">${isInviteOver(state) ? "Done" : "Close"}</button>`;
       return stepScreenHtml({
         title: "Invite", cancelTitle: null, className: "gift-open",
@@ -212,7 +214,7 @@ export function openInviteLink(link) {
       },
       hi: () => { screen.close(); window.setTimeout(() => deps.openChat(link.inviterAddress), 300); },
     },
-    onClosed: () => stop(),
+    onClosed: () => { stop(); onDone?.(!(isInviteOver(manager.state(address)) || manager.wasOpenedHere(address))); },
   });
   const stop = follow(screen, link);
 }

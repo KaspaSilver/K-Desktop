@@ -171,8 +171,9 @@ export async function receiveGift() {
   else if (found && deps.inviteIn?.(found)) deps.openInvite(deps.inviteIn(found));
 }
 /** A gift link clicked anywhere, or its QR code scanned: the gift, and Open. The one who made it can take it back here
- *  before its day. */
-export function openGiftLink(link) {
+ *  before its day. `onDone(leftUnopened)`: in a new account's Setup Guide (K d866f750 WelcomeGuideView.Step.gift), called
+ *  as it closes; left unopened, the guide brings it back once it's done. */
+export function openGiftLink(link, { onDone = null } = {}) {
   if (!deps.account()) return;
   const { gift } = link, { address } = gift, isOwn = gift.senderAddress === deps.account();
   let problem = "";
@@ -206,7 +207,7 @@ export function openGiftLink(link) {
         screen.update();
       },
     },
-    onClosed: () => stop(),
+    onClosed: () => { stop(); onDone?.(!isGiftOver(manager.state(address))); },
   });
   const stop = follow(screen, gift);
 }

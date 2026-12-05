@@ -137,6 +137,12 @@ export function createGiftManager(deps, { storage = globalThis.localStorage, now
       if (isOurs !== openedHere.has(address)) setOpenedHere(address, isOurs);
       const at = Number(spend.block_time) || now();
       if (entry === "takeBack" && find(address) && now() - at < DAY) deps.recordBack?.({ id: `gift-back-${address}`, sompi, at });
+      // someone else opened one of ours: who, and how much (K d866f750 GiftLinkWatch.announceOpened)
+      if (!wentHome && !isOurs && find(address)) {
+        const opener = (spend.outputs || []).filter((output) => String(output.script_public_key_address || "").toLowerCase() !== address)
+          .sort((a, b) => (big(b.amount) > big(a.amount) ? 1 : -1))[0];
+        deps.onOpened?.({ kind: "gift", txId: String(spend.transaction_id || "").toLowerCase(), opener: String(opener?.script_public_key_address || "").toLowerCase() || null, sompi, at });
+      }
       settle(address, { kind: wentHome ? "returned" : "opened", sompi });
     } else if (!recentlySent(address) && known.kind === "unknown") setState(address, { kind: "empty", sompi: null });
     return state(address);
@@ -297,7 +303,9 @@ export function createGiftManager(deps, { storage = globalThis.localStorage, now
     /** When one given for a moment would end: the first free one at or after it. */
     freeExpiry: (from) => { load(); return freeGiftExpiry(from, given.map((item) => item.expiresAt), now()); },
     willSend, didSend, didLose, noteOwn, isExpired, given: (address) => { load(); return find(address); },
-    addresses: () => given.map((item) => item.address), isBusy: (address) => busy.has(address), wasOpenedHere: (address) => openedHere.has(address), hasAny: () => { load(); return given.length > 0; },
+    addresses: () => given.map((item) => item.address),
+    /** Sent and not over yet: what the push service watches for its opening (K d866f750 waitingAddresses). */
+    waitingAddresses: () => { load(); return given.filter((item) => (item.txId || item.isUnsure) && !over[item.address]).map((item) => item.address.toLowerCase()); }, isBusy: (address) => busy.has(address), wasOpenedHere: (address) => openedHere.has(address), hasAny: () => { load(); return given.length > 0; },
     /** Saved in another tab. */
     reload(storageKey) { if (account && [GIVEN_KEY, OVER_KEY, OPENED_KEY].some((base) => key(base) === storageKey)) { readSaved(); changed(); } },
     reset() { clearTimeout(wake); wake = null; account = null; load(); },

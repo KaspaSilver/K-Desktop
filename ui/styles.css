@@ -10711,7 +10711,7 @@ body.chats-tab .app-detail { background: var(--bg-plain); }
 
 /* Chats circles (iOS ChatCirclesStrip, a062577 / f90a70a): Chats is one list, and the bots and
    anything pinned are circles in a sideways row above it - a red count for messages from others
-   since it was last opened, a pin badge when pinned to the front, a checkmark in Select mode, and
+   since it was last opened (no pin badge, K d866f750: a circle is pinned already), a checkmark in Select mode, and
    a ring on the one open in the detail pane. Full-bleed like the chat rows below it. */
 .chat-circles {
   flex: 0 0 auto;
@@ -10752,12 +10752,6 @@ body.chats-tab .app-detail { background: var(--bg-plain); }
   font-size: 11px; font-weight: 700; line-height: 18px; text-align: center;
   box-shadow: 0 0 0 2px var(--bg-plain, var(--bg));
 }
-.chat-circle-pin {
-  position: absolute; left: -2px; bottom: -2px; width: 18px; height: 18px; border-radius: 50%;
-  display: grid; place-items: center; background: var(--kaspa); color: #fff;
-  box-shadow: 0 0 0 2px var(--bg-plain, var(--bg));
-}
-.chat-circle-pin svg { width: 10px; height: 10px; display: block; fill: currentColor; }
 .chat-circle-check { position: absolute; left: -4px; bottom: -4px; border-radius: 50%; background: #000; }
 .chat-circle-check .chat-row-checkbox { width: 22px; height: 22px; }
 .chat-circle.active .chat-circle-avatar { box-shadow: 0 0 0 2px var(--bg-plain, var(--bg)), 0 0 0 4px var(--kaspa); }

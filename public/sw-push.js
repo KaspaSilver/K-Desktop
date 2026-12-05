@@ -434,6 +434,35 @@
       return out;
     }
 
+    // One of your gift or invite links was opened (K d866f750, kachat-indexer docs/GIFT_OPENED_PUSH.md): who, and how
+    // much. A Web Push carries strings only, so `outputs` may come as JSON text.
+    if (type === "gift_opened") {
+      const address = lower(p.address);
+      let outputs = p.outputs;
+      if (typeof outputs === "string") { try { outputs = JSON.parse(outputs); } catch (e) { outputs = []; } }
+      outputs = (Array.isArray(outputs) ? outputs : []).map((o) => ({ address: lower(o && o.address), amount: String((o && o.amount) || "0") }))
+        .filter((o) => o.address && /^\d+$/.test(o.amount));
+      const big = (v) => { try { return BigInt(v); } catch (e) { return 0n; } };
+      // taken back by you (a gift's take-back), or an invite gone back to the shared pot: nothing to say
+      const pot = lower(m.invitePot);
+      if (forAnotherAccount || otherNetwork(address) || outputs.some((o) => (account && o.address === account) || (pot && o.address === pot))) out.suppress = true;
+      const opener = outputs.filter((o) => o.address !== address).sort((a, b) => (big(b.amount) > big(a.amount) ? 1 : -1))[0];
+      const name = opener ? String(((m.names || {})[opener.address]) || BOT_NAMES[opener.address] || "").trim() : "";
+      const isInvite = ((m.giftLinks || {})[address]) === "invite";
+      const amount = `${kasFromSompi(p.taken) || "0"} ${unit}`;
+      if (isInvite) {
+        out.title = "Your invite was opened";
+        out.options.body = name ? `${name} joined K with your invite.` : "Someone new is on K because of you.";
+      } else {
+        out.title = "Your gift was opened";
+        out.options.body = name ? `${name} opened your gift: ${amount}` : `Someone opened your gift: ${amount}`;
+      }
+      out.options.tag = `kachat-gift-opened-${lower(p.tx_id) || address}`;
+      out.options.data.key = lower(p.tx_id);
+      out.options.data.route = { kind: "tab", tab: "wallet" };
+      return out;
+    }
+
     // A type this build doesn't know yet: the server's own wording.
     out.title = String(p.title || "").trim() || "K";
     out.options.body = String(p.body || "").trim() || "Something new in K";

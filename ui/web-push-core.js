@@ -30,7 +30,7 @@ export const PUSH_PATHS = Object.freeze({
 });
 // The service's limits (push.rs MAX_WATCHED_ADDRESSES / MAX_WATCHED_GROUP_IDS / MAX_ALIASES /
 // MAX_WATCH_ONLY_ADDRESSES / MAX_KAPOSTS_WATCH_AUTHORS). Over them a register is refused outright.
-export const PUSH_LIMITS = Object.freeze({ watched: 256, groups: 256, aliases: 256, watchOnly: 200, watchAuthors: 500, kapostsBlocked: 5000 });
+export const PUSH_LIMITS = Object.freeze({ watched: 256, groups: 256, aliases: 256, watchOnly: 200, watchAuthors: 500, kapostsBlocked: 5000, giftAddresses: 100 });
 
 // ---- bytes ----------------------------------------------------------------------------------
 const UTF8 = new TextEncoder();
@@ -331,6 +331,10 @@ export function buildRegistrationFields(input) {
     // (K 428a797b); the worker's own check (public/sw-push.js) stays as the second line.
     kaposts_blocked_pubkeys: kaposts?.pubkey ? cappedUnique(input.kapostsBlockedPubkeys, PUSH_LIMITS.kapostsBlocked, (v) => String(v || "").trim().toLowerCase()).filter((v) => /^[0-9a-f]{64}$/.test(v)).sort() : [],
     watch_only_addresses: cappedUnique(input.watchOnlyAddresses, PUSH_LIMITS.watchOnly),
+    // The gift and invite links this account gave that wait to be opened (K d866f750, kachat-indexer
+    // docs/GIFT_OPENED_PUSH.md: the indexer's only part in gifts and invites): a `gift_opened` push when one is spent.
+    // Not signed, like the Received KAS addresses.
+    gift_addresses: cappedUnique([...(input.giftAddresses || [])].map((v) => String(v || "").trim().toLowerCase()).sort(), PUSH_LIMITS.giftAddresses),
     primary_address: input.primaryAddress || null,
     aliases,
     web_push: {

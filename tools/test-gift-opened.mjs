@@ -1,0 +1,88 @@
+// K d866f750 on Desktop: "alice opened your gift: 5 KAS" (the push worker and the app), the waiting links in the push
+// registration, a new account's gift as a Setup Guide step, and no pin badge on pinned circles.
+// Run: node tools/test-gift-opened.mjs
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import vm from "node:vm";
+import { buildRegistrationFields } from "../ui/web-push-core.js";
+
+const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
+const app = read("ui/app.js");
+function fnSource(name) {
+  const start = app.search(new RegExp(`\\n(?:async )?function ${name}\\(`));
+  assert.ok(start >= 0, `${name} in app.js`);
+  const open = app.indexOf(") {", start) + 2;
+  let depth = 0;
+  for (let i = open; i < app.length; i += 1) {
+    if (app[i] === "{") depth += 1;
+    else if (app[i] === "}") { depth -= 1; if (depth === 0) return app.slice(start, i + 1); }
+  }
+  throw new Error(`${name} not closed`);
+}
+const tests = [];
+const test = (name, run) => tests.push([name, run]);
+
+const sandbox = { console, BigInt, Math, JSON, String, Number, Array, Object, RegExp, Set, Map };
+sandbox.self = sandbox;
+vm.runInNewContext(read("public/sw-push.js"), sandbox);
+const { notificationFromPush } = sandbox.KaChatPushMap;
+const ME = "kaspa:qqme", LINK = "kaspa:ppgift", INVITE = "kaspa:ppinvite", FRIEND = "kaspa:qqfriend", POT = "kaspa:pppot";
+const mirror = { account: ME, unit: "KAS", names: { [FRIEND]: "alice" }, giftLinks: { [LINK]: "gift", [INVITE]: "invite" }, invitePot: POT };
+const push = (address, outputs, extra = {}) => notificationFromPush({ type: "gift_opened", tx_id: "AB12", address, taken: "500000000", outputs, ...extra }, mirror);
+
+test("the worker names who opened it, as K's extension does", () => {
+  const named = push(LINK, JSON.stringify([{ address: FRIEND, amount: "499990000" }]));
+  assert.equal(named.title, "Your gift was opened");
+  assert.equal(named.options.body, "alice opened your gift: 5 KAS");
+  assert.equal(named.options.tag, "kachat-gift-opened-ab12");
+  assert.equal(named.options.data.key, "ab12");
+  assert.equal(push(LINK, [{ address: "kaspa:qqstranger", amount: "499990000" }]).options.body, "Someone opened your gift: 5 KAS");
+  const invite = push(INVITE, [{ address: FRIEND, amount: "19990000" }], { taken: "20000000" });
+  assert.equal(invite.title, "Your invite was opened");
+  assert.equal(invite.options.body, "alice joined K with your invite.");
+  assert.equal(push(INVITE, [{ address: "kaspa:qqnew", amount: "19990000" }]).options.body, "Someone new is on K because of you.");
+});
+test("a take-back, or an invite gone back to the pot, rings nothing", () => {
+  assert.equal(push(LINK, [{ address: ME, amount: "499990000" }]).suppress, true);
+  assert.equal(push(INVITE, [{ address: POT, amount: "19990000" }]).suppress, true);
+  assert.equal(push(LINK, [{ address: FRIEND, amount: "1" }]).suppress, false);
+});
+test("the registration carries the waiting links, sorted, at most 100, lower case", () => {
+  const many = Array.from({ length: 130 }, (_, i) => `kaspa:PP${String(i).padStart(3, "0")}`);
+  const fields = buildRegistrationFields({ endpoint: "https://push.example/x", giftAddresses: many });
+  assert.equal(fields.gift_addresses.length, 100);
+  assert.equal(fields.gift_addresses[0], "kaspa:pp000");
+  assert.deepEqual(buildRegistrationFields({ endpoint: "https://push.example/x" }).gift_addresses, []);
+  assert.match(fnSource("collectWebPushRegistration"), /giftAddresses: Object\.keys\(waitingGiftLinks\(\)\)\.sort\(\)\.slice\(0, PUSH_LIMITS\.giftAddresses\)/);
+  assert.match(fnSource("webPushMirror"), /giftLinks: giftLinkKindsForPush\(\),/);
+});
+test("the app files it in the bell (a day back) and as a banner (3 minutes), naming the opener as K does", () => {
+  const announce = fnSource("announceGiftOpened");
+  assert.match(announce, /if \(engine\.address !== account\) return;/);
+  assert.match(announce, /if \(age < 86_400_000\) recordGlobalNotification\(\{ id: `\$\{kind\}-opened-\$\{txId\}`/);
+  assert.match(announce, /if \(age < 3 \* 60_000\) void showAppNotification\(\{ title, body, tag: `kachat-gift-opened-\$\{txId\}`, key: txId \}\);/);
+  const name = fnSource("giftOpenerName");
+  assert.match(name, /contact\?\.nameIsCustom[\s\S]*addressBookName\(lower\)[\s\S]*verifyKachatLabel\(lower\)/);
+  assert.match(read("ui/gift-manager.js"), /if \(!wentHome && !isOurs && find\(address\)\) \{[\s\S]{0,400}deps\.onOpened\?\.\(\{ kind: "gift"/);
+  assert.match(read("ui/invite-manager.js"), /deps\.onOpened\?\.\(\{ kind: "invite"/);
+  // a push while K is open reads what became of them
+  assert.match(app, /if \(data\.type === "gift_opened"\) \{[\s\S]{0,200}giftManager\.run\(\)[\s\S]{0,120}inviteManager\.run\(\)/);
+});
+test("a new account's gift link is a Setup Guide step after Choose Your Currency, and comes back if left unopened", () => {
+  assert.match(app, /if \(SETUP_STEPS\[setupStepIndex\]\?\.extra === "currency" && \(setupGuideGift \|\| takeSetupGuideGift\(\)\)\) \{\s*showSetupGuideGift\(\(\) => \{ setupStepIndex \+= 1; renderSetupStep\(\); \}\);/);
+  assert.match(fnSource("takeSetupGuideGift"), /if \(!setupGuideIsOnboardingRun \|\| setupGuideGift\) return/);
+  assert.match(fnSource("closeSetupGuide"), /if \(setupGuideGiftLeftUnopened\) \{[\s\S]*openPendingGiftLink\(\);\s*\} else \{ dropPendingGiftLink\(\); setClaimGiftOffer\(engine\.address, null\); \}/);
+  assert.match(read("ui/gift-screens.js"), /onClosed: \(\) => \{ stop\(\); onDone\?\.\(!isGiftOver\(manager\.state\(address\)\)\); \},/);
+  assert.match(read("ui/invite-screens.js"), /: isOurs && !onDone \? `<button type="button" class="ss-bar-cancel invite-say-hi"/);
+});
+test("pinned circles have no pin badge", () => {
+  assert.doesNotMatch(app, /class="chat-circle-pin"|CHAT_CIRCLE_PIN_SVG/);
+  assert.doesNotMatch(read("ui/styles.css"), /\.chat-circle-pin/);
+});
+
+let failed = 0;
+for (const [name, run] of tests) {
+  try { await run(); console.log(`ok - ${name}`); } catch (error) { failed += 1; console.log(`not ok - ${name}\n${error.stack}`); }
+}
+if (failed) { console.error(`${failed} of ${tests.length} failed`); process.exit(1); }
+console.log(`gift opened: ${tests.length} passed`);
