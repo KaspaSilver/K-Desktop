@@ -152,6 +152,16 @@ test("Select is on the bar's own row, never pushed down by the page's top paddin
   assert.doesNotMatch(css, /\.topbar-select-cluster,\s*body(?:\.chats-tab)? \.app-body/);
   assert.match(css, /\.app-topbar \.topbar-select-cluster \{ margin-left: auto; flex: 0 0 auto; \}/);
 });
+test("Log Out is the computer's dock's last item, under Settings, and not on a phone's bar", () => {
+  const html = read("index.html");
+  const dock = html.slice(html.indexOf('<nav class="sidebar-tabbar"'), html.indexOf("</nav>", html.indexOf('<nav class="sidebar-tabbar"')));
+  assert.match(dock, /<button class="sidebar-tab dock-logout" type="button" data-shell-action="logout" data-dock-logout[^>]*>/);
+  assert.doesNotMatch(dock.match(/<button class="sidebar-tab dock-logout"[^>]*>/)[0], /data-app-tab/, "not a tab");
+  assert.match(fnSource("applyDockLayout"), /const logOut = tabbar\.querySelector\("\[data-dock-logout\]"\);\s*if \(logOut\) tabbar\.appendChild\(logOut\);/);
+  const css = read("ui/styles.css");
+  assert.match(css, /\n\.sidebar-tabbar \.dock-logout \{ display: none; \}/);
+  assert.match(css, /body\.chats-tab \.sidebar-tabbar \.sidebar-tab\.dock-logout \{ display: flex; color: var\(--ios-red\); \}/);
+});
 test("the Cold Storage page still says what KasSigner is", () => {
   assert.match(read("index.html"), /data-cold-elsewhere[\s\S]*href="https:\/\/youtu\.be\/eTplBPaoUH8"[^>]*>[\s\S]*What is KasSigner\?<\/a>/);
 });

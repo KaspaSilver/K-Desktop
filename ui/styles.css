@@ -13086,10 +13086,16 @@ body.has-backup-banner .app-body { padding-top: calc(var(--topbar-h) + var(--bac
   /* Profile and Settings at the bottom. Not pinned there: pinned, they covered the last screen
      above them (Websites) on a window just too short for the column. Short, it all scrolls. */
   body .sidebar-tabbar .sidebar-tab[data-app-tab="profile"] { margin-top: auto; }
+  /* Log Out under Settings (owner, 2026-12-05), red as Profile's Log Out row is. */
+  body .sidebar-tabbar .sidebar-tab.dock-logout,
+  body.chats-tab .sidebar-tabbar .sidebar-tab.dock-logout { display: flex; color: var(--ios-red); }
+  body .sidebar-tabbar .dock-logout .sidebar-tab-icon svg { fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
 
   /* Settings opens in place beside the dock rather than under it. */
   body.settings-tab .account-overlay[data-account-overlay] { left: var(--rail-w); padding-bottom: 0; }
 }
+/* Log Out is the computer's left dock's only (above); a phone's bar keeps its five. */
+.sidebar-tabbar .dock-logout { display: none; }
 /* Phones: five in the bottom bar, so each takes an equal share and "Public Chats" fits. */
 @media (max-width: 859px) {
   body .sidebar-tabbar .sidebar-tab,

@@ -16,7 +16,7 @@
        fetched again once and the page reloads; see public/asset-repair.js. -->
   <script src="/asset-repair.js"></script>
   <title>K</title>
-  <link rel="stylesheet" href="./ui/styles.css?v=499" />
+  <link rel="stylesheet" href="./ui/styles.css?v=501" />
   <meta name="theme-color" content="#000000" />
   <link rel="manifest" href="manifest.json" />
   <!-- The app icon (K's globe, dark only since K b0f0a4e6) is the tab icon too. -->
@@ -906,6 +906,14 @@
       <button class="sidebar-tab" type="button" data-app-tab="profile" data-action-menu-button title="Hold or right-click to switch accounts">
         <span class="sidebar-tab-icon" aria-hidden="true"><svg class="tab-glyph-outline" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.25"/><circle cx="12" cy="8.35" r="3.35"/><path d="M5.8 18.75c1.2-3.15 3.35-4.7 6.2-4.7s5 1.55 6.2 4.7"/></svg><svg class="tab-glyph-filled" viewBox="0 0 24 24"><defs><mask id="kc-dock-cut-profile" maskUnits="userSpaceOnUse" x="0" y="0" width="24" height="24"><rect width="24" height="24" fill="#fff"/><circle cx="12" cy="9.3" r="3.7" fill="#000"/><path d="M5.1 19.2c1.5-2.8 3.9-4.2 6.9-4.2s5.4 1.4 6.9 4.2V24H5.1Z" fill="#000"/></mask></defs><circle mask="url(#kc-dock-cut-profile)" cx="12" cy="12" r="10"/></svg></span>
         <span>Profile</span>
+      </button>
+      <!-- Log Out under Settings, at the foot of the computer's left dock (owner, 2026-12-05; Desktop
+           only: a phone's bottom bar has five and Log Out stays on Profile). The same confirm as
+           Profile's Log Out. Not a tab: no data-app-tab, and applyDockLayout keeps it last. -->
+      <button class="sidebar-tab dock-logout" type="button" data-shell-action="logout" data-dock-logout aria-label="Log Out" title="Log Out">
+        <!-- rectangle.portrait.and.arrow.right (iOS's Log Out). -->
+        <span class="sidebar-tab-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M13.5 4.5H7A2.5 2.5 0 0 0 4.5 7v10A2.5 2.5 0 0 0 7 19.5h6.5"/><path d="M10 12h10.5M17 8.5l3.5 3.5-3.5 3.5"/></svg></span>
+        <span>Log Out</span>
       </button>
     </nav>
 
