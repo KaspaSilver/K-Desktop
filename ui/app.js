@@ -12380,7 +12380,9 @@ function walletSend() {
 }
 /** Kaspa Gifts' and Covenants' squares, once offered (ui/offered.js). Six squares go three across. */
 function renderCovenantSquares() {
-  const squares = [["[data-wallet-gifts]", giftsOpen(), giftsSquareText], ["[data-wallet-covenants]", covenantsOpen(), covenantsSquareText]];
+  // Covenants' square is everyone's, as K's (MoneyRulesText): it says Coming soon even without words
+  const covenantsSquare = isOffered("covenants") && Boolean(engine.address) && Boolean(waitingPeriods);
+  const squares = [["[data-wallet-gifts]", giftsOpen(), giftsSquareText], ["[data-wallet-covenants]", covenantsSquare, covenantsSquareText]];
   for (const [selector, isOpen, text] of squares) {
     const square = document.querySelector(selector);
     if (!square) continue;
@@ -15764,10 +15766,10 @@ document.querySelector("[data-help-kusdt]")?.addEventListener("click", () => { o
 const APP_VERSION = "5.5";
 // The build shown: "5.5 (1)". Bumped by one on every push, so About says exactly which build is
 // running; it started over at 1 for the Beta-5.5 test site (after 5.5 (390) on desktop.kachat.app).
-const APP_DISPLAY_BUILD = 30;
+const APP_DISPLAY_BUILD = 31;
 // Never shown, never reset: bumped by one on every push too, so an open K compares builds in order
 // (ui/app-update.js reads version.json's build) - a reset count would leave everyone on 390 behind.
-const APP_BUILD = 420;
+const APP_BUILD = 421;
 // "5.2.2 (194)", as iOS AppVersion.display writes it.
 const APP_VERSION_LABEL = `${APP_VERSION} (${APP_DISPLAY_BUILD})`;
 // Stay on the newest build without a manual reload (ui/app-update.js): never while a message of

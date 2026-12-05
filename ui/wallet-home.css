@@ -47,6 +47,8 @@
 .wallet-squares.three .wallet-square-name { margin-top: 10px; font-size: 15px; }
 .wallet-squares.three .wallet-square-detail { font-size: 12px; line-height: 16px; min-height: 16px; }
 .wallet-square[hidden] { display: none; }
+/* room to scroll the last squares clear of Transact, which stays at the bottom */
+.wallet-squares { margin-bottom: 88px; }
 .wallet-square {
   display: flex; flex-direction: column; align-items: flex-start; box-sizing: border-box; min-width: 0; min-height: 144px; margin: 0; padding: 14px;
   border: .8px solid var(--glass-stroke); border-radius: 18px; background: var(--glass-fill); box-shadow: var(--glass-shadow);

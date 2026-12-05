@@ -4,5 +4,6 @@
 // in multisig-screens.js.
 // Cold Storage (owner, 2026-12-05: "direct people to download the mobile version of K"): its screen sends people to K on
 // their phone; its code stays, in case someone asks for it back.
-const OFFERED = Object.freeze({ gifts: false, covenants: false, invites: false, coldStorage: false });
+// Gifts, Covenants (its Coming soon) and Invites as K shows them (owner, 2026-12-05: "make sure everything is matching iOS now").
+const OFFERED = Object.freeze({ gifts: true, covenants: true, invites: true, coldStorage: false });
 export const isOffered = (feature) => OFFERED[feature] === true || import.meta.env?.DEV === true;
