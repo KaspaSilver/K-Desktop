@@ -2313,11 +2313,15 @@ body:not(.chats-tab) .topbar-search, body:has(.app-sidebar.selecting-chats) :is(
 
 /* The reaction picker sheet ("React") and the composer emoji popover. */
 .emoji-picker-backdrop { z-index: 3100; }
-.emoji-picker-sheet { max-width: 480px; display: grid; gap: 10px; }
+/* React: every emoji on screen at once, nothing sideways (owner, 2026-12-05). The list only scrolls on a window too small
+   to hold it. */
+.emoji-picker-sheet { width: min(760px, calc(100vw - 32px)); max-width: none; max-height: calc(100dvh - 32px); display: flex; flex-direction: column; gap: 10px; box-sizing: border-box; overflow: hidden; }
 .emoji-picker-search { width: 100%; border-radius: 12px; border: 1px solid var(--line); background: var(--surface-1); color: var(--text); padding: 9px 12px; font: inherit; font-size: 14px; }
-.emoji-picker-body { max-height: 52vh; overflow-y: auto; display: grid; gap: 14px; }
-.emoji-picker-title { position: sticky; top: 0; padding: 4px 0; font-size: 11.5px; font-weight: 800; color: var(--muted); background: var(--panel); }
-.emoji-picker-grid { display: grid; grid-template-columns: repeat(8, 1fr); gap: 6px; }
+.emoji-picker-body { flex: 1 1 auto; min-height: 0; overflow-x: hidden; overflow-y: auto; display: grid; align-content: start; gap: 8px; }
+.emoji-picker-title { position: sticky; top: 0; padding: 2px 0; font-size: 11.5px; font-weight: 800; color: var(--muted); background: var(--panel); }
+.emoji-picker-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(34px, 1fr)); gap: 2px; }
+.emoji-picker-grid button { min-width: 0; min-height: 34px !important; padding: 0; font-size: 22px !important; }
+.emoji-picker-sheet .modal-header { margin-bottom: 0; }
 .emoji-picker-grid button, .emoji-composer-grid button { border: 0; background: transparent; font-size: 26px; line-height: 1; min-height: 40px; border-radius: 8px; cursor: pointer; }
 .emoji-picker-grid button:hover, .emoji-composer-grid button:hover { background: rgba(255,255,255,.08); }
 .emoji-picker-empty { margin: 0; padding: 32px 0; text-align: center; color: var(--muted); font-size: 13.5px; grid-column: 1 / -1; }

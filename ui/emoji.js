@@ -33,8 +33,8 @@ export function recordEmojiRecent(emoji) {
 // ---------------------------------------------------------------------------
 
 export const REACTION_SECTIONS = [
-  ["Smileys", ["😀","😃","😄","😁","😆","😅","🤣","😂","🙂","🙃","😉","😊","😇","🥰","😍","🤩","😘","😗","😚","😙","😋","😛","😜","🤪","😝","🤗","🤭","🤫","🤔","🤐","😐","😑","😶","😏","😒","🙄","😬","😮","😯","😪","😴","😌","😔","😕","🙁","☹️","😣","😖","😫","😩","🥺","😢","😭","😤","😠","😡","🤬","🤯","😳","🥵","🥶","😱","😨","😰","😥","🤡","💩"]],
-  ["Gestures", ["👍","👎","👌","🤌","✌️","🤞","🤟","🤘","🤙","👈","👉","👆","👇","☝️","✋","🤚","🖐️","🖖","👋","🤝","🙏","💪","🫶","👏","🙌","👐","🤲","✊","👊"]],
+  ["Smileys", ["😀","😃","😄","😁","😆","😅","🤣","😂","🙂","🙃","😉","😊","😇","🥰","😍","🤩","😘","😗","😚","😙","😋","😛","😜","🤪","😝","🤗","🤭","🤫","🤔","🤐","😐","😑","😶","😏","😒","🙄","😬","😮","😯","😪","😴","😌","😔","😕","🙁","☹️","😣","😖","😫","😩","🥺","😢","😭","😤","😠","😡","🤬","🤯","😳","🥵","🥶","😱","😨","😰","😥","🥲","🥹","🫡","🫠","🫢","🫣","🫤","🫥","🤡","💩"]],
+  ["Gestures", ["👍","👎","👌","🤌","✌️","🤞","🤟","🤘","🤙","👈","👉","👆","👇","☝️","✋","🤚","🖐️","🖖","👋","🤝","🙏","💪","🫶","🫵","🫰","👏","🙌","👐","🤲","✊","👊"]],
   ["Hearts", ["❤️","🧡","💛","💚","💙","💜","🖤","🤍","🤎","💔","❣️","💕","💞","💓","💗","💖","💘","💝"]],
   ["Celebration", ["🔥","✨","🎉","🎊","🥳","🏆","🥇","💯","⭐","🌟","💫","⚡","💥","🚀","🎯","🎁"]],
   ["Objects", ["👀","🧠","💡","💰","💸","💎","📈","📉","🔒","🔑","⏰","📌","✅","❌","⚠️","❓","❗"]],
@@ -58,6 +58,10 @@ const REACTION_KEYWORDS = {
   "😢": "crying sad tear", "😭": "loudly crying sob", "😤": "huffing steam", "😠": "angry", "😡": "pouting rage",
   "🤬": "cursing swearing", "🤯": "exploding head mind blown", "😳": "flushed", "🥵": "hot", "🥶": "cold freezing",
   "😱": "screaming fear", "😨": "fearful", "😰": "anxious sweat", "😥": "sad relieved", "🤡": "clown", "💩": "poop",
+  // newer faces and hands people reach for (owner, 2026-12-05: "the salute one")
+  "🥲": "smiling face with tear", "🥹": "holding back tears", "🫡": "saluting salute", "🫠": "melting face",
+  "🫢": "open eyes hand over mouth", "🫣": "peeking eye", "🫤": "diagonal mouth meh", "🫥": "dotted line face invisible",
+  "🫵": "pointing at you", "🫰": "finger heart snap",
   "👍": "thumbs up like yes", "👎": "thumbs down dislike no", "👌": "ok hand", "🤌": "pinched fingers", "✌️": "victory peace",
   "🤞": "crossed fingers luck", "🤟": "love you", "🤘": "rock horns", "🤙": "call me shaka", "👈": "point left",
   "👉": "point right", "👆": "point up", "👇": "point down", "☝️": "index up", "✋": "raised hand stop", "🤚": "back of hand",
@@ -101,7 +105,6 @@ function ensureReactionHost() {
       </div>
       <input class="emoji-picker-search" type="search" placeholder="Search emoji" autocomplete="off" spellcheck="false" data-emoji-search />
       <div class="emoji-picker-body" data-emoji-body></div>
-      <div class="modal-actions"><button class="secondary-button" type="button" data-emoji-cancel>Cancel</button></div>
     </section>`;
   document.body.appendChild(reactionHost);
   return reactionHost;
