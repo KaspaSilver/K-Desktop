@@ -1,7 +1,7 @@
 // The KaChat bots (iOS KaChatBot, 82ab31d / 7dd508a / 64ce0c7 / d576941 / 5fcf755 / K 709ab132).
 // Opening one opens (or starts) the 1:1 chat with it, accepted and named after the bot. A bot is a Kaspa address that answers in an ordinary chat (the KaChat-Bot repo, run
 // from the Kaspa Quick Start panel); it asks its setup questions in the chat. Bots run on mainnet
-// only. Every bot is always in Chats' one list, under All and the Bots filter (app.js visibleBots;
+// only. A bot's name is locked (K 7e0a520b, kachatBotName). Every bot is always in Chats' one list, under All and the Bots filter (app.js visibleBots;
 // K db9dc228). A bot can be pinned and selected (K 948c57ec), never deleted.
 
 const svg = (body) => `<svg viewBox="0 0 24 24" aria-hidden="true">${body}</svg>`;
@@ -63,6 +63,12 @@ export function kachatBotFor(address) {
   const key = String(address || "").toLowerCase();
   if (!key || !BOT_ADDRESSES.has(key)) return null;
   return KACHAT_BOTS.find((bot) => bot.address.toLowerCase() === key) || null;
+}
+
+/** What a bot is called, everywhere: nothing renames one, not a contact, the Address Book or a username (K 7e0a520b
+ *  BotNames, owner 2026-12-04). Null for anyone else. public/sw-push.js has the same names for notifications. */
+export function kachatBotName(address) {
+  return kachatBotFor(address)?.name || null;
 }
 
 /** True for a bot's address. Chats lists bots as their own kind (app.js visibleBots). */

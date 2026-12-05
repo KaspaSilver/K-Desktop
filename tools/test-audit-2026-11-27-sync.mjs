@@ -357,6 +357,12 @@ test("worker: a name event or KaPost activity naming another account is dropped;
   assert.equal(notificationFromPush({ type: "kaposts", body: "liked your post" }, mirror).suppress, false);
 });
 
+test("worker: a bot's message goes by the bot's own name, whatever it was saved as (K 7e0a520b)", () => {
+  const BOT = "kaspa:qzk2jrk7wq3zdw2n0260v87fglky82cg5u3pwy73wpktk3u864yecm5djll40";
+  const named = { ...mirror, names: { [BOT]: "My Prices" } };
+  assert.equal(notificationFromPush({ type: "contextual", sender: BOT, tx_id: "t" }, named).title, "Price Bot");
+});
+
 // ==== 3. .kachat news: a failed history lookup is asked again ======================================
 const notifierSrc = readFileSync(join(root, "ui", "kachat-names-notifier.js"), "utf8");
 const fnStart = notifierSrc.indexOf("export async function checkKachatNamesNews(");

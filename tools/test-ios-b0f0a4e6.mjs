@@ -38,7 +38,7 @@ const sandbox = { globalThis: null };
 sandbox.globalThis = sandbox;
 vm.runInNewContext(read("public", "sw-push.js"), sandbox);
 const PushMap = sandbox.KaChatPushMap;
-const ME = "kaspa:qzk2jrk7wq3zdw2n0260v87fglky82cg5u3pwy73wpktk3u864yecm5djll40";
+const ME = "kaspa:qzvfczmkedtrju0aexl0x8kqds6kpueyn4hwnewc83tky4vkup0k76syn0nlc";
 
 await test("UTXO Selection is its own card above Network Fee; none where a send can't pick coins", () => {
   const html = feeControlsHtml({ prefix: "x", coinSummary: "2 UTXOs selected" });

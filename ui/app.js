@@ -91,7 +91,7 @@ import { kaPostTermsHtml } from "./kapost-moderation.js";
 // No Terms of Use to agree to on the website (owner, 2026-11-21): iOS asks because the App Store
 // requires it of apps with posts and rooms; Desktop doesn't, so nothing asks before signing in,
 // KaPost, Profile or a public room. The terms are still there to read, in Settings.
-import { isKachatBot, kachatBotFor, kachatBotIconHtml, KACHAT_BOTS } from "./kachat-bots.js";
+import { isKachatBot, kachatBotFor, kachatBotName, kachatBotIconHtml, KACHAT_BOTS } from "./kachat-bots.js";
 import {
   configureAddressBook, addressBookName, addressBookEntry, addressBookEntries, addressBookPhoto, addressBookIsEmpty, archiveAddressBook,
   importAddressBookArchive, removeAddressBookForWallet, saveAddressBookEntry,
@@ -5557,6 +5557,9 @@ function isPlaceholderContactName(contact) {
 // cache synchronously); then the stored default, their short address.
 function displayNameForAddress(contact) {
   if (!contact) return "";
+  // a bot's name is locked (K 7e0a520b)
+  const bot = kachatBotName(contact.address);
+  if (bot) return bot;
   // Your own chatting address goes by who you are on chain (iOS 7d11735).
   if (isOwnChattingAddress(contact.address)) return onChainNameForAddress(contact.address);
   if (contact.nameIsCustom) return contact.name || defaultAliasFor(contact.address);
@@ -5574,6 +5577,8 @@ function displayNameForAddress(contact) {
 /// .kachat name, else the short address. For an address with no contact record; with one, use
 /// displayNameForAddress.
 function identityNameForAddress(address) {
+  const bot = kachatBotName(address);
+  if (bot) return bot;
   if (isOwnChattingAddress(address)) return onChainNameForAddress(address);
   // With no contact record, the Address Book name comes first (iOS displayName(for: address)).
   const savedName = addressBookName(address);
@@ -15633,10 +15638,10 @@ document.querySelector("[data-help-kusdt]")?.addEventListener("click", () => { o
 const APP_VERSION = "5.5";
 // The build shown: "5.5 (1)". Bumped by one on every push, so About says exactly which build is
 // running; it started over at 1 for the Beta-5.5 test site (after 5.5 (390) on desktop.kachat.app).
-const APP_DISPLAY_BUILD = 25;
+const APP_DISPLAY_BUILD = 26;
 // Never shown, never reset: bumped by one on every push too, so an open K compares builds in order
 // (ui/app-update.js reads version.json's build) - a reset count would leave everyone on 390 behind.
-const APP_BUILD = 415;
+const APP_BUILD = 416;
 // "5.2.2 (194)", as iOS AppVersion.display writes it.
 const APP_VERSION_LABEL = `${APP_VERSION} (${APP_DISPLAY_BUILD})`;
 // Stay on the newest build without a manual reload (ui/app-update.js): never while a message of
@@ -21223,9 +21228,11 @@ function openChatInfoFor(contact, conversationEntry) {
   refreshChatInfoAddressBookRow();
   const cancelButton = document.querySelector("[data-chat-info-cancel]");
   if (cancelButton) cancelButton.textContent = isSelf ? "Done" : "Cancel";
+  // a bot's name is locked (K 7e0a520b)
+  const botName = kachatBotName(contact.address);
   const namePencil = document.querySelector("[data-chat-info-name-edit]");
-  if (namePencil) namePencil.hidden = isSelf;
-  if (chatInfoNameInput) chatInfoNameInput.readOnly = isSelf;
+  if (namePencil) namePencil.hidden = isSelf || Boolean(botName);
+  if (chatInfoNameInput) chatInfoNameInput.readOnly = isSelf || Boolean(botName);
   // The name you gave them, wherever you gave it - the chat or the Address Book (iOS 2831fab).
   const addressBookGiven = !isSelf && !contact.nameIsCustom ? addressBookName(contact.address) : null;
   if (chatInfoNameInput) chatInfoNameInput.value = addressBookGiven || contact.name || "";
@@ -21240,6 +21247,7 @@ function openChatInfoFor(contact, conversationEntry) {
       chatInfoNameInput.placeholder = displayNameForAddress(contact);
     }
   }
+  if (botName && chatInfoNameInput) chatInfoNameInput.value = botName;
   // the name as the screen opened: Save writes only when it changed (K 5d9bb760 M6)
   chatInfoShownName = String(chatInfoNameInput?.value || "").trim();
   syncChatInfoSave();
@@ -24716,7 +24724,7 @@ function kachatBotConversation(address) {
 
 /** Opens (or starts) the 1:1 chat with a bot, the way Contacts does (K KaChatBot.startChat). Starting
  *  it accepts it, so the bot's replies land in the chat, not in Message Requests; the bot's name is
- *  the contact's name until the person renames it. A chat deleted before (bots could be, until K
+ *  the contact's name, always (K 7e0a520b). A chat deleted before (bots could be, until K
  *  709ab132) starts again: the deletion's block is lifted, but what came before it stays deleted (the
  *  floor reopenDeletedContactAddress keeps, iOS clearDeletionTombstone). */
 function openKachatBotChat(bot) {
@@ -24731,7 +24739,7 @@ function openKachatBotChat(bot) {
       createdAt, updatedAt: createdAt, relationshipState: "legacy-manual", handshakeTxid: "",
     };
     state.contacts.push(contact);
-  } else if (!contact.nameIsCustom || !String(contact.name || "").trim()) {
+  } else if (!contact.nameIsCustom || contact.name !== bot.name) {
     contact.name = bot.name;
     contact.nameIsCustom = true;
     contact.updatedAt = Date.now();
@@ -34284,6 +34292,7 @@ queueMicrotask(async () => {
 
   try {
     initPortfolio({
+      currencyName: () => String(currencyMeta().name || "").replace(/\s*\([^)]*\)$/, ""),
       engine, escapeHtml, accountScopedKey, showToast: showCopyToast, chooseDialog,
       addressCardHtml: (address, opts) => addressResolutionCardHtml(address, opts),
       // Read straight from the live selection so portfolio does not duplicate the

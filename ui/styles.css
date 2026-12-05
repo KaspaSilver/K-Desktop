@@ -8779,7 +8779,6 @@ button.chess-t-row { cursor: pointer; }
 .portfolio-pair-flip { border: 0; background: transparent; color: inherit; font: inherit; padding: 0; cursor: pointer; text-align: left; }
 .portfolio-pair-flip.static { cursor: default; }
 .portfolio-screen-header { display: flex; align-items: center; justify-content: space-between; }
-.portfolio-pair-gear { margin-left: auto; }
 /* The card's gear (iOS gearshape.fill, "Edit <name>"). */
 .portfolio-card-menu-btn { display: grid; place-items: center; width: 26px; height: 26px; }
 .portfolio-card-menu-btn svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
@@ -8792,10 +8791,12 @@ button.chess-t-row { cursor: pointer; }
 .portfolio-tx-header .portfolio-card-heading { margin: 0; }
 .portfolio-value-title { margin: 0 0 2px; }
 /* iOS ChartCurrencyChip: what the big number counts in, lit while flipped to the pair. */
-.portfolio-detail-price-row.portfolio-pair-flip { display: flex; align-items: baseline; gap: 10px; }
-.portfolio-unit-chip { display: inline-flex; align-items: center; gap: 4px; padding: 4px 8px; border-radius: 999px; font-size: 12px; font-weight: 650; color: var(--muted); background: color-mix(in srgb, var(--muted) 14%, transparent); align-self: center; }
+.portfolio-detail-price-row { display: flex; align-items: center; gap: 10px; }
+/* What the chart counts in; a click opens what to compare against (K 7e0a520b). */
+.portfolio-unit-chip { flex: none; display: inline-flex; align-items: center; gap: 4px; padding: 7px 12px; border: 0; border-radius: 999px; font: inherit; font-size: 15px; font-weight: 600; color: var(--muted); background: color-mix(in srgb, var(--muted) 16%, transparent); cursor: pointer; }
+.portfolio-unit-chip:focus-visible { outline: 2px solid var(--kaspa-ink); outline-offset: 2px; }
 .portfolio-unit-chip svg { width: 11px; height: 11px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
-.portfolio-unit-chip.flipped { color: var(--ios-orange); background: color-mix(in srgb, var(--ios-orange) 14%, transparent); }
+.portfolio-unit-chip.flipped { color: var(--kaspa-ink); background: color-mix(in srgb, var(--kaspa-ink) 16%, transparent); }
 /* iOS ChartRangeSummary: two lines above the big number while a span is selected. */
 .portfolio-range-summary { display: flex; flex-direction: column; gap: 2px; margin: 2px 0; }
 .portfolio-range-dates { font-size: 13px; color: var(--muted); }
@@ -8816,9 +8817,6 @@ button.chess-t-row { cursor: pointer; }
 .portfolio-tx-icon-btn.portfolio-select-delete { color: var(--ios-red); }
 .portfolio-tx-icon-btn[disabled] { color: var(--muted); cursor: default; }
 .portfolio-reorder-value { margin-left: auto; font-size: 13px; color: var(--muted); }
-.portfolio-pair-intro { text-align: center; }
-.portfolio-pair-rows { display: flex; flex-direction: column; border: 1px solid var(--card-border, var(--line)); border-radius: 18px; overflow: hidden; }
-.portfolio-pair-row:last-child { border-bottom: 0; }
 .portfolio-import-buttons { display: flex; justify-content: space-between; gap: 12px; }
 .portfolio-import-address { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
 .manage-address-notify { margin: 8px 12px 4px; }

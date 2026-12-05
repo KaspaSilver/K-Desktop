@@ -17,6 +17,7 @@
 //
 // Shared with KaPay (NEXTCLOUD_SYNC.md §9, iOS 6c80aea3): the same rule against the plain JSON file
 // KaPay keeps on Nextcloud - the export file below plus `deleted`. ui/nextcloud.js moves the bytes.
+import { kachatBotName } from "./kachat-bots.js";
 
 export const ADDRESS_BOOK_ENTRIES_KEY = "kachat-address-book-v1";
 export const ADDRESS_BOOK_DELETED_KEY = "kachat-address-book-deleted-v1";
@@ -253,6 +254,9 @@ export function addressBookEntry(address) {
 export function addressBookName(address) {
   const key = normalizeAddressBookAddress(address);
   if (!key) return null;
+  // a bot goes by its own name (K 7e0a520b)
+  const bot = kachatBotName(key);
+  if (bot) return bot;
   return load().entries.get(key)?.name || null;
 }
 

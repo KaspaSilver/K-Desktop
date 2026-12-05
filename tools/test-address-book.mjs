@@ -74,6 +74,11 @@ test("add, rename, note, search; entries sorted by name", () => {
   assert.equal(renamed.updatedAt, clock, "and bumps updatedAt");
   assert.equal(addressBookName(BOB), "Robert");
   assert.equal(addressBookName(`${BOB}?amount=1`), "Robert", "lookups normalise too");
+  // a bot goes by its own name, whatever it was saved as (K 7e0a520b)
+  const PRICE_BOT = "kaspa:qzk2jrk7wq3zdw2n0260v87fglky82cg5u3pwy73wpktk3u864yecm5djll40";
+  saveAddressBookEntry({ address: PRICE_BOT, name: "My Prices" });
+  assert.equal(addressBookName(PRICE_BOT), "Price Bot");
+  removeAddressBookEntry(PRICE_BOT);
   assert.deepEqual(searchAddressBook("rob").map((e) => e.address), [BOB]);
   assert.deepEqual(searchAddressBook("qpalice").map((e) => e.address), [ALICE], "search matches addresses");
   saveAddressBookEntry({ address: ALICE, name: "alice", note: "Met at the meetup" });

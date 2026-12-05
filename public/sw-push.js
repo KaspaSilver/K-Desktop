@@ -35,7 +35,16 @@
     const fraction = (sompi % 100000000n).toString().padStart(8, "0").replace(/0+$/, "");
     return fraction ? `${whole}.${fraction}` : String(whole);
   }
+  // K's bots go by their own names, whatever a contact or the Address Book says (K 7e0a520b BotNames; the
+  // app's are ui/kachat-bots.js).
+  const BOT_NAMES = {
+    "kaspa:qram07v34rnfwthwc7vssvgapxtdy9mheg8mz0v0yudqtm8z94sv5upwasd8q": "Block Reward Tracker",
+    "kaspa:qzh3m296f44ez75avxd4k0dyvv5hj6sf06cuzaty5hk89w9nsprr6nngjsfvq": "Wallet Tracker",
+    "kaspa:qzk2jrk7wq3zdw2n0260v87fglky82cg5u3pwy73wpktk3u864yecm5djll40": "Price Bot",
+    "kaspa:qqj0vdfxv66xad0j382jeur2jpdpsjej2qzqzwaxtw66h2f3zg0djndh8ypq8": "Kaspa Answers",
+  };
   function nameFor(mirror, address) {
+    if (BOT_NAMES[lower(address)]) return BOT_NAMES[lower(address)];
     const names = (mirror && mirror.names) || {};
     return String(names[lower(address)] || "").trim() || shortAddress(address);
   }

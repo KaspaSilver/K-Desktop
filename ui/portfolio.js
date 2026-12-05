@@ -97,10 +97,10 @@ function ranges() {
     { days: 0, label: "All" },
   ];
 }
-// What a tap on the big number flips the chart to (iOS 39adefe): bitcoin by default, or VOO,
-// gold or silver from the gear; null = the tap does nothing. Persisted on this device.
+// What the chart was last compared against (K 7e0a520b): bitcoin to start with, or VOO, gold or silver, picked in the
+// panel beside the big number; a click on the number goes to it and back. Persisted on this device.
 const CHART_PAIR_KEY = "kachat-portfolio-chart-pair";
-let chartPair = (() => { try { const v = localStorage.getItem(CHART_PAIR_KEY); return v === null ? "bitcoin" : (v || null); } catch { return "bitcoin"; } })();
+let chartPair = (() => { try { const v = localStorage.getItem(CHART_PAIR_KEY); return CHART_PAIRS[v] ? v : "bitcoin"; } catch { return "bitcoin"; } })();
 let pairActive = false;            // the big number is showing the pair right now
 let pairSeries = null;             // { pair, baseDays, kas: [[ms, v]], latest } for the current base
 let pairLoading = false;
@@ -1392,10 +1392,9 @@ function pairHistory() {
   if (!unit || pairSeries.pair !== pair || pairSeries.baseDays !== baseDaysFor(rangeDays)) return null;
   return rangeDays === 0 ? pairSeries.kas : cutPoints(pairSeries.kas, rangeDays);
 }
-/// What a flip shows (iOS PortfolioViewModel.alternateUnit): the pair picked under the gear -
+/// What a flip shows (iOS PortfolioViewModel.alternateUnit): the pair last picked in the panel -
 /// bitcoin, or US dollars when the app already counts in bitcoin - VOO, gold or silver.
 function pairUnit() {
-  if (!chartPair) return null;
   if (chartPair === "bitcoin") return { kind: "currency", code: currencyCode() === "btc" ? "usd" : "btc" };
   return { kind: "pair", pair: chartPair };
 }
@@ -1419,45 +1418,41 @@ function fmtPairAmount(value, { perKas = false } = {}) {
   const suffix = unit.pair === "voo" ? " VOO" : " oz";
   return `${v < 0 ? "-" : ""}${magnitude.toFixed(decimals)}${suffix}`;
 }
-function pairGearHtml() {
-  return `<button class="kaposts-icon-button portfolio-pair-gear" type="button" data-portfolio-pair-gear aria-label="Chart settings" title="Chart settings"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>`;
+const PAIR_ICONS = {
+  dollar: '<svg viewBox="0 0 24 24"><path d="M12 3v18M16.5 7.5c-.8-1.3-2.5-2-4.5-2-2.6 0-4.2 1.3-4.2 3.1 0 4.3 8.9 2.3 8.9 6.9 0 1.9-1.8 3.1-4.7 3.1-2.2 0-3.9-.8-4.8-2.2"/></svg>',
+  bitcoin: '<svg viewBox="0 0 24 24"><path d="M7.5 5.5h6a3 3 0 0 1 0 6h-6m0 0h7a3.2 3.2 0 0 1 0 6.5h-7m0-12.5v12.5M10 3.5v2m3 0v-2m-3 15v2m3 0v-2"/></svg>',
+  banknote: '<svg viewBox="0 0 24 24"><rect x="2.5" y="6" width="19" height="12" rx="2"/><circle cx="12" cy="12" r="2.6"/><path d="M6 9.5v5M18 9.5v5"/></svg>',
+  chart: '<svg viewBox="0 0 24 24"><path d="M3.5 3.5v17h17"/><path d="m7 15.5 4-4.5 3 3 6-7"/></svg>',
+  metal: '<svg viewBox="0 0 24 24"><path d="m4 19 2.5-6h11L20 19Z"/><path d="m8.5 13 1.8-5h3.4l1.8 5"/></svg>',
+};
+/** The app's currency's name ("US Dollar"). */
+const currencyName = () => deps?.currencyName?.() || currencyCode().toUpperCase();
+/** A pair's row in the panel (K ChartPair.name/hint/icon): an app that counts in bitcoin compares against dollars. */
+function pairRow(id) {
+  const btc = currencyCode() === "btc";
+  if (id === "bitcoin") return { title: btc ? "US Dollar" : "Bitcoin", hint: btc ? "" : CHART_PAIRS.bitcoin.subtitle, icon: btc ? PAIR_ICONS.dollar : PAIR_ICONS.bitcoin };
+  return { title: CHART_PAIRS[id].title, hint: CHART_PAIRS[id].subtitle, icon: id === "voo" ? PAIR_ICONS.chart : PAIR_ICONS.metal };
 }
-/// The gear: what a click on the big number flips to (iOS ChartPairSettingsSheet "Compare
-/// Against") - bitcoin, VOO, gold or silver, one at a time; turning one on turns the others off,
-/// and with none on the number is just a number.
-function openPairPicker() {
-  renderPairSheet();
-  const modal = modalsEl?.querySelector("[data-portfolio-pair-modal]");
-  if (modal) modal.hidden = false;
-}
+/// Beside the big number (K 7e0a520b ChartCurrencyChip; a gear and a sheet of switches before): a click opens the panel
+/// with the app's currency, bitcoin, VOO, gold and silver; the one shown is ticked.
+registerActionMenu("[data-portfolio-compare]", {
+  label: "Compare Against", placement: "title", width: 280,
+  items: () => [
+    { id: "currency", title: currencyName(), icon: currencyCode() === "btc" ? PAIR_ICONS.bitcoin : PAIR_ICONS.banknote, checked: !pairActive, action: () => showChartIn(null) },
+    ...Object.keys(CHART_PAIRS).map((id) => { const row = pairRow(id); return { id, title: row.title, hint: row.hint, showsHint: Boolean(row.hint), icon: row.icon, checked: pairActive && chartPair === id, action: () => showChartIn(id) }; }),
+  ],
+});
 
-function renderPairSheet() {
-  const body = modalsEl?.querySelector("[data-portfolio-pair-body]");
-  if (!body) return;
-  body.innerHTML = `
-    <div class="modal-header">
-      <div><h2>Compare Against</h2></div>
-      <button class="modal-close" type="button" data-portfolio-pair-close aria-label="Close">×</button>
-    </div>
-    <p class="field-hint portfolio-pair-intro">Tap the price or your value to see it in the pair you pick here. One at a time.</p>
-    <div class="portfolio-pair-rows">
-      ${Object.entries(CHART_PAIRS).map(([id, pair]) => `
-        <div class="settings-toggle-row portfolio-pair-row">
-          <span><strong>${deps.escapeHtml(pair.title)}</strong><small>${deps.escapeHtml(pair.subtitle)}</small></span>
-          <label class="switch-control"><input type="checkbox" data-portfolio-pair-toggle="${id}" ${chartPair === id ? "checked" : ""} aria-label="${deps.escapeHtml(pair.title)}"><span></span></label>
-        </div>`).join("")}
-    </div>`;
-}
-
-/// iOS PortfolioViewModel.setChartPair: a new pick drops the old pair's series, and the flip stays
-/// on only while there is a pair to flip to.
-function setChartPair(pair) {
-  if (pair === chartPair) return;
-  chartPair = pair;
-  try { localStorage.setItem(CHART_PAIR_KEY, chartPair || ""); } catch { /* fine */ }
-  pairSeries = null;
-  if (!chartPair) pairActive = false;
-  else if (pairActive) loadPairSeries().then(() => render()).catch(() => {});
+/// Picked in the panel (K PortfolioViewModel.showChart(in:)): the chart in that pair, or null for the app's own currency.
+function showChartIn(pair) {
+  if (!pair) { if (pairActive) { pairActive = false; render(); } return; }
+  pairActive = true;
+  if (pair !== chartPair) {
+    chartPair = pair;
+    try { localStorage.setItem(CHART_PAIR_KEY, chartPair); } catch { /* fine */ }
+    pairSeries = null;
+  }
+  loadPairSeries().then(() => render()).catch(() => {});
   render();
 }
 
@@ -1594,22 +1589,21 @@ function insightCardsHtml(portfolio) {
     </div>`;
 }
 
-/// A chart screen's top bar: back, the screen's title (iOS navigationTitle) and, on the price chart,
-/// the gear. The price chart's way back is the bar's, to Wallet (ui/app.js screenHome).
-function screenHeaderHtml(title, { gear = false, back = true } = {}) {
+/// A chart screen's top bar: back and the screen's title (iOS navigationTitle). The price chart's way back is the
+/// bar's, to Wallet (ui/app.js screenHome).
+function screenHeaderHtml(title, { back = true } = {}) {
   return `
     <div class="portfolio-screen-header">
       ${back ? '<button class="portfolio-back-btn" type="button" data-portfolio-back aria-label="Back">‹ Portfolio</button>' : '<span class="portfolio-screen-header-spacer" aria-hidden="true"></span>'}
       <strong class="portfolio-screen-title">${deps.escapeHtml(title)}</strong>
-      ${gear ? pairGearHtml() : '<span class="portfolio-screen-header-spacer" aria-hidden="true"></span>'}
+      <span class="portfolio-screen-header-spacer" aria-hidden="true"></span>
     </div>`;
 }
 
-/// iOS ChartCurrencyChip: beside the big number, what it and the chart count in, and that a click
-/// flips it. Lit up while flipped to the pair; absent when no pair is picked.
+/// K ChartCurrencyChip (7e0a520b): beside the big number, what it and the chart count in. A click opens the panel of
+/// what to compare against; lit while it shows one.
 function chartChipHtml() {
-  if (!pairUnit()) return "";
-  return `<span class="portfolio-unit-chip${pairActive ? " flipped" : ""}">${deps.escapeHtml(chartUnitCode())}<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h12m0 0-3.5-3.5M19 7l-3.5 3.5M17 17H5m0 0 3.5-3.5M5 17l3.5 3.5"/></svg></span>`;
+  return `<button type="button" class="portfolio-unit-chip${pairActive ? " flipped" : ""}" data-portfolio-compare data-action-menu-button aria-haspopup="menu" aria-label="Compare Against" title="Compare Against">${deps.escapeHtml(chartUnitCode())}<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>`;
 }
 
 /// The two lines a selected span reads above the big number (iOS ChartRangeSummary): the dates,
@@ -1649,7 +1643,7 @@ function priceViewHtml() {
   const pPos = (ranged?.amount ?? 0) >= 0;
   const symbol = currencyCode() === "btc" ? "₿" : currencySymbol();
   return `
-    ${screenHeaderHtml("KAS Price", { gear: true, back: false })}
+    ${screenHeaderHtml("KAS Price", { back: false })}
     <div class="profile-card">
       <div class="portfolio-detail-head">
         <img src="${kaspaLogoUrl}" alt="" class="portfolio-detail-logo"/>
@@ -1657,8 +1651,8 @@ function priceViewHtml() {
       </div>
       <div class="portfolio-detail-date" data-portfolio-price-date hidden></div>
       ${rangeSummarySlotHtml()}
-      <div class="portfolio-detail-price-row${pairUnit() ? " portfolio-pair-flip" : ""}" ${pairUnit() ? 'data-portfolio-pair-flip role="button" tabindex="0"' : ""}>
-        <span class="portfolio-detail-price" data-portfolio-price-value>${deps.escapeHtml(priceBigNumber(inPair))}</span>
+      <div class="portfolio-detail-price-row">
+        <span class="portfolio-detail-price portfolio-pair-flip" data-portfolio-pair-flip role="button" tabindex="0" data-portfolio-price-value>${deps.escapeHtml(priceBigNumber(inPair))}</span>
         ${chartChipHtml()}
       </div>
       ${ranged ? `<div class="portfolio-detail-change ${pPos ? "gain" : "loss"}" data-portfolio-price-24h>
@@ -1744,13 +1738,13 @@ function valueViewHtml(summary) {
   const ranged = rangeChange(valuePoints);
   const up = ranged ? ranged.amount >= 0 : true;
   return `
-    ${screenHeaderHtml("Value Over Time", { gear: true })}
+    ${screenHeaderHtml("Value Over Time")}
     <div class="profile-card">
       <p class="portfolio-detail-name portfolio-value-title">Portfolio Value</p>
       <div class="portfolio-detail-date" data-portfolio-value-date hidden></div>
       ${rangeSummarySlotHtml()}
-      <div class="portfolio-detail-price-row${pairUnit() ? " portfolio-pair-flip" : ""}" ${pairUnit() ? 'data-portfolio-pair-flip role="button" tabindex="0"' : ""}>
-        <span class="portfolio-detail-price" data-portfolio-value-readout>${latest === null ? "--" : deps.escapeHtml(chartMoney(latest))}</span>
+      <div class="portfolio-detail-price-row">
+        <span class="portfolio-detail-price portfolio-pair-flip" data-portfolio-pair-flip role="button" tabindex="0" data-portfolio-value-readout>${latest === null ? "--" : deps.escapeHtml(chartMoney(latest))}</span>
         ${chartChipHtml()}
       </div>
       ${ranged ? `
@@ -2799,10 +2793,6 @@ function buildModals() {
       <div class="contact-modal portfolio-editor-modal" role="dialog" aria-modal="true" aria-label="Move to Portfolio" data-portfolio-move-body></div>
     </div>
 
-    <div class="modal-backdrop" data-portfolio-pair-modal hidden>
-      <div class="contact-modal portfolio-editor-modal" role="dialog" aria-modal="true" aria-label="Compare Against" data-portfolio-pair-body></div>
-    </div>
-
     <div class="modal-backdrop" data-portfolio-reorder-modal hidden>
       <div class="contact-modal portfolio-editor-modal" role="dialog" aria-modal="true" aria-label="Reorder Portfolios" data-portfolio-reorder-body></div>
     </div>
@@ -2839,12 +2829,6 @@ function buildModals() {
     if (event.target.closest("[data-portfolio-name-cancel]")) { settleNamePrompt(null); return; }
     if (event.target.closest("[data-portfolio-name-ok]")) {
       settleNamePrompt(String(modalsEl.querySelector("[data-portfolio-name-input]")?.value || ""));
-      return;
-    }
-
-    // --- Compare Against sheet ---
-    if (event.target.closest("[data-portfolio-pair-close]")) {
-      modalsEl.querySelector("[data-portfolio-pair-modal]").hidden = true;
       return;
     }
 
@@ -2969,13 +2953,6 @@ function buildModals() {
       // Runs against the RESOLVED address when a username was typed, not the name text.
       if (canImportAddress()) runAddressImport(importEffectiveAddress());
     }
-  });
-
-  modalsEl.addEventListener("change", (event) => {
-    const toggle = event.target.closest("[data-portfolio-pair-toggle]");
-    if (!toggle) return;
-    setChartPair(toggle.checked ? toggle.dataset.portfolioPairToggle : null);
-    renderPairSheet();
   });
 
   modalsEl.addEventListener("input", (event) => {
@@ -3442,8 +3419,6 @@ export function initPortfolio(dependencies) {
 
     if (event.target.closest("[data-portfolio-back]")) { view = "main"; render(); return; }
 
-    const gear = event.target.closest("[data-portfolio-pair-gear]");
-    if (gear) { openPairPicker(); return; }
     const flip = event.target.closest("[data-portfolio-pair-flip]");
     if (flip && pairUnit()) {
       pairActive = !pairActive;
