@@ -78,6 +78,9 @@ export const GIFT_LINK_HOST = "share.kdigitalfreedom.app";
  * what makes it. It's after the `#`, which a browser never sends, so the site can't see it. Whoever has the link can open
  * the gift, once.
  */
+/** What a gift's secret is made from (K f5def5c8 M1): testnet's are its own, since nothing else in a gift's script names the
+ *  network and a testnet link would open the mainnet gift that ended in the same slot. Mainnet's never change. */
+export const giftSecretName = (expiresAt, testnet = addressPrefix !== "kaspa") => (testnet ? `gift-testnet:${expiresAt}` : `gift:${expiresAt}`);
 export class KaspaGiftLink {
   constructor(secret, sender, expiresAt) {
     if (secret?.length !== 16) throw new Error("That isn't a Kaspa gift.");
@@ -86,7 +89,7 @@ export class KaspaGiftLink {
     this.gift = new KaspaGift(publicKeyOf(this.claimKey), sender, expiresAt);
   }
   /** One's own: worked out from the words, so they bring every link back, and nothing on chain leads to it. */
-  static own(root, sender, expiresAt) { return new KaspaGiftLink(deriveKey(root, `gift:${expiresAt}`, 16), sender, expiresAt); }
+  static own(root, sender, expiresAt, { testnet = addressPrefix !== "kaspa" } = {}) { return new KaspaGiftLink(deriveKey(root, giftSecretName(expiresAt, testnet), 16), sender, expiresAt); }
   /** What's after the `#`: the network, the secret, the giver's key and the expiry, in URL-safe base64. Null when it
    *  isn't one, or another network's. */
   static fromCode(code) {
@@ -107,7 +110,7 @@ export function parseGiftLink(text) {
   return match ? KaspaGiftLink.fromCode(match[1]) : null;
 }
 /** Whether a text has one in it: its secret is never shown in a list, a quote or a notification. */
-export const hasGiftLink = (text) => String(text || "").includes("/gift/open#");
+export const hasGiftLink = (text) => String(text || "").toLowerCase().includes("/gift/open#"); // in any case (K f5def5c8)
 /** The line those show instead, or null. */
 export function giftLinkPreview(text, { sentYou = false } = {}) {
   if (!hasGiftLink(text)) return null;
@@ -117,7 +120,7 @@ export function giftLinkPreview(text, { sentYou = false } = {}) {
 }
 /** Whether a text's gift link is an invite: the first two characters of its code hold the version (3 or 4). */
 export function isInviteCode(text) {
-  const value = String(text || ""), at = value.indexOf("/gift/open#");
+  const value = String(text || ""), at = value.toLowerCase().indexOf("/gift/open#"); // the code keeps its own case
   if (at < 0) return false;
   const code = value.slice(at + 11, at + 13);
   if (code.length !== 2) return false;

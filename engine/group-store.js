@@ -110,6 +110,20 @@ function groupStoreNotSaved() {
 // Anyone can name you in a root for the price of a transaction, and each one is held until answered.
 export const MAX_PENDING_GROUP_INVITES = 50;
 export const MAX_PENDING_GROUP_INVITES_PER_ADMIN = 5;
+// Size limits on a root held as an invite (K f5def5c8): K makes groups of at most 50, these are well above anything a
+// real client sends.
+const MAX_ROOTS_PER_PENDING_INVITE = 8;
+const MAX_PENDING_INVITE_MEMBERS = 128;
+const MAX_PENDING_INVITE_FIELD_BYTES = 256;
+const utf8Length = (value) => new TextEncoder().encode(String(value ?? "")).length;
+function pendingInviteRootIsReasonable(payload) {
+  if (!payload || typeof payload !== "object") return false;
+  const members = Array.isArray(payload.members) ? payload.members : [];
+  if (members.length > MAX_PENDING_INVITE_MEMBERS || utf8Length(payload.name) > MAX_PENDING_INVITE_FIELD_BYTES) return false;
+  if (!members.every((member) => utf8Length(member) <= MAX_PENDING_INVITE_FIELD_BYTES)) return false;
+  return [payload.group_id, payload.group_root_epoch, payload.blinding_key, payload.admin_signing_pub, payload.sig, payload.roster_sig ?? ""]
+    .every((field) => utf8Length(field) <= MAX_PENDING_INVITE_FIELD_BYTES);
+}
 // Who an admin took out of a group, on its record as `formerMembers` (iOS FormerGroupMember).
 export const MAX_FORMER_MEMBERS_PER_GROUP = 64;
 // Their lane is still read for this long after this device learned of the removal.
@@ -601,6 +615,11 @@ export class GroupManager {
 
   /** A root for a group this wallet doesn't hold. Returns an "invite" event for one newly waiting. */
   async _holdInvite(payload, senderAddress, blockTime) {
+    // a stranger's root is checked before it costs anything (K f5def5c8 pendingInviteRootIsReasonable)
+    if (!pendingInviteRootIsReasonable(payload)) {
+      this.engine.log?.(`Refused an oversized group invite root for ${String(payload?.group_id || "").slice(0, 12)}`);
+      return null;
+    }
     const me = String(this.walletAddress || "").toLowerCase();
     const includesMe = (payload.members || []).some((address) => String(address || "").toLowerCase() === me);
     const adminPub = String(payload.admin_signing_pub || "").toLowerCase();
@@ -631,6 +650,8 @@ export class GroupManager {
           invite.roots = invite.roots.filter((root) => Number(root.epoch) !== Number(payload.epoch));
           invite.roots.push(payload);
           invite.roots.sort((a, b) => Number(a.epoch) - Number(b.epoch));
+          // the newest epochs only: anyone can send root after root for one invite (K f5def5c8); joined, catch-up brings older ones
+          if (invite.roots.length > MAX_ROOTS_PER_PENDING_INVITE) invite.roots.splice(0, invite.roots.length - MAX_ROOTS_PER_PENDING_INVITE);
           invite.invitedAt = Math.max(Number(invite.invitedAt || 0), Number(blockTime) || 0);
         }
         this._saveInvites(invites);

@@ -488,7 +488,8 @@ async function main() {
       { address: "kaspa:qrecv", unitIndex: 5, chain: 0 }, // a duplicate: dropped
     ]);
     r.eq(recs.length, 6, "records: one per address, lowercased");
-    r.eq(rankedChangeCandidates(recs, "kaspa:qsrc").join(","), "kaspa:qchange3,kaspa:qchange0,kaspa:qchange9,kaspa:qchangeunknown,kaspa:qrecv",
+    // one with no unit number comes last (K f5def5c8): nothing says it was read off the unit
+    r.eq(rankedChangeCandidates(recs, "kaspa:qsrc").join(","), "kaspa:qchange3,kaspa:qchange0,kaspa:qchange9,kaspa:qrecv,kaspa:qchangeunknown",
       "change candidates: change #0-4 first (in the order added), other change, then receive; never the source");
     const probes = (funded, used, spent) => ({
       fundedAddresses: async () => new Set(funded),

@@ -1,6 +1,7 @@
 // The Kaspa Gifts this account gave, and what became of any gift (K 7d1617b9 KaspaGiftManager). A gift is saved before
 // its Kaspa moves and kept for good. What's shown is only what the network says. engine/kaspa-gift.js has the contract.
 import { KaspaGiftLink, giftEntryOf, giftNoteText, freeGiftExpiry, GIFT_SPECK_SOMPI, GIFT_FIRST_SLOT, GIFT_LONGEST } from "../engine/kaspa-gift.js";
+import { addressPrefix } from "../engine/kachat-names/registry-state.js";
 
 const GIVEN_KEY = "kachat-gifts-given-v1", OPENED_KEY = "kachat-gifts-opened-v1", OVER_KEY = "kachat-gifts-over-v1", LOOKED_KEY = "kachat-gifts-looked-v1";
 const DAY = 86_400_000;
@@ -71,13 +72,18 @@ export function createGiftManager(deps, { storage = globalThis.localStorage, now
     if (!root || !sender) return null;
     let link = null;
     try { link = KaspaGiftLink.own(root, sender, expiresAt); } catch { return null; }
+    // a testnet one given before testnet's links had their own (K f5def5c8 M1)
+    const item = given.find((entry) => entry.expiresAt === expiresAt);
+    if (item && item.address !== link.gift.address) {
+      try { const older = KaspaGiftLink.own(root, sender, expiresAt, { testnet: false }); if (older.gift.address === item.address) link = older; } catch { /* the new one */ }
+    }
     links.set(expiresAt, link);
     return link;
   }
   /** A gift on its way to a send: its link and the address it goes to. Null without the words. */
-  function draft(until) {
+  function draft(until, { excluding = [] } = {}) {
     load();
-    const expiresAt = freeGiftExpiry(until, given.map((item) => item.expiresAt), now());
+    const expiresAt = freeGiftExpiry(until, [...given.map((item) => item.expiresAt), ...excluding], now());
     const link = expiresAt == null ? null : ownLink(expiresAt);
     return link ? { link, address: link.gift.address, expiresAt } : null;
   }
@@ -119,7 +125,10 @@ export function createGiftManager(deps, { storage = globalThis.localStorage, now
     if (owner !== account) return known;
     const sent = recentlySent(address);
     if (sent && coins.length) return sent;
-    if (coins.length) return setState(address, { kind: "waiting", sompi: sumOf(coins) });
+    // a speck sent to a gift that was opened isn't the gift waiting again (K f5def5c8 L2): less than half what was given, or
+    // than a gift's least, the history says
+    const least = (() => { const item = find(address); return item ? big(item.amountSompi) / 2n : 10_000_000n; })();
+    if (coins.length && sumOf(coins) >= least) return setState(address, { kind: "waiting", sompi: sumOf(coins) });
     // nothing there: not landed yet, or already spent, by one of the two
     const history = await deps.history(address).catch(() => ({ transactions: [], complete: false }));
     if (owner !== account || !history.complete) return known;
@@ -211,7 +220,7 @@ export function createGiftManager(deps, { storage = globalThis.localStorage, now
     if (!owner || readJson(LOOKED_KEY, false) || deps.isNew?.()) { if (owner && !readJson(LOOKED_KEY, false)) write(LOOKED_KEY, true); return; }
     const root = deps.root(), sender = deps.ownKey();
     if (!root || !sender) return;
-    const rows = await deps.findAddresses({ root, sender, from: GIFT_FIRST_SLOT, to: now() + GIFT_LONGEST + 2 * DAY, now: now() });
+    const rows = await deps.findAddresses({ root, sender, from: GIFT_FIRST_SLOT, to: now() + GIFT_LONGEST + 2 * DAY, now: now(), testnet: addressPrefix !== "kaspa" });
     const all = new Map(rows), addresses = [...all.keys()];
     for (let start = 0; start < addresses.length; start += 1_000) {
       if (owner !== account) return;
@@ -301,7 +310,7 @@ export function createGiftManager(deps, { storage = globalThis.localStorage, now
   return {
     load, run, refresh, open, state, sent, lockedSompi, ownLink, draft,
     /** When one given for a moment would end: the first free one at or after it. */
-    freeExpiry: (from) => { load(); return freeGiftExpiry(from, given.map((item) => item.expiresAt), now()); },
+    freeExpiry: (from, { excluding = [] } = {}) => { load(); return freeGiftExpiry(from, [...given.map((item) => item.expiresAt), ...excluding], now()); },
     willSend, didSend, didLose, noteOwn, isExpired, given: (address) => { load(); return find(address); },
     addresses: () => given.map((item) => item.address),
     /** Sent and not over yet: what the push service watches for its opening (K d866f750 waitingAddresses). */

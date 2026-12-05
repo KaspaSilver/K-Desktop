@@ -438,7 +438,8 @@ async function submitConfirmingAcceptanceNow({ rpc, withRpc, submit, txid, label
     };
     const response = withRpc ? await withRpc(run, { retries: 1, label }) : await run(rpc);
     const returned = typeof response === "string" ? response : response?.transactionId;
-    return String(returned || txid || "");
+    // an answer counts only with this transaction's id (K f5def5c8): an empty one is checked like a lost one
+    return String(returned || "");
   };
   const checked = async (sent) => {
     if (!txid) return sent;

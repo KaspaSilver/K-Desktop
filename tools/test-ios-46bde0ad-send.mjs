@@ -354,7 +354,7 @@ await test("Reviews: To and From with the picture, the name and the whole addres
   assert.match(stepsCss, /\.ss-review-party-avatar \{\n\s+flex: 0 0 44px; width: 44px; height: 44px;/);
   const party = fnOf(app, "sendReviewPartyHtml");
   assert.match(party, /if \(isRecipient\) \{ try \{ kachatProfileOpened\(clean\); \}/, "paying someone counts as looking at them");
-  assert.match(party, /const shown = given \|\| reviewPartyUsername\(clean\) \|\| String\(fallbackName \|\| ""\)\.trim\(\) \|\| null;/);
+  assert.match(party, /const shown = given \|\| reviewPartyUsername\(clean\) \|\| \(typed && !given \? "" : String\(fallbackName \|\| ""\)\.trim\(\)\) \|\| null;/);
   // Send Kaspa, a chat's Send KAS, a tip
   assert.match(app, /sendReviewPartyHtml\(\{ label: "To", address: sendKaspaRecipient \|\| "", name: sendKaspaRecipientName\(\), isRecipient: true \}\)/);
   assert.match(app, /sendReviewPartyHtml\(\{ label: "From", address: sendKaspaSourceAddress\(\) \|\| "", fallbackName: sendKaspaSourceTitle\(\) \}\)/);

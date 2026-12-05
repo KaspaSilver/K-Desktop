@@ -430,7 +430,9 @@ async function freshQuantumChangeAddress(fromAddress) {
   // audit 2026-12-05)
   const hidden = new Set((found.account.hidden || []).map(Number));
   return pickFreshQuantumChange({
-    records: (found.account.quantumAddresses || []).filter((_, position) => !hidden.has(COLD_QUANTUM_INDEX_BASE + position)),
+    // nor one a multisig wallet watches: the unit can't spend it alone (K f5def5c8)
+    records: (found.account.quantumAddresses || []).filter((record, position) => !hidden.has(COLD_QUANTUM_INDEX_BASE + position)
+      && !(deps.multisigWatched?.() || []).some((entry) => String(entry.address || "").toLowerCase() === String(record?.address || "").toLowerCase())),
     source: fromAddress,
     reserved: reservedQuantumChange,
     fundedAddresses: async (candidates) => {

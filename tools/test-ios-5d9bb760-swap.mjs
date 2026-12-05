@@ -163,7 +163,7 @@ window.fetch = async (url, init = {}) => {
   }
   if (init.method === "POST" && String(url).includes("exchange")) {
     const asked = JSON.parse(init.body);
-    return reply({ id: `ex-${calls.length}`, payinAddress: "kaspa:qdeposit", payoutAddress: asked.address, fromCurrency: asked.fromCurrency, toCurrency: asked.toCurrency, fromAmount: asked.fromAmount, toAmount: 95, status: "waiting" });
+    return reply({ id: `ex-${calls.length}`, payinAddress: "kaspa:qdeposit", payoutAddress: asked.address, fromCurrency: asked.fromCurrency, toCurrency: asked.toCurrency, fromAmount: asked.fromAmount, toAmount: Number(asked.fromAmount) * 9.9, status: "waiting" });
   }
   return reply({});
 };

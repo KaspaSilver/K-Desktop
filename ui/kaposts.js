@@ -427,6 +427,32 @@ function postShareLink(remoteId) {
   return `https://share.kdigitalfreedom.app/post/${encodeURIComponent(String(remoteId || ""))}`;
 }
 
+// A post's tip goes only to the key that signed the post's own transaction (K f5def5c8, K Desktop's audit): the Posts
+// indexer names the author, and a lying one could name itself as the author of someone else's post and collect its tips.
+// One check at a time per post, so a second click meanwhile sends nothing.
+const tipChecks = new Set();
+async function tipPost(p) {
+  // The tip names the post it is for, so the post counts it (iOS a6bd60a, KAPOSTS_INDEXER.md 5.11).
+  const target = p?.remoteId && p?.posterPubkey ? { postId: p.remoteId, authorPubkey: p.posterPubkey } : null;
+  // A tip sent counts on its post at once; the indexer's count takes over on the next refresh (iOS 0f241ce).
+  const countTip = target ? () => { mutatePost(p.id, (post) => { post.tips = (Number(post.tips) || 0) + 1; }); renderAll(); } : null;
+  if (p.remoteId) {
+    if (tipChecks.has(p.id)) return;
+    tipChecks.add(p.id);
+    const owner = deps.engine?.address;
+    let record = null;
+    try { record = await fetchChainPost(p.remoteId); } catch { record = null; } finally { tipChecks.delete(p.id); }
+    if (deps.engine?.address !== owner || deps.postsEnabled?.() === false) return;
+    const claimed = String(p.posterPubkey || "").toLowerCase();
+    const signer = String(record?.authorPubkey || "").toLowerCase();
+    if (!record || !claimed || signer !== claimed || String(kaspaAddressFromPubkey(deps.engine, record.authorPubkey) || "").toLowerCase() !== String(p.posterAddress || "").toLowerCase()) {
+      deps.appendEngineLog?.("[KaPosts] Tip refused: the post's author couldn't be confirmed on chain");
+      deps.showToast?.("Tip didn't send. Try again in a moment.");
+      return;
+    }
+  }
+  deps.tipUser?.(p.posterAddress, posterName(p.posterAddress), target, countTip);
+}
 function posterName(address) {
   if (!address) return "Unknown";
   // Your saved contact name wins, then their .kachat name, then the short address —
@@ -8945,11 +8971,7 @@ export function initKaPosts(dependencies) {
     const tip = event.target.closest("[data-kaposts-tip]");
     if (tip) {
       const p = findPost(tip.dataset.kapostsTip);
-      // The tip names the post it is for, so the post counts it (iOS a6bd60a, KAPOSTS_INDEXER.md 5.11).
-      const target = p?.remoteId && p?.posterPubkey ? { postId: p.remoteId, authorPubkey: p.posterPubkey } : null;
-      // A tip sent counts on its post at once; the indexer's count takes over on the next refresh (iOS 0f241ce).
-      const countTip = target ? () => { mutatePost(p.id, (post) => { post.tips = (Number(post.tips) || 0) + 1; }); renderAll(); } : null;
-      if (p) deps.tipUser?.(p.posterAddress, posterName(p.posterAddress), target, countTip);
+      if (p) void tipPost(p);
       return;
     }
 

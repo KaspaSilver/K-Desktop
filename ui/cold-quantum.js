@@ -124,10 +124,13 @@ export function afterQuantumRemoval({ labels = {}, hidden = [] }, position) {
   return { labels: nextLabels, hidden: nextHidden };
 }
 
-/** 0: change chain #0-4 (the unit marks them CHANGE), 1: other change-chain, 2: the rest. */
+/** 0: change chain #0-4 (the unit marks them CHANGE), 1: other change-chain, 2: the rest with the unit's number known,
+ *  3: no number (nothing says it was read off the unit; K f5def5c8). */
 export function changeRank(record) {
   if (unitMarksAsChange(record)) return 0;
-  return record?.chain === QUANTUM_CHAIN_CHANGE ? 1 : 2;
+  const numbered = record?.unitIndex != null && Number.isFinite(Number(record.unitIndex));
+  if (record?.chain === QUANTUM_CHAIN_CHANGE) return numbered ? 1 : 3;
+  return numbered ? 2 : 3;
 }
 
 /** The candidates for a quantum source's change, best first: the account's other quantum

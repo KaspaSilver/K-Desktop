@@ -140,7 +140,7 @@ import { initInviteScreens, openInvites, openInviteLink, inviteKeepNoteHtml, kee
 import { INVITES, parseInviteLink, INVITE_LEAST_ADDED_SOMPI } from "../engine/invites.js";
 import { convert as nameServiceUtxo } from "../engine/kachat-names/service.js";
 import { templateScript as nameTemplateScript } from "../engine/kachat-names/manifest.js";
-import { nameState as nameStateOf, nameFieldsName as nameOfFields, hex as hexOfBytes } from "../engine/kachat-names/codec.js";
+import { nameState as nameStateOf, nameFieldsName as nameOfFields, hex as hexOfBytes, normalize as normalizeKachatName, isValid as isValidKachatName } from "../engine/kachat-names/codec.js";
 import { p2shAddress as p2shAddressOf } from "../engine/kachat-names/registry-state.js";
 import { initGiftScreens, openGifts, openGift, openGiftLink, receiveGift, giftCardHtml, giftSetupHtml, pickGiftDay, earliestGiftDay, pickedGiftDay, giftReturnsText, giftsSquareText, GIFT_ICON } from "./gift-screens.js";
 import { setOwnCovenants } from "../engine/covenant-reader.js";
@@ -10387,6 +10387,8 @@ function revealWaitingReceiveAddress(index, owner = engine.address) {
     // the handed-out set keeps regular slots from being recycled; quantum slots never are (K 46bde0ad)
     if (!isQuantumIndex(index)) noteHandedOutReceive(index, owner);
   }
+  // its first payment rings (K f5def5c8)
+  if (owner === engine.address) { try { noteFreshAddressesHandedOut([deriveSpendingAddressAt(index)]); } catch { /* not derivable */ } }
   return waiting;
 }
 /** The waiting addresses holding Kaspa now come back on the list (K getSpendingAddressList).
@@ -11049,6 +11051,24 @@ function loadActivityFloor(address) {
   } catch { return 0; }
 }
 
+/** Addresses just handed out (Receive, Generate): their first payment rings and goes in the bell, even if it lands before
+ *  the catch-up's first look at them, which would otherwise take the paid balance as its start (K f5def5c8
+ *  noteFreshAddressesHandedOut). A wallet's very first catch-up seeds everything quietly anyway. */
+function noteFreshAddressesHandedOut(addresses) {
+  const wallet = String(engine.address || "").toLowerCase();
+  const fresh = (addresses || []).filter(Boolean).map(String).slice(0, 50);
+  if (!wallet || !fresh.length) return;
+  const baselines = loadAddrActivityBaselines();
+  if (!Object.keys(baselines).length) return;
+  let changed = false;
+  for (const address of fresh) {
+    if (address.toLowerCase() === wallet || baselines[address] !== undefined) continue;
+    baselines[address] = "0";
+    if (!loadActivityFloor(address)) saveActivityFloor(address, Date.now());
+    changed = true;
+  }
+  if (changed) saveAddrActivityBaselines(baselines);
+}
 function saveActivityFloor(address, ms) {
   try {
     const key = accountScopedKey(ADDR_ACTIVITY_CHAT_FLOOR_KEY);
@@ -14613,6 +14633,8 @@ async function revealNextSpendingAddress({ toast = true, quantum = true } = {}) 
     }
     // written to the owner either way; the screen and the toast are the account on screen's
     if (engine.address !== owner) return readyIndex;
+    // its first payment rings (K f5def5c8)
+    try { noteFreshAddressesHandedOut([deriveSpendingAddressFor(account, readyIndex)]); } catch { /* not derivable */ }
     renderSpendingList();
     // The row's number, never the raw public index 1000000+ (iOS e001786, d1844582).
     if (toast) showCopyToast(`Address #${addressNumber(readyIndex)} is ready.`);
@@ -15374,8 +15396,8 @@ async function freshReceiveAddress({ revealing = true } = {}) {
     if (!address) return false;
     spendingUsageCache.delete(address); // live answer: a QR is scanned the instant it appears
     const usage = await spendingUsageFor(address);
-    // only one known unused: an answer the busy API couldn't give isn't a no (K 1756bbed)
-    return usage.used === false;
+    // the pointer from last time stays unless it's known used: an unanswered check doesn't move the QR (K f5def5c8 M2)
+    return usage.used !== true;
   };
   // The address handed out is revealed - past its end the list grows to it (the slots between stay
   // hidden), so it's watched for payments - but kept off Manage Addresses while it waits for its
@@ -15941,10 +15963,10 @@ document.querySelector("[data-help-kusdt]")?.addEventListener("click", () => { o
 const APP_VERSION = "5.5";
 // The build shown: "5.5 (1)". Bumped by one on every push, so About says exactly which build is
 // running; it started over at 1 for the Beta-5.5 test site (after 5.5 (390) on desktop.kachat.app).
-const APP_DISPLAY_BUILD = 41;
+const APP_DISPLAY_BUILD = 42;
 // Never shown, never reset: bumped by one on every push too, so an open K compares builds in order
 // (ui/app-update.js reads version.json's build) - a reset count would leave everyone on 390 behind.
-const APP_BUILD = 431;
+const APP_BUILD = 432;
 // "5.2.2 (194)", as iOS AppVersion.display writes it.
 const APP_VERSION_LABEL = `${APP_VERSION} (${APP_DISPLAY_BUILD})`;
 // Stay on the newest build without a manual reload (ui/app-update.js): never while a message of
@@ -17611,7 +17633,7 @@ const sendKaspaController = makeSendController({
   getSelection: sendKaspaGetSelection,
   // Routes by source (chatting vs a spending index) and mode (compound = no-change sweep,
   // untouched Max fill = exact-fee single-output max send).
-  sendFn: ({ destination, amountKas, feeKas, selectedOutpoints }) => {
+  sendFn: async ({ destination, amountKas, feeKas, selectedOutpoints }) => {
     // this send's opener, kept for its answer even if the sheet is closed and opened again meanwhile
     sendKaspaSubmitHooks = sendKaspaSendHooks;
     // the source is acted on by index: refused if that index isn't the address shown (L7)
@@ -17646,6 +17668,16 @@ const sendKaspaController = makeSendController({
         destination = sendKaspaGift.draft.address;
       }
       if (destination !== sendKaspaGift.draft?.address) return Promise.reject(new Error("The gift's address changed. Go back and try again."));
+      // no gift goes to an address with history (K f5def5c8): another slot then, up to 4 tries
+      const skipped = [];
+      for (let tries = 0; tries < 4 && (await spendingAddressHasHistory(sendKaspaGift.draft.address, { timeoutMs: 8_000 })) === true; tries += 1) {
+        skipped.push(sendKaspaGift.draft.expiresAt);
+        const next = giftManager.draft(sendKaspaGiftExpiry(), { excluding: skipped });
+        if (!next) return Promise.reject(new Error("Sign in again to do this."));
+        sendKaspaGift.draft = next;
+        destination = next.address;
+        if (tries === 3 && (await spendingAddressHasHistory(destination, { timeoutMs: 8_000 })) === true) return Promise.reject(new Error("Couldn't find a fresh address for the gift. Try again."));
+      }
       giftManager.willSend(sendKaspaGift.draft, sendKaspaMaxMode && sendKaspaMaxPin ? sendKaspaMaxPin.amountSompi : kasToSompi(normalizeKasAmount(amountKas)));
     }
     if (sendKaspaMaxMode) return sendKaspaPinnedMax(destination, selectedOutpoints);
@@ -19965,20 +19997,47 @@ function sendReviewPartyHtml({ label, address, name = null, fallbackName = null,
   if (isRecipient) { try { kachatProfileOpened(clean); } catch { /* names not started */ } }
   watchResolutionAvatars();
   watchReviewPartyNames();
-  const given = String(name || "").trim();
-  const shown = given || reviewPartyUsername(clean) || String(fallbackName || "").trim() || null;
-  const nameAttrs = given ? "" : `data-review-party-name="${escapeHtml(clean)}" data-review-party-fallback="${escapeHtml(fallbackName || "")}"`;
+  // A name you saved for the address shows as is; any other name that reads as a username (typed "bob", the indexer's
+  // label) shows only once the registry confirms the address holds it, as "@bob" (K f5def5c8): an indexer's label is only a
+  // claim, and a lying one could make a scammer's address read "alice". Other names ("ChangeNOW", "Shared Pot") as is.
+  const typed = String(name || "").trim();
+  const given = typed && (typed === reviewSavedName(clean) || !reviewClaimedUsername(typed)) ? typed : "";
+  const shown = given || reviewPartyUsername(clean) || (typed && !given ? "" : String(fallbackName || "").trim()) || null;
+  const nameAttrs = given ? "" : `data-review-party-name="${escapeHtml(clean)}" data-review-party-fallback="${escapeHtml(typed && !given ? "" : fallbackName || "")}"`;
   const avatarHtml = `<span class="ss-review-party-avatar" data-resolution-avatar="${escapeHtml(clean)}">${resolutionAvatarInnerHtml(clean)}</span>`;
   return reviewPartyHtml({ label, address: clean, name: shown, avatarHtml, nameAttrs });
 }
+/** The username confirmed on chain for the address, as "@name"; null until a check confirms one (it's asked now, and
+ *  the Review fills in when it lands). */
 function reviewPartyUsername(address) {
-  try { return kachatNamesUiEnabled() ? kachatCachedDisplayLabel(address) : null; } catch { return null; }
+  try {
+    if (!kachatNamesUiEnabled()) return null;
+    const label = kachatVerifiedLabel(address);
+    if (label) return `@${label}`;
+    Promise.resolve(verifyKachatLabel(address)).then((found) => { if (found) reviewPartyNamesFill?.(); }, () => {});
+    return null;
+  } catch { return null; }
 }
+/** Your own name for the address: a chat name you gave it, else its Address Book name. */
+function reviewSavedName(address) {
+  const lower = String(address || "").toLowerCase();
+  const contact = (state.contacts || []).find((entry) => String(entry.address || "").toLowerCase() === lower);
+  const saved = (contact?.nameIsCustom && String(contact.name || "").trim()) || addressBookName(lower) || "";
+  return String(saved).trim();
+}
+/** Whether a name reads as a username: "bob", "@bob", "bob.kachat" (as the registry writes names). */
+function reviewClaimedUsername(name) {
+  const bare = String(name || "").replace(/^@/, "");
+  const canonical = String(normalizeKachatName(bare.replace(/\.kachat$/i, "")) || "");
+  if (!canonical || !isValidKachatName(canonical)) return false;
+  return bare === canonical || bare === `${canonical}.kachat` || name.startsWith("@");
+}
+let reviewPartyNamesFill = null;
 let reviewPartyNamesWatching = false;
 function watchReviewPartyNames() {
   if (reviewPartyNamesWatching) return;
   reviewPartyNamesWatching = true;
-  const fill = () => {
+  const fill = reviewPartyNamesFill = () => {
     for (const el of document.querySelectorAll("[data-review-party-name]")) {
       const shown = reviewPartyUsername(el.dataset.reviewPartyName) || el.dataset.reviewPartyFallback || "";
       if (el.textContent !== shown) el.textContent = shown;
@@ -34826,6 +34885,7 @@ queueMicrotask(async () => {
           saveSpendingState({ maxIndex: top, hidden: [...hidden] }, owner);
         }
         if (purpose) revealWaitingReceiveAddress(next, owner);
+        else { try { noteFreshAddressesHandedOut([deriveSpendingAddressAt(next)]); } catch { /* not derivable */ } } // its first payment rings (K f5def5c8)
         if (purpose) freshSlotHolds().release(owner, purpose); // revealed: past the chain's end no more
         try { renderSpendingList(); } catch { /* the address screens are not up */ }
         return next;

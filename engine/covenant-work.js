@@ -5,12 +5,14 @@ import { waitingChain } from "./waiting-period.js";
 
 /** Every address one's own gift links could have, with the moment each ends on: `[[address, expiresAt], ...]`. Every
  *  quarter from `from` to `to`, then every other minute from 30 days before `now` to 2 days after it (K ecf192bc). */
-function* giftAddresses({ root, sender, from, to, now = Date.now() }) {
+function* giftAddresses({ root, sender, from, to, now = Date.now(), testnet = undefined }) {
+  // the network comes with the work: a worker has no stored choice of network (K f5def5c8 M1, testnet's own secrets)
+  const options = testnet == null ? {} : { testnet: Boolean(testnet) };
   const rows = [];
   function* look(start, end, step, skipping) {
     for (let at = start; at <= end; at += step) {
       if (skipping && at % skipping === 0) continue;
-      for (let slot = 0; slot < giftSlotCount(at); slot += 1) rows.push([KaspaGiftLink.own(root, sender, at + slot).gift.address, at + slot]);
+      for (let slot = 0; slot < giftSlotCount(at); slot += 1) rows.push([KaspaGiftLink.own(root, sender, at + slot, options).gift.address, at + slot]);
       yield;
     }
   }

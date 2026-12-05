@@ -9,7 +9,9 @@ import { deriveKey, publicKeyOf } from "../engine/contract-spend.js";
 import { hex } from "../engine/kachat-names/codec.js";
 
 const MADE_KEY = "kachat-invites-made-v1", OVER_KEY = "kachat-invites-over-v1", OPENED_KEY = "kachat-invites-opened-v1", LOOKED_KEY = "kachat-invites-looked-v1";
-export const INVITE_KEYS = [MADE_KEY, OVER_KEY, OPENED_KEY, LOOKED_KEY];
+// opened, or tried, in this browser by this account (K f5def5c8 tried)
+const TRIED_KEY = "kachat-invites-tried-v1";
+export const INVITE_KEYS = [MADE_KEY, OVER_KEY, OPENED_KEY, LOOKED_KEY, TRIED_KEY];
 const big = (value) => (/^\d+$/.test(String(value ?? "")) ? BigInt(value) : 0n);
 const sum = (coins) => coins.reduce((total, coin) => total + BigInt(coin.amountSompi), 0n);
 const idOf = (coin) => `${String(coin.transactionId).toLowerCase()}:${coin.index}`;
@@ -44,7 +46,7 @@ const countOf = (coins) => coins.reduce((total, coin) => { const n = BigInt(coin
  */
 export function createInviteManager(deps, { storage = globalThis.localStorage, now = () => Date.now(), wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms)) } = {}) {
   const c = INVITES;
-  let account = null, made = [], over = {}, openedHere = new Set(), states = new Map(), spent = new Map(), justSent = new Map();
+  let account = null, made = [], over = {}, openedHere = new Set(), tried = new Set(), states = new Map(), spent = new Map(), justSent = new Map();
   let potSompi = null, earners = [], savedCount = 0, isLoaded = false, isMaking = false, working = new Set();
   let running = null, loading = null, names = null, savedLookedAt = 0, expectedSaved = null, ownsUsername = false, isOwner = null, ownerCheck = null;
   const listeners = new Set();
@@ -65,7 +67,7 @@ export function createInviteManager(deps, { storage = globalThis.localStorage, n
   const drop = (address) => { dropped.add(address); made = made.filter((item) => item.address !== address); };
 
   function reset() {
-    account = null; made = []; over = {}; dropped = new Set(); openedHere = new Set(); states = new Map(); spent = new Map(); justSent = new Map();
+    account = null; made = []; over = {}; dropped = new Set(); openedHere = new Set(); tried = new Set(); states = new Map(); spent = new Map(); justSent = new Map();
     potSompi = null; earners = []; savedCount = 0; isLoaded = false; isMaking = false; working = new Set();
     names = null; savedLookedAt = 0; expectedSaved = null; ownsUsername = false; isOwner = null; ownerCheck = null;
   }
@@ -79,6 +81,7 @@ export function createInviteManager(deps, { storage = globalThis.localStorage, n
       made = readJson(MADE_KEY, []).filter((item) => typeof item?.address === "string" && typeof item?.coin === "string");
       over = readJson(OVER_KEY, {});
       openedHere = new Set(readJson(OPENED_KEY, []));
+      tried = new Set([...readJson(TRIED_KEY, []), ...openedHere]);
     }
     changed();
     return account;
@@ -321,7 +324,8 @@ export function createInviteManager(deps, { storage = globalThis.localStorage, n
   /** What took the Kaspa off a link's address: the one that took the most, since specks can be sent there after it. */
   async function spendOf(address) {
     const history = await deps.history(address).catch(() => null);
-    if (!history?.complete) return undefined;
+    // read as far as the reader goes (1,000): a cut-off history can't say nothing took it (K f5def5c8 linkSpend)
+    if (!history?.complete || (history.transactions || []).length >= 1000) return undefined;
     const taken = (tx) => (tx.inputs || []).filter((input) => String(input.previous_outpoint_address || "").toLowerCase() === address).reduce((total, input) => total + big(input.previous_outpoint_amount), 0n);
     return history.transactions.filter((tx) => tx.is_accepted !== false && taken(tx) > 0n).sort((a, b) => (taken(b) > taken(a) ? 1 : -1))[0] || null;
   }
@@ -338,7 +342,14 @@ export function createInviteManager(deps, { storage = globalThis.localStorage, n
     if (recent && now() - recent.at < 90_000 && (coins.length || isInviteOver(recent.state))) return recent.state;
     // only the invite itself says it's waiting: anyone can send a speck to its address after it's opened (audit 2026-12-05)
     const held = coins.filter((coin) => BigInt(coin.amountSompi) >= INVITE_SPECK_SOMPI);
-    if (held.some((coin) => BigInt(coin.amountSompi) >= INVITE_GIVEN_SOMPI)) {
+    // Kaspa sent to one this browser opened, after it was opened, isn't the invite back: only a link with no spend reads
+    // as waiting then (K f5def5c8); unreadable says nothing, so what was opened here stays opened
+    let earlier;
+    if (openedHere.has(address) || tried.has(address)) {
+      earlier = await spendOf(address);
+      if (owner !== account || earlier === undefined) return known;
+    }
+    if (!earlier && sum(held) >= INVITE_GIVEN_SOMPI) {
       const next = { kind: "waiting", sompi: sum(held) };
       states.set(address, next);
       // opened here, and the network dropped it
@@ -348,7 +359,7 @@ export function createInviteManager(deps, { storage = globalThis.localStorage, n
       changed();
       return next;
     }
-    const spend = await spendOf(address);
+    const spend = earlier !== undefined ? earlier : await spendOf(address);
     if (owner !== account || spend === undefined) return known;
     if (!spend) {
       if (!justSent.has(address) && known.kind === "unknown") { states.set(address, { kind: "empty", sompi: null }); changed(); }
@@ -358,8 +369,8 @@ export function createInviteManager(deps, { storage = globalThis.localStorage, n
     // two people can open one at the same moment: whose it is, the chain says
     const isOurs = !wentBack && outputsTo(spend, owner.toLowerCase());
     if (isOurs !== openedHere.has(address)) setOpened(address, isOurs);
-    // one whose answer was lost counts too
-    if (isOurs && !deps.mark()) deps.setMark({ link: address, opener: owner.toLowerCase(), at: now(), isSure: true });
+    // one whose answer was lost counts too, when this browser opened it: not one opened elsewhere and looked at here (K f5def5c8 L3)
+    if (isOurs && tried.has(address) && !deps.mark()) deps.setMark({ link: address, opener: owner.toLowerCase(), at: now(), isSure: true });
     const landed = (spend.outputs || []).reduce((total, output) => total + big(output.amount), 0n);
     if (!wentBack && !isOurs && made.some((entry) => entry.address === address)) {
       // who joined with it (K d866f750 GiftLinkWatch.announceOpened): the largest output not going back to the link
@@ -419,6 +430,7 @@ export function createInviteManager(deps, { storage = globalThis.localStorage, n
   async function openNow(found, owner, address) {
     const before = deps.mark();
     if (before && before.link !== address) throw failure.openedOne();
+    if (owner === account) { tried.add(address); write(TRIED_KEY, [...tried].slice(-50)); }
     deps.setMark({ link: address, opener: owner.toLowerCase(), at: now(), isSure: false });
     let sent = false;
     try { sent = await spendLink(found, owner, "opened"); } catch (error) {

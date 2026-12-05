@@ -296,7 +296,7 @@ await check("a ChangeNOW sale: red when bigger than the address holds (L5), refu
   await settle();
   assert.match(root.innerHTML, /<p class="swap-max-note swap-shortfall">Quantum #1 has 3 KAS, less than this sale\.<\/p>/);
   handlers.input({ target: el({ "data-swap-payout": { value: "rMyExchange" } }) });
-  createAnswer = (body) => ({ id: "ex-q", payinAddress: "kaspa:qdeposit", payoutAddress: body.address, fromCurrency: "kas", toCurrency: "xrp", fromAmount: Number(body.fromAmount), toAmount: 2, status: "new" });
+  createAnswer = (body) => ({ id: "ex-q", payinAddress: "kaspa:qdeposit", payoutAddress: body.address, fromCurrency: "kas", toCurrency: "xrp", fromAmount: Number(body.fromAmount), toAmount: 2.25, status: "new" });
   await click("data-swap-create");
   await settle();
   const body = JSON.parse(posts().pop().body);
@@ -318,7 +318,7 @@ await check("a sale from a regular address offers kUSDT and refunds to it", asyn
   await settle();
   assert.doesNotMatch(root.innerHTML, /swap-shortfall/, "10 KAS covers it");
   handlers.input({ target: el({ "data-swap-payout": { value: "rMyExchange" } }) });
-  createAnswer = (b) => ({ id: "ex-r", payinAddress: "kaspa:qdeposit2", payoutAddress: b.address, fromAmount: Number(b.fromAmount), toAmount: 2, status: "new" });
+  createAnswer = (b) => ({ id: "ex-r", payinAddress: "kaspa:qdeposit2", payoutAddress: b.address, fromAmount: Number(b.fromAmount), toAmount: 2.25, status: "new" });
   await click("data-swap-create");
   await settle();
   assert.equal(JSON.parse(posts().pop().body).refundAddress, "kaspa:qa1");
@@ -331,7 +331,7 @@ await check("a purchase sends no refund address (paid from elsewhere)", async ()
   await click("data-swap-choice", { swapChoice: "xrp:xrp" });
   await click("data-swap-continue");
   await typeInto("send", "5");
-  createAnswer = (b) => ({ id: "ex-buy", payinAddress: "rDeposit", payoutAddress: b.address, fromAmount: Number(b.fromAmount), toAmount: 2, status: "new" });
+  createAnswer = (b) => ({ id: "ex-buy", payinAddress: "rDeposit", payoutAddress: b.address, fromAmount: Number(b.fromAmount), toAmount: 2.25, status: "new" });
   await click("data-swap-create");
   await settle();
   assert.ok(!("refundAddress" in JSON.parse(posts().pop().body)));

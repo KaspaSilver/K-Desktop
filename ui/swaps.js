@@ -1634,11 +1634,11 @@ function rescheduleEstimate() {
   const from = fromCoin();
   const to = toCoin();
   const side = editedSide;
+  // loading at once, not after the pause: an amount never quoted can't be swapped (K f5def5c8)
+  estimateState = { ...IDLE_ESTIMATE, status: "loading" };
   renderFormLight();
   estimateTimer = window.setTimeout(async () => {
     if (token !== estimateToken) return;
-    estimateState = { ...IDLE_ESTIMATE, status: "loading" };
-    renderFormLight();
     try {
       const quote = await quoter.quote({ side, from, to, amountText: typed });
       if (token !== estimateToken) return;
@@ -1714,6 +1714,10 @@ async function executeSwap() {
     render();
     return;
   }
+  // the rate of the quote shown, which ChangeNOW's answer is held to (K f5def5c8; Swap waits while a quote is loading,
+  // which starts the moment the amount changes)
+  const quotedFrom = Number(estimateState?.fromAmount), quotedTo = Number(estimateState?.toAmount), typedAmount = Number(amountStr);
+  const quotedRate = estimateState?.status === "success" && quotedFrom > 0 && quotedTo > 0 ? quotedTo / quotedFrom : null;
   // The account the swap is for: a switch while it is being created must not pay out to, or file
   // the swap under, the account switched to.
   const startedOn = account();
@@ -1768,7 +1772,10 @@ async function executeSwap() {
     const payin = String(response?.payinAddress ?? "").trim();
     // ChangeNOW's answer must be the exchange asked for: its payout address, both coins and the
     // amount. Otherwise its deposit address isn't shown, nor kept (K audit 2026-11-24 #6).
-    const matches = Boolean(payin) && answerMatches(response, { from, to, amountText: amountStr, payoutAddress, extraId });
+    // and its refund address, and a rate within 2% of the quote shown (K f5def5c8)
+    const answeredTo = Number(response?.toAmount), answeredFrom = Number(response?.fromAmount) || typedAmount;
+    const rateHolds = !(answeredTo > 0) || quotedRate == null || answeredTo / answeredFrom >= quotedRate * 0.98;
+    const matches = Boolean(payin) && answerMatches(response, { from, to, amountText: amountStr, payoutAddress, extraId, refundAddress }) && rateHolds;
     if (!sameAccount()) {
       if (mine()) changeNowSession = null;
       // Created for the account that was open: it goes into that account's history, and the screen

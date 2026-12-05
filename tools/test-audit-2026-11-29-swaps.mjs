@@ -124,7 +124,7 @@ await check("#2 recordDepositSend: sent, or pending when the network never answe
 
 await check("#2 the app: the opener hears the txid as the node takes it, and SEND_OUTCOME_UNKNOWN's txid", () => {
   assert.match(fnSource(app, "makeSendController"), /try \{ onFailed\?\.\(error\); \} catch/);
-  assert.match(app, /sendFn: \(\{ destination, amountKas, feeKas, selectedOutpoints \}\) => \{\n\s+\/\/[^\n]*\n\s+sendKaspaSubmitHooks = sendKaspaSendHooks;/, "taken per send");
+  assert.match(app, /sendFn: (?:async )?\(\{ destination, amountKas, feeKas, selectedOutpoints \}\) => \{\n\s+\/\/[^\n]*\n\s+sendKaspaSubmitHooks = sendKaspaSendHooks;/, "taken per send");
   assert.match(app, /if \(txid\) \{ try \{ sendKaspaSubmitHooks\?\.onSubmitted\?\.\(String\(txid\)\); \} catch/);
   assert.match(app, /if \(error\?\.code !== SEND_OUTCOME_UNKNOWN\) return;[\s\S]{0,160}?try \{ sendKaspaSubmitHooks\?\.onOutcomeUnknown\?\.\(error\.txid \? String\(error\.txid\) : null\); \} catch/);
   assert.match(app, /paymentRequest: makePaymentRequest\(\{ address, amountSompi \}\), swapDeposit: true, prefillAddress: address, prefillName: "ChangeNOW", onClosed, onSubmitted, onOutcomeUnknown,/);
@@ -326,7 +326,7 @@ await check("#5 + #2: ChangeNOW's fromAmount on the deposit and in Send KAS from
   await click("data-swap-choice", { swapChoice: "xrp:xrp" });
   await typeInto("send", "5");
   handlers.input({ target: el({ "data-swap-payout": { value: "rMyExchange" } }) });
-  createAnswer = (body) => ({ id: "ex-1", payinAddress: "kaspa:qdeposit", payoutAddress: body.address, fromCurrency: "kas", toCurrency: "xrp", fromAmount: 5.03, toAmount: 2, status: "waiting" });
+  createAnswer = (body) => ({ id: "ex-1", payinAddress: "kaspa:qdeposit", payoutAddress: body.address, fromCurrency: "kas", toCurrency: "xrp", fromAmount: 5.03, toAmount: 2.25, status: "waiting" });
   await click("data-swap-create");
   await settle();
   let html = root.innerHTML;
@@ -350,7 +350,7 @@ await check("#5 + #2: ChangeNOW's fromAmount on the deposit and in Send KAS from
 });
 
 await check("#2 SEND_OUTCOME_UNKNOWN: the deposit is pending, its status to check, never the button again", async () => {
-  createAnswer = (body) => ({ id: "ex-2", payinAddress: "kaspa:qdeposit2", payoutAddress: body.address, fromAmount: 5, toAmount: 2, status: "waiting" });
+  createAnswer = (body) => ({ id: "ex-2", payinAddress: "kaspa:qdeposit2", payoutAddress: body.address, fromAmount: 5, toAmount: 2.25, status: "waiting" });
   swaps.openSwapFlow("sell");
   await settle();
   await click("data-swap-sell-from", { swapSellFrom: rowIndex("Address #2") });

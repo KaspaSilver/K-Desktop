@@ -129,7 +129,8 @@ test("KasSigner codes: a 0x01 request with trailing bytes or more than the suppl
   assert.ok(!joined || joined.every((b) => b === 9), "only the second transmission's frames");
 });
 test("Cold Storage's quantum change never goes to an address the person hid", () => {
-  assert.match(read("ui/coldstorage.js"), /records: \(found\.account\.quantumAddresses \|\| \[\]\)\.filter\(\(_, position\) => !hidden\.has\(COLD_QUANTUM_INDEX_BASE \+ position\)\)/);
+  // nor one a multisig wallet watches (K f5def5c8)
+  assert.match(read("ui/coldstorage.js"), /records: \(found\.account\.quantumAddresses \|\| \[\]\)\.filter\(\(record, position\) => !hidden\.has\(COLD_QUANTUM_INDEX_BASE \+ position\)\s*&& !\(deps\.multisigWatched/);
 });
 test("a quantum-safe send's folded change is paid once, not times the speed", () => {
   const total = fnSource("sendKaspaTotalFeeKas");

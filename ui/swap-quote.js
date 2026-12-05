@@ -144,7 +144,7 @@ export function scaledAmount(value, places = 8) {
  * of the one asked (exact, in 10^-8 units), and the payout tag if it echoes one. Until it matches,
  * its deposit address isn't shown.
  */
-export function answerMatches(response, { from, to, amountText, payoutAddress, extraId = null }) {
+export function answerMatches(response, { from, to, amountText, payoutAddress, extraId = null, refundAddress = null }) {
   const trimmed = (v) => (v == null ? "" : String(v).trim());
   const same = (answered, asked) => {
     const a = trimmed(answered);
@@ -161,6 +161,9 @@ export function answerMatches(response, { from, to, amountText, payoutAddress, e
     const diff = sent > asked ? sent - asked : asked - sent;
     if (diff * 100n > asked) return false;
   }
+  // the refund address it echoes, if any, must be ours (K f5def5c8)
+  const refund = trimmed(response.refundAddress);
+  if (refundAddress && refund && refund.toLowerCase() !== trimmed(refundAddress).toLowerCase()) return false;
   const echoed = trimmed(response.payoutExtraId);
   if (extraId && echoed && echoed !== String(extraId)) return false;
   return true;

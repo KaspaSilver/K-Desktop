@@ -363,7 +363,10 @@
       // A delete for everyone takes an earlier message away: nothing to announce either (K e4062188).
       if (isRoomDelete(p.body)) out.suppress = true;
       out.title = String(p.title || "").trim() || `#${channel}`;
-      out.options.body = joined(String(p.subtitle || "").trim(), roomPreviewText(p.body), ": ");
+      // a gift's (or an invite's) link is never shown: its secret opens it (K f5def5c8)
+      const preview = roomPreviewText(p.body);
+      const carriesGift = /\/gift\/open#/i.test(String(p.body || "")) || /\/gift\/open#/i.test(String(preview || ""));
+      out.options.body = joined(String(p.subtitle || "").trim(), carriesGift ? "🎁 Sent you a Kaspa gift" : preview, ": ");
       out.options.tag = `kachat-broadcast-${p.tx_id || channel}`;
       out.options.data.route = { kind: "room", channel };
       // A bell-on room's message counts on the icon, from the same count as a chat's (K 4b8e78b3):

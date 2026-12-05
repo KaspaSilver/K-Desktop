@@ -65,7 +65,8 @@ window.fetch = async (url, init = {}) => {
   calls.push({ url: text, method: init.method || "GET", body: init.body || null });
   const reply = (body) => ({ ok: true, status: 200, headers: { get: () => "" }, text: async () => (typeof body === "string" ? body : JSON.stringify(body)) });
   if (text.includes("__swap")) return reply("on");
-  if (text.includes("estimated-amount")) return reply({ fromAmount: 1.5, toAmount: 2.25 });
+  // a quote for the amount asked (K f5def5c8: a quote for another amount is asked again)
+  if (text.includes("estimated-amount")) { const asked = Number((/fromAmount=([\d.]+)/.exec(text) || [])[1]); return reply({ fromAmount: asked > 0 ? asked : 1.5, toAmount: (asked > 0 ? asked : 1.5) * 1.5 }); }
   if (init.method === "POST") return reply(createAnswer(JSON.parse(init.body)));
   return reply({});
 };
@@ -274,7 +275,7 @@ await check("KAS -> XRP: a payout tag field; a bad tag is refused before ChangeN
   // said in red over the Swap button since K 46bde0ad (SwapFailureNote, audit 2026-12-01-2 M1)
   assert.match(root.innerHTML, /class="swap-failure-note" role="alert">[\s\S]*?This destination tag isn&#39;t valid\./);
   typeTag("4242");
-  createAnswer = (body) => ({ id: "ex-kas-xrp", payinAddress: "kaspa:qdeposit", payoutAddress: body.address, payoutExtraId: body.extraId, fromAmount: 10, toAmount: 5, status: "new" });
+  createAnswer = (body) => ({ id: "ex-kas-xrp", payinAddress: "kaspa:qdeposit", payoutAddress: body.address, payoutExtraId: body.extraId, fromAmount: 10, toAmount: 15, status: "new" });
   await typeInto("send", "10");
   await click("data-swap-create");
   await settle();
