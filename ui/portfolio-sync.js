@@ -716,7 +716,13 @@ export const PORTFOLIO_CSV_COLUMN = "Portfolio";
 /** The last column of an export from here (K e0ecf6ec currencyColumn): each row's currency code
  *  ("EUR"), so rows keep their currency through a re-import. Read by name. */
 export const PORTFOLIO_CSV_CURRENCY_COLUMN = "Currency";
-const csvHeader = (code) => `Date (UTC+0:00),Token,Type,Price (${code}),Amount,Total value (${code}),Fee,Fee Currency,Notes,${PORTFOLIO_CSV_COLUMN},${PORTFOLIO_CSV_CURRENCY_COLUMN}`;
+/** After it, where an imported row came from: the address and its transaction (K f5def5c8
+ *  sourceAddressColumn / sourceTxIdColumn). Read by name, and optional: without them a restored
+ *  file's rows lost their source, and Add Kaspa Address then imported every one of those
+ *  transactions a second time. */
+export const PORTFOLIO_CSV_SOURCE_ADDRESS_COLUMN = "Source Address";
+export const PORTFOLIO_CSV_SOURCE_TX_COLUMN = "Source Transaction";
+const csvHeader = (code) => `Date (UTC+0:00),Token,Type,Price (${code}),Amount,Total value (${code}),Fee,Fee Currency,Notes,${PORTFOLIO_CSV_COLUMN},${PORTFOLIO_CSV_CURRENCY_COLUMN},${PORTFOLIO_CSV_SOURCE_ADDRESS_COLUMN},${PORTFOLIO_CSV_SOURCE_TX_COLUMN}`;
 
 /** The currency a CSV header's money columns name - "Total value (EUR)", as CoinMarketCap writes
  *  it (K e0ecf6ec headerCurrency) - lowercased, when `known(code)` takes it; else null. */
@@ -793,8 +799,8 @@ function parseHeaderUtcOffsetMinutes(header) {
 
 const csvQuoted = (value) => `"${String(value ?? "").replace(/"/g, '""')}"`;
 
-/** One portfolio's rows as the CSV text, oldest first, its name and then its currency in the last
- *  columns. Each row is written in the currency it was recorded in (K e0ecf6ec exportCsv): its own
+/** One portfolio's rows as the CSV text, oldest first, its name, its currency, then its source
+ *  address and transaction (K f5def5c8) in the last columns. Each row is written in the currency it was recorded in (K e0ecf6ec exportCsv): its own
  *  code as its Fee Currency and in the last column, a row without one in `currency` (the app's).
  *  The header names the rows' currency when they share one, else the app's (the header said USD
  *  whatever the figures were in). */
@@ -813,7 +819,8 @@ export function portfolioCsvText(portfolio, { currency = "usd" } = {}) {
     codes.add(code);
     const perKas = amount !== 0 ? fiat / amount : 0;
     const kind = tx?.type === "sell" || tx?.type === "transfer" ? tx.type : "buy";
-    lines.push(`"${date}","KAS","${kind}","${perKas}","${amount}","${fiat}","0.00","${code}",${csvQuoted(tx.notes)},${csvQuoted(portfolio?.name)},"${code}"\n`);
+    // then where it came from, quoted, quotes doubled (K f5def5c8)
+    lines.push(`"${date}","KAS","${kind}","${perKas}","${amount}","${fiat}","0.00","${code}",${csvQuoted(tx.notes)},${csvQuoted(portfolio?.name)},"${code}",${csvQuoted(tx.sourceAddress)},${csvQuoted(tx.sourceTxId)}\n`);
   }
   const headerCode = codes.size === 1 ? [...codes][0] : app.toUpperCase();
   return `${csvHeader(headerCode)}\n${lines.join("")}`;
@@ -825,9 +832,10 @@ function isPristineDesktopSeed(p, fees) {
 }
 
 /**
- * Reads a CSV into `state` (in place). A row whose timestamp falls in the same second as a row the
- * portfolio it goes into already had replaces that row (same id, new data; each old row at most
- * once), so re-importing a corrected export updates the ledger instead of piling up copies. Rows
+ * Reads a CSV into `state` (in place). A row naming its source address and transaction replaces
+ * the row the portfolio it goes into already had from them; else a row of the same type and amount
+ * in the same second replaces that row (same id, new data; each old row at most once, K f5def5c8),
+ * so re-importing an export updates the ledger instead of piling up copies. Rows
  * of the same file never replace each other. A fee in USD is folded into the total:
  * added for buys, subtracted for sells.
  *
@@ -855,6 +863,19 @@ export function importPortfolioCsv(state, content, { fees = [], maxPortfolios = 
   const currencyColumnIndex = headerFields.findIndex((f) => String(f).trim().toLowerCase() === PORTFOLIO_CSV_CURRENCY_COLUMN.toLowerCase());
   const currencyColumn = currencyColumnIndex >= 0 ? currencyColumnIndex : null;
   const fileCurrency = csvHeaderCurrency(headerFields, knownCurrency) || portfolioFiatCurrency(currency);
+  // Where each row came from (K f5def5c8): the Source Address and Source Transaction columns, by
+  // name in any case, when the file has them; a file without them imports as before.
+  const columnNamed = (name) => {
+    const index = headerFields.findIndex((f) => String(f).trim().toLowerCase() === name.toLowerCase());
+    return index >= 0 ? index : null;
+  };
+  const sourceAddressColumn = columnNamed(PORTFOLIO_CSV_SOURCE_ADDRESS_COLUMN);
+  const sourceTxColumn = columnNamed(PORTFOLIO_CSV_SOURCE_TX_COLUMN);
+  const fieldAt = (fields, index) => {
+    if (index === null || fields.length <= index) return null;
+    const value = String(fields[index]).trim();
+    return value || null;
+  };
   const rowCurrency = (fields) => {
     const own = currencyColumn !== null && fields.length > currencyColumn ? portfolioFiatCurrency(fields[currencyColumn]) : null;
     return own && knownCurrency(own) ? own : fileCurrency;
@@ -886,24 +907,33 @@ export function importPortfolioCsv(state, content, { fees = [], maxPortfolios = 
   };
 
   // The export writes whole seconds, so rows match on the second: a row added with
-  // milliseconds (address import, Add to Portfolio) is found again when its export comes back.
+  // milliseconds (address import, Add to Portfolio) is found again when its export comes back -
+  // of the same type and amount (K f5def5c8): another transaction in the same second (an on-chain
+  // row) is left alone, and keeps its source. A row naming its source transaction replaces the row
+  // from that address and transaction instead.
   const second = (timestamp) => Math.floor(timestamp / 1000);
-  // portfolio id -> Map(second -> indexes of the rows that were there before the import, oldest
-  // first). Only those can be replaced, each once: a buy and a sell entered in the same minute
-  // are two rows of the file, not one replacing the other.
+  const sompiOf = (kas) => Math.round((Number(kas) || 0) * 1e8);
+  const kindOf = (tx) => (tx?.type === "sell" || tx?.type === "transfer" ? tx.type : "buy");
+  const sourceKey = (address, txId) => `${String(address || "").toLowerCase()}|${txId}`;
+  // portfolio id -> { bySecond: Map(second -> indexes of the rows that were there before the
+  // import, oldest first), bySource: Map(address|txId -> index), replaced }. Only those rows can be
+  // replaced, each once: a buy and a sell entered in the same minute are two rows of the file, not
+  // one replacing the other.
   const indexByTimestamp = new Map();
   const indexFor = (portfolio) => {
     if (!indexByTimestamp.has(portfolio.id)) {
-      const index = new Map();
+      const bySecond = new Map();
+      const bySource = new Map();
       (portfolio.transactions || [])
         .map((tx, i) => ({ tx, i }))
         .sort((a, b) => a.tx.timestamp - b.tx.timestamp || a.i - b.i)
         .forEach(({ tx, i }) => {
           const key = second(tx.timestamp);
-          if (!index.has(key)) index.set(key, []);
-          index.get(key).push(i);
+          if (!bySecond.has(key)) bySecond.set(key, []);
+          bySecond.get(key).push(i);
+          if (tx.sourceTxId) bySource.set(sourceKey(tx.sourceAddress, tx.sourceTxId), i);
         });
-      indexByTimestamp.set(portfolio.id, index);
+      indexByTimestamp.set(portfolio.id, { bySecond, bySource, replaced: new Set() });
     }
     return indexByTimestamp.get(portfolio.id);
   };
@@ -938,19 +968,39 @@ export function importPortfolioCsv(state, content, { fees = [], maxPortfolios = 
         // transfer: no fee - it counts for nothing anyway.
       }
     }
-    const notes = fields.length > 8 && fields[8] && nameColumn !== 8 && currencyColumn !== 8 ? fields[8] : null;
+    const notes = fields.length > 8 && fields[8] && ![nameColumn, currencyColumn, sourceAddressColumn, sourceTxColumn].includes(8) ? fields[8] : null;
     const stamp = fiatCurrency ? { fiatCurrency } : {};
+    const fileSourceAddress = fieldAt(fields, sourceAddressColumn);
+    const fileSourceTxId = fieldAt(fields, sourceTxColumn);
     const portfolio = target(fields);
     if (!targets.includes(portfolio)) targets.push(portfolio);
     portfolio.transactions ||= [];
     const index = indexFor(portfolio);
-    const existingIndex = index.get(second(timestamp))?.shift();
+    let existingIndex;
+    if (fileSourceTxId) {
+      const bySource = index.bySource.get(sourceKey(fileSourceAddress, fileSourceTxId));
+      if (bySource !== undefined && !index.replaced.has(bySource)) existingIndex = bySource;
+    }
+    if (existingIndex === undefined) {
+      existingIndex = (index.bySecond.get(second(timestamp)) || []).find((i) => !index.replaced.has(i)
+        && kindOf(portfolio.transactions[i]) === type
+        && sompiOf(portfolio.transactions[i].amountKas) === sompiOf(kas));
+    }
     if (existingIndex !== undefined) {
+      index.replaced.add(existingIndex);
       const existing = portfolio.transactions[existingIndex];
-      // Same second: the row keeps its own milliseconds.
-      portfolio.transactions[existingIndex] = { ...existing, type, amountKas: kas, fiatValue, ...stamp, timestamp: existing.timestamp, notes };
+      // Same second: the row keeps its own milliseconds, and its source - the file's when it had none.
+      const sourceAddress = existing.sourceAddress || fileSourceAddress;
+      const sourceTxId = existing.sourceTxId || fileSourceTxId;
+      portfolio.transactions[existingIndex] = {
+        ...existing, type, amountKas: kas, fiatValue, ...stamp, timestamp: existing.timestamp, notes,
+        ...(sourceAddress ? { sourceAddress } : {}), ...(sourceTxId ? { sourceTxId } : {}),
+      };
     } else {
-      portfolio.transactions.push({ id: newId(), type, amountKas: kas, fiatValue, ...stamp, timestamp, notes });
+      portfolio.transactions.push({
+        id: newId(), type, amountKas: kas, fiatValue, ...stamp, timestamp, notes,
+        ...(fileSourceAddress ? { sourceAddress: fileSourceAddress } : {}), ...(fileSourceTxId ? { sourceTxId: fileSourceTxId } : {}),
+      });
     }
     count += 1;
   }

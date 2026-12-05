@@ -2887,12 +2887,8 @@
               <div class="settings-list-card">
                 <div class="settings-toggle-row">
                   <span><strong>Incoming Notifications</strong></span>
-                  <select class="settings-select" data-chat-info-notify>
-                    <option value="default" data-chat-info-notify-default>Default</option>
-                    <option value="off">Off</option>
-                    <option value="noSound">No Sound</option>
-                    <option value="sound">Sound</option>
-                  </select>
+                  <!-- The app's panel (K 4b37172c): Default (what it is now), Off, No Sound and Sound, the current one checked. -->
+                  <button type="button" class="settings-select chat-info-notify-button" data-chat-info-notify data-action-menu-button aria-haspopup="menu" aria-expanded="false"><span data-chat-info-notify-label>Default</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg></button>
                 </div>
               </div>
             </section>

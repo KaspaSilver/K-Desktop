@@ -30,7 +30,8 @@ test("export: header ends with Portfolio, every row carries the name (quotes dou
     transactions: [tx("2", ts("2026-02-01 00:00:00"), { type: "sell", notes: 'a "b"' }), tx("1", ts("2026-01-01 10:20:30"))],
   }));
   const records = parsePortfolioCsvRecords(text);
-  assert.deepEqual(records[0], [...HEADER.split(","), "Currency"], "and each row's currency last (K e0ecf6ec)");
+  // then each row's currency (K e0ecf6ec), then its source address and transaction (K f5def5c8)
+  assert.deepEqual(records[0], [...HEADER.split(","), "Currency", "Source Address", "Source Transaction"], "and each row's currency, then its source, last");
   assert.equal(records.length, 3);
   assert.equal(records[1][0], "2026-01-01 10:20:30"); // oldest first
   assert.equal(records[1][9], 'Long "Term"');
@@ -127,7 +128,8 @@ test("a row with an empty name, a short row, and a CoinMarketCap file go to the 
 
 test("an old CSV without the column imports as before: UTC offset, USD fee, transfer, replace by timestamp", () => {
   const at = ts("2026-01-01 14:00:00");
-  const state = { activeId: "A", portfolios: [p("A", "Alpha", { updatedAt: 1, transactions: [tx("keep", at, { sourceTxId: "abc" })] })] };
+  // the same type and amount in that second (K f5def5c8: another amount is another transaction)
+  const state = { activeId: "A", portfolios: [p("A", "Alpha", { updatedAt: 1, transactions: [tx("keep", at, { sourceTxId: "abc", amountKas: 1000 })] })] };
   const header = "Date (UTC-4:00),Token,Type,Price (USD),Amount,Total value (USD),Fee,Fee Currency,Notes";
   const result = importPortfolioCsv(state, csv(header,
     `"2026-01-01 10:00:00","KAS","Buy","0","1,000","10,597.25","2.75","USD",""`,
@@ -200,7 +202,8 @@ test("re-importing an export is a no-op: milliseconds and same-second rows match
   // same ids, same milliseconds, no copies; each stamped with the currency the file is in (K e0ecf6ec)
   assert.deepEqual(state.portfolios[0].transactions, rows.map((r) => ({ ...r, fiatCurrency: "usd" })));
   // One old row in that second, two in the file: the first replaces it, the second is added.
-  const one = { activeId: "A", portfolios: [p("A", "Main", { updatedAt: 1, transactions: [tx("b", ts("2026-04-04 04:05:00"))] })] };
+  // (the old row of the file's type and amount, K f5def5c8)
+  const one = { activeId: "A", portfolios: [p("A", "Main", { updatedAt: 1, transactions: [tx("b", ts("2026-04-04 04:05:00"), { amountKas: 9 })] })] };
   importPortfolioCsv(one, csv(HEADER,
     row("2026-04-04 04:05:00", "buy", 9, 9, "", "Main"),
     row("2026-04-04 04:05:00", "sell", 8, 8, "", "Main")), opts());

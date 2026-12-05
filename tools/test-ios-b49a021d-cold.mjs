@@ -142,7 +142,7 @@ test("Discover: \"Checking address #N\" under the Total Balance, then the result
   assert.match(fn("discoverStatusInnerHtml"), /<strong>Checking address #\$\{progress\.checkingIndex\}<\/strong>/);
   const run = fn("runAddressAction");
   assert.match(run, /if \(status\) status\.innerHTML = discoverStatusInnerHtml\(\);/);
-  assert.match(run, /deps\.showToast\?\.\(coldDiscoverySummary\(found\)\);/);
+  assert.match(run, /deps\.showToast\?\.\(coldDiscoveryBalancesUnavailable \? "Please check your network connection and try again\." : coldDiscoverySummary\(found\)\);/);
 });
 
 test("an address card: Copy, Send, Receive, Rename, the tags, and the top right", () => {

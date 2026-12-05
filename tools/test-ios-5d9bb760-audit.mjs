@@ -217,7 +217,7 @@ await test("M6: User Info stores no contact for looking; Save writes only a chan
   assert.match(fnSource(app, "openChatInfoFor"), /chatInfoShownName = String\(chatInfoNameInput\?\.value \|\| ""\)\.trim\(\);/);
   assert.match(fnSource(app, "closeChatInfo"), /chatInfoTransientContact = null;/);
   // the Notifications choice stores them too, or goes back and says why
-  assert.match(app, /chatInfoNotifyToggle\?\.addEventListener\("change", \(\) => \{\n\s*if \(!chatInfoContactAddress\) return;\n(?:\s*\/\/[^\n]*\n)*\s*const refusal = storeChatInfoContact\(\);\n\s*if \(refusal\) \{\n\s*refreshChatInfoContactControls\(\);\n\s*alertDialog\(\{ title: "Not Saved", message: refusal \}\)/);
+  assert.match(app, /function pickChatInfoNotify\(value\) \{\n\s*if \(!chatInfoContactAddress\) return;\n(?:\s*\/\/[^\n]*\n)*\s*const refusal = storeChatInfoContact\(\);\n\s*if \(refusal\) \{\n\s*refreshChatInfoContactControls\(\);\n\s*alertDialog\(\{ title: "Not Saved", message: refusal \}\)/);
   // a room's View Profile: User Info over the room; your own avatar opens Profile
   assert.match(read("ui/broadcasts.js"), /if \(choice === "profile"\) deps\.openUserInfo\?\.\(address\);/);
   assert.match(app, /openUserInfo: \(address\) => openProfileForAddress\(address\),/);

@@ -63,7 +63,8 @@ test("the bells show the chat's state and hide while selecting messages", () => 
 });
 
 test("Chat Info's Notifications takes effect as it's picked", () => {
-  const listener = between(app, 'chatInfoNotifyToggle?.addEventListener("change"', "});");
+  // picked in the app's panel now (K 4b37172c)
+  const listener = between(app, "function pickChatInfoNotify(value) {", "\n}\n");
   assert.match(listener, /applyChatInfoStagedPrefs\(\);/);
   assert.match(listener, /refreshChatBellButton\(\);/);
 });

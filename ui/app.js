@@ -4891,14 +4891,24 @@ function refreshChatInfoContactControls() {
   const bell = document.querySelector("[data-chat-info-bell]");
   if (bell) bell.innerHTML = CHAT_INFO_BELL_SVG + (chatInfoNotifyChoice() === "off" ? '<path d="M3 3l18 18"/>' : "");
   if (chatInfoNotifyToggle) {
-    chatInfoNotifyToggle.value = chatInfoNotifyChoice();
-    // iOS spells out what Default currently resolves to, so the row never just says "Default"
-    // and leaves you to go to Settings to find out what that means.
-    const option = chatInfoNotifyToggle.querySelector("[data-chat-info-notify-default]");
-    if (option) option.textContent = `Default (${defaultIncomingNotifyMode() === "noSound" ? "No Sound" : "Sound"})`;
+    const label = chatInfoNotifyToggle.querySelector("[data-chat-info-notify-label]");
+    const current = CHAT_INFO_NOTIFY_CHOICES().find((choice) => choice.id === chatInfoNotifyChoice());
+    if (label) label.textContent = current?.title || "Default";
   }
 }
-chatInfoNotifyToggle?.addEventListener("change", () => {
+// iOS spells out what Default currently resolves to, so the row never just says "Default" and leaves you to go to Settings
+// to find out what that means. gearshape, bell.slash, bell, speaker.wave.2 (K 4b37172c).
+const CHAT_INFO_NOTIFY_CHOICES = () => [
+  { id: "default", title: `Default (${defaultIncomingNotifyMode() === "noSound" ? "No Sound" : "Sound"})`, icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v2.4M12 18.8v2.4M2.8 12h2.4M18.8 12h2.4M5.5 5.5l1.7 1.7M16.8 16.8l1.7 1.7M5.5 18.5l1.7-1.7M16.8 7.2l1.7-1.7"/></svg>' },
+  { id: "off", title: "Off", icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 15v-4a6 6 0 0 0-9.6-4.8M6 11v4l-2 3h12M10 21h4M3 3l18 18"/></svg>' },
+  { id: "noSound", title: "No Sound", icon: `<svg viewBox="0 0 24 24" aria-hidden="true">${CHAT_INFO_BELL_SVG}</svg>` },
+  { id: "sound", title: "Sound", icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/></svg>' },
+];
+registerActionMenu("[data-chat-info-notify]", {
+  label: "Notifications", width: 250,
+  items: () => CHAT_INFO_NOTIFY_CHOICES().map((choice) => ({ ...choice, checked: choice.id === chatInfoNotifyChoice(), action: () => pickChatInfoNotify(choice.id) })),
+});
+function pickChatInfoNotify(value) {
   if (!chatInfoContactAddress) return;
   // Someone only being looked at becomes a contact with the setting, as K's applyNotificationMode
   // (K 5d9bb760 M6); refused (one of your own accounts), the picker goes back and says why.
@@ -4908,11 +4918,11 @@ chatInfoNotifyToggle?.addEventListener("change", () => {
     alertDialog({ title: "Not Saved", message: refusal }).catch(() => null);
     return;
   }
-  chatInfoStagedNotify = String(chatInfoNotifyToggle.value || "default");
+  chatInfoStagedNotify = String(value || "default");
   applyChatInfoStagedPrefs();
   refreshChatInfoContactControls();
   try { refreshChatBellButton(); renderChats(); } catch { /* not started yet */ }
-});
+}
 /** Save: the staged Notifications choice lands. "default" stores nothing: an override that happens
  *  to equal today's default would silently stop following it the next time the default changes. */
 function applyChatInfoStagedPrefs() {
@@ -15963,10 +15973,10 @@ document.querySelector("[data-help-kusdt]")?.addEventListener("click", () => { o
 const APP_VERSION = "5.5";
 // The build shown: "5.5 (1)". Bumped by one on every push, so About says exactly which build is
 // running; it started over at 1 for the Beta-5.5 test site (after 5.5 (390) on desktop.kachat.app).
-const APP_DISPLAY_BUILD = 42;
+const APP_DISPLAY_BUILD = 43;
 // Never shown, never reset: bumped by one on every push too, so an open K compares builds in order
 // (ui/app-update.js reads version.json's build) - a reset count would leave everyone on 390 behind.
-const APP_BUILD = 432;
+const APP_BUILD = 433;
 // "5.2.2 (194)", as iOS AppVersion.display writes it.
 const APP_VERSION_LABEL = `${APP_VERSION} (${APP_DISPLAY_BUILD})`;
 // Stay on the newest build without a manual reload (ui/app-update.js): never while a message of
@@ -34736,6 +34746,8 @@ queueMicrotask(async () => {
       currencyCode: () => selectedCurrency.toUpperCase(),
       currencySymbol: () => String(currencyMeta().symbol || "").trim(),
       onRender: renderWalletSquares,
+      // every address of the account, so change to one of them is never a sale (K f5def5c8)
+      ownAddresses: () => ownWalletAddressSet(), coldWatchedAddresses: () => listColdWatchedAddresses(),
     });
   } catch (error) { appendEngineLog(`initPortfolio did not start: ${error?.message || error}`); }
   try { initMultisig(); } catch (error) { appendEngineLog(`Multisig did not start: ${error?.message || error}`); }

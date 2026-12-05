@@ -270,6 +270,8 @@ function currencySymbol() {
 // with "Some entries are in another currency." (MIXED_CURRENCY_NOTE); nothing is converted.
 const MIXED_CURRENCY_NOTE = "Some entries are in another currency.";
 const MIXED_CURRENCY_DASH = "—";
+/// Under Value Over Time's figures while any row's price is still loading (K f5def5c8).
+const PRICES_LOADING_NOTE = "Some prices are still loading.";
 /** The currency a row's (or fee's) value is in: its own, else the app's (a row saved before it
  *  carried one is stamped on load). */
 function rowCurrencyOf(row) {
@@ -478,16 +480,24 @@ function computeSummary(transactions, priceUsd) {
   let totalInvested = 0;
   let totalProceeds = 0;
   let totalBoughtKas = 0;
+  let pendingPriceCount = 0;
   for (const tx of transactions) {
     const amount = Number(tx.amountKas) || 0;
     const fiat = Number(tx.fiatValue) || 0;
     // A transfer is your own KAS changing address: a record only, counted nowhere (iOS 7423330).
     if (tx.type === "transfer") continue;
+    // A row whose price is still loading holds 0 for its money: it's in the holdings, but not in
+    // what was paid or the average, and the figures built on them read "—" until it lands
+    // (`pendingPriceCount`). Counted at 0, an import under CoinGecko's rate limit showed its whole
+    // value as profit (K f5def5c8).
+    const pending = isPricePending(tx.notes);
+    if (pending) pendingPriceCount += 1;
     if (tx.type === "sell") {
       holdingsKas -= amount;
-      totalProceeds += fiat;
+      if (!pending) totalProceeds += fiat;
     } else {
       holdingsKas += amount;
+      if (pending) continue;
       totalInvested += fiat;
       totalBoughtKas += amount;
     }
@@ -499,7 +509,7 @@ function computeSummary(transactions, priceUsd) {
   // a buy or sell in another currency: Invested, P&L, its percent and Avg. Buy Price would add two
   // currencies together, so they show "—"; Holdings and Current Value don't depend on it (K e0ecf6ec)
   const fiatCurrencyMismatch = hasFiatCurrencyMismatch(transactions);
-  return { holdingsKas, totalInvested, totalProceeds, currentValue, totalPL, totalPLPercent, averageBuyPriceUsd, fiatCurrencyMismatch };
+  return { holdingsKas, totalInvested, totalProceeds, currentValue, totalPL, totalPLPercent, averageBuyPriceUsd, fiatCurrencyMismatch, pendingPriceCount };
 }
 
 /** Replays the ledger against each price point to get holdings *as of that moment* — a
@@ -1235,6 +1245,50 @@ function chattingAddress() {
   return address.startsWith(ADDRESS_PREFIX) ? address : null;
 }
 
+/** Every address of the account but `address` itself, lowercased (K f5def5c8 importAddress's
+ *  ownAddresses), so change sent to one of them isn't recorded as a sale: the spending addresses
+ *  (hidden and quantum too) and the chatting address (`deps.ownAddresses`), and, for a Cold Storage
+ *  address, its account's (`deps.coldWatchedAddresses`, Cold Storage's watched list). */
+function accountOwnAddresses(address) {
+  const self = String(address || "").trim().toLowerCase();
+  const own = new Set();
+  const add = (value) => { const text = String(value || "").trim().toLowerCase(); if (text) own.add(text); };
+  let listed = [];
+  try { listed = [...(deps?.ownAddresses?.() || [])]; } catch { listed = []; }
+  for (const value of listed) add(value);
+  add(chattingAddress());
+  let cold = [];
+  try { cold = deps?.coldWatchedAddresses?.() || []; } catch { cold = []; }
+  for (const value of coldAccountAddressesContaining(cold, self)) add(value);
+  own.delete(self);
+  return own;
+}
+
+/** The addresses of the Cold Storage account holding `address` (lowercased), from Cold Storage's
+ *  watched list (K f5def5c8 ColdStorageManager.accountAddresses(containing:)); empty for an address
+ *  no Cold Storage account holds. The list gives each account's derived addresses from index 0 up,
+ *  then its quantum ones above them, account after account, with the multisig wallets' (a
+ *  `walletId`) last: an account starts where the label changes or the index stops climbing.
+ *  Multisig wallets aren't an account's own (K counts its spending, chatting and cold accounts). */
+function coldAccountAddressesContaining(entries, address) {
+  const groups = [];
+  let current = null;
+  let lastIndex = -Infinity;
+  let lastLabel;
+  for (const entry of entries || []) {
+    if (!entry?.address || entry.walletId) continue;
+    const index = Number(entry.index);
+    if (!current || !(index > lastIndex) || entry.label !== lastLabel) {
+      current = [];
+      groups.push(current);
+    }
+    current.push(String(entry.address).toLowerCase());
+    lastIndex = index;
+    lastLabel = entry.label;
+  }
+  return groups.find((group) => group.includes(address)) || [];
+}
+
 function openAddressImport() {
   addressImport = {
     busy: false, progress: "", input: "",
@@ -1695,7 +1749,11 @@ function valueStatsHtml(summary) {
   const mixed = Boolean(summary.fiatCurrencyMismatch);
   // without a price there is no value and no profit or loss, not $0.00 and a full loss (K 345a03c3 M21)
   const noPrice = !price;
-  const plText = mixed || noPrice ? MIXED_CURRENCY_DASH : amountsHidden
+  // Rows still waiting for their price: what was paid isn't known yet, so neither is the profit.
+  // A dash, never the whole value as profit (K f5def5c8).
+  const pending = (Number(summary.pendingPriceCount) || 0) > 0;
+  const plUnknown = mixed || noPrice || pending;
+  const plText = plUnknown ? MIXED_CURRENCY_DASH : amountsHidden
     ? `${percentText(summary.totalPLPercent)}%`
     : `${currencyText(summary.totalPL)} (${percentText(summary.totalPLPercent)}%)`;
   const plShown = displayedFiat(summary.totalPL);
@@ -1703,10 +1761,11 @@ function valueStatsHtml(summary) {
     <div class="profile-card portfolio-summary">
       ${statRowHtml("Holdings", fmtKas(summary.holdingsKas))}
       ${statRowHtml("Current Value", noPrice ? MIXED_CURRENCY_DASH : fmtFiat(summary.currentValue))}
-      ${statRowHtml("Total Invested", mixed ? MIXED_CURRENCY_DASH : fmtFiat(summary.totalInvested))}
-      ${statRowHtml("Total P&amp;L", plText, mixed || noPrice || plShown === 0 ? "" : plShown > 0 ? "gain" : "loss")}
+      ${statRowHtml("Total Invested", mixed || pending ? MIXED_CURRENCY_DASH : fmtFiat(summary.totalInvested))}
+      ${statRowHtml("Total P&amp;L", plText, plUnknown || plShown === 0 ? "" : plShown > 0 ? "gain" : "loss")}
       ${summary.averageBuyPriceUsd !== null ? statRowHtml("Avg. Buy Price", mixed ? MIXED_CURRENCY_DASH : fmtPrice(summary.averageBuyPriceUsd)) : ""}
       ${mixed ? `<div class="portfolio-stat-row"><span class="portfolio-insight-note">${MIXED_CURRENCY_NOTE}</span></div>` : ""}
+      ${pending ? `<div class="portfolio-stat-row"><span class="portfolio-insight-note">${PRICES_LOADING_NOTE}</span></div>` : ""}
     </div>`;
 }
 
@@ -1978,7 +2037,27 @@ export function showKasPrice(on) {
  *  nothing with no portfolio or no price yet. */
 export function portfoliosTotalText() {
   if (!state.portfolios.length || !price) return "";
-  return fmtFiat(state.portfolios.reduce((sum, portfolio) => sum + computeSummary(portfolio.transactions || [], price.price).currentValue, 0));
+  return fmtFiat(computeSummary(combinedPortfolioRows(state.portfolios), price.price).currentValue);
+}
+
+/** Every portfolio's rows for Wallet's figure, a transaction counted once (K f5def5c8
+ *  combinedCurrentValue): a row from the same address and transaction, of the same type, counts
+ *  once however many portfolios hold it - one address imported into two portfolios is the same
+ *  Kaspa, which the plain sum of each portfolio's value counted twice. Rows typed by hand (no
+ *  source transaction) always count. */
+function combinedPortfolioRows(portfolios) {
+  const seen = new Set();
+  const rows = [];
+  for (const portfolio of portfolios || []) {
+    for (const tx of portfolio?.transactions || []) {
+      if (!tx?.sourceTxId) { rows.push(tx); continue; }
+      const key = `${tx.type}|${String(tx.sourceAddress || "").toLowerCase()}|${tx.sourceTxId}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      rows.push(tx);
+    }
+  }
+  return rows;
 }
 
 // ---------------------------------------------------------------------------
@@ -2191,20 +2270,29 @@ const IMPORT_MAX_TRANSACTIONS = 10_000;
 /** More Kaspa than there is: a server's nonsense, not a ledger row (K audit 2026-12-04 L19). */
 const IMPOSSIBLE_SOMPI = 3_000_000_000_000_000_000n;
 
-function txDirectionForAddress(tx, address) {
+/** Which way `tx` went for `address`, and how much, for a ledger row (K f5def5c8
+ *  PortfolioAddressImporter.direction(of:for:ownAddresses:)): the account's own addresses
+ *  (`ownAddresses`, lowercased) count as change - an output to one of them is neither the payment
+ *  nor a sale, and a send whose only other outputs went to them is a move, and null. Without this,
+ *  a send that paid its change to a fresh address (a quantum source, or one it emptied) recorded
+ *  that change, usually the smallest output, as the sale: 990 KAS sent, a sell of 9.99. */
+function txDirectionForAddress(tx, address, ownAddresses = new Set()) {
   const inputs = tx.inputs || [];
   const outputs = tx.outputs || [];
-  const weAreSender = inputs.some((input) => input.previous_outpoint_address === address);
+  const self = String(address || "").toLowerCase();
+  const weAreSender = inputs.some((input) => String(input.previous_outpoint_address || "").toLowerCase() === self);
   let totalToUs = 0n;
   let totalToOthers = 0n;
   let recipientAmount = 0n;
   let haveRecipient = false;
   for (const output of outputs) {
-    const outAddress = output.script_public_key_address;
+    const outAddress = String(output.script_public_key_address || "").toLowerCase();
     const amount = BigInt(output.amount || 0);
     if (!outAddress) continue;
-    if (outAddress === address) {
+    if (outAddress === self) {
       totalToUs += amount;
+    } else if (ownAddresses.has(outAddress)) {
+      continue;
     } else {
       totalToOthers += amount;
       if (!haveRecipient || amount < recipientAmount) { recipientAmount = amount; haveRecipient = true; }
@@ -2505,6 +2593,11 @@ async function runAddressImport(addressRaw) {
     const accountKey = deps.accountScopedKey(PORTFOLIO_KEY);
     const sheet = addressImport;
 
+    // Every address of the account, so change to one of them isn't recorded as a sale (K f5def5c8),
+    // read for the account that started the import.
+    const lowered = address.toLowerCase();
+    const ownAddresses = accountOwnAddresses(address);
+
     setImportProgress("Fetching transactions…");
     const historyResult = await fetchTransactionsResumable(address, setImportProgress);
     if (deps.accountScopedKey(PORTFOLIO_KEY) !== accountKey) {
@@ -2529,12 +2622,27 @@ async function runAddressImport(addressRaw) {
     for (const id of kaspaTxIdsHeldAsSwaps(targetKeys, storedSwapHistory())) existingTxIds.add(id);
     // Fees are deduped per portfolio by txid (iOS existingFeeTxIds).
     const existingFeeTxIds = new Set(fees.filter((f) => f.portfolioId === targetPortfolioId).map((f) => f.txId));
+    // Those of the account's addresses this portfolio already follows (K f5def5c8
+    // trackedOwnSources): Kaspa arriving only from them was counted when it first came in, so it's
+    // a transfer here.
+    const trackedOwnSources = new Set(
+      [
+        ...(state.portfolios.find((p) => p.id === targetPortfolioId)?.transactions || []).map((tx) => tx.sourceAddress),
+        ...fees.filter((f) => f.portfolioId === targetPortfolioId).map((f) => f.sourceAddress),
+      ].map((value) => String(value || "").toLowerCase()).filter((value) => ownAddresses.has(value)),
+    );
 
     const candidates = [];
     const feeCandidates = [];
+    // Transactions this address sent whose every input is one of the account's own addresses: what
+    // reached another of them is a move, not new money (K f5def5c8 ownMoveTxIds).
+    const ownMoveTxIds = new Set();
     for (const tx of historyResult.transactions) {
       const txId = tx.transaction_id;
       const blockTime = Number(tx.block_time);
+      const inputAddresses = (tx.inputs || []).map((input) => String(input.previous_outpoint_address || "").toLowerCase());
+      const allInputsOwn = inputAddresses.length > 0 && inputAddresses.every((value) => value === lowered || ownAddresses.has(value));
+      if (txId && allInputsOwn && inputAddresses.includes(lowered)) ownMoveTxIds.add(txId);
       // Fees first and on their own terms: a message to yourself has no buy or sell in it
       // (no direction) but it still paid a fee.
       if (txId && !existingFeeTxIds.has(txId) && Number.isFinite(blockTime) && blockTime > 0) {
@@ -2545,17 +2653,41 @@ async function runAddressImport(addressRaw) {
         }
       }
       if (!txId || existingTxIds.has(txId) || !Number.isFinite(blockTime) || blockTime <= 0) continue;
-      const direction = txDirectionForAddress(tx, address);
+      const direction = txDirectionForAddress(tx, address, ownAddresses);
       if (!direction || direction.amountSompi > IMPOSSIBLE_SOMPI) continue;
+      // Arriving only from the account's own addresses, one of which this portfolio already
+      // follows: that address's row left it out as change, and its cost is already in here.
+      // Recorded, but as a transfer, so it isn't counted twice (K f5def5c8).
+      const type = direction.isOutgoing ? "sell"
+        : allInputsOwn && inputAddresses.some((value) => trackedOwnSources.has(value)) ? "transfer"
+        : "buy";
       candidates.push({
         txId,
-        isOutgoing: direction.isOutgoing,
+        type,
         amountKas: Number(direction.amountSompi) / 1e8,
         timestamp: blockTime,
         day: utcDayKey(blockTime),
       });
     }
+    // This address moved Kaspa to another of the account's addresses this portfolio already
+    // follows, imported first as a buy: that buy is a transfer now, since this address's own buys
+    // already count that Kaspa and its row leaves the move out. Not for a transaction this address
+    // already had a row for: an older import recorded its change as a sale, which that buy still
+    // balances (K f5def5c8).
+    const ownMoves = [...ownMoveTxIds].filter((id) => !existingTxIds.has(id));
+    let relabeled = 0;
+    if (ownMoves.length) {
+      const moves = new Set(ownMoves);
+      for (const row of state.portfolios.find((p) => p.id === targetPortfolioId)?.transactions || []) {
+        const source = String(row.sourceAddress || "").toLowerCase();
+        if (row.type !== "buy" || !row.sourceTxId || !moves.has(row.sourceTxId)
+          || !source || source === lowered || !ownAddresses.has(source)) continue;
+        row.type = "transfer";
+        relabeled += 1;
+      }
+    }
     if (!candidates.length && !feeCandidates.length) {
+      if (relabeled) { saveState(); render(); }
       finishAddressImport(historyResult.complete
         ? "No new transactions found for this address."
         : "Couldn't fetch this address's transactions. Check your connection and try again.");
@@ -2583,7 +2715,7 @@ async function runAddressImport(addressRaw) {
       if (!priced) missingPriceCount += 1;
       portfolio.transactions.push({
         id: nowId(),
-        type: c.isOutgoing ? "sell" : "buy",
+        type: c.type,
         amountKas: c.amountKas,
         fiatValue: priced ? c.amountKas * dayPrice : 0,
         fiatCurrency: currency,

@@ -3970,7 +3970,11 @@ export async function fetchActiveAddresses(addresses) {
 /// addresses the chain already says are real. A balance or a username cannot exist on an address
 /// that has never been touched, so
 /// nothing is lost by that filter.
+// A balance read that failed found nothing for sure (K f5def5c8): what it covered is left as it was, the sweep stops, and the
+// caller says the scan didn't finish rather than "nothing found".
+let coldDiscoveryBalancesUnavailable = false;
 async function discoverAddresses(account, onProgress = null) {
+  coldDiscoveryBalancesUnavailable = false;
   const report = (checkingIndex, foundCount) => { try { onProgress?.({ checkingIndex, foundCount }); } catch { /* UI only */ } };
   let addresses;
   try { addresses = deriveReceiveAddresses(account.kpub, 0, DISCOVER_DEPTH); }
@@ -4001,13 +4005,14 @@ async function discoverAddresses(account, onProgress = null) {
           balanceCache.set(address, sompi);
           if (sompi > 0) funded.add(address);
         }
-      } catch { funded = new Set(); }
+      } catch { funded = new Set(); coldDiscoveryBalancesUnavailable = true; }
     }
     if (activeAccountId !== account.id) return 0;
     report(touched.length ? touched[touched.length - 1].index : 0, funded.size);
 
     // Usernames, only for touched, unfunded addresses inside the probe depth.
-    const nameCandidates = touched.filter(({ index, address }) => index < NAME_PROBE_DEPTH && !funded.has(address));
+    // none when the balances couldn't be read: a name found then would hide the unread ones before it
+    const nameCandidates = coldDiscoveryBalancesUnavailable ? [] : touched.filter(({ index, address }) => index < NAME_PROBE_DEPTH && !funded.has(address));
     const ownsDomain = new Set();
     if (nameCandidates.length) {
       // A .kachat name counts (K NameServicesClient.ownsAnyName).
@@ -4043,7 +4048,7 @@ async function discoverAddresses(account, onProgress = null) {
 
       let balances;
       try { balances = await fetchBalancesBatch(derived); }
-      catch { break; } // balances unavailable: stop rather than read an outage as empty
+      catch { coldDiscoveryBalancesUnavailable = true; break; } // balances unavailable: stop rather than read an outage as empty
       if (activeAccountId !== account.id) return 0;
       for (const [address, sompi] of balances) balanceCache.set(address, sompi);
 
@@ -4407,8 +4412,9 @@ async function runAddressAction(kind) {
       detailDiscoveryProgress = null;
       if (activeAccountId !== account.id) return;
       await loadDetail();
-      // The COUNT of addresses holding a balance or a username (iOS discoverAddresses' summary).
-      deps.showToast?.(coldDiscoverySummary(found));
+      // The COUNT of addresses holding a balance or a username (iOS discoverAddresses' summary); never "none found" when
+      // the balances couldn't be read (K f5def5c8)
+      deps.showToast?.(coldDiscoveryBalancesUnavailable ? "Please check your network connection and try again." : coldDiscoverySummary(found));
     } else if (kind === "refresh") {
       await loadDetail({ useCache: false });
     }
