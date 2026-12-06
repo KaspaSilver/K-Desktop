@@ -143,8 +143,8 @@ assert.match(app, /function unreadNotifCount\(\) \{\s*return globalNotifications
 assert.match(kaposts, /import \{ attachRowSwipes \} from "\.\/row-swipe\.js";/);
 assert.match(kaposts, /notifClearAllEl\.textContent = "Clear All";/);
 assert.match(kaposts, /if \(back\) back\.after\(notifClearAllEl\); else header\.prepend\(notifClearAllEl\);/, "Clear All at the top left");
-assert.match(kaposts, /openPopover\(notifClearAllEl, `[\s\S]{0,120}Clear All Notifications\?[\s\S]{0,200}data-kaposts-notif-clear-confirm[\s\S]{0,300}data-kaposts-notif-pop-cancel/,
-  "Clear All asks first, in a popover on the button");
+assert.match(kaposts, /const ok = await confirmDialog\(\{\s*title: "Clear All Notifications\?",[\s\S]{0,200}confirmLabel: "Clear All", destructive: true, icon: PANEL\.trash,\s*\}\);\s*if \(ok && activePanel\?\.type === "notifications"\) clearAllBellNotifications\(\);/,
+  "Clear All asks first, in the app's panel (K 4b37172c)");
 assert.match(kaposts, /clearAllButton\.disabled = !onBell \|\| bellRowCount\(activePanel\) === 0;/, "Clear All is off with no rows");
 assert.match(kaposts, /\[data-kaposts-notif-clear\]"\)\) \{\s*closePopover\(\);/, "the click that opens the confirm doesn't close it");
 {
@@ -168,8 +168,7 @@ assert.match(kaposts, /data-kaposts-wallet-notification="\$\{deps\.escapeHtml\(i
 assert.match(kaposts, /data-kaposts-notification="\$\{deps\.escapeHtml\(item\.id\)\}" data-kaposts-notif-swipe="k:\$\{deps\.escapeHtml\(item\.id\)\}"/);
 assert.match(kaposts, /notifRowSwipes\?\.refresh\(\); \/\/ the row left open/);
 // A mouse: right-click a row for the same Delete.
-assert.match(kaposts, /const bellRow = activePanel\?\.type === "notifications" \? event\.target\.closest\("\[data-kaposts-notif-swipe\]"\) : null;[\s\S]{0,700}openPopover\(at, [\s\S]{0,80}data-kaposts-notif-delete=/);
-assert.match(kaposts, /const bellDelete = event\.target\.closest\("\[data-kaposts-notif-delete\]"\);\s*if \(bellDelete\) \{ closePopover\(\); deleteBellRow\(bellDelete\.dataset\.kapostsNotifDelete\); return; \}/);
+assert.match(kaposts, /const bellRow = activePanel\?\.type === "notifications" \? event\.target\.closest\("\[data-kaposts-notif-swipe\]"\) : null;[\s\S]{0,700}liftCard\(bellRow, \[\{ id: "delete", title: "Delete",[\s\S]{0,120}action: \(\) => deleteBellRow\(id\) \}\], "Notification"\);/);
 // KaPost rows the indexer serves again are left out, on the first page and every older one, and
 // the paging stops at Clear All's time.
 assert.match(kaposts, /const rows = page\.notifications\.map\(mapNotificationRow\)\.filter\(Boolean\)\.filter\(\(row\) => !isKaPostNotificationRemoved\(removal, row\.id, row\.timestamp\)\);/);

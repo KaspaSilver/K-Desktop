@@ -92,3 +92,7 @@
 /* A press that slides must not scroll, select or raise the browser's own hold menu. */
 [data-action-menu-button] { touch-action: none; -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
 @media (prefers-reduced-motion: reduce) { .action-menu, .action-menu-dim, .action-menu-lifted, .action-menu-message, .action-menu.stepped .action-menu-row { animation: none; } }
+/* a chess piece as a choice's picture (the in-chat promotion, K 4b37172c) */
+.action-menu-icon.picture .action-menu-chess-piece { display: grid; place-items: center; font-size: 30px; line-height: 1; paint-order: stroke fill; background: color-mix(in srgb, var(--kaspa-ink) 18%, transparent); }
+.action-menu-chess-piece.white { color: #fcfcfc; -webkit-text-stroke: 1px #121212; }
+.action-menu-chess-piece.black { color: #121212; -webkit-text-stroke: 1px #fcfcfc; }

@@ -202,8 +202,8 @@ test("KaPost draws a Hub link as its card, opening and copying it", () => {
   assert.match(card, /pid == null\s*\?\s*`<div class="kaposts-hub-card" inert>/);
   // a click opens it through the app's link router; a right-click offers Copy Link and Open
   assert.match(kaposts, /const url = hubLinkUrl\(hubCard\.dataset\.kapostsHubCard\);\s*if \(url\) deps\.openKaChatLink\?\.\(url\);/);
-  assert.match(kaposts, /data-kaposts-link-copy="\$\{deps\.escapeHtml\(hubUrl\)\}"><strong>Copy Link<\/strong>/);
-  assert.match(kaposts, /data-kaposts-link-open="\$\{deps\.escapeHtml\(hubUrl\)\}"><strong>Open<\/strong>/);
+  // the card lifts with its panel (K 4b37172c messageActions)
+  assert.match(kaposts, /liftCard\(hubCard, \[\s*\{ id: "copy", title: "Copy Link", hint: "A link that opens this card in K\.", icon: PANEL\.link, action: \(\) => copyPostLink\(hubUrl\) \},\s*\{ id: "open", title: "Open", hint: "Opens this card\.", icon: PANEL\.openApp, action: \(\) => openPostLink\(hubUrl\) \},/);
   assert.match(app, /\/\/ A Kaspa Hub card's name, line and dock icon, for its card in a post \(K 961fc05a\)\.\n\s*hubCardInfo,/);
 });
 

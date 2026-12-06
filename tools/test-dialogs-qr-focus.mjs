@@ -128,10 +128,14 @@ const dialogHost = () => body.children.find((c) => c.className === "modal-backdr
 const dialogBody = () => dialogHost().querySelector("[data-app-dialog-body]");
 
 // --- dialogs -----------------------------------------------------------------------------------
+// Confirmations and choices are the app's panel now (K 4b37172c, ui/action-menu.js askInPanel); the sheet
+// is left for forms (promptDialog), content (infoSheet) and Delete Account's warning (a chooseDialog with
+// messageHtml), which these go through.
+const SHEET = { messageHtml: "Read this first." };
 await test("dialogs: a choice sheet focuses itself, Escape closes it there, the opener gets the focus back", async () => {
   const opener = body.appendChild(new El("button"));
   opener.focus();
-  const result = dialogs.chooseDialog({ title: "Pick", options: [{ id: "a", title: "A" }, { id: "b", title: "B" }] });
+  const result = dialogs.chooseDialog({ title: "Pick", ...SHEET, options: [{ id: "a", title: "A" }, { id: "b", title: "B" }] });
   assert.equal(document.activeElement, dialogBody(), "the sheet has the focus, not the opener");
   const event = dispatch(document.activeElement, "keydown", { key: "Escape" });
   assert.equal(event.defaultPrevented, true);
@@ -141,12 +145,13 @@ await test("dialogs: a choice sheet focuses itself, Escape closes it there, the 
   assert.equal(document.activeElement, opener);
 });
 
-await test("dialogs: a confirm focuses OK; Tab wraps from the last control to the first and back", async () => {
+await test("dialogs: a prompt focuses its field; Tab wraps from the last control to the first and back", async () => {
   const opener = body.appendChild(new El("button"));
   opener.focus();
-  const result = dialogs.confirmDialog({ title: "Sure?" });
+  const result = dialogs.promptDialog({ title: "Name?", extraLabel: "Use Default" });
   const ok = dialogHost().querySelector("[data-app-dialog-ok]");
-  assert.equal(document.activeElement, ok);
+  assert.equal(document.activeElement, dialogHost().querySelector("[data-app-dialog-input]"));
+  ok.focus();
   const items = dialogHost().querySelectorAll("button");
   assert.equal(items.at(-1), ok);
   const forward = dispatch(ok, "keydown", { key: "Tab" });
@@ -158,14 +163,14 @@ await test("dialogs: a confirm focuses OK; Tab wraps from the last control to th
   items[1].focus();
   assert.equal(dispatch(items[1], "keydown", { key: "Tab" }).defaultPrevented, false);
   dispatch(document.activeElement, "keydown", { key: "Escape" });
-  assert.equal(await result, false);
+  assert.equal(await result, null);
   assert.equal(document.activeElement, opener);
 });
 
 await test("dialogs: Shift+Tab from the focused sheet goes to its last option", async () => {
   const opener = body.appendChild(new El("button"));
   opener.focus();
-  const result = dialogs.chooseDialog({ title: "Pick", options: [{ id: "a", title: "A" }, { id: "b", title: "B" }] });
+  const result = dialogs.chooseDialog({ title: "Pick", ...SHEET, options: [{ id: "a", title: "A" }, { id: "b", title: "B" }] });
   dispatch(dialogBody(), "keydown", { key: "Tab", shiftKey: true });
   assert.equal(document.activeElement.attrs["data-app-dialog-choice"], "b");
   dispatch(document.activeElement, "click");
@@ -176,7 +181,7 @@ await test("dialogs: no focus jump into a text field on a touch screen", async (
   coarsePointer = true;
   const field = body.appendChild(new El("textarea"));
   field.focus();
-  const result = dialogs.alertDialog({ title: "Note" });
+  const result = dialogs.infoSheet({ title: "Note" });
   dispatch(document.activeElement, "keydown", { key: "Escape" });
   await result;
   assert.notEqual(document.activeElement, field, "the keyboard isn't raised by itself");
@@ -187,11 +192,11 @@ await test("dialogs: a dialog opened over another answers the first one as cance
   const opener = body.appendChild(new El("button"));
   opener.focus();
   let firstDone = false;
-  const first = dialogs.confirmDialog({ title: "Send it?" }).then((value) => { firstDone = true; return value; });
-  const second = dialogs.chooseDialog({ title: "Pick", options: [{ id: "a", title: "A" }] });
+  const first = dialogs.promptDialog({ title: "Name it?" }).then((value) => { firstDone = true; return value; });
+  const second = dialogs.chooseDialog({ title: "Pick", ...SHEET, options: [{ id: "a", title: "A" }] });
   await flush();
-  assert.equal(firstDone, true, "the replaced confirm settled");
-  assert.equal(await first, false, "as a cancel, never as a yes");
+  assert.equal(firstDone, true, "the replaced prompt settled");
+  assert.equal(await first, null, "as a cancel, never as an answer");
   dispatch(dialogHost().querySelector("[data-app-dialog-choice]"), "click");
   assert.equal(await second, "a", "the dialog on screen still answers for itself");
   assert.equal(document.activeElement, opener, "the first opener gets the focus back");

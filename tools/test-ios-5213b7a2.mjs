@@ -118,13 +118,16 @@ await test("a wallet that never had a list gets its \"Portfolio 1\", saved", () 
 let lastId = null;
 await test("the last portfolio can be deleted; the menu offers Delete with no reorder and no 'only portfolio' note", async () => {
   lastId = portfolio.listPortfolios()[0].id;
-  await click("[data-portfolio-card-menu]", { portfolioCardMenu: lastId });
-  const menu = html("[data-portfolio-card-body]");
-  assert.match(menu, /Delete 'Portfolio 1'/);
-  assert.doesNotMatch(menu, /Reorder Portfolios/);
-  assert.doesNotMatch(menu, /only portfolio/);
-  await click("[data-portfolio-card-mode]", { portfolioCardMode: "delete" });
-  await click("[data-portfolio-card-delete-confirm]");
+  // the gear's panel (K 4b37172c): Delete asks in the same panel, its warning under the question
+  const items = portfolio.portfolioGearItems({ dataset: { portfolioCardMenu: lastId } });
+  const titles = items.map((item) => item.title).join("|");
+  assert.match(titles, /Delete 'Portfolio 1'/);
+  assert.doesNotMatch(titles, /Reorder Portfolios/);
+  const del = items.find((item) => item.id === "delete");
+  assert.equal(del.destructive, true);
+  assert.match(del.nextNote, /'Portfolio 1' and its transactions will be deleted\. This can't be undone\./);
+  assert.doesNotMatch(del.nextNote, /only portfolio/);
+  del.next[0].action();
   assert.deepEqual(portfolio.listPortfolios(), []);
   assert.deepEqual(saved().portfolios, [], "an empty list is saved");
   assert.equal(saved().activeId, null);
@@ -200,8 +203,7 @@ await test("Add to Portfolio with none: nothing is added until its first step cr
 await test("a CSV import into no portfolio still makes one", async () => {
   // empty the list again
   const id = portfolio.listPortfolios()[0].id;
-  await click("[data-portfolio-card-menu]", { portfolioCardMenu: id });
-  await click("[data-portfolio-card-delete-confirm]");
+  portfolio.portfolioGearItems({ dataset: { portfolioCardMenu: id } }).find((item) => item.id === "delete").next[0].action();
   assert.deepEqual(portfolio.listPortfolios(), []);
   const csv = "Date (UTC+0:00),Token,Type,Price (USD),Amount,Total value (USD),Fee,Fee Currency,Notes\n2026-11-30 10:00:00,KAS,buy,0.1,100,10,0,USD,\n";
   for (const handler of listeners.change) await handler({ target: { files: [{ text: async () => csv }], value: "x", closest: () => null } });

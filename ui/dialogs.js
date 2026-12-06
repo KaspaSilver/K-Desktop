@@ -9,6 +9,8 @@
 // One module rather than one per screen, so the confirm before deleting a group looks exactly like
 // the confirm before wiping an account.
 
+import { askInPanel } from "./action-menu.js";
+
 let host = null;
 let settle = null;
 // What had the focus before the dialog opened (the button that opened it, usually): it gets the
@@ -152,18 +154,21 @@ function present(html, focusSelector, variantClass = "", { alert = false } = {})
 
 /// Resolves true when confirmed, false otherwise - never rejects, so callers read as an `if`.
 /// `cancelLabel`: the dismiss button's text, where iOS names it ("Keep waiting", "Keep it", "Stay").
-export function confirmDialog({ title, message = "", kicker = null, confirmLabel = "Confirm", cancelLabel = "Cancel", destructive = false } = {}) {
-  return new Promise((resolve) => {
-    takeOver((value) => resolve(value !== null));
-    present(`
-      ${headerHtml(kicker, title)}
-      ${bodyHtml(message)}
-      <div class="modal-actions">
-        <button class="secondary-button" type="button" data-app-dialog-cancel>${escape(cancelLabel)}</button>
-        <button class="primary-button${destructive ? " danger" : ""}" type="button" data-app-dialog-ok>${escape(confirmLabel)}</button>
-      </div>`, null, "", { alert: true });
-  });
+/// The app's panel in the middle of the screen, Cancel last (K 4b37172c panelQuestion, owner 2026-12-05:
+/// no confirmation is a sheet); a click outside and Escape are Cancel. `icon`: the confirm row's own icon,
+/// else one picked from its words.
+export function confirmDialog({ title, message = "", kicker = null, confirmLabel = "Confirm", cancelLabel = "Cancel", destructive = false, icon = "" } = {}) {
+  void kicker;
+  return askInPanel({
+    title,
+    note: message,
+    choices: [
+      { id: "ok", title: confirmLabel, icon: icon || choiceIcon(confirmLabel, { destructive }), destructive },
+      { id: "cancel", title: cancelLabel, icon: PANEL_ICONS.xmark },
+    ],
+  }).then((id) => id === "ok");
 }
+
 
 /// Resolves the typed string, or null when cancelled.
 /// `extraLabel`: a third button between Cancel and Save (iOS alert's "Use Default"); choosing it
@@ -203,17 +208,85 @@ export function infoSheet({ title, html = "", kicker = null, confirmLabel = "Don
   });
 }
 
-/// A message with one button: resolves once dismissed.
+/// A message with one button: resolves once dismissed. The panel in the middle (K noticeInPanel).
 export function alertDialog({ title, message = "", kicker = null, confirmLabel = "OK" } = {}) {
-  return new Promise((resolve) => {
-    takeOver(() => resolve(true));
-    present(`
-      ${headerHtml(kicker, title)}
-      ${bodyHtml(message)}
-      <div class="modal-actions">
-        <button class="primary-button" type="button" data-app-dialog-ok>${escape(confirmLabel)}</button>
-      </div>`, null, "", { alert: true });
-  });
+  void kicker;
+  return askInPanel({ title, note: message, choices: [{ id: "ok", title: confirmLabel, icon: PANEL_ICONS.check }] }).then(() => true);
+}
+
+/// The panel's round icons for a choice that brings none (K's SF Symbols): stroke, no fill, currentColor.
+const panelSvg = (paths) => `<svg viewBox="0 0 24 24" aria-hidden="true">${paths}</svg>`;
+const PANEL_ICONS = {
+  xmark: panelSvg('<path d="M6 6l12 12M18 6 6 18"/>'),
+  check: panelSvg('<path d="m5 12.5 4.5 4.5L19 7.5"/>'),
+  trash: panelSvg('<path d="M3.5 6.5h17"/><path d="M18.5 6.5V19a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2V6.5"/><path d="M8.5 6.5V4.5a1.5 1.5 0 0 1 1.5-1.5h4a1.5 1.5 0 0 1 1.5 1.5v2"/>'),
+  logout: panelSvg('<path d="M14 4.5H6.5a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2H14"/><path d="M10 12h10.5"/><path d="m17 8.5 3.5 3.5-3.5 3.5"/>'),
+  block: panelSvg('<circle cx="12" cy="12" r="8.5"/><path d="m6 6 12 12"/>'),
+  copy: panelSvg('<rect x="8.5" y="8.5" width="11.5" height="11.5" rx="2"/><path d="M15.5 8.5V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v7.5a2 2 0 0 0 2 2h2.5"/>'),
+  open: panelSvg('<path d="M14 4h6v6"/><path d="M20 4 11 13"/><path d="M18 14v4.5a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 4 18.5v-11A1.5 1.5 0 0 1 5.5 6H10"/>'),
+  pencil: panelSvg('<path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16z"/><path d="m13.5 6.5 4 4"/>'),
+  backup: panelSvg('<path d="M12 4v11"/><path d="m7.5 10.5 4.5 4.5 4.5-4.5"/><path d="M4.5 16v2.5A1.5 1.5 0 0 0 6 20h12a1.5 1.5 0 0 0 1.5-1.5V16"/>'),
+  sync: panelSvg('<path d="M19.5 9A8 8 0 0 0 5 7.5L4 9"/><path d="M4 4.5V9h4.5"/><path d="M4.5 15A8 8 0 0 0 19 16.5l1-1.5"/><path d="M20 19.5V15h-4.5"/>'),
+  list: panelSvg('<path d="m4 6.5 1.5 1.5L8 5.5"/><path d="m4 12.5 1.5 1.5L8 11.5"/><path d="m4 18.5 1.5 1.5L8 17.5"/><path d="M11 7h9M11 13h9M11 19h9"/>'),
+  bell: panelSvg('<path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 2h-15z"/><path d="M10 20.5a2 2 0 0 0 4 0"/>'),
+  bellSlash: panelSvg('<path d="M8.2 5.9A6 6 0 0 1 18 11v4.2M18 18.5H4.5l1.5-2V11c0-.9.2-1.8.6-2.6"/><path d="M10 20.5a2 2 0 0 0 4 0"/><path d="m3.5 3.5 17 17"/>'),
+  card: panelSvg('<rect x="3" y="5.5" width="18" height="13" rx="2"/><path d="M3 10h18M7 15h3"/>'),
+  coins: panelSvg('<ellipse cx="9" cy="7" rx="5.5" ry="2.5"/><path d="M3.5 7v4c0 1.4 2.5 2.5 5.5 2.5s5.5-1.1 5.5-2.5V7"/><path d="M9.5 16.4c.9 1.2 3 2.1 5.5 2.1 3 0 5.5-1.1 5.5-2.5v-4c0-1.2-1.8-2.2-4.3-2.4"/>'),
+  key: panelSvg('<circle cx="8" cy="15" r="4"/><path d="m11 12 8.5-8.5M16 7l2.5 2.5M14 9l2 2"/>'),
+  send: panelSvg('<path d="M12 19.5V5"/><path d="m6 11 6-6 6 6"/>'),
+  share: panelSvg('<path d="M12 15V4"/><path d="m8 8 4-4 4 4"/><path d="M5 12v6.5A1.5 1.5 0 0 0 6.5 20h11a1.5 1.5 0 0 0 1.5-1.5V12"/>'),
+  chevron: panelSvg('<path d="m9.5 5.5 6.5 6.5-6.5 6.5"/>'),
+  person: panelSvg('<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="10" r="3"/><path d="M6.6 18.2a6.5 6.5 0 0 1 10.8 0"/>'),
+  chat: panelSvg('<path d="M3.5 13.5V6a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2H7.5l-4 3z"/><path d="M15.5 8.5h3a2 2 0 0 1 2 2V18l-3-2.5h-6a2 2 0 0 1-2-2V13"/>'),
+  eyeSlash: panelSvg('<path d="M3 12s3.2-6.5 9-6.5c1.6 0 3 .5 4.2 1.2M21 12s-1.2 2.4-3.6 4.3A8.7 8.7 0 0 1 12 18.5c-5.8 0-9-6.5-9-6.5"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/><path d="M4 4l16 16"/>'),
+  flag: panelSvg('<path d="M5 21V4"/><path d="M5 4.5h12l-2.5 4 2.5 4H5"/>'),
+  hand: panelSvg('<path d="M8 13V5.5a1.5 1.5 0 0 1 3 0V11"/><path d="M11 10V4a1.5 1.5 0 0 1 3 0v6"/><path d="M14 10V5.5a1.5 1.5 0 0 1 3 0V13"/><path d="M17 11.5a1.5 1.5 0 0 1 3 0V15a6 6 0 0 1-6 6h-1.5a6 6 0 0 1-4.8-2.4L4.3 14a1.5 1.5 0 0 1 2.3-1.9L8 13.5"/>'),
+  speaker: panelSvg('<path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/>'),
+  speakerSlash: panelSvg('<path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="m16 9.5 5 5M21 9.5l-5 5"/>'),
+  activity: panelSvg('<path d="M4 20V10M10 20V4M16 20v-7M21 20H3"/>'),
+  globe: panelSvg('<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.4 2.3 3.5 5.2 3.5 8.5s-1.1 6.2-3.5 8.5c-2.4-2.3-3.5-5.2-3.5-8.5s1.1-6.2 3.5-8.5z"/>'),
+  repost: panelSvg('<path d="M4 10.5V9a3 3 0 0 1 3-3h11"/><path d="m15 3 3 3-3 3"/><path d="M20 13.5V15a3 3 0 0 1-3 3H6"/><path d="m9 21-3-3 3-3"/>'),
+  undo: panelSvg('<path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>'),
+  link: panelSvg('<path d="M10 13.5a4 4 0 0 0 6 .4l3-3a4 4 0 0 0-5.7-5.7l-1.7 1.7"/><path d="M14 10.5a4 4 0 0 0-6-.4l-3 3a4 4 0 0 0 5.7 5.7l1.7-1.7"/>'),
+  openApp: panelSvg('<rect x="3.5" y="3.5" width="17" height="17" rx="4"/><path d="M10 14l5.5-5.5M10.5 8.5h5v5"/>'),
+  folder: panelSvg('<path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/>'),
+  pie: panelSvg('<path d="M12 3.5v8.5h8.5A8.5 8.5 0 1 1 12 3.5z"/><path d="M15 3.8A8.5 8.5 0 0 1 20.2 9H15z"/>'),
+  personPlus: panelSvg('<circle cx="10" cy="8" r="3.5"/><path d="M3.5 19.5a6.5 6.5 0 0 1 13 0"/><path d="M19 8v6M16 11h6"/>'),
+  quote: panelSvg('<path d="M4 5.5h16v10H10l-4 3.5v-3.5H4z"/><path d="M9 9.5h.01M12 9.5h.01M15 9.5h.01"/>'),
+};
+export { PANEL_ICONS as DIALOG_PANEL_ICONS };
+
+/// The icon a choice's words call for, where the caller gave none.
+export function choiceIcon(title, { destructive = false, fallback = "check" } = {}) {
+  const t = String(title || "").toLowerCase();
+  if (/^(cancel|keep|stay|not now|no\b|don.t|go back|back$|close)/.test(t)) return PANEL_ICONS.xmark;
+  if (/log ?out|sign ?out|leave/.test(t)) return PANEL_ICONS.logout;
+  if (/profile/.test(t)) return PANEL_ICONS.person;
+  if (/^open chat|message them|^chat/.test(t)) return PANEL_ICONS.chat;
+  if (/^hide|^unhide/.test(t)) return PANEL_ICONS.eyeSlash;
+  if (/^report/.test(t)) return PANEL_ICONS.flag;
+  if (/^block|^unblock/.test(t)) return PANEL_ICONS.hand;
+  if (/^unmute/.test(t)) return PANEL_ICONS.speaker;
+  if (/^mute/.test(t)) return PANEL_ICONS.speakerSlash;
+  if (/activity/.test(t)) return PANEL_ICONS.activity;
+  if (/^quote/.test(t)) return PANEL_ICONS.quote;
+  if (/open link|website|browser/.test(t)) return PANEL_ICONS.globe;
+  if (/ignore/.test(t)) return PANEL_ICONS.block;
+  if (/delete|remove|clear|wipe|discard|erase|forget|reset|revoke|unpair|disconnect/.test(t)) return PANEL_ICONS.trash;
+  if (/re-?sync|retry|try again|refresh|replace|switch/.test(t)) return PANEL_ICONS.sync;
+  if (/select|pick|choose/.test(t)) return PANEL_ICONS.list;
+  if (/copy/.test(t)) return PANEL_ICONS.copy;
+  if (/share/.test(t)) return PANEL_ICONS.share;
+  if (/rename|edit/.test(t)) return PANEL_ICONS.pencil;
+  if (/back ?up|export|download|save/.test(t)) return PANEL_ICONS.backup;
+  if (/words|passphrase|password|key/.test(t)) return PANEL_ICONS.key;
+  if (/notification|turn off/.test(t)) return /off/.test(t) ? PANEL_ICONS.bellSlash : PANEL_ICONS.bell;
+  if (/card/.test(t)) return PANEL_ICONS.card;
+  if (/crypto|coin|buy|sell|swap/.test(t)) return PANEL_ICONS.coins;
+  if (/send|tip|pay/.test(t)) return PANEL_ICONS.send;
+  if (/open|view|show|go to/.test(t)) return PANEL_ICONS.open;
+  if (destructive) return PANEL_ICONS.trash;
+  return PANEL_ICONS[fallback] || PANEL_ICONS.check;
 }
 
 /// Icons for tile options (iOS ActionSheetRow's SF Symbols), drawn by the `.action-tile-icon`
@@ -252,7 +325,14 @@ export const ACTION_TILE_ICONS = {
 /// the leading piece is drawn first by CSS (`.cold-action-leading { order: -1 }`).
 // `messageHtml` (instead of `message`) is markup the caller wrote itself, for a link in the text;
 // never pass it anything from a message, a name or a server.
+//
+// Every choice is the app's panel in the middle of the screen now (K 4b37172c, owner 2026-12-05: no menu,
+// choice or confirmation is a sheet): each option a row with its round icon (`icon`, else one from its
+// words; `leadingHtml`, a picture, takes its place), its `subtitle` under its name, `footer` under the
+// rows, and Cancel last (added when the caller has none); a click outside and Escape are Cancel. Only a
+// sheet with `messageHtml` (Delete Account's warning, which K keeps as a sheet) stays the old centred one.
 export function chooseDialog({ title, message = "", messageHtml = "", kicker = null, options = [], layout = "rows", footer = "", footerHtml = "" } = {}) {
+  if (!messageHtml && !footerHtml) return chooseInPanel({ title, message, options, footer });
   const tiles = layout === "tiles";
   return new Promise((resolve) => {
     takeOver(resolve);
@@ -282,6 +362,27 @@ export function chooseDialog({ title, message = "", messageHtml = "", kicker = n
       ${footer ? `<p class="field-hint app-dialog-footer">${escape(footer)}</p>` : ""}
       ${footerHtml /* trusted markup under the rows (Manage Addresses' New Address warning, K 824a30bb) */ || ""}`, null, tiles ? "app-dialog-tiles" : "");
   });
+}
+
+const CANCELLED = Symbol("cancelled");
+function chooseInPanel({ title, message, options, footer }) {
+  const list = (options || []).filter((option) => option && !option.disabled);
+  const last = list.at(-1);
+  const hasCancel = last && (last.id === "cancel" || /^cancel$/i.test(String(last.title || "")));
+  const choices = list.map((option, index) => ({
+    id: option.id,
+    title: option.title,
+    hint: option.subtitle || "",
+    showsHint: Boolean(option.subtitle),
+    icon: option.icon || choiceIcon(option.title, { destructive: option.destructive, fallback: "chevron" }),
+    picture: option.leadingHtml || "",
+    destructive: Boolean(option.destructive),
+    startsGroup: Boolean(option.startsGroup) || (hasCancel && index === list.length - 1 && list.length > 2),
+    checked: typeof option.checked === "boolean" ? option.checked : (option.trailingHtml ? true : undefined),
+  }));
+  if (!hasCancel) choices.push({ id: CANCELLED, title: "Cancel", icon: PANEL_ICONS.xmark, startsGroup: choices.length > 2 });
+  return askInPanel({ title, note: message, warning: footer, choices })
+    .then((id) => (id === CANCELLED ? null : id));
 }
 
 /// What an error says when a person has to read it (iOS UserFacingError). The app's own errors

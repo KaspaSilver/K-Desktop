@@ -47,8 +47,9 @@ import { readStoredSwapHistory, kaspaTxIdsHeldAsSwaps, portfolioKeysForKaspaTxId
 import kaspaLogoUrl from "./assets/kaspa-logo.png";
 import { fiatDecimalsFor } from "./wallet-balance.js";
 import "./portfolio-actions.css";
-import { registerActionMenu, showActionMenu } from "./action-menu.js";
+import { registerActionMenu, showActionMenu, askInPanel, closeActionMenu } from "./action-menu.js";
 import { trendCardHtml } from "./trend-card.js";
+import { confirmDialog, DIALOG_PANEL_ICONS } from "./dialogs.js";
 
 const PORTFOLIO_KEY = "kachat-portfolios-v1"; // account-scoped: { activeId, portfolios: [{id, name, transactions: [...] }] }
 // Network fees the portfolios' imported addresses paid (iOS PortfolioFeeRecord), stored per
@@ -201,7 +202,7 @@ function regroupField(input) {
 let reorderDraft = [];
 /// Which card's settings overlay is open, and which step of it.
 let cardModalId = null;
-let cardModalMode = "menu"; // "menu" | "rename" | "delete"
+let cardModalMode = "rename"; // the card's own form: Rename (the gear's panel picks it)
 /// Multi-select over the transaction list (iOS's EditMode on PortfolioTransactionsView).
 ///
 /// Deleting one transaction has always been a row-level x. Deleting the forty rows a bad CSV
@@ -958,7 +959,7 @@ function pickerCard(portfolio) {
     <div class="portfolio-card${isActive ? " active" : ""}" data-portfolio-select="${deps.escapeHtml(portfolio.id)}" role="button" tabindex="0">
       <div class="portfolio-card-top">
         <span class="portfolio-card-name">${deps.escapeHtml(portfolio.name)}</span>
-        <button class="portfolio-card-menu-btn" type="button" data-portfolio-card-menu="${deps.escapeHtml(portfolio.id)}" aria-label="Edit ${deps.escapeHtml(portfolio.name)}" title="Edit ${deps.escapeHtml(portfolio.name)}"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
+        <button class="portfolio-card-menu-btn" type="button" data-portfolio-card-menu="${deps.escapeHtml(portfolio.id)}" data-action-menu-button aria-haspopup="menu" aria-label="Edit ${deps.escapeHtml(portfolio.name)}" title="Edit ${deps.escapeHtml(portfolio.name)}"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
       </div>
       <div class="portfolio-card-value">${price ? fmtFiat(summary.currentValue) : "--"}</div>
       ${change
@@ -1039,8 +1040,6 @@ function renderCardModal() {
   const body = modalsEl?.querySelector("[data-portfolio-card-body]");
   const portfolio = state.portfolios.find((p) => p.id === cardModalId);
   if (!body || !portfolio) return;
-  // nothing to reorder with one card; the last one can still be deleted (K 5213b7a2)
-  const hasOthers = state.portfolios.length > 1;
   const head = (title) => `
     <div class="modal-header">
       <div><h2>${deps.escapeHtml(title)}</h2></div>
@@ -1056,43 +1055,15 @@ function renderCardModal() {
         <p class="field-hint">Only the name changes. Transactions stay where they are.</p>
       </div>
       <div class="modal-actions">
-        <button class="secondary-button" type="button" data-portfolio-card-back>Back</button>
+        <button class="secondary-button" type="button" data-portfolio-card-close>Cancel</button>
         <button class="primary-button" type="button" data-portfolio-card-rename-save ${portfolio.name.trim() ? "" : "disabled"}>Save</button>
       </div>`;
     body.querySelector("[data-portfolio-card-name]")?.focus();
     return;
   }
 
-  if (cardModalMode === "delete") {
-    // iOS .confirmDelete: "Delete Portfolio", one destructive "Delete 'Name'", the footer below.
-    body.innerHTML = `
-      ${head("Delete Portfolio")}
-      <div class="cold-action-rows">
-        <button type="button" class="cold-action-row cold-action-row-danger" data-portfolio-card-delete-confirm>
-          <span class="cold-action-copy"><strong>Delete '${deps.escapeHtml(portfolio.name)}'</strong></span>
-        </button>
-      </div>
-      <p class="field-hint">'${deps.escapeHtml(portfolio.name)}' and its transactions will be deleted. This can't be undone.</p>
-      <div class="modal-actions">
-        <button class="secondary-button" type="button" data-portfolio-card-back>Back</button>
-      </div>`;
-    return;
-  }
-
-  body.innerHTML = `
-    ${head(portfolio.name)}
-    <div class="cold-action-rows">
-      <button type="button" class="cold-action-row" data-portfolio-card-mode="rename">
-        <span class="cold-action-copy"><strong>Rename</strong></span>
-      </button>
-      ${hasOthers ? `
-      <button type="button" class="cold-action-row" data-portfolio-card-mode="reorder">
-        <span class="cold-action-copy"><strong>Reorder Portfolios</strong></span>
-      </button>` : ""}
-      <button type="button" class="cold-action-row cold-action-row-danger" data-portfolio-card-mode="delete">
-        <span class="cold-action-copy"><strong>Delete '${deps.escapeHtml(portfolio.name)}'</strong></span>
-      </button>
-    </div>`;
+  // Rename alone: the gear's other choices are the panel's (portfolioGearItems)
+  body.innerHTML = "";
 }
 
 /// Hold a transaction (or right-click it): move it to another portfolio (iOS b438f2d). The row
@@ -1100,45 +1071,29 @@ function renderCardModal() {
 /// holds the same on-chain transaction is offered but disabled, since moving it there would
 /// count it twice. The record moves as-is - same id, same source - so a later "Add to Portfolio"
 /// of the same transaction still recognises it wherever it now lives.
-let movingTxId = null;
-function openMoveSheet(txId) {
-  const tx = (activePortfolio()?.transactions || []).find((t) => t.id === txId);
-  if (!tx || !modalsEl) return;
-  movingTxId = txId;
-  renderMoveSheet();
-  modalsEl.querySelector("[data-portfolio-move-modal]").hidden = false;
-}
-
-function closeMoveSheet() {
-  movingTxId = null;
-  const modal = modalsEl?.querySelector("[data-portfolio-move-modal]");
-  if (modal) modal.hidden = true;
-}
-
-function renderMoveSheet() {
-  const body = modalsEl?.querySelector("[data-portfolio-move-body]");
+/// Move to Portfolio (iOS b438f2d), the app's panel since K 4b37172c (a sheet before): each other
+/// portfolio a choice; one that already holds the same on-chain transaction says so and does nothing.
+async function openMoveSheet(txId) {
   const source = activePortfolio();
-  const tx = (source?.transactions || []).find((t) => t.id === movingTxId);
-  if (!body || !tx) return;
+  const tx = (source?.transactions || []).find((t) => t.id === txId);
+  if (!tx) return;
   const others = state.portfolios.filter((p) => p.id !== source.id);
+  if (!others.length) {
+    await askInPanel({ title: "Move to Portfolio", note: "Create another portfolio first, then you can move transactions into it.", choices: [{ id: "ok", title: "OK", icon: DIALOG_PANEL_ICONS.check }] });
+    return;
+  }
   const alreadyHolding = portfolioIdsContainingTx(tx.sourceTxId || "");
-  body.innerHTML = `
-    <div class="modal-header">
-      <div><p class="modal-kicker">Portfolio</p><h2>Move to Portfolio</h2></div>
-      <button class="modal-close" type="button" data-portfolio-move-close aria-label="Close">×</button>
-    </div>
-    <div class="portfolio-move-card">${transactionRowHtml(tx, { preview: true })}</div>
-    ${others.length === 0
-      ? `<p class="field-hint portfolio-move-empty">Create another portfolio first, then you can move transactions into it.</p>`
-      : `<div class="cold-action-rows">
-          ${others.map((p) => {
-            const duplicate = alreadyHolding.has(p.id);
-            return `
-              <button type="button" class="cold-action-row" data-portfolio-move-to="${deps.escapeHtml(p.id)}" ${duplicate ? "disabled" : ""}>
-                <span class="cold-action-copy"><strong>${deps.escapeHtml(p.name)}</strong><small>${duplicate ? "Already has this transaction." : "Move this transaction here."}</small></span>
-              </button>`;
-          }).join("")}
-        </div>`}`;
+  const choice = await askInPanel({
+    title: "Move to Portfolio",
+    choices: [
+      ...others.map((p) => ({
+        id: p.id, title: p.name, icon: DIALOG_PANEL_ICONS.folder, showsHint: true,
+        hint: alreadyHolding.has(p.id) ? "Already has this transaction." : "Move this transaction here.",
+      })),
+      { id: "", title: "Cancel", icon: DIALOG_PANEL_ICONS.xmark, startsGroup: true },
+    ],
+  });
+  if (choice && !alreadyHolding.has(choice)) moveTransaction(txId, choice);
 }
 
 function moveTransaction(txId, destinationId) {
@@ -1150,40 +1105,13 @@ function moveTransaction(txId, destinationId) {
   (destination.transactions ||= []).push(tx);
   selectedTxIds.delete(txId);
   saveState();
-  closeMoveSheet();
   render();
   deps.showToast?.(`Moved to ${destination.name}.`);
 }
 
-/// An in-app confirm. Every native `window.confirm` reads as "localhost says", which is the
-/// BROWSER asking rather than the app - and on a page people are trusting with money that is
-/// exactly the wrong voice. Resolves true when the destructive button is pressed.
-let confirmResolve = null;
+/// An in-app confirm: the app's panel (K 4b37172c). Resolves true when the destructive choice is picked.
 function confirmOverlay({ title, message, confirmLabel = "Delete", destructive = true }) {
-  return new Promise((resolve) => {
-    const body = modalsEl?.querySelector("[data-portfolio-confirm-body]");
-    if (!body) { resolve(false); return; }
-    confirmResolve = resolve;
-    body.innerHTML = `
-      <div class="modal-header">
-        <div><p class="modal-kicker">Portfolio</p><h2>${deps.escapeHtml(title)}</h2></div>
-        <button class="modal-close" type="button" data-portfolio-confirm-cancel aria-label="Close">×</button>
-      </div>
-      <p class="field-hint">${deps.escapeHtml(message)}</p>
-      <div class="modal-actions">
-        <button class="secondary-button" type="button" data-portfolio-confirm-cancel>Cancel</button>
-        <button class="primary-button${destructive ? " danger" : ""}" type="button" data-portfolio-confirm-ok>${deps.escapeHtml(confirmLabel)}</button>
-      </div>`;
-    modalsEl.querySelector("[data-portfolio-confirm-modal]").hidden = false;
-  });
-}
-
-function settleConfirm(result) {
-  const modal = modalsEl?.querySelector("[data-portfolio-confirm-modal]");
-  if (modal) modal.hidden = true;
-  const resolve = confirmResolve;
-  confirmResolve = null;
-  resolve?.(result);
+  return confirmDialog({ title, message, confirmLabel, destructive });
 }
 
 /// Naming a new portfolio, in the app rather than in a browser prompt.
@@ -1493,6 +1421,52 @@ function pairRow(id) {
 }
 /// Beside the big number (K 7e0a520b ChartCurrencyChip; a gear and a sheet of switches before): a click opens the panel
 /// with the app's currency, bitcoin, VOO, gold and silver; the one shown is ticked.
+// A portfolio card's gear: the app's panel from the card (K 4b37172c, owner 2026-12-05; a sheet before).
+// Rename opens its own form; Reorder Portfolios its list; Delete asks in the same panel, its warning under
+// the question.
+const GEAR_ICONS = {
+  pencil: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16z"/><path d="m13.5 6.5 4 4"/></svg>',
+  reorder: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 19V5"/><path d="m4.5 8.5 3.5-3.5 3.5 3.5"/><path d="M16 5v14"/><path d="m12.5 15.5 3.5 3.5 3.5-3.5"/></svg>',
+  trash: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 6.5h17"/><path d="M18.5 6.5V19a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2V6.5"/><path d="M8.5 6.5V4.5a1.5 1.5 0 0 1 1.5-1.5h4a1.5 1.5 0 0 1 1.5 1.5v2"/></svg>',
+};
+export function portfolioGearItems(button) {
+  const portfolio = state.portfolios.find((p) => p.id === button.dataset.portfolioCardMenu);
+  if (!portfolio) return [];
+  const items = [{ id: "rename", title: "Rename", icon: GEAR_ICONS.pencil, action: () => openCardModal(portfolio.id, "rename") }];
+  // nothing to reorder with one card; the last one can still be deleted (K 5213b7a2)
+  if (state.portfolios.length > 1) items.push({ id: "reorder", title: "Reorder Portfolios", icon: GEAR_ICONS.reorder, action: openReorder });
+  items.push({
+    id: "delete", title: `Delete '${portfolio.name}'`, icon: GEAR_ICONS.trash, destructive: true,
+    next: [{ id: "delete-confirm", title: "Delete Portfolio", icon: GEAR_ICONS.trash, destructive: true, action: () => deletePortfolio(portfolio.id) }],
+    nextNote: `'${portfolio.name}' and its transactions will be deleted. This can't be undone.`,
+  });
+  return items;
+}
+registerActionMenu("[data-portfolio-card-menu]", { label: "Portfolio", placement: "card", width: 250, items: portfolioGearItems });
+function openCardModal(id, mode) {
+  cardModalId = id;
+  cardModalMode = mode;
+  renderCardModal();
+  modalsEl.querySelector("[data-portfolio-card-modal]").hidden = false;
+}
+function openReorder() {
+  reorderDraft = state.portfolios.map((p) => ({ id: p.id, name: p.name }));
+  renderReorderModal();
+  modalsEl.querySelector("[data-portfolio-reorder-modal]").hidden = false;
+}
+// The last one can go too (K 5213b7a2, owner 2026-12-01): the list is then empty, saved as such (never
+// seeded again), its deletion recorded so a synced copy can't bring it back, and Portfolio's + asks for a
+// new one first.
+function deletePortfolio(id) {
+  const portfolio = state.portfolios.find((p) => p.id === id);
+  if (!portfolio) return;
+  state.portfolios = state.portfolios.filter((p) => p.id !== portfolio.id);
+  if (state.activeId === portfolio.id) { state.activeId = state.portfolios[0]?.id ?? null; exitSelectMode(); }
+  saveState();
+  forgetPortfolioFees(portfolio.id);
+  render();
+}
+
 registerActionMenu("[data-portfolio-compare]", {
   label: "Compare Against", placement: "title", width: 280,
   items: () => [
@@ -2918,8 +2892,6 @@ function buildModals() {
       </div>
     </div>
 
-    <div class="modal-backdrop" data-portfolio-confirm-modal hidden>
-      <div class="contact-modal portfolio-editor-modal" role="dialog" aria-modal="true" aria-label="Confirm" data-portfolio-confirm-body></div>
     </div>
 
     <div class="modal-backdrop" data-portfolio-name-modal hidden>
@@ -2931,9 +2903,6 @@ function buildModals() {
       <div class="contact-modal portfolio-editor-modal" role="dialog" aria-modal="true" aria-label="Portfolio options" data-portfolio-card-body></div>
     </div>
 
-    <div class="modal-backdrop" data-portfolio-move-modal hidden>
-      <div class="contact-modal portfolio-editor-modal" role="dialog" aria-modal="true" aria-label="Move to Portfolio" data-portfolio-move-body></div>
-    </div>
 
     <div class="modal-backdrop" data-portfolio-reorder-modal hidden>
       <div class="contact-modal portfolio-editor-modal" role="dialog" aria-modal="true" aria-label="Reorder Portfolios" data-portfolio-reorder-body></div>
@@ -2966,43 +2935,17 @@ function buildModals() {
   document.body.appendChild(modalsEl);
 
   modalsEl.addEventListener("click", async (event) => {
-    if (event.target.closest("[data-portfolio-confirm-cancel]")) { settleConfirm(false); return; }
-    if (event.target.closest("[data-portfolio-confirm-ok]")) { settleConfirm(true); return; }
     if (event.target.closest("[data-portfolio-name-cancel]")) { settleNamePrompt(null); return; }
     if (event.target.closest("[data-portfolio-name-ok]")) {
       settleNamePrompt(String(modalsEl.querySelector("[data-portfolio-name-input]")?.value || ""));
       return;
     }
 
-    // --- Move to Portfolio sheet ---
-    if (event.target.closest("[data-portfolio-move-close]")) { closeMoveSheet(); return; }
-    const moveTo = event.target.closest("[data-portfolio-move-to]");
-    if (moveTo) {
-      if (!moveTo.disabled && movingTxId) moveTransaction(movingTxId, moveTo.dataset.portfolioMoveTo);
-      return;
-    }
 
     // --- Card settings overlay ---
     if (event.target.closest("[data-portfolio-card-close]")) {
       modalsEl.querySelector("[data-portfolio-card-modal]").hidden = true;
       cardModalId = null;
-      return;
-    }
-    if (event.target.closest("[data-portfolio-card-back]")) { cardModalMode = "menu"; renderCardModal(); return; }
-    const cardMode = event.target.closest("[data-portfolio-card-mode]");
-    if (cardMode) {
-      const mode = cardMode.dataset.portfolioCardMode;
-      if (mode === "reorder") {
-        // Reordering is about the whole set rather than this one card, so it hands over to its
-        // own sheet instead of living as a step here.
-        modalsEl.querySelector("[data-portfolio-card-modal]").hidden = true;
-        reorderDraft = state.portfolios.map((p) => ({ id: p.id, name: p.name }));
-        renderReorderModal();
-        modalsEl.querySelector("[data-portfolio-reorder-modal]").hidden = false;
-        return;
-      }
-      cardModalMode = mode;
-      renderCardModal();
       return;
     }
     if (event.target.closest("[data-portfolio-card-rename-save]")) {
@@ -3015,23 +2958,6 @@ function buildModals() {
       render();
       return;
     }
-    if (event.target.closest("[data-portfolio-card-delete-confirm]")) {
-      const portfolio = state.portfolios.find((p) => p.id === cardModalId);
-      // The last one can go too (K 5213b7a2, owner 2026-12-01): the list is then empty, saved as
-      // such (never seeded again), its deletion recorded so a synced copy can't bring it back, and
-      // Portfolio's + asks for a new one first.
-      if (portfolio) {
-        state.portfolios = state.portfolios.filter((p) => p.id !== portfolio.id);
-        if (state.activeId === portfolio.id) { state.activeId = state.portfolios[0]?.id ?? null; exitSelectMode(); }
-        saveState();
-        forgetPortfolioFees(portfolio.id);
-      }
-      modalsEl.querySelector("[data-portfolio-card-modal]").hidden = true;
-      cardModalId = null;
-      render();
-      return;
-    }
-
     // --- Reorder ---
     if (event.target.closest("[data-portfolio-reorder-close]")) {
       modalsEl.querySelector("[data-portfolio-reorder-modal]").hidden = true;
@@ -3442,7 +3368,7 @@ export function refreshPortfolio() {
 
 export function resetPortfolioForAccount() {
   closeActiveScanner(); // an account switch must never leave a camera running
-  closeMoveSheet();     // its row belonged to the previous account
+  closeActionMenu();    // a Move to Portfolio still up: its row belonged to the previous account
   view = "main";
   cancelPriceBackfill(); // the previous account's loop may be sleeping; this account's starts below
   loadState();
@@ -3532,15 +3458,6 @@ export function initPortfolio(dependencies) {
   });
 
   onBoth("click", async (event) => {
-    const cardMenu = event.target.closest("[data-portfolio-card-menu]");
-    if (cardMenu) {
-      cardModalId = cardMenu.dataset.portfolioCardMenu;
-      cardModalMode = "menu";
-      renderCardModal();
-      modalsEl.querySelector("[data-portfolio-card-modal]").hidden = false;
-      return;
-    }
-
     if (event.target.closest("[data-portfolio-add]")) {
       if (state.portfolios.length >= MAX_PORTFOLIOS) return;
       const name = await namePromptOverlay({ title: "New Portfolio", confirmLabel: "Create" });

@@ -212,7 +212,8 @@ await test("L40: the promotion choices say which piece they are", () => {
   assert.deepEqual(["queen", "rook", "bishop", "knight"].map(pieceName), ["Queen", "Rook", "Bishop", "Knight"]);
   assert.match(read("ui/chess-bots.js"), /aria-label="\$\{Chess\.pieceName\(type\)\}"/);
   assert.match(read("ui/chess-tournaments.js"), /aria-label="\$\{Chess\.pieceName\(type\)\}"/);
-  assert.match(read("ui/app.js"), /btn\.setAttribute\("aria-label", Chess\.pieceName\(t\)\)/);
+  // the in-chat promotion is the app's panel now (K 4b37172c): each choice is named for its piece
+  assert.match(read("ui/app.js"), /id: t, title: Chess\.pieceName\(t\),/);
 });
 
 console.log(failed ? `${failed} check(s) failed` : "all K 46bde0ad Portfolio/Arcade/Explorer checks passed");

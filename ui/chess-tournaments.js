@@ -1323,14 +1323,19 @@ function renderHome() {
     </div>`;
 }
 
-/** Play's half sheet (K playSheet): which kind of game. */
+const PLAY_ICONS = {
+  people: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.2"/><path d="M3.5 19a5.5 5.5 0 0 1 11 0"/><circle cx="16.5" cy="9" r="2.6"/><path d="M15.5 14.1a4.6 4.6 0 0 1 5 4.9"/></svg>',
+  trophy: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.5 4h9v5a4.5 4.5 0 0 1-9 0z"/><path d="M7.5 6H4.5a3 3 0 0 0 3 4M16.5 6h3a3 3 0 0 1-3 4"/><path d="M12 13.5V17M8.5 20h7M9.5 17h5"/></svg>',
+  cpu: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/><rect x="9.5" y="9.5" width="5" height="5" rx=".5"/><path d="M9 3v3M15 3v3M9 18v3M15 18v3M3 9h3M3 15h3M18 9h3M18 15h3"/></svg>',
+};
+/** Play's question (K playSheet, the panel since K 4b37172c): which kind of game. */
 async function openPlaySheet() {
   const choice = await chooseDialog({
     title: "Choose your game",
     options: [
-      { id: "duel", title: "1v1", subtitle: "Play the next person who joins, or a friend by code." },
-      { id: "tournament", title: "Tournament", subtitle: "Eight players, single elimination." },
-      { id: "bots", title: "Bots", subtitle: "Five bots, level 1 to 5. Beat one to unlock the next." },
+      { id: "duel", title: "1v1", icon: PLAY_ICONS.people, subtitle: "Play the next person who joins, or a friend by code." },
+      { id: "tournament", title: "Tournament", icon: PLAY_ICONS.trophy, subtitle: "Eight players, single elimination." },
+      { id: "bots", title: "Bots", icon: PLAY_ICONS.cpu, subtitle: "Five bots, level 1 to 5. Beat one to unlock the next." },
     ],
   }).catch(() => null);
   if (!active || view.name !== "home") return;

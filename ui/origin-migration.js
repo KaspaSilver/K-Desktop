@@ -634,9 +634,8 @@ function showOldMoved(cfg, marker) {
   if (dataLeft) {
     const remove = el("button", { type: "button", class: "kom-btn kom-danger", text: "Remove K data from the old address" });
     remove.addEventListener("click", async () => {
-      // eslint-disable-next-line no-alert
-      if (!window.confirm(`Remove all K data stored under ${oldAddressLabel(cfg)} in this browser?\n\nYour accounts are already on ${hostOf(cfg.to)}. Make sure you can sign in there first: this cannot be undone here.`)) return;
-      remove.disabled = true;
+      // asked on this screen, in K's words, not in the browser's own box ("localhost says")
+      if (!await confirmRemoveOnScreen(cfg)) { showOldMoved(cfg, marker); return; }
       setStatus("Removing…");
       await removeOldAddressData();
       try { storage.setItem(MIGRATED_MARKER_KEY, JSON.stringify({ ...(marker || {}), removedAt: Date.now() })); } catch { /* marker only */ }
@@ -768,6 +767,20 @@ function oldOriginGate(cfg) {
 // ---- new origin -----------------------------------------------------------------------------
 function randomNonce() {
   return bytesToHex(crypto.getRandomValues(new Uint8Array(32)));
+}
+
+/// Removing the old address's data asks first, on the same screen (the browser's own confirm before).
+function confirmRemoveOnScreen(cfg) {
+  return new Promise((resolve) => {
+    const { card, status } = mountScreen("Remove K data from the old address?");
+    card.append(el("p", { text: `This removes all K data stored under ${oldAddressLabel(cfg)} in this browser.` }));
+    card.append(el("p", { class: "kom-warn", text: `Your accounts are already on ${hostOf(cfg.to)}. Make sure you can sign in there first: this cannot be undone here.` }));
+    const yes = el("button", { type: "button", class: "kom-btn kom-danger", text: "Remove" });
+    const no = el("button", { type: "button", class: "kom-btn kom-secondary", text: "Cancel" });
+    yes.addEventListener("click", () => { yes.disabled = true; no.disabled = true; resolve(true); });
+    no.addEventListener("click", () => { yes.disabled = true; no.disabled = true; resolve(false); });
+    card.append(el("div", { class: "kom-actions" }, yes, no), status);
+  });
 }
 
 function confirmOnScreen(cfg, summary, ui) {

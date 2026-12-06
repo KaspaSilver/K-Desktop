@@ -6,7 +6,7 @@
 // behind a 5-second undo countdown — cancel and nothing ever touches the network.
 
 import { guessLanguage, OTHER_LANGUAGE } from "./language-guess.js";
-import { userFacingError, ACTION_TILE_ICONS, confirmDialog } from "./dialogs.js";
+import { userFacingError, ACTION_TILE_ICONS, confirmDialog, DIALOG_PANEL_ICONS as PANEL } from "./dialogs.js";
 import { receiveNotesHtml } from "./kusdt-screens.js";
 import { attachRowSwipes } from "./row-swipe.js";
 import {
@@ -146,7 +146,7 @@ import "./kaposts-drawer.css";
 // Following / Feed / Popular, Posts / Replies and Search's Posts / People: the cycle button (K 518fdc8c).
 import { cycleButtonHtml, updateCycleButton, restartFade } from "./cycle-button.js";
 import { registerTitlePicker, paintTitlePickers } from "./title-picker.js";
-import { registerActionMenu, closeActionMenu } from "./action-menu.js";
+import { registerActionMenu, closeActionMenu, askInPanel, openMessageHold } from "./action-menu.js";
 import { growField } from "./grow-field.js";
 import "./kapost-terms.css";
 // Conversations like X, View thread for the poster's own replies, notifications like X (K 961fc05a).
@@ -6188,15 +6188,16 @@ function ensureNotificationsClearAllButton() {
   notifClearAllEl.setAttribute("data-kaposts-notif-clear", "");
   notifClearAllEl.textContent = "Clear All";
   notifClearAllEl.hidden = true;
-  // Asks first, in a popover pointing at the button (K's confirmationDialog on it).
-  notifClearAllEl.addEventListener("click", () => {
+  // Asks first, in the app's panel (K 4b37172c panelQuestion; a popover before).
+  notifClearAllEl.addEventListener("click", async () => {
     if (notifClearAllEl.disabled || activePanel?.type !== "notifications") return;
     notifRowSwipes?.close();
-    openPopover(notifClearAllEl, `
-      <div class="kaposts-pop-title">Clear All Notifications?</div>
-      <button type="button" class="kaposts-pop-row danger" data-kaposts-notif-clear-confirm><strong>Clear All</strong><small>They're removed from this list on this device. New notifications still come in.</small></button>
-      <button type="button" class="kaposts-pop-row" data-kaposts-notif-pop-cancel><strong>Cancel</strong></button>`);
-    setKaPostsScrollLock(true);
+    const ok = await confirmDialog({
+      title: "Clear All Notifications?",
+      message: "They're removed from this list on this device. New notifications still come in.",
+      confirmLabel: "Clear All", destructive: true, icon: PANEL.trash,
+    });
+    if (ok && activePanel?.type === "notifications") clearAllBellNotifications();
   });
   const back = header.querySelector("[data-kaposts-panel-back]");
   if (back) back.after(notifClearAllEl); else header.prepend(notifClearAllEl);
@@ -6500,25 +6501,57 @@ function openPopover(anchor, itemsHtml) {
   popoverEl.style.top = `${rect.bottom - screenRect.top + 6}px`;
 }
 
-// A menu row that says what happens, not just the verb (iOS ActionSheetRow).
-function popoverRowHtml({ action, id, title, subtitle, danger = false, extra = "" }) {
-  return `<button type="button" class="kaposts-pop-row${danger ? " danger" : ""}" data-kaposts-pop="${deps.escapeHtml(String(action))}" data-kaposts-pop-id="${deps.escapeHtml(String(id))}" ${extra}>
-    <strong>${deps.escapeHtml(title)}</strong>${subtitle ? `<small>${deps.escapeHtml(subtitle)}</small>` : ""}
-  </button>`;
+// iOS RepostActionsSheet: when the post is already reposted the first row offers to take it back. The
+// app's panel (K 4b37172c; a popover before), Cancel last.
+async function openRepostPopover(anchor, post) {
+  void anchor;
+  const isReposted = post.repostedByMe === true;
+  const choice = await askInPanel({
+    title: isReposted ? "Reposted" : "Repost",
+    choices: [
+      isReposted
+        ? { id: "repost", title: "Undo Repost", hint: "Removes it from your profile.", showsHint: true, icon: PANEL.undo, destructive: true }
+        : { id: "repost", title: "Repost", hint: "Shares it to your followers as-is.", showsHint: true, icon: PANEL.repost },
+      { id: "quote", title: "Quote", hint: "Adds your own words above it.", showsHint: true, icon: PANEL.quote },
+      { id: "cancel", title: "Cancel", icon: PANEL.xmark, startsGroup: true },
+    ],
+  });
+  if (choice === "repost" || choice === "quote") handlePopoverAction(choice, findPost(post.id) || post);
 }
 
-// iOS RepostActionsSheet: when the post is already reposted the first row offers to take it back.
-function openRepostPopover(anchor, post) {
-  const isReposted = post.repostedByMe === true;
-  openPopover(anchor, `
-    <div class="kaposts-pop-title">${isReposted ? "Reposted" : "Repost"}</div>
-    ${popoverRowHtml({
-      action: "repost", id: post.id,
-      title: isReposted ? "Undo Repost" : "Repost",
-      subtitle: isReposted ? "Removes it from your profile." : "Shares it to your followers as-is.",
-      danger: isReposted,
-    })}
-    ${popoverRowHtml({ action: "quote", id: post.id, title: "Quote", subtitle: "Adds your own words above it." })}`);
+/** A link as the panel shows it (K shownLink): a very long one keeps its start and its end. */
+export function shownLink(href) {
+  const text = String(href || "");
+  return text.length > 240 ? `${text.slice(0, 150)}…${text.slice(-80)}` : text;
+}
+function openPostLink(href) {
+  // KaChat links open in the app; everything else only if it is web (iOS 5090ad9).
+  if (deps.openKaChatLink?.(href)) return;
+  if (linkHost(href)) window.open(href, "_blank", "noopener,noreferrer");
+  else deps.showToast?.("That link hides where it goes, so K won't open it.", { style: "error" });
+}
+function copyPostLink(url) {
+  navigator.clipboard?.writeText(url);
+  deps.showToast?.("Link copied");
+}
+/** A link in a post (iOS LinkActionsSheet): the panel, with the link itself to read under its host. */
+function openLinkPanel(href) {
+  askInPanel({
+    title: linkHost(href) || "Link",
+    note: shownLink(href),
+    choices: [
+      { id: "open", title: "Open Link", hint: deps.isKaChatLink?.(href) ? "Opens in K." : "Opens in your browser.", icon: PANEL.globe },
+      { id: "copy", title: "Copy Link", hint: "Copies the address to your clipboard.", icon: PANEL.copy },
+      { id: "cancel", title: "Cancel", icon: PANEL.xmark, startsGroup: true },
+    ],
+  }).then((choice) => {
+    if (choice === "open") openPostLink(href);
+    else if (choice === "copy") copyPostLink(href);
+  });
+}
+/** A card held or right-clicked: it lifts with its panel, as a held message does (K messageActions). */
+function liftCard(card, items, label) {
+  openMessageHold({ source: card, label, items });
 }
 
 function openMorePopover(anchor, post) {
@@ -8639,10 +8672,9 @@ export function initKaPosts(dependencies) {
     if (bellRow) {
       event.preventDefault();
       if (event.pointerType === "touch" || event.pointerType === "pen" || notifRowSwipes?.fingerIsDown()) return;
-      // at the pointer, as a right-click menu opens (the row is as wide as the list)
-      const at = { getBoundingClientRect: () => ({ left: event.clientX, bottom: event.clientY }) };
-      openPopover(at, `<button type="button" class="kaposts-pop-row danger" data-kaposts-notif-delete="${deps.escapeHtml(bellRow.dataset.kapostsNotifSwipe)}"><strong>Delete</strong><small>Removes it from this list on this device.</small></button>`);
-      setKaPostsScrollLock(true);
+      // the row lifts with its panel (K 4b37172c; a popover before)
+      const id = bellRow.dataset.kapostsNotifSwipe;
+      liftCard(bellRow, [{ id: "delete", title: "Delete", hint: "Removes it from this list on this device.", icon: PANEL.trash, destructive: true, action: () => deleteBellRow(id) }], "Notification");
       return;
     }
     // A Kaspa Hub card's right-click: Copy Link and Open, as K's hold on it (K 961fc05a).
@@ -8650,20 +8682,20 @@ export function initKaPosts(dependencies) {
     const hubUrl = hubCard ? hubLinkUrl(hubCard.dataset.kapostsHubCard) : null;
     if (hubUrl) {
       event.preventDefault();
-      openPopover(hubCard, `
-        <button type="button" class="kaposts-pop-row" data-kaposts-link-copy="${deps.escapeHtml(hubUrl)}"><strong>Copy Link</strong><small>A link that opens this card in K.</small></button>
-        <button type="button" class="kaposts-pop-row" data-kaposts-link-open="${deps.escapeHtml(hubUrl)}"><strong>Open</strong><small>Opens this card.</small></button>`);
-      setKaPostsScrollLock(true);
+      liftCard(hubCard, [
+        { id: "copy", title: "Copy Link", hint: "A link that opens this card in K.", icon: PANEL.link, action: () => copyPostLink(hubUrl) },
+        { id: "open", title: "Open", hint: "Opens this card.", icon: PANEL.openApp, action: () => openPostLink(hubUrl) },
+      ], "Kaspa Hub card");
       return;
     }
     const roomCard = event.target.closest("[data-kaposts-room-card]");
     if (roomCard) {
       event.preventDefault();
-      const url = deps.escapeHtml(roomLinkUrl(roomCard.dataset.kapostsRoomCard));
-      openPopover(roomCard, `
-        <button type="button" class="kaposts-pop-row" data-kaposts-link-copy="${url}"><strong>Copy Link</strong><small>Copies the address to your clipboard.</small></button>
-        <button type="button" class="kaposts-pop-row" data-kaposts-link-open="${url}"><strong>Open</strong><small>Opens it right here in the app.</small></button>`);
-      setKaPostsScrollLock(true);
+      const url = roomLinkUrl(roomCard.dataset.kapostsRoomCard);
+      liftCard(roomCard, [
+        { id: "copy", title: "Copy Link", hint: "Copies the address to your clipboard.", icon: PANEL.link, action: () => copyPostLink(url) },
+        { id: "open", title: "Open", hint: "Opens it right here in the app.", icon: PANEL.openApp, action: () => openPostLink(url) },
+      ], "Room card");
       return;
     }
     const botCard = event.target.closest("[data-kaposts-bot-challenge]");
@@ -8672,8 +8704,7 @@ export function initKaPosts(dependencies) {
     const found = post ? (botCard ? botChallengeIn(postDisplayText(post)) : arcadeChallengeIn(postDisplayText(post))) : null;
     if (!found) return;
     event.preventDefault();
-    openPopover(botCard || arcadeCard, `<button type="button" class="kaposts-pop-row" data-kaposts-link-copy="${deps.escapeHtml(found.challenge.url)}"><strong>Copy Link</strong><small>Copies the address to your clipboard.</small></button>`);
-    setKaPostsScrollLock(true);
+    liftCard(botCard || arcadeCard, [{ id: "copy", title: "Copy Link", hint: "Copies the address to your clipboard.", icon: PANEL.link, action: () => copyPostLink(found.challenge.url) }], "Challenge");
   });
   // The banner is an <img> with role="button" (a wrapper would change how it sizes itself): Enter or
   // Space opens it, as a click does (K 46bde0ad).
@@ -8742,38 +8773,10 @@ export function initKaPosts(dependencies) {
       event.stopPropagation();
       // iOS LinkActionsSheet: the link itself gets room to be read, because deciding whether
       // to open a link IS reading it.
-      const href = link.dataset.kapostsLink;
-      openPopover(link, `
-        ${linkHost(href) ? `<strong class="kaposts-pop-host">${deps.escapeHtml(linkHost(href))}</strong>` : ""}<div class="kaposts-pop-url">${deps.escapeHtml(href)}</div>
-        <button type="button" class="kaposts-pop-row" data-kaposts-link-open="${deps.escapeHtml(href)}"><strong>Open Link</strong><small>${deps.isKaChatLink?.(href) ? "Opens in K." : "Opens in your browser."}</small></button>
-        <button type="button" class="kaposts-pop-row" data-kaposts-link-copy="${deps.escapeHtml(href)}"><strong>Copy Link</strong><small>Copies the address to your clipboard.</small></button>`);
-      // Scrolling locks while the link menu is up - click away (or pick an option) to release.
-      setKaPostsScrollLock(true);
+      // in the app's panel (K 4b37172c; a popover before)
+      openLinkPanel(link.dataset.kapostsLink);
       return;
     }
-    // The bell's popovers (K a0271930): a row's Delete, Clear All's confirm and its Cancel.
-    const bellDelete = event.target.closest("[data-kaposts-notif-delete]");
-    if (bellDelete) { closePopover(); deleteBellRow(bellDelete.dataset.kapostsNotifDelete); return; }
-    if (event.target.closest("[data-kaposts-notif-clear-confirm]")) { closePopover(); clearAllBellNotifications(); return; }
-    if (event.target.closest("[data-kaposts-notif-pop-cancel]")) { closePopover(); return; }
-    const linkOpen = event.target.closest("[data-kaposts-link-open]");
-    if (linkOpen) {
-      closePopover();
-      // KaChat links open in the app; everything else only if it is web (iOS 5090ad9).
-      const href = String(linkOpen.dataset.kapostsLinkOpen || "");
-      if (deps.openKaChatLink?.(href)) return;
-      if (linkHost(href)) window.open(href, "_blank", "noopener,noreferrer");
-      else deps.showToast?.("That link hides where it goes, so K won't open it.", { style: "error" });
-      return;
-    }
-    const linkCopy = event.target.closest("[data-kaposts-link-copy]");
-    if (linkCopy) {
-      closePopover();
-      navigator.clipboard?.writeText(linkCopy.dataset.kapostsLinkCopy);
-      deps.showToast?.("Link copied");
-      return;
-    }
-
     const replyTo = event.target.closest("[data-kaposts-reply-to]");
     if (replyTo) {
       // Replying opens the composer for THAT post - the root, or any comment in the thread -

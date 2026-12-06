@@ -16,11 +16,11 @@ import { sompiFromUserText, kasToSompi, kasTextFromSompi, fiatTextFloorFromSompi
 import { kachatOwnersOfNames } from "./kachat-names-live.js";
 import { renderAddressDomainsTab } from "./address-domains-tab.js";
 import { cycleBarHtml, cycleChanged } from "./cycle-button.js";
-import { userFacingError, alertDialog, ACTION_TILE_ICONS } from "./dialogs.js";
+import { userFacingError, alertDialog, ACTION_TILE_ICONS, DIALOG_PANEL_ICONS } from "./dialogs.js";
 // Rename in place on the account and address cards (K b49a021d InlineRename), and swipe left to
 // hide an address, as Manage Addresses has both.
 import { startInlineRename, inlineRenameActive } from "./inline-rename.js";
-import { registerActionMenu } from "./action-menu.js";
+import { registerActionMenu, askInPanel } from "./action-menu.js";
 import { attachRowSwipes } from "./row-swipe.js";
 import { receiveNoteIcon } from "./kusdt-icons.js";
 import { drawKasSignerFrame } from "../engine/qr.js";
@@ -1020,40 +1020,10 @@ function coldSheetRow({ attr, title, subtitle, icon, warn = false, disabled = fa
 
 function renderColdSheet() {
   if (!coldSheet) return;
-  if (coldSheet.kind === "transaction") return renderColdTransactionSheet();
   if (coldSheet.kind === "portfolio-pick") return renderColdPortfolioPicker();
   if (coldSheet.kind === "portfolio-create") return renderColdPortfolioCreate();
   if (coldSheet.kind === "portfolio-details") return renderColdPortfolioDetails();
   if (coldSheet.kind === "quantum-number") return renderColdQuantumSheet();
-}
-
-/// What to do with one transaction (iOS `TransactionActionsSheet`).
-///
-/// The row used to open the explorer on click, which is fine until there is a second thing you
-/// might want to do with a transaction - and there is. Asking first is what gives Add to Portfolio
-/// somewhere to live that is not a gesture nobody would guess at.
-function renderColdTransactionSheet() {
-  const body = modalsEl?.querySelector("[data-cold-actions-body]");
-  const tx = coldSheet.tx;
-  if (!body || !tx) return;
-  const when = tx.blockTime ? new Date(Number(tx.blockTime)).toLocaleString() : null;
-  const summary = tx.amountSompi != null
-    ? `${tx.outgoing ? "Sent" : "Received"} ${fmtKasExact(tx.amountSompi)} ${KAS_UNIT}${when ? ` on ${when}` : ""}`
-    : (when || "Transaction");
-  body.innerHTML = `
-    <div class="modal-head">
-      <div><p class="modal-kicker">${deps.escapeHtml(summary)}</p><h2>Transaction</h2></div>
-      <button class="modal-close" type="button" data-cold-actions-close aria-label="Close">×</button>
-    </div>
-    <p class="cold-sheet-txid">${deps.escapeHtml(tx.txId)}</p>
-    <div class="cold-action-rows">
-      ${coldSheetRow({ attr: 'data-cold-tx-explorer', title: "Open in Explorer",
-        subtitle: "Opens this transaction on the block explorer.", icon: EXTERNAL_ICON })}
-      ${tx.amountSompi != null
-        ? coldSheetRow({ attr: 'data-cold-tx-portfolio', title: "Add to Portfolio",
-            subtitle: "Records it as a buy or a sell in a portfolio of your choosing.", icon: PIE_ICON })
-        : ""}
-    </div>`;
 }
 
 /// Step 1 - which portfolio (iOS `AddToPortfolioSheet`, `.choosePortfolio`).
@@ -1303,7 +1273,46 @@ function saveColdQuantumSheet() {
   render();
 }
 
+/// A tapped transaction's actions (iOS TransactionActionsSheet, the panel since K 4b37172c): what it
+/// was and its id under the question, Open in Explorer, Add to Portfolio when it moved money for the
+/// address, and Cancel.
+async function askTransactionActions({ tx, sourceAddress = null }) {
+  const when = tx.blockTime ? new Date(Number(tx.blockTime)).toLocaleString() : null;
+  const summary = tx.amountSompi != null
+    ? `${tx.outgoing ? "Sent" : "Received"} ${fmtKasExact(tx.amountSompi)} ${KAS_UNIT}${when ? ` on ${when}` : ""}`
+    : (when || "");
+  const choice = await askInPanel({
+    title: "Transaction",
+    note: [summary, tx.txId].filter(Boolean).join("\n"),
+    choices: [
+      { id: "explorer", title: "Open in Explorer", hint: "Opens this transaction on the block explorer.", showsHint: true, icon: DIALOG_PANEL_ICONS.globe },
+      ...(tx.amountSompi != null
+        ? [{ id: "portfolio", title: "Add to Portfolio", hint: "Records it as a buy or a sell in a portfolio of your choosing.", showsHint: true, icon: DIALOG_PANEL_ICONS.pie }]
+        : []),
+      { id: "cancel", title: "Cancel", icon: DIALOG_PANEL_ICONS.xmark, startsGroup: true },
+    ],
+  });
+  if (choice === "explorer") window.open(deps.explorerTxUrl(tx.txId), "_blank", "noopener");
+  else if (choice === "portfolio") startAddToPortfolio(tx, sourceAddress);
+}
+
+/// Add to Portfolio's first step: which portfolio, or a new one when there's none.
+function startAddToPortfolio(tx, sourceAddress) {
+  const portfolios = listPortfolios();
+  // its txid, and the Buy/Sell History swap it was part of (K 46bde0ad, audit 2026-12-01-2 M11)
+  const duplicates = portfolioIdsHoldingKaspaTx(tx.txId);
+  // No portfolio (every one deleted): the first step creates one (K 5213b7a2).
+  if (!portfolios.length) {
+    openColdSheet({ kind: "portfolio-create", tx, portfolios, duplicates, sourceAddress: sourceAddress || null, newName: "Portfolio 1" });
+    return;
+  }
+  // Always the choice first, even with one portfolio (iOS AddToPortfolioSheet .choosePortfolio).
+  openColdSheet({ kind: "portfolio-pick", tx, portfolios, duplicates, sourceAddress: sourceAddress || null });
+}
+
 function openColdSheet(spec) {
+  // a transaction's actions are the app's panel (K 4b37172c transactionActionsPanel; a sheet before)
+  if (spec?.kind === "transaction") { askTransactionActions(spec); return; }
   const modal = modalsEl?.querySelector("[data-cold-actions-modal]");
   if (!modal) return;
   coldSheet = spec;
@@ -3328,26 +3337,6 @@ function buildModals() {
     if (event.target.closest("[data-cold-actions-close]")) { closeColdActionsSheet(); return; }
     // The rows themselves are handled by the root delegate, which the modal is NOT inside - it
     // lives in modalsEl, on document.body - so forward them.
-    if (event.target.closest("[data-cold-tx-explorer]")) {
-      const txId = coldSheet?.tx?.txId;
-      closeColdActionsSheet();
-      if (txId) window.open(deps.explorerTxUrl(txId), "_blank", "noopener");
-      return;
-    }
-    if (event.target.closest("[data-cold-tx-portfolio]")) {
-      const portfolios = listPortfolios();
-      // its txid, and the Buy/Sell History swap it was part of (K 46bde0ad, audit 2026-12-01-2 M11)
-      const duplicates = portfolioIdsHoldingKaspaTx(coldSheet.tx.txId);
-      const tx = coldSheet.tx;
-      // No portfolio (every one deleted): the first step creates one (K 5213b7a2).
-      if (!portfolios.length) {
-        openColdSheet({ kind: "portfolio-create", tx, portfolios, duplicates, sourceAddress: coldSheet.sourceAddress || null, newName: "Portfolio 1" });
-        return;
-      }
-      // Always the choice first, even with one portfolio (iOS AddToPortfolioSheet .choosePortfolio).
-      openColdSheet({ kind: "portfolio-pick", tx, portfolios, duplicates, sourceAddress: coldSheet.sourceAddress || null });
-      return;
-    }
     if (event.target.closest("[data-cold-pf-create]") && coldSheet?.kind === "portfolio-create") {
       const made = String(coldSheet.newName || "").trim() ? createPortfolio(coldSheet.newName) : null;
       if (!made) return;

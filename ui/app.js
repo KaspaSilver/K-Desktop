@@ -210,7 +210,7 @@ import * as Chess from "../engine/chess.js";
 // a path inside a string is invisible to it - so these 404'd on the built site (a broken-image
 // icon in the notification and on the KAS mark).
 import kaspaLogoUrl from "./assets/kaspa-logo.png";
-import { confirmText, confirmDialog, chooseDialog, alertDialog, promptDialog, PROMPT_EXTRA, infoSheet, userFacingError, ACTION_TILE_ICONS } from "./dialogs.js";
+import { confirmText, confirmDialog, chooseDialog, alertDialog, promptDialog, PROMPT_EXTRA, infoSheet, userFacingError, ACTION_TILE_ICONS, DIALOG_PANEL_ICONS } from "./dialogs.js";
 import { MENTIONS_ENABLED, attachMentionSuggestions, groupMentionCandidates as usernameGroupMentionCandidates, encodeGroupMentionText, mentionName, groupSystemLineDisplay } from "./username-mentions.js";
 import { groupActionConfirmSheet, groupActionProgressSheet, groupCreateProgress, groupAddProgress, groupKeyDetail, GROUP_STEP } from "./group-action-sheets.js";
 import { onContextGesture, pressOn, attachDoubleTap, onMessageClick, isTouchDevice, releaseTypingFocus } from "./touch.js";
@@ -15973,10 +15973,10 @@ document.querySelector("[data-help-kusdt]")?.addEventListener("click", () => { o
 const APP_VERSION = "5.5";
 // The build shown: "5.5 (1)". Bumped by one on every push, so About says exactly which build is
 // running; it started over at 1 for the Beta-5.5 test site (after 5.5 (390) on desktop.kachat.app).
-const APP_DISPLAY_BUILD = 43;
+const APP_DISPLAY_BUILD = 44;
 // Never shown, never reset: bumped by one on every push too, so an open K compares builds in order
 // (ui/app-update.js reads version.json's build) - a reset count would leave everyone on 390 behind.
-const APP_BUILD = 433;
+const APP_BUILD = 434;
 // "5.2.2 (194)", as iOS AppVersion.display writes it.
 const APP_VERSION_LABEL = `${APP_VERSION} (${APP_DISPLAY_BUILD})`;
 // Stay on the newest build without a manual reload (ui/app-update.js): never while a message of
@@ -27760,7 +27760,6 @@ const chessCapturedTop = document.querySelector("[data-chess-captured-top]");
 const chessCapturedBottom = document.querySelector("[data-chess-captured-bottom]");
 const chessResignBtn = document.querySelector("[data-chess-resign]");
 const chessPromoEl = document.querySelector("[data-chess-promo]");
-const chessPromoOptions = document.querySelector("[data-chess-promo-options]");
 const chessActionsEl = document.querySelector("[data-chess-actions]");
 const chessRecordEl = document.querySelector("[data-chess-record]");
 const chessChatEl = document.querySelector("[data-chess-chat]");
@@ -28349,24 +28348,23 @@ function doChessMove(move) {
   chessSendEnvelope(Chess.chessMove(chessState.gameId, from, to, promo, clockMs), chessState.conversationId);
   refreshChessOverlay();
 }
-function showChessPromo(color) {
-  if (!chessPromoOptions || !chessPromoEl) return;
-  chessPromoOptions.replaceChildren();
-  for (const t of ["queen", "rook", "bishop", "knight"]) {
-    const btn = document.createElement("button");
-    btn.type = "button";
-    btn.className = color;
-    btn.textContent = Chess.PIECE_GLYPHS[t];
-    btn.setAttribute("aria-label", Chess.pieceName(t)); // K 46bde0ad, audit 2026-12-01-2 L40
-    btn.addEventListener("click", () => {
-      const move = { ...chessState.pendingPromo, promotion: t };
-      chessState.pendingPromo = null;
-      chessPromoEl.hidden = true;
-      doChessMove(move);
-    });
-    chessPromoOptions.appendChild(btn);
-  }
-  chessPromoEl.hidden = false;
+// Which piece, in the app's panel (K 4b37172c panelQuestion; a card over the board before): the four
+// pieces, then Cancel, which makes no move.
+async function showChessPromo(color) {
+  const choice = await askInPanel({
+    title: "Promote pawn to:",
+    choices: [
+      ...["queen", "rook", "bishop", "knight"].map((t) => ({
+        id: t, title: Chess.pieceName(t), // K 46bde0ad, audit 2026-12-01-2 L40
+        picture: `<span class="action-menu-chess-piece ${color === "black" ? "black" : "white"}">${Chess.PIECE_GLYPHS[t]}</span>`,
+      })),
+      { id: "cancel", title: "Cancel", icon: DIALOG_PANEL_ICONS.xmark, startsGroup: true },
+    ],
+  });
+  const pending = chessState?.pendingPromo;
+  if (chessState) chessState.pendingPromo = null;
+  if (choice === "cancel" || !pending) { refreshChessOverlay(); return; }
+  doChessMove({ ...pending, promotion: choice });
 }
 function handleChessTap(square) {
   if (!chessState || chessState.pendingPromo || !chessInteractive()) return;
@@ -33393,7 +33391,7 @@ async function wipeAndResyncIncoming() {
     // keeps retrying, so nobody should need to wipe to repair sync.
     message: lastSweepFailed ? "K is having trouble syncing right now. It keeps retrying, and your messages catch up on their own once the connection is back, so you shouldn't need to wipe." : "",
     options: [
-      { id: "all", title: "Yes, All Chats", subtitle: "Removes every incoming message locally, then re-syncs them from the blockchain. Sent messages and account info are kept." },
+      { id: "all", title: "Yes, All Chats", icon: DIALOG_PANEL_ICONS.sync, subtitle: "Removes every incoming message locally, then re-syncs them from the blockchain. Sent messages and account info are kept." },
       { id: "select", title: "Select Chats...", subtitle: "Pick which chats to wipe and re-sync. Everything else is left alone." },
       { id: "cancel", title: "Cancel", subtitle: "Leave your messages as they are." },
     ],
@@ -37835,7 +37833,13 @@ async function addSelectedGroupMembers() {
   // K AddGroupMembersView (bdf29425): a confirm half sheet, then the progress of every add on its
   // own half sheet. Each add rotates the group key and sends it to every member, so the step says
   // which of those transactions is going out.
-  if (!await groupActionConfirmSheet({ title: "Add members", message: countedText(k, "Add 1 member to the group?", "Add {n} members to the group?"), feeLine: String(fee || "").trim(), confirmLabel: "Add" })) return;
+  // the app's panel (K 4b37172c panelQuestion "Add members"; a half sheet before): what, then the fee
+  const feeLine = String(fee || "").trim();
+  if (!await confirmDialog({
+    title: "Add members",
+    message: `${countedText(k, "Add 1 member to the group?", "Add {n} members to the group?")}${feeLine ? `\n\n${feeLine}` : ""}`,
+    confirmLabel: "Add", icon: DIALOG_PANEL_ICONS.personPlus,
+  })) return;
   addMembersSheet.adding = true;
   renderAddMembersSheet();
   const progress = groupAddProgress({ members, nameOf: groupSenderLabel });

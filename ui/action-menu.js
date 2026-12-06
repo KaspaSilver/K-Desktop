@@ -226,14 +226,15 @@ function openActionMenu(button, config, { focus = false } = {}) {
 /**
  * A question or a notice in the middle of the screen, in the same panel (K e36493c5 panelQuestion, owner
  * 2026-12-03; an alert before). Answers with the choice's id; a click outside and Escape are the last one.
- * `choices`: `[{ id, title, hint, showsHint, icon, destructive }]`.
+ * `choices`: `[{ id, title, hint, showsHint, icon, picture, checked, startsGroup, destructive }]`; `warning`: a line under them.
  */
-export function askInPanel({ title, note = "", choices }) {
+export function askInPanel({ title, note = "", choices, warning = "" }) {
   closeActionMenu();
   return new Promise((resolve) => {
     let answer = choices.at(-1)?.id ?? null;
-    const items = choices.map((choice) => ({ ...choice, action: () => { answer = choice.id; } }));
-    const { root, panel } = mountPanel(items, title, "", [], { question: { title, note } });
+    // the rows go by their place, so an id that isn't a string (a number, a symbol) comes back as it was
+    const items = choices.map((choice, index) => ({ ...choice, id: `choice-${index}`, action: () => { answer = choice.id; } }));
+    const { root, panel } = mountPanel(items, title, "", [], { question: { title, note }, warning: warning || null });
     root.classList.add("at-middle");
     panel.style.width = `${Math.min(320, window.innerWidth - 40)}px`;
     panel.style.maxHeight = `${window.innerHeight - 40}px`;
@@ -531,7 +532,11 @@ if (typeof document !== "undefined" && typeof document.addEventListener === "fun
     const rows = [...open.panel.querySelectorAll("[data-action-menu-item]")];
     const index = rows.indexOf(document.activeElement);
     if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); closeActionMenu({ focus: true }); }
-    else if (event.key === "Tab") closeActionMenu();
+    // a question in the middle keeps the focus on its answers (Tab goes round them); a button's panel closes
+    else if (event.key === "Tab" && !open.button) {
+      event.preventDefault();
+      rows[(index + (event.shiftKey ? -1 : 1) + rows.length) % rows.length]?.focus();
+    } else if (event.key === "Tab") closeActionMenu();
     else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault();
       rows[index < 0 ? (event.key === "ArrowDown" ? 0 : rows.length - 1) : (index + (event.key === "ArrowDown" ? 1 : -1) + rows.length) % rows.length]?.focus();
