@@ -2376,10 +2376,14 @@ function buildMessageElement(m) {
   appendReactionUi(el, m, bubbleEl);
   // The whole row is pressed; the bubble alone sinks and lifts, not the name and the time (K).
   const held = () => (bubbleEl?.isConnected ? bubbleEl : el);
+  // a link in it: Open Link, Copy Link and Reply, on a click or a right-click, as in every chat (K e15d1503)
+  const linkReply = m.status ? null : () => startBroadcastReply(m);
   onContextGesture(el, (event) => {
     event.preventDefault();
+    if (deps.openLinkActions?.(held(), event, linkReply)) return;
     openBroadcastMessageMenu(m, pressOn(held(), event));
   }, { sinks: held });
+  deps.offerLinkChoices?.(el, held, linkReply);
   // A left click opens the same menu, the quick reactions with it (owner, Build 298).
   onMessageClick(el, (event) => openBroadcastMessageMenu(m, pressOn(held(), event)));
   // Double-tap on a phone: the quick-reaction bar (iOS double-tap), with "+" into the full picker.

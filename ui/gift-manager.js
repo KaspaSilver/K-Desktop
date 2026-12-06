@@ -24,7 +24,7 @@ function givenFrom(raw) {
  * `deps`: account(): the Chatting Address; ownKey(): its key as the scripts have it; root(): the covenant root from the
  * words, or null; privateKey(): the chatting key, or null; scopedKey(key); readCoins(addresses): `[{ transactionId, index,
  * amountSompi, address, hasCovenant }]`; history(address): `{ transactions, complete }`; submit(spend, label);
- * sendNote(text); recordBack({ id, sompi, at }); markOwn(txId); onActivity(); findAddresses(input); isNew(): an account
+ * sendNote(text); recordBack({ id, sompi, at, txId }); markOwn(txId); onActivity(); findAddresses(input); isNew(): an account
  * made here, which can't have given any; log(text).
  */
 export function createGiftManager(deps, { storage = globalThis.localStorage, now = () => Date.now(), wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms)) } = {}) {
@@ -145,7 +145,7 @@ export function createGiftManager(deps, { storage = globalThis.localStorage, now
       const isOurs = !wentHome && paid(owner);
       if (isOurs !== openedHere.has(address)) setOpenedHere(address, isOurs);
       const at = Number(spend.block_time) || now();
-      if (entry === "takeBack" && find(address) && now() - at < DAY) deps.recordBack?.({ id: `gift-back-${address}`, sompi, at });
+      if (entry === "takeBack" && find(address) && now() - at < DAY) deps.recordBack?.({ id: `gift-back-${address}`, sompi, at, txId: String(spend.transaction_id || "").toLowerCase() });
       // someone else opened one of ours: who, and how much (K d866f750 GiftLinkWatch.announceOpened)
       if (!wentHome && !isOurs && find(address)) {
         const opener = (spend.outputs || []).filter((output) => String(output.script_public_key_address || "").toLowerCase() !== address)
@@ -179,6 +179,9 @@ export function createGiftManager(deps, { storage = globalThis.localStorage, now
       justSent.set(address, { state: next, at: now() });
       if (mine) setOpenedHere(address, true);
       states.set(address, next);
+      // nobody opened it in time, and it's home: said at once, keyed by its transaction, so the later read of the chain
+      // doesn't say it again (K e15d1503)
+      if (entry === "takeBack" && find(address)) deps.recordBack?.({ id: `gift-back-${address}`, sompi: next.sompi, at: now(), txId: transaction.txId });
       deps.onActivity?.();
       // what the chain says of it, once it's there
       wait(95_000).then(() => { if (owner === account) refresh(gift); });

@@ -603,12 +603,13 @@ function computeFeeSummary(portfolioId) {
   return summary;
 }
 
-/** Real today-only $ and % change: latest value sample minus the sample closest to (but not
- *  after) 24h before it. Null when no sample exists that far back (e.g. created today). */
-function computeTodayChange(points) {
+/** The last 24 hours: what it's worth now (`currentValue`, at the live price; else the history's last sample) against the
+ *  sample closest to (but not after) 24 hours ago. The one figure for the portfolio cards and the Value chart at 24h, so
+ *  they agree (K e15d1503). Null when no sample exists that far back (e.g. created today). */
+function computeTodayChange(points, { currentValue = null, now = Date.now() } = {}) {
   if (!points?.length) return null;
-  const [latestTs, latestValue] = points[points.length - 1];
-  const dayAgo = latestTs - 86_400_000;
+  const latestValue = Number.isFinite(currentValue) ? currentValue : points[points.length - 1][1];
+  const dayAgo = now - 86_400_000;
   let base = null;
   for (const point of points) {
     if (point[0] <= dayAgo) base = point;
@@ -950,10 +951,16 @@ function attachScrub(wrap, points, onScrub, onEnd, onSpan = null) {
 // Rendering
 // ---------------------------------------------------------------------------
 
+/** A portfolio's last 24 hours against the value shown now, at the live price (K e15d1503: the card and the Value chart
+ *  disagreed). */
+function portfolioTodayChange(portfolio, summary) {
+  return computeTodayChange(computeValueHistory(portfolio.transactions || [], sevenDayHistory), { currentValue: price ? summary.currentValue : null });
+}
+
 function pickerCard(portfolio) {
   const isActive = portfolio.id === state.activeId;
   const summary = computeSummary(portfolio.transactions || [], price?.price || 0);
-  const change = computeTodayChange(computeValueHistory(portfolio.transactions || [], sevenDayHistory));
+  const change = portfolioTodayChange(portfolio, summary);
   const positive = (change?.amount ?? 0) >= 0;
   return `
     <div class="portfolio-card${isActive ? " active" : ""}" data-portfolio-select="${deps.escapeHtml(portfolio.id)}" role="button" tabindex="0">
@@ -1015,6 +1022,10 @@ function transactionRowHtml(tx, { preview = false } = {}) {
 const TREND_UP_ICON = '<svg viewBox="0 0 24 24"><path d="M3.5 17 9 11l4 4 7.5-8"/><path d="M15.500 7h5v5"/></svg>';
 /** The portfolio's value over time, the whole width; it opens the full chart (K a512e744 valueCard).
  *  Kaspa's price moved to the Wallet tab (owner, 2026-12-02). */
+function activeTodayChangePercent(summary) {
+  const portfolio = activePortfolio();
+  return portfolio ? portfolioTodayChange(portfolio, summary)?.percent ?? null : null;
+}
 function valueCardHtml(summary) {
   return trendCardHtml({
     attrs: 'data-portfolio-open="value"',
@@ -1022,7 +1033,8 @@ function valueCardHtml(summary) {
     title: "Value",
     // worth nothing is only said with a price (K 345a03c3, audit 2026-12-03 M21)
     value: price || amountsHidden ? fmtFiat(summary.currentValue) : "--",
-    changePercent: rangeChange(valuePoints)?.percent ?? null,
+    // at 24 hours, the cards' own figure: the value shown against 24 hours ago
+    changePercent: (rangeDays === 1 ? activeTodayChangePercent(summary) : null) ?? rangeChange(valuePoints)?.percent ?? null,
     rangeLabel: rangeLabel(),
     points: valuePoints,
     placeholder: "Not enough history yet. Check back after a few days of activity.",

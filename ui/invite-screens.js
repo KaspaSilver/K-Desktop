@@ -170,6 +170,8 @@ export function openInviteLink(link, { onDone = null } = {}) {
   if (!deps.account()) return;
   const address = link.address;
   let problem = "", isOpening = false;
+  // still "Checking…" after a while: the network hasn't answered yet, and the screen says so (K e15d1503)
+  let isSlow = false;
   const line = (state, isOwn, isOurs) => {
     if (state.kind === "unknown") return "Checking…";
     if (state.kind === "empty") return "This invite is still on its way. Give it a moment.";
@@ -198,6 +200,7 @@ export function openInviteLink(link, { onDone = null } = {}) {
         body: `<span class="gift-badge${opened ? " opened" : ""}">${opened ? kaspaCoinIconHtml(104) : ICONS.envelope}</span>
           ${opened && state.sompi ? `<strong class="gift-amount big">${esc(kas(state.sompi))}</strong>` : ""}
           <p class="gift-line${opened && state.sompi ? "" : " alone"}">${esc(line(state, isOwn, isOurs))}</p>
+          ${state.kind === "unknown" && isSlow && !problem ? `<p class="gift-note">${esc("Still checking. If this doesn't change, check your connection.")}</p>` : ""}
           ${problem ? `<p class="field-error gift-problem" role="alert">${esc(problem)}</p>` : ""}`,
         bar,
       });
@@ -219,9 +222,10 @@ export function openInviteLink(link, { onDone = null } = {}) {
         screen.close(); window.setTimeout(() => deps.openChat(link.inviterAddress), 300);
       },
     },
-    onClosed: () => { stop(); onDone?.(!(isInviteOver(manager.state(address)) || manager.wasOpenedHere(address)), { sayHi }); },
+    onClosed: () => { stop(); window.clearTimeout(slowTimer); onDone?.(!(isInviteOver(manager.state(address)) || manager.wasOpenedHere(address)), { sayHi }); },
   });
   const stop = follow(screen, link);
+  const slowTimer = window.setTimeout(() => { isSlow = true; if (screen.open) screen.update(); }, 15_000);
 }
 
 /** On a username's own page, while it has invites ready: everything the owner can do to it starts their count over. */

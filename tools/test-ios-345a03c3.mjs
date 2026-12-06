@@ -99,7 +99,7 @@ await test("Portfolio: no percentage from nothing, and no worth without a price 
   vm.runInContext(`${fnSource(portfolio, "rangeChange")}\n${fnSource(portfolio, "computeTodayChange")}`, ctx);
   assert.equal(ctx.rangeChange([[0, 0], [1, 0]]), null);
   assert.equal(Math.round(ctx.rangeChange([[0, 2], [1, 3]]).percent), 50);
-  assert.equal(ctx.computeTodayChange([[0, 0], [90_000_000, 5]]), null);
+  assert.equal(ctx.computeTodayChange([[0, 0], [90_000_000, 5]], { now: 90_000_000 }), null);
   assert.match(fnSource(portfolio, "valueCardHtml"), /value: price \|\| amountsHidden \? fmtFiat\(summary\.currentValue\) : "--"/);
   assert.match(fnSource(portfolio, "render"), /valuePoints = scoped\.length \? /);
   assert.match(fnSource(portfolio, "renderWalletPriceCard"), /\(rangeDays === 1 \? price\?\.change24h : null\) \?\? ranged/);

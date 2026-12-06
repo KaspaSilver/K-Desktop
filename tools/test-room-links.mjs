@@ -120,7 +120,7 @@ assert.ok(app.indexOf("try { routeLaunchRoomLink(); }") > app.indexOf("initBroad
 assert.match(app, /addEventListener\("hashchange", \(\) => \{ if \(\/\^#broadcast\\\/\/i\.test\(location\.hash\)\) routeLaunchRoomLink\(\); \}\);/);
 // a link in a message opens in the app: capture phase, since the link stops its own click
 const handler = app.slice(app.indexOf('event.target.closest?.("a.message-link[href]'));
-assert.match(handler.slice(0, 400), /openKaChatInternalLink\(link\);\n\}, true\);/);
+assert.match(handler.slice(0, 600), /openKaChatInternalLink\(link\);\n\}, true\);/);
 assert.match(kaposts, /deps\.isKaChatLink\?\.\(href\) \? "Opens in K\." : "Opens in your browser\."/);
 
 console.log("room links: all passed");

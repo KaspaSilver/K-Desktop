@@ -329,6 +329,14 @@ export function openGiftAsk(ownerAddress, { onDone = null, brandNew = false } = 
     if (phase !== "sending") turnAt = state.readyAt;
     username = name || null;
     screen.update();
+    // nil is both "no username" and "couldn't check": a few more tries before the address alone stands (K e15d1503)
+    for (let attempt = 0; !username && attempt < 5; attempt += 1) {
+      await new Promise((resolve) => window.setTimeout(resolve, (5 + attempt * 5) * 1_000));
+      if (!screen.open || username) return;
+      const later = await Promise.resolve(deps.verifiedUsername?.(owner)).catch(() => null);
+      if (!screen.open) return;
+      if (later) { username = later; screen.update(); }
+    }
   }
   check();
   return screen;

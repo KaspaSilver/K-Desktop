@@ -3714,6 +3714,8 @@ function openOwnPaymentRequestSheet(request) {
 document.addEventListener("click", (event) => {
   const anchor = event.target.closest?.("a.message-link[href], .message-text a[href], .group-message-text a[href]");
   if (!anchor) return;
+  // a chat message's link offers its choices first (offerLinkChoices); Open Link takes it in-app
+  if (anchor.classList.contains("message-link") && anchor.closest(".k-link-choices")) return;
   const link = parseKaChatInternalLink(anchor.getAttribute("href"));
   if (!link) return;
   event.preventDefault();
@@ -4076,7 +4078,14 @@ function renderTextWithLinks(container, text) {
     anchor.target = "_blank";
     anchor.rel = "noopener noreferrer";
     anchor.textContent = url;
-    anchor.addEventListener("click", (event) => event.stopPropagation());
+    anchor.addEventListener("click", (event) => {
+      event.stopPropagation();
+      // in a chat's message: its choices, never opened by a click alone (K e15d1503)
+      const host = anchor.closest(".k-link-choices");
+      if (typeof host?.kLinkChoices !== "function") return;
+      event.preventDefault();
+      host.kLinkChoices(event);
+    });
     container.append(anchor);
     // A bare www. address is linked but never previewed: only a full URL fetches a card.
     if (!bareWww) urls.push(url);
@@ -5479,7 +5488,7 @@ function initGifts() {
     scopedKey: (key) => accountScopedKey(key), readCoins: (addresses) => fetchCoinsOf(engine, addresses),
     history: (address) => fetchAddressHistoryResult(address, { baseUrl: getEndpoint("kaspaApi"), maxTransactions: 1_000 }),
     submit: (spend, label) => submitContractSpend(engine, spend, { label }), sendNote: sendSelfNote, markOwn: (txId) => markOwnTransaction(txId),
-    recordBack: ({ id, sompi, at }) => recordGlobalNotification({ id, source: "wallet", title: "Your gift came back", body: `Nobody opened your gift link, so ${formatSompiPlain(sompi)} ${KAS_UNIT} is yours again.`, timestamp: at }),
+    recordBack: announceGiftReturned,
     onOpened: (opened) => { void announceGiftOpened(opened); },
     onActivity: ownAddressActivity, findAddresses: (input) => runCovenantWork("giftAddresses", input), isNew: () => pendingOnboardingRunKind() === "create", log: appendEngineLog,
   });
@@ -5531,6 +5540,15 @@ async function announceGiftOpened({ kind, txId, opener, sompi, at }) {
   // the bell row and the banner open Kaspa Gifts (audit 2026-12-05-2 M2, L8)
   if (age < 86_400_000) recordGlobalNotification({ id: `${kind}-opened-${txId}`, source: "wallet", title, body, timestamp: when, targetKind: "gifts" });
   if (age < 3 * 60_000) void showAppNotification({ title, body, tag: `kachat-gift-opened-${txId}`, key: txId, route: { kind: "gifts" } });
+}
+/** A gift nobody opened in time is home (K e15d1503): "Your gift has returned" in the bell, and as a banner while it's
+ *  news. The bell row is one per gift; the banner is keyed by its transaction, so the chain's later read says it once. */
+function announceGiftReturned({ id, sompi, at, txId }) {
+  const title = "Your gift has returned";
+  const body = `Nobody opened your gift link, so ${formatSompiPlain(sompi)} ${KAS_UNIT} is yours again.`;
+  const when = Number(at) || Date.now();
+  recordGlobalNotification({ id, source: "wallet", title, body, timestamp: when, targetKind: "gifts" });
+  if (txId && Date.now() - when < 3 * 60_000) void showAppNotification({ title, body, tag: `kachat-gift-returned-${txId}`, key: txId, route: { kind: "gifts" } });
 }
 /** Wallet's Kaspa Gifts, or Gift Requests over it, from a notification or its bell row. */
 function openGiftsRoute(kind) {
@@ -16144,10 +16162,10 @@ document.querySelector("[data-help-kusdt]")?.addEventListener("click", () => { o
 const APP_VERSION = "5.5";
 // The build shown: "5.5 (1)". Bumped by one on every push, so About says exactly which build is
 // running; it started over at 1 for the Beta-5.5 test site (after 5.5 (390) on desktop.kachat.app).
-const APP_DISPLAY_BUILD = 47;
+const APP_DISPLAY_BUILD = 48;
 // Never shown, never reset: bumped by one on every push too, so an open K compares builds in order
 // (ui/app-update.js reads version.json's build) - a reset count would leave everyone on 390 behind.
-const APP_BUILD = 437;
+const APP_BUILD = 438;
 // "5.2.2 (194)", as iOS AppVersion.display writes it.
 const APP_VERSION_LABEL = `${APP_VERSION} (${APP_DISPLAY_BUILD})`;
 // Stay on the newest build without a manual reload (ui/app-update.js): never while a message of
@@ -21469,6 +21487,7 @@ function renderMessages(conversationEntry) {
       if (openLinkActionsMenuFor(bubble, event, () => startReplyTo(message.id))) return;
       openOneToOneMessageMenu(message.id, pressOn(bubble, event));
     }, { sinks: true });
+    offerLinkChoices(bubble, () => bubble, () => startReplyTo(message.id));
     // A left click opens the same menu, the quick reactions with it (owner, Build 298).
     onMessageClick(bubble, (event) => {
       if (messageSelectionMode) return;
@@ -34895,6 +34914,8 @@ queueMicrotask(async () => {
       // Link previews: the exact same renderers as 1:1 bubbles (linkify + the
       // progressive Nextcloud video→audio→img→attachment probe).
       renderTextWithLinks,
+      // a link in a room's message: Open Link, Copy Link and Reply, on a click or a right-click (K e15d1503)
+      offerLinkChoices, openLinkActions: openLinkActionsMenuFor,
       buildLinkPreviewCard,
       resolveLinkPreview,
       // KaPost's own link cards and who may have them (KaPost b78fdb0: a sender with a .kachat name)
@@ -37139,10 +37160,17 @@ function messageMenuRows({ txid, kindInfo, copyText, onReply, onSelect, onRetry,
   }
 }
 
+/** A click on a link in `host`'s message (a chat's bubble or a room's row) lifts it with Open Link, Copy Link and Reply,
+ *  as a right-click or a hold does: a click never opens a link by itself, in private, group and public chats alike
+ *  (K e15d1503). `source()`: what lifts. */
+function offerLinkChoices(host, source, onReply) {
+  host.classList.add("k-link-choices");
+  host.kLinkChoices = (event) => { openLinkActionsMenuFor(source(), event, onReply); };
+}
 /** Right-click or hold on a link inside a message's text: the message still lifts, to read it, with Open
  *  Link, Copy Link and Reply. True when it handled the press. */
 function openLinkActionsMenuFor(source, event, onReply) {
-  const anchor = event.target?.closest?.(".message-text a.message-link");
+  const anchor = event.target?.closest?.("a.message-link");
   if (!anchor) return false;
   const url = anchor.getAttribute("href") || anchor.textContent || "";
   if (!url) return false;
@@ -37580,6 +37608,7 @@ function renderGroupMessages() {
       if (openLinkActionsMenuFor(bubble, event, () => startGroupReply(message))) return;
       openGroupMessageMenu(message, pressOn(bubble, event));
     }, { sinks: true });
+    offerLinkChoices(bubble, () => bubble, () => startGroupReply(message));
     // A left click opens the same menu, the quick reactions with it (owner, Build 298).
     onMessageClick(bubble, (event) => {
       if (groupSelectionMode) return;

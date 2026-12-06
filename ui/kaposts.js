@@ -1165,6 +1165,17 @@ function allPostLists() {
  * searched LAST (iOS findPost): segments beyond the first live ONLY in threadChains, and
  * without that fallback a like/bookmark tap on a chain segment resolved to nothing at all.
  */
+/** The posts a thread was opened on, findable while they show (K e15d1503 pinOpenedPost): one was found in a feed or a
+ *  profile's list, and a reload of that list replaced it, so the thread read "This post could not be loaded" (a
+ *  notification's first click). Searched last; emptied on an account switch; the 50 latest. */
+const openedPosts = new Map();
+function pinOpenedPost(post) {
+  if (!post?.id) return;
+  openedPosts.delete(post.id);
+  openedPosts.set(post.id, post);
+  while (openedPosts.size > 50) openedPosts.delete(openedPosts.keys().next().value);
+}
+
 function findPostWhere(match) {
   const search = (list) => {
     for (const post of list || []) {
@@ -1180,7 +1191,7 @@ function findPostWhere(match) {
     const chainHit = search(chain);
     if (chainHit) return chainHit;
   }
-  return null;
+  return search([...openedPosts.values()]);
 }
 
 function findPost(id) {
@@ -1212,6 +1223,8 @@ function mutatePost(id, transform) {
   for (const chain of threadChains.values()) walk(chain);
   // and the feed set aside, so a like or bookmark made here shows when it comes back (K 01f71184)
   for (const stashed of stashedFeeds.values()) walk(stashed.posts);
+  // and the posts a thread was opened on, so the open one stays current through a reload (K e15d1503)
+  walk([...openedPosts.values()]);
 }
 
 function findPostByRemoteId(remoteId) {
@@ -3515,6 +3528,7 @@ async function openThread(post, { scrollToRemoteId = null, ensureComment = null 
   pendingThreadScrollRemoteId = scrollToRemoteId;
   // A thread always takes over the viewport: any panel it was opened from waits underneath.
   panelOverThread = false;
+  pinOpenedPost(post);
   threadStack.push(post.id);
   // A new level opens at its top, not at the offset the level before (or the feed) was scrolled
   // to (K 01f71184, smoothness audit P5); renderThread keeps what it finds.
@@ -8043,6 +8057,7 @@ export function resetKaPostsForAccount() {
   localPosts = [];
   remotePosts = [];
   stashedFeeds.clear();
+  openedPosts.clear();
   repostOrigins.clear();
   pendingNewPosts = [];
   pendingNewPostsHaveGap = false;

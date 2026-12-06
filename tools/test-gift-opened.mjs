@@ -42,8 +42,13 @@ test("the worker names who opened it, as K's extension does", () => {
   assert.equal(invite.options.body, "alice joined K with your invite.");
   assert.equal(push(INVITE, [{ address: "kaspa:qqnew", amount: "19990000" }]).options.body, "Someone new is on K because of you.");
 });
-test("a take-back, or an invite gone back to the pot, rings nothing", () => {
-  assert.equal(push(LINK, [{ address: ME, amount: "499990000" }]).suppress, true);
+test("a take-back says the gift has returned (K e15d1503); an invite gone back to the pot rings nothing", () => {
+  const home = push(LINK, [{ address: ME, amount: "499990000" }]);
+  assert.equal(home.suppress, false);
+  assert.equal(home.title, "Your gift has returned");
+  assert.equal(home.options.body, "Nobody opened your gift link, so 5 KAS is yours again.");
+  assert.equal(home.options.tag, "kachat-gift-returned-ab12");
+  assert.equal(push(INVITE, [{ address: ME, amount: "19990000" }]).suppress, true, "an invite never comes back to you");
   assert.equal(push(INVITE, [{ address: POT, amount: "19990000" }]).suppress, true);
   assert.equal(push(LINK, [{ address: FRIEND, amount: "1" }]).suppress, false);
 });
