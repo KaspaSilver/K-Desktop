@@ -334,7 +334,11 @@ export function buildRegistrationFields(input) {
     // The gift and invite links this account gave that wait to be opened (K d866f750, kachat-indexer
     // docs/GIFT_OPENED_PUSH.md: the indexer's only part in gifts and invites): a `gift_opened` push when one is spent.
     // Not signed, like the Received KAS addresses.
-    gift_addresses: cappedUnique([...(input.giftAddresses || [])].map((v) => String(v || "").trim().toLowerCase()).sort(), PUSH_LIMITS.giftAddresses),
+    // newest first, gifts and invites taken in turn (audit 2026-12-05-2 L10): past the cap the oldest wait unwatched
+    gift_addresses: cappedUnique([...(input.giftAddresses || [])].map((v) => String(v || "").trim().toLowerCase()), PUSH_LIMITS.giftAddresses),
+    // This account's gift request pot once it has held Kaspa (K b4ca4a7b, kachat-indexer docs/GIFT_REQUEST_PUSH.md): a
+    // `gift_request` push for each request while K is closed. Not signed.
+    gift_request_pots: cappedUnique([...(input.giftRequestPots || [])].map((v) => String(v || "").trim().toLowerCase()), 1),
     primary_address: input.primaryAddress || null,
     aliases,
     web_push: {

@@ -996,7 +996,12 @@ registerActionMenu("[data-cold-page-options]", {
 /// A card's red trash: its question and Remove in the panel beside it (K e36493c5 ColdStorageRemoveButton).
 registerActionMenu("[data-cold-remove-account]", {
   label: "Remove", placement: "card",
-  question: { title: "Remove Cold Storage Account", note: "This only removes it from K's watch list. It has no effect on the KasSigner device or any funds it holds." },
+  // which account, then what removing does (audit 2026-12-05-2 L19)
+  question: (button) => {
+    const label = liveAccount(button.dataset.coldRemoveAccount)?.label || "";
+    const what = "This only removes it from K's watch list. It has no effect on the KasSigner device or any funds it holds.";
+    return { title: "Remove Cold Storage Account?", note: label ? `${label}\n\n${what}` : what };
+  },
   items: (button) => [
     { id: "remove", title: "Remove", icon: TRASH_ICON, destructive: true, action() { removeAccount(button.dataset.coldRemoveAccount); } },
     { id: "cancel", title: "Cancel", icon: XMARK_ICON, action() {} },

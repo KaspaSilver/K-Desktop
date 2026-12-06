@@ -1,0 +1,78 @@
+/* Gift Requests (K b4ca4a7b GiftRequestViews.swift; ui/gift-request-screens.js) and Kaspa Gifts' first screen. */
+.gifts-page .gifts-given-head { margin-top: 10px; }
+.gift-requests-page .ss-body, .gift-requests-help .ss-body { gap: 14px; }
+.gr-help, .gr-clear { margin-left: auto; border: 0; background: none; color: var(--kaspa-ink); font: inherit; font-weight: 600; cursor: pointer; padding: 6px; display: grid; place-items: center; }
+.gr-help svg { width: 24px; height: 24px; }
+
+.gr-card { display: grid; gap: 12px; padding: 14px; }
+.gr-card-head { display: flex; align-items: center; gap: 12px; }
+.gr-card-head > span:last-child { display: grid; gap: 1px; min-width: 0; }
+.gr-card-head strong { font-size: 17px; }
+.gr-card-head small, .gr-line { font-size: 12px; line-height: 1.4; color: var(--muted); margin: 0; }
+.gr-card-icon { flex: 0 0 38px; width: 38px; height: 38px; display: grid; place-items: center; border-radius: 50%; background: color-mix(in srgb, var(--kaspa-ink) 18%, transparent); color: var(--kaspa-ink); }
+.gr-card-icon svg { width: 19px; height: 19px; }
+.gr-pills { display: flex; gap: 8px; }
+.gr-pill { flex: 1; min-width: 0; height: 42px; display: flex; align-items: center; justify-content: center; gap: 7px; border: 0; border-radius: 21px; font: inherit; font-size: 15px; font-weight: 600; cursor: pointer;
+  background: color-mix(in srgb, var(--kaspa-ink) 18%, transparent); color: var(--kaspa-ink); white-space: nowrap; }
+.gr-pill.filled { background: var(--kaspa-ink); color: #000; }
+.gr-pill:disabled { opacity: .45; cursor: default; }
+.gr-pill svg { flex: none; width: 18px; height: 18px; stroke-width: 2.1; }
+.gr-warn { display: flex; gap: 7px; margin: 0; font-size: 12px; line-height: 1.4; color: var(--ios-orange, #ff9f0a); }
+.gr-warn svg { flex: none; width: 16px; height: 16px; }
+.gr-pot { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.gr-pot > span:first-child { display: grid; gap: 2px; }
+.gr-pot small { font-size: 14px; color: var(--muted); }
+.gr-pot strong { font-size: 26px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.gr-about { padding: 6px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; color: var(--kaspa-ink); background: color-mix(in srgb, var(--kaspa-ink) 15%, transparent); white-space: nowrap; }
+
+.gr-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.gr-tile { display: grid; justify-items: start; gap: 6px; padding: 14px; border: 0; border-radius: 18px; background: var(--surface-1); color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.gr-tile:hover { background: var(--surface-2); }
+.gr-tile-icon { width: 34px; height: 34px; display: grid; place-items: center; border-radius: 50%; background: color-mix(in srgb, var(--kaspa-ink) 18%, transparent); color: var(--kaspa-ink); }
+.gr-tile-icon svg { width: 18px; height: 18px; }
+.gr-tile strong { font-size: 15px; }
+.gr-tile-count { font-size: 22px; font-weight: 700; color: var(--muted); font-variant-numeric: tabular-nums; }
+.gr-tile-count.lit { color: var(--kaspa-ink); }
+
+.gr-request { display: grid; gap: 12px; padding: 16px; }
+.gr-request-head { display: flex; align-items: center; gap: 12px; }
+.gr-request-head > span:last-child { display: grid; gap: 2px; min-width: 0; }
+.gr-request-head strong { font-size: 17px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gr-request-head small { font-size: 12px; color: var(--muted); }
+.gr-avatar { flex: none; width: var(--size, 44px); height: var(--size, 44px); border-radius: 50%; overflow: hidden; display: grid; place-items: center; background: color-mix(in srgb, var(--kaspa-ink) 22%, transparent); color: var(--kaspa-ink); font-weight: 700; font-size: calc(var(--size, 44px) * .42); }
+.gr-avatar img { width: 100%; height: 100%; object-fit: cover; }
+.gr-message { margin: 0; padding: 9px 12px; border-radius: 14px; background: color-mix(in srgb, var(--text) 7%, transparent); font-size: 15px; line-height: 1.4; overflow-wrap: anywhere; white-space: pre-wrap; }
+.gr-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.gr-chip { display: inline-flex; align-items: center; gap: 5px; padding: 5px 9px; border-radius: 999px; font-size: 12px; font-weight: 600; }
+.gr-chip svg { width: 13px; height: 13px; stroke-width: 2.2; }
+.gr-chip.good { color: var(--ios-green, #30d158); background: color-mix(in srgb, var(--ios-green, #30d158) 15%, transparent); }
+.gr-chip.warn { color: var(--ios-orange, #ff9f0a); background: color-mix(in srgb, var(--ios-orange, #ff9f0a) 15%, transparent); }
+.gr-chip.accent { color: var(--kaspa-ink); background: color-mix(in srgb, var(--kaspa-ink) 15%, transparent); }
+.gr-chip.quiet { color: var(--muted); background: color-mix(in srgb, var(--muted) 15%, transparent); }
+.gr-answer { display: flex; align-items: center; gap: 12px; }
+.gr-done, .gr-ignored { display: inline-flex; align-items: center; gap: 6px; font-size: 15px; font-weight: 600; margin-right: auto; }
+.gr-done { color: var(--ios-green, #30d158); }
+.gr-ignored { color: var(--muted); }
+.gr-done svg, .gr-ignored svg { width: 18px; height: 18px; }
+.gr-link { border: 0; background: none; padding: 4px; font: inherit; font-size: 15px; font-weight: 600; color: var(--kaspa-ink); cursor: pointer; }
+.gr-delete { border: 0; background: none; padding: 4px; color: var(--ios-red, #ff453a); cursor: pointer; display: grid; place-items: center; }
+.gr-delete svg { width: 19px; height: 19px; }
+
+.gr-help-part { display: flex; align-items: flex-start; gap: 14px; }
+.gr-help-part .gr-card-icon { flex-basis: 40px; width: 40px; height: 40px; }
+.gr-help-part > span:last-child { display: grid; gap: 4px; }
+.gr-help-part strong { font-size: 17px; }
+.gr-help-part p { margin: 0; font-size: 15px; line-height: 1.45; color: var(--muted); }
+
+/* Ask for a Gift */
+.gift-ask .ss-body { align-items: center; text-align: center; }
+.gr-ask-badge { position: relative; margin-top: 18px; }
+.gr-ask-mark { position: absolute; right: -4px; bottom: -4px; width: 38px; height: 38px; display: grid; place-items: center; border-radius: 50%; background: var(--kaspa-ink); color: #000; box-shadow: 0 0 0 3px var(--bg, #000); }
+.gr-ask-mark.sent { background: var(--ios-green, #30d158); }
+.gr-ask-mark svg { width: 20px; height: 20px; stroke-width: 2.4; }
+.gr-ask-who { font-size: 22px; font-weight: 700; }
+.gr-asked { font-size: 20px; font-weight: 600; }
+.gr-say { width: 100%; min-height: 84px; resize: vertical; border-radius: 16px; text-align: left; }
+.gr-say-foot { width: 100%; display: flex; justify-content: space-between; gap: 10px; font-size: 12px; color: var(--muted); text-align: left; font-variant-numeric: tabular-nums; }
+.gr-turn { width: 100%; display: flex; gap: 7px; margin: 0; font-size: 12px; line-height: 1.4; color: var(--ios-orange, #ff9f0a); text-align: left; }
+.gr-turn svg { flex: none; width: 16px; height: 16px; }

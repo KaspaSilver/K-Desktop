@@ -1,0 +1,176 @@
+// Gift Requests (K b4ca4a7b GiftRequestPot.swift, owner 2026-12-05): a permanent link for a bio. Someone new to K taps
+// it, makes an account and asks its owner for a gift; the owner sees who asked and decides. Someone new has no Kaspa,
+// so the owner's request pot pays the network fee of a request: a transaction spending one of the pot's coins straight
+// back to the pot, carrying a note sealed to the owner (K contracts/gift_request_pot.sil). The network keeps the pot's
+// rules: asking needs no key, and nothing but the fee leaves; only the owner takes the Kaspa out. No indexer, no server.
+// MESSAGING.md "Gift Requests" (`kchat:1:giftask:`) is the format; this is K's, byte for byte.
+import { sha256 } from "@noble/hashes/sha2.js";
+import { buildContractSpend, ContractSpendError } from "./contract-spend.js";
+import { scriptPublicKeyFromAddress } from "./payment-signatures.js";
+import { concat, hex, unhex, utf8, p2shScript } from "./kachat-names/codec.js";
+import { p2shAddress, addressOf, keyOf, addressPrefix } from "./kachat-names/registry-state.js";
+import { toActiveNetworkAddress } from "./network.js";
+import { signBytes, verifyBytes } from "./group.js";
+import { sealKasiaBytes, openKasiaBytes } from "./kasia-cipher.js";
+import { GIFT_LINK_HOST } from "./kaspa-gift.js";
+
+/** What one request may cost the pot at most, how often each coin can be asked with (DAA score, ten a second), and the
+ *  least a request leaves on a coin: all as the contract has them. */
+export const GIFT_REQUEST_MAX_FEE = 250_000n;
+export const GIFT_REQUEST_GAP = 6_000n;
+export const GIFT_REQUEST_LEAST = 10_000_000n;
+/** About what a request costs the pot, for "About N requests" (a note of a few words is 0.0011 KAS, a full one 0.002). */
+export const GIFT_REQUEST_USUAL_FEE = 150_000n;
+
+/** silverc's dispatch tags. */
+export const GIFT_REQUEST_TAGS = Object.freeze({ ask: "030e3147", takeOut: "8e53bef6" });
+
+/** What silverc makes of contracts/gift_request_pot.sil, before and after the owner's key (K GiftRequestPot.head/tail). */
+export const GIFT_REQUEST_HEAD = unhex(
+  "7604030e3147876375b3519c69b4519c6902701776000500000000" + "01a569b1b9bf00c378876900d520" + "00".repeat(32)
+  + "876900c2b9be0390d00394a26900c204809698" + "00a26975516776048e53bef6876375768201419d757620",
+);
+export const GIFT_REQUEST_TAIL = unhex("ac697551676a6868");
+
+/** The pot of whoever's chatting address this is (a Schnorr address on this network), or null. */
+export class GiftRequestPot {
+  constructor(owner) {
+    if (!(owner instanceof Uint8Array) || owner.length !== 32) throw new ContractSpendError("That isn't a chatting address.");
+    this.owner = owner;
+    this.redeem = concat(GIFT_REQUEST_HEAD, owner, GIFT_REQUEST_TAIL);
+    this.lockingScript = p2shScript(this.redeem);
+  }
+  static forAddress(address) {
+    const key = keyOf(activeAskAddress(address) || "");
+    return key ? new GiftRequestPot(key) : null;
+  }
+  get ownerAddress() { return addressOf(this.owner); }
+  get address() { return p2shAddress(this.lockingScript)?.toLowerCase() || null; }
+
+  /** A request: the coin back to the pot, less the network fee, with the sealed note. No key has a part in it.
+   *  Coins: `{ transactionId, index, amountSompi }`. */
+  ask({ coin, payload }) {
+    const amount = BigInt(coin.amountSompi);
+    const script = this.lockingScript;
+    return buildContractSpend({
+      coins: [coin], redeem: this.redeem, lockingScript: script, tag: unhex(GIFT_REQUEST_TAGS.ask), sigOps: 0,
+      // the contract asks the coin to be GAP old
+      sequence: GIFT_REQUEST_GAP, payload,
+      outputs: (fee) => (fee <= GIFT_REQUEST_MAX_FEE && amount >= fee + GIFT_REQUEST_LEAST ? [{ value: amount - fee, script }] : null),
+    });
+  }
+  /** Everything in these coins to one address, with the owner's key (the pot merged into one: to its own address). */
+  takeOut({ coins, to, key }) {
+    const target = scriptPublicKeyFromAddress(to);
+    if (!target) throw new ContractSpendError("That isn't a Kaspa address.");
+    const all = coins.reduce((sum, coin) => sum + BigInt(coin.amountSompi), 0n);
+    return buildContractSpend({
+      coins, redeem: this.redeem, lockingScript: this.lockingScript, tag: unhex(GIFT_REQUEST_TAGS.takeOut), sigOps: 1, key,
+      outputs: (fee) => (all > fee ? [{ value: all - fee, script: target }] : null),
+    });
+  }
+}
+
+/** A coin a request can use: ordinary, and able to pay one. */
+export const takesGiftRequests = (coin) => !coin.covenantId && BigInt(coin.amountSompi) >= GIFT_REQUEST_LEAST + GIFT_REQUEST_MAX_FEE;
+
+/** Which way a signature script spent a pot: a request is the tag first, taking out the 66-byte signature then the tag. */
+export function giftRequestEntry(signatureScriptHex) {
+  const script = String(signatureScriptHex || "").toLowerCase();
+  if (script.startsWith(`04${GIFT_REQUEST_TAGS.ask}`)) return "ask";
+  if (script.slice(132).startsWith(`04${GIFT_REQUEST_TAGS.takeOut}`)) return "takeOut";
+  return null;
+}
+/** Whether a redeem script is a request pot's (whoever's): for histories and the Explorer. */
+export function isGiftRequestRedeem(redeem) {
+  const bytes = redeem instanceof Uint8Array ? redeem : unhex(String(redeem || ""));
+  if (bytes.length !== GIFT_REQUEST_HEAD.length + 32 + GIFT_REQUEST_TAIL.length) return false;
+  const same = (part, at) => part.every((byte, i) => bytes[at + i] === byte);
+  return same(GIFT_REQUEST_HEAD, 0) && same(GIFT_REQUEST_TAIL, bytes.length - GIFT_REQUEST_TAIL.length);
+}
+
+// MARK: - The note
+
+export const GIFT_REQUEST_MESSAGE_LIMIT = 100;
+/** So that a request always costs the pot less than the contract's MAX_FEE (audit 2026-12-05-2 L5). */
+export const GIFT_REQUEST_MESSAGE_BYTES = 300;
+export const GIFT_REQUEST_MAX_PAYLOAD = 700;
+const PREFIX = utf8("kchat:1:giftask:");
+const encoder = new TextEncoder();
+
+export class GiftRequestError extends Error {
+  constructor(code, message) { super(message); this.code = code; this.userFacing = true; }
+}
+
+/** A message as it can go: trimmed, then cut to the characters and bytes a note holds. */
+export function trimGiftRequestMessage(text) {
+  let out = [...String(text ?? "").trim()].slice(0, GIFT_REQUEST_MESSAGE_LIMIT);
+  while (encoder.encode(out.join("")).length > GIFT_REQUEST_MESSAGE_BYTES) out = out.slice(0, -1);
+  return out.join("");
+}
+/** The same cut while typing (no trim: spaces between words stay). */
+export function cutGiftRequestMessage(text) {
+  let out = [...String(text ?? "")].slice(0, GIFT_REQUEST_MESSAGE_LIMIT);
+  while (encoder.encode(out.join("")).length > GIFT_REQUEST_MESSAGE_BYTES) out = out.slice(0, -1);
+  return out.join("");
+}
+export const giftRequestSigningHash = ({ pot, a, m, d }) => sha256(utf8(`kachat-giftask-v1|${String(pot).toLowerCase()}|${String(a).toLowerCase()}|${m}|${d}`));
+
+/** The note, signed with the asker's chatting key (32-byte private key). */
+export function makeGiftRequestNote({ pot, address, message, mark, key }) {
+  const note = { a: String(address).toLowerCase(), m: trimGiftRequestMessage(message), d: String(mark) };
+  note.s = hex(signBytes(giftRequestSigningHash({ pot, ...note }), key));
+  return note;
+}
+/** The request's payload: the prefix, then the note sealed to the owner's x-only key and readable by the sender's words. */
+export function sealGiftRequestNote(note, { owner, senderKey }) {
+  const json = utf8(JSON.stringify({ a: note.a, m: note.m, d: note.d, s: note.s }));
+  const payload = concat(PREFIX, sealKasiaBytes(concat([0x02], owner), json, senderKey));
+  if (payload.length > GIFT_REQUEST_MAX_PAYLOAD) throw new GiftRequestError("tooLong", "Your message is too long. Make it shorter and try again.");
+  return payload;
+}
+/** The note in a request's payload to `pot`, opened with the owner's key: null for anything else, a note on another
+ *  network, or one its address didn't sign. */
+export function openGiftRequestNote({ payloadHex, privateKey, pot }) {
+  try {
+    const text = String(payloadHex || "");
+    if (text.length > GIFT_REQUEST_MAX_PAYLOAD * 4 || !/^[0-9a-f]*$/i.test(text)) return null;
+    const payload = unhex(text);
+    if (payload.length <= PREFIX.length || !PREFIX.every((byte, i) => payload[i] === byte)) return null;
+    const note = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(openKasiaBytes(payload.subarray(PREFIX.length), privateKey)));
+    if (!note || typeof note.a !== "string" || typeof note.m !== "string" || typeof note.d !== "string" || typeof note.s !== "string") return null;
+    const address = activeAskAddress(note.a);
+    const key = address && keyOf(address);
+    if (!key || !/^[0-9a-f]{128}$/i.test(note.s)) return null;
+    if (!verifyBytes(unhex(note.s), giftRequestSigningHash({ pot, a: address, m: note.m, d: note.d }), key)) return null;
+    return { a: address, m: trimGiftRequestMessage(note.m), d: note.d.slice(0, 32), s: note.s };
+  } catch { return null; }
+}
+
+// MARK: - The link
+
+/** An address as a link or a note carries it (without "kaspa:" in a link): this network's, a Schnorr one, or null. */
+export function activeAskAddress(raw) {
+  let text = String(raw ?? "").trim().toLowerCase();
+  if (!text || text.length > 100) return null;
+  if (!text.includes(":")) text = `kaspa:${text}`;
+  if (!/^kaspa(test|sim|dev)?:[qpzry9x8gf2tvdw0s3jn54khce6mua7l]{61,63}$/.test(text)) return null;
+  const active = toActiveNetworkAddress(text);
+  return active && keyOf(active, addressPrefix) ? active.toLowerCase() : null;
+}
+/** A gift request link's url for an address: `https://share.kdigitalfreedom.app/ask/<address without "kaspa:">`. */
+export function giftAskUrl(address) {
+  const bare = String(address || "").toLowerCase().replace(/^kaspa:/, "");
+  return `https://${GIFT_LINK_HOST}/ask/${bare}`;
+}
+/** Whose gift request link this is (`https://share.kdigitalfreedom.app/ask/<address>`, `kachat://ask/<address>`): the
+ *  owner's address on this network, or null. */
+export function parseGiftAskLink(text) {
+  const match = /^(?:kachat:\/\/ask\/|https?:\/\/(?:(?:www\.)?kachat\.app|share\.kdigitalfreedom\.app)\/ask\/)([^/?#\s]+)\/?(?:[?#].*)?$/i.exec(String(text || "").trim());
+  if (!match) return null;
+  let raw = "";
+  try { raw = decodeURIComponent(match[1]); } catch { return null; }
+  const address = activeAskAddress(raw);
+  return address ? { address } : null;
+}
+export const hasGiftAskLink = (text) => /(?:kachat:\/\/ask\/|\/ask\/)/i.test(String(text || ""));

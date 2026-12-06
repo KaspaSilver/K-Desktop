@@ -183,6 +183,7 @@ export function openInviteLink(link, { onDone = null } = {}) {
     return "This invite wasn't opened in time, so it went back.";
   };
   manager.checkIsNew();
+  let sayHi = null;
   const screen = presentStep("invite-link", {
     label: "Invite", mayClose: () => !manager.isWorking(address) && !isOpening,
     html() {
@@ -190,7 +191,7 @@ export function openInviteLink(link, { onDone = null } = {}) {
       const opened = state.kind === "opened" && isOurs;
       const bar = state.kind === "waiting" && !isOwn && !manager.isNotNew
         ? `<button type="button" class="ss-bar-cancel" data-step="close"${isBusy ? " disabled" : ""}>Cancel</button><button type="button" class="ss-continue" data-step="open"${isBusy ? " disabled" : ""}>${isBusy ? "Opening…" : "Open"}</button>`
-        : isOurs && !onDone ? `<button type="button" class="ss-bar-cancel invite-say-hi" data-step="hi">${ICONS.chat}<span>Say Hi</span></button><button type="button" class="ss-continue" data-step="close">Done</button>`
+        : isOurs ? `<button type="button" class="ss-bar-cancel invite-say-hi" data-step="hi">${ICONS.chat}<span>Say Hi</span></button><button type="button" class="ss-continue" data-step="close">Done</button>`
           : `<button type="button" class="ss-continue" data-step="close">${isInviteOver(state) ? "Done" : "Close"}</button>`;
       return stepScreenHtml({
         title: "Invite", cancelTitle: null, className: "gift-open",
@@ -212,9 +213,13 @@ export function openInviteLink(link, { onDone = null } = {}) {
           await manager.refreshLink(link);
         } finally { isOpening = false; screen.update(); }
       },
-      hi: () => { screen.close(); window.setTimeout(() => deps.openChat(link.inviterAddress), 300); },
+      // in the Setup Guide (audit 2026-12-05-2 M14): their chat once the guide is done (`onDone`'s `sayHi`)
+      hi: () => {
+        if (onDone) { sayHi = link.inviterAddress || null; screen.close(); return; }
+        screen.close(); window.setTimeout(() => deps.openChat(link.inviterAddress), 300);
+      },
     },
-    onClosed: () => { stop(); onDone?.(!(isInviteOver(manager.state(address)) || manager.wasOpenedHere(address))); },
+    onClosed: () => { stop(); onDone?.(!(isInviteOver(manager.state(address)) || manager.wasOpenedHere(address)), { sayHi }); },
   });
   const stop = follow(screen, link);
 }

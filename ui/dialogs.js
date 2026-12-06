@@ -366,7 +366,8 @@ export function chooseDialog({ title, message = "", messageHtml = "", kicker = n
 
 const CANCELLED = Symbol("cancelled");
 function chooseInPanel({ title, message, options, footer }) {
-  const list = (options || []).filter((option) => option && !option.disabled);
+  // what can't be done now stays, dimmed (K; audit 2026-12-05-2 L20)
+  const list = (options || []).filter(Boolean);
   const last = list.at(-1);
   const hasCancel = last && (last.id === "cancel" || /^cancel$/i.test(String(last.title || "")));
   const choices = list.map((option, index) => ({
@@ -379,6 +380,7 @@ function chooseInPanel({ title, message, options, footer }) {
     destructive: Boolean(option.destructive),
     startsGroup: Boolean(option.startsGroup) || (hasCancel && index === list.length - 1 && list.length > 2),
     checked: typeof option.checked === "boolean" ? option.checked : (option.trailingHtml ? true : undefined),
+    disabled: Boolean(option.disabled),
   }));
   if (!hasCancel) choices.push({ id: CANCELLED, title: "Cancel", icon: PANEL_ICONS.xmark, startsGroup: choices.length > 2 });
   return askInPanel({ title, note: message, warning: footer, choices })

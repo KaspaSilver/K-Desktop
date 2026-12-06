@@ -56,7 +56,7 @@ const reactionsHtml = (reactions) => `<div class="action-menu-reactions" role="g
 export function actionMenuRowsHtml(items) {
   return items.map((item) => {
     const choice = typeof item.checked === "boolean";
-    return `${item.startsGroup ? '<span class="action-menu-divider" role="separator"></span>' : ""}<button type="button" class="action-menu-row${item.destructive ? " destructive" : ""}" role="${choice ? "menuitemradio" : "menuitem"}"${choice ? ` aria-checked="${item.checked}"` : ""} data-action-menu-item="${escapeHtml(item.id)}"${item.back ? ' aria-label="Back"' : ""}${item.hint ? `${item.showsHint ? "" : ` title="${escapeHtml(item.hint)}"`} aria-description="${escapeHtml(item.hint)}"` : ""}><span class="action-menu-icon${item.picture ? " picture" : ""}" aria-hidden="true">${item.picture || item.icon || ""}</span>${item.showsHint && item.hint ? `<span class="action-menu-copy"><span class="action-menu-name">${escapeHtml(item.title)}</span><small>${escapeHtml(item.hint)}</small></span>` : `<span class="action-menu-name">${escapeHtml(item.title)}</span>`}${item.badge ? `<span class="action-menu-badge">${escapeHtml(item.badge)}</span>` : ""}${item.checked ? CHECK : ""}</button>`;
+    return `${item.startsGroup ? '<span class="action-menu-divider" role="separator"></span>' : ""}<button type="button" class="action-menu-row${item.destructive ? " destructive" : ""}${item.disabled ? " disabled" : ""}" role="${choice ? "menuitemradio" : "menuitem"}"${item.disabled ? ' disabled aria-disabled="true"' : ""}${choice ? ` aria-checked="${item.checked}"` : ""} data-action-menu-item="${escapeHtml(item.id)}"${item.back ? ' aria-label="Back"' : ""}${item.hint ? `${item.showsHint ? "" : ` title="${escapeHtml(item.hint)}"`} aria-description="${escapeHtml(item.hint)}"` : ""}><span class="action-menu-icon${item.picture ? " picture" : ""}" aria-hidden="true">${item.picture || item.icon || ""}</span>${item.showsHint && item.hint ? `<span class="action-menu-copy"><span class="action-menu-name">${escapeHtml(item.title)}</span><small>${escapeHtml(item.hint)}</small></span>` : `<span class="action-menu-name">${escapeHtml(item.title)}</span>`}${item.badge ? `<span class="action-menu-badge">${escapeHtml(item.badge)}</span>` : ""}${item.checked ? CHECK : ""}</button>`;
   }).join("");
 }
 
@@ -126,7 +126,7 @@ function mountPanel(items, label, extra = "", reactions = [], { question = null,
   root.className = "action-menu-root";
   root.setAttribute("data-action-menu", "");
   root.innerHTML = `<div class="action-menu-dim"></div>${extra}
-    <div class="action-menu" role="menu" aria-label="${escapeHtml(label)}">${question ? questionHtml(question) : ""}${reactions.length ? reactionsHtml(reactions) : ""}${actionMenuRowsHtml(items)}${warning ? warningHtml(warning) : ""}</div>`;
+    <div class="action-menu" ${question ? 'role="dialog" aria-modal="true" aria-labelledby="action-menu-question"' : `role="menu" aria-label="${escapeHtml(label)}"`}>${question ? questionHtml(question) : ""}${reactions.length ? reactionsHtml(reactions) : ""}${actionMenuRowsHtml(items)}${warning ? warningHtml(warning) : ""}</div>`;
   document.body.appendChild(root);
   return { root, panel: root.querySelector(".action-menu") };
 }
@@ -404,6 +404,8 @@ export function attachHoldMenu(listEl, { selector, isRow = true, menuFor, enable
 
 function pick(id) {
   const item = open?.items.find((candidate) => candidate.id === id);
+  // dimmed: what it does isn't possible now (K's Manage Name; audit 2026-12-05-2 L20)
+  if (item?.disabled) return;
   // rows that just took another's place under the pointer, or a message's menu under a double click
   if (open?.openedAt && performance.now() - open.openedAt < TOO_SOON_MS) return;
   if (item?.back) { stepTo(open.before || open.items, null); return; }
@@ -417,6 +419,7 @@ function pick(id) {
 /** Other rows in the open panel: what a choice asks for next, or the ones it came from (K PanelMenu.step). */
 function stepTo(items, before) {
   const { panel, button, config } = open;
+  panel.classList.remove("refreshed");
   const keyboard = panel.contains(document.activeElement);
   Object.assign(open, { items, before, openedAt: performance.now() });
   panel.innerHTML = actionMenuRowsHtml(items);
@@ -424,6 +427,29 @@ function stepTo(items, before) {
   panel.style.width = `${Math.min(panelWidth(items, config), window.innerWidth - 16)}px`;
   if (config?.placement === "above") placeAbove(panel, button.getBoundingClientRect());
   if (keyboard) panel.querySelector("[data-action-menu-item]")?.focus({ preventScroll: true });
+}
+/** A button's panel that's up draws its rows again from its config (what they say changed: a balance came in), the
+ *  next step it's on included. Nothing if it isn't up. */
+export function refreshActionMenu(button) {
+  if (!open || !button || open.button !== button || !open.config) return;
+  const items = open.config.items(button);
+  if (!items?.length) return;
+  if (open.before) {
+    // on a next step: that step's rows again, from its parent's `next` now
+    const back = open.items.find((item) => item.back);
+    const parent = back && items.find((item) => item.next && item.title === back.title);
+    if (!parent) return;
+    const rows = [{ ...back, hint: parent.nextNote || back.hint }, ...parent.next];
+    open.items = rows; open.before = items;
+    // the same rows with what they say now: no fading in again
+    open.panel.classList.add("refreshed");
+    open.panel.innerHTML = actionMenuRowsHtml(rows);
+    return;
+  }
+  open.items = items;
+  const head = open.panel.querySelector(".action-menu-question, .action-menu-reactions");
+  if (head) return; // a question or reactions: drawn once
+  open.panel.innerHTML = actionMenuRowsHtml(items);
 }
 const panelWidth = (items, config) => (items.some((item) => item.showsHint) ? HINTED_WIDTH : config?.width || 220);
 /** Opens the registered panel of a button, as a tap on it would (a screen asking by itself). */
@@ -447,7 +473,7 @@ function itemUnder(point) {
   // slide would meet the rows half their size (K measures inside its scaling too).
   const panel = open.panel;
   const left = panel.offsetLeft, top = panel.offsetTop - panel.scrollTop;
-  const rows = [...panel.querySelectorAll("[data-action-menu-item]")].map((row) => ({
+  const rows = [...panel.querySelectorAll("[data-action-menu-item]:not([disabled])")].map((row) => ({
     id: row.dataset.actionMenuItem, top: top + row.offsetTop, bottom: top + row.offsetTop + row.offsetHeight,
     ...(row.classList.contains("action-menu-reaction") ? { left: left + row.offsetLeft, right: left + row.offsetLeft + row.offsetWidth } : {}),
   }));
@@ -529,7 +555,7 @@ if (typeof document !== "undefined" && typeof document.addEventListener === "fun
   }, true);
   document.addEventListener("keydown", (event) => {
     if (!open) return;
-    const rows = [...open.panel.querySelectorAll("[data-action-menu-item]")];
+    const rows = [...open.panel.querySelectorAll("[data-action-menu-item]:not([disabled])")];
     const index = rows.indexOf(document.activeElement);
     if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); closeActionMenu({ focus: true }); }
     // a question in the middle keeps the focus on its answers (Tab goes round them); a button's panel closes

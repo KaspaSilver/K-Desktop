@@ -598,7 +598,7 @@ export function createInviteManager(deps, { storage = globalThis.localStorage, n
     /** The links that still exist, the newest first. */
     get sent() { load(); return made.filter((item) => item.txId).sort((a, b) => b.createdAt - a.createdAt); },
     /** Made and not over yet: what the push service watches for its opening (K d866f750 waitingAddresses). */
-    waitingAddresses: () => { load(); return made.filter((item) => !over[item.address]).map((item) => item.address.toLowerCase()); },
+    waitingAddresses: () => { load(); return made.filter((item) => !over[item.address]).sort((a, b) => (Number(b.createdAt) || 0) - (Number(a.createdAt) || 0)).map((item) => item.address.toLowerCase()); },
     isWorking: (address) => working.has(address), wasOpenedHere: (address) => openedHere.has(address), get isNotNew() { return isNotNew(); },
     /** The pot couldn't cover what the next invite would take out of it. */
     get potIsLow() { return savedCount === 0 && potSompi != null && potSompi < need(Math.max(1, ...earners.map((entry) => entry.count))); },

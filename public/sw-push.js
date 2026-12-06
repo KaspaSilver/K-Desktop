@@ -452,17 +452,36 @@
       const opener = outputs.filter((o) => o.address !== address).sort((a, b) => (big(b.amount) > big(a.amount) ? 1 : -1))[0];
       const name = opener ? String(((m.names || {})[opener.address]) || BOT_NAMES[opener.address] || "").trim() : "";
       const isInvite = ((m.giftLinks || {})[address]) === "invite";
-      const amount = `${kasFromSompi(p.taken) || "0"} ${unit}`;
+      // with no amount known, it says none (audit 2026-12-05-2 L13: never "0 KAS")
+      const kas = kasFromSompi(p.taken);
+      const amount = kas ? `${kas} ${unit}` : "";
       if (isInvite) {
         out.title = "Your invite was opened";
         out.options.body = name ? `${name} joined K with your invite.` : "Someone new is on K because of you.";
       } else {
         out.title = "Your gift was opened";
-        out.options.body = name ? `${name} opened your gift: ${amount}` : `Someone opened your gift: ${amount}`;
+        out.options.body = name ? (amount ? `${name} opened your gift: ${amount}` : `${name} opened your gift.`)
+          : (amount ? `Someone opened your gift: ${amount}` : "Someone opened your gift.");
       }
       out.options.tag = `kachat-gift-opened-${lower(p.tx_id) || address}`;
       out.options.data.key = lower(p.tx_id);
-      out.options.data.route = { kind: "tab", tab: "wallet" };
+      // a tap opens Kaspa Gifts (audit 2026-12-05-2 M2)
+      out.options.data.route = { kind: "gifts" };
+      return out;
+    }
+
+    // Someone asked this account for a gift through its gift request link (K b4ca4a7b, kachat-indexer
+    // docs/GIFT_REQUEST_PUSH.md): the note is sealed to the account, so the push only says one came. Not this account's
+    // pot: quiet.
+    if (type === "gift_request") {
+      const pot = lower(p.address);
+      const own = lower(m.giftRequestPot);
+      if (forAnotherAccount || otherNetwork(pot) || (own && pot && pot !== own)) out.suppress = true;
+      out.title = "Gift Request";
+      out.options.body = "Someone new asked you for a gift.";
+      out.options.tag = `kachat-gift-request-${lower(p.tx_id) || pot}`;
+      out.options.data.key = lower(p.tx_id);
+      out.options.data.route = { kind: "giftRequests" };
       return out;
     }
 

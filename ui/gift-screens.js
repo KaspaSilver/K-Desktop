@@ -83,9 +83,43 @@ export function copier(screen, text) {
   };
 }
 
-// MARK: - Wallet's Kaspa Gifts: every gift given, and how much is still out there
+// MARK: - Wallet's Kaspa Gifts
 
+const HAND = icon('<path d="M8 13V5.5a1.5 1.5 0 0 1 3 0V11"/><path d="M11 10V4a1.5 1.5 0 0 1 3 0v6"/><path d="M14 10V5.5a1.5 1.5 0 0 1 3 0V13"/><path d="M17 11.5a1.5 1.5 0 0 1 3 0V15a6 6 0 0 1-6 6h-1.5a6 6 0 0 1-4.8-2.4L4.3 14a1.5 1.5 0 0 1 2.3-1.9L8 13.5"/>');
+const SCAN = icon('<path d="M4 8V5.5A1.5 1.5 0 0 1 5.5 4H8M16 4h2.5A1.5 1.5 0 0 1 20 5.5V8M20 16v2.5a1.5 1.5 0 0 1-1.5 1.5H16M8 20H5.5A1.5 1.5 0 0 1 4 18.5V16"/><rect x="8" y="8" width="8" height="8" rx="1.5"/>');
+const TRAY = icon('<path d="M3.5 13.5 6 5.5h12l2.5 8V19a1.5 1.5 0 0 1-1.5 1.5H5A1.5 1.5 0 0 1 3.5 19z"/><path d="M3.5 13.5H9a3 3 0 0 0 6 0h5.5"/>');
+/** What Wallet's Kaspa Gifts opens on (K b4ca4a7b KaspaGiftsHomeView, owner 2026-12-05): send a gift or receive one,
+ *  your gift request link, and the gifts you've given under them. `deps.openGiftRequests` / `deps.waitingRequests` are
+ *  Gift Requests'. */
 export function openGifts() {
+  if (!deps.account()) return;
+  const row = (step, iconHtml, title, subtitle) => `<button type="button" class="gift-row" data-step="${step}"><span class="gift-row-icon">${iconHtml}</span><span class="gift-row-copy"><strong>${esc(title)}</strong><small>${esc(subtitle)}</small></span>${ICONS.chevron}</button>`;
+  const screen = presentStep("gifts-home", {
+    label: "Kaspa Gifts", page: true,
+    html() {
+      const waiting = deps.waitingRequests?.() || 0, given = manager.sent().length, locked = manager.lockedSompi();
+      return stepScreenHtml({
+        title: "Kaspa Gifts", back: "close", cancelTitle: null, className: "gifts-page",
+        body: `<h3 class="ss-question">What do you want to do?</h3>
+          ${row("give", ICONS.gift, "Send a Kaspa Gift", "A link or QR code with Kaspa in it. The first to open it gets it.")}
+          ${row("receive", SCAN, "Receive a Kaspa Gift", "Scan or paste a gift someone gave you.")}
+          ${deps.openGiftRequests ? row("requests", HAND, "Create or View Your Gift Request Link", waiting ? `A permanent link for others to request a gift from you. ${waiting} waiting for you.` : "A permanent link for others to request a gift from you.") : ""}
+          <h3 class="ss-question gifts-given-head">Gifts You've Given</h3>
+          ${row("given", TRAY, given ? `${given} Given` : "None Yet", locked > 0n ? `${kas(locked)} waiting to be opened` : "Each gift shows here until it's opened, or yours again.")}`,
+        bar: "",
+      });
+    },
+    on: { give: () => deps.openSend(), receive: () => receiveGift(), requests: () => deps.openGiftRequests?.(), given: () => openGiftsGiven() },
+    onClosed: () => { unsubscribe(); unsubscribeRequests?.(); },
+  });
+  const unsubscribe = manager.subscribe(() => screen.update());
+  const unsubscribeRequests = deps.subscribeRequests?.(() => screen.update());
+  manager.run();
+  return screen;
+}
+
+/** Every gift given, and how much is still out there (Gifts You've Given). */
+export function openGiftsGiven() {
   if (!deps.account()) return;
   const rowHtml = (item) => {
     const state = manager.state(item.address), over = isGiftOver(state);
@@ -95,11 +129,11 @@ export function openGifts() {
       <span class="gift-row-date">${esc(dated(item.createdAt, { month: "short", day: "numeric" }))}</span>${ICONS.chevron}</button>`;
   };
   const screen = presentStep("gifts", {
-    label: "Kaspa Gifts", page: true,
+    label: "Gifts You've Given", page: true,
     html() {
       const gifts = manager.sent();
       return stepScreenHtml({
-        title: "Kaspa Gifts", back: "close", cancelTitle: null, className: "gifts-page",
+        title: "Gifts You've Given", back: "close", cancelTitle: null, className: "gifts-page",
         body: gifts.length ? `<div class="sk-card gift-total"><span>Waiting to Be Opened</span><strong>${esc(kas(manager.lockedSompi()))}</strong></div>${gifts.map(rowHtml).join("")}`
           : `<div class="gift-empty">${ICONS.gift}<strong>No Gifts Yet</strong><p>Give one with Send. It shows here until it's opened, or yours again.</p></div>`,
         bar: `<button type="button" class="ss-continue gift-bar" data-step="send">${ICONS.up}<span>Send</span></button><button type="button" class="ss-continue gift-bar quiet" data-step="receive">${ICONS.down}<span>Receive</span></button>`,

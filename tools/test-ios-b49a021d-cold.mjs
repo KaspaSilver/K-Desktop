@@ -95,7 +95,9 @@ test("the list: each account on a card with its trash, balance, worth and four b
 
 test("the trash asks first; Alerts toggles this account's receive notifications with a toast", () => {
   // in the panel beside it (K e36493c5)
-  assert.match(cold, /question: \{ title: "Remove Cold Storage Account", note: "This only removes it from K's watch list\. It has no effect on the KasSigner device or any funds it holds\." \}/);
+  // which account, then what removing does (K b4ca4a7b, audit 2026-12-05-2 L19)
+  assert.match(cold, /return \{ title: "Remove Cold Storage Account\?", note: label \? `\$\{label\}\\n\\n\$\{what\}` : what \};/);
+  assert.ok(cold.includes(`const what = "This only removes it from K's watch list. It has no effect on the KasSigner device or any funds it holds.";`));
   assert.match(fn("removeAccount"), /const live = liveAccount\(id\);\s*if \(!live\) return;/);
   const actions = fn("handleAccountMenuAction");
   assert.match(actions, /account\.receiveNotifications = account\.receiveNotifications === false;/);

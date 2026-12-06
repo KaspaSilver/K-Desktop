@@ -6,6 +6,7 @@ import { keyOf } from "./kachat-names/registry-state.js";
 import { KaspaGift, GIFT_TAGS } from "./kaspa-gift.js";
 import { waitingMove } from "./waiting-period.js";
 import { inviteMove } from "./invites.js";
+import { isGiftRequestRedeem, GIFT_REQUEST_TAGS } from "./gift-request.js";
 
 /** Ordinary signatures are never this long (hex), and nothing of K's is longer. */
 export const isCovenantScript = (script) => { const length = String(script || "").length; return length >= 300 && length < 8_000; };
@@ -32,8 +33,14 @@ function lastPushes(script) {
 /** A TX_KINDS name, or null. `outputs`: addresses. */
 export function covenantKind({ signatureScripts = [], outputs = [], payloadHex = "" } = {}) {
   for (const script of signatureScripts) {
-    const pushes = isCovenantScript(script) ? lastPushes(script) : null;
+    // a gift request (K b4ca4a7b) is its tag and its script alone, shorter than the rest
+    const pushes = isCovenantScript(script) || String(script || "").length >= 240 ? lastPushes(script) : null;
     if (!pushes) continue;
+    if (isGiftRequestRedeem(pushes.redeem)) {
+      if (pushes.tag === GIFT_REQUEST_TAGS.ask) return "giftRequest";
+      if (pushes.tag === GIFT_REQUEST_TAGS.takeOut) return "giftRequestTakenOut";
+      continue;
+    }
     const gift = KaspaGift.fromRedeem(pushes.redeem), entry = gift && Object.keys(GIFT_TAGS).find((name) => GIFT_TAGS[name] === pushes.tag);
     // the giver opening their own link took it back
     if (entry) return entry === "takeBack" || outputs.some((address) => { try { return hex(keyOf(String(address).toLowerCase()) || []) === hex(gift.sender); } catch { return false; } }) ? "giftReturned" : "giftOpened";

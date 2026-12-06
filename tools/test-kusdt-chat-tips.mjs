@@ -386,7 +386,9 @@ await check("exact strings: Send Dollars, its From step, the tip chooser", () =>
 await check("the + panel's Send Dollars (its place: tools/test-k54-chat-features.mjs), then which dollars in the same panel (K 4b37172c)", () => {
   assert.ok(app.includes('title: "Send Dollars", hint: "Send dollars (kUSDT) to this contact."'));
   assert.ok(app.includes('next: composerDollarItems(), nextNote: "Which stablecoin are you sending?"'));
-  assert.ok(app.includes('id: "kusdt", title: "kUSDT", hint: kusdtTotalText(), showsHint: true'));
+  // "Checking…" while it's looked up (K b4ca4a7b, audit 2026-12-05-2 M10)
+  assert.ok(app.includes('hint: total !== "--" ? total : (kusdtLooking() || composerDollarsLooking ? "Checking…" : "--"), showsHint: true'));
+  assert.ok(app.includes("kusdtWallet.discoverIfStale(300_000)"));
   assert.ok(!html.includes("data-composer-dollars-menu"), "no card of its own");
 });
 

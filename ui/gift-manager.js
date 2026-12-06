@@ -314,7 +314,7 @@ export function createGiftManager(deps, { storage = globalThis.localStorage, now
     willSend, didSend, didLose, noteOwn, isExpired, given: (address) => { load(); return find(address); },
     addresses: () => given.map((item) => item.address),
     /** Sent and not over yet: what the push service watches for its opening (K d866f750 waitingAddresses). */
-    waitingAddresses: () => { load(); return given.filter((item) => (item.txId || item.isUnsure) && !over[item.address]).map((item) => item.address.toLowerCase()); }, isBusy: (address) => busy.has(address), wasOpenedHere: (address) => openedHere.has(address), hasAny: () => { load(); return given.length > 0; },
+    waitingAddresses: () => { load(); return given.filter((item) => (item.txId || item.isUnsure) && !over[item.address]).sort((a, b) => (Number(b.createdAt) || 0) - (Number(a.createdAt) || 0)).map((item) => item.address.toLowerCase()); }, isBusy: (address) => busy.has(address), wasOpenedHere: (address) => openedHere.has(address), hasAny: () => { load(); return given.length > 0; },
     /** Saved in another tab. */
     reload(storageKey) { if (account && [GIVEN_KEY, OVER_KEY, OPENED_KEY].some((base) => key(base) === storageKey)) { readSaved(); changed(); } },
     reset() { clearTimeout(wake); wake = null; account = null; load(); },

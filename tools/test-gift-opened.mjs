@@ -53,14 +53,18 @@ test("the registration carries the waiting links, sorted, at most 100, lower cas
   assert.equal(fields.gift_addresses.length, 100);
   assert.equal(fields.gift_addresses[0], "kaspa:pp000");
   assert.deepEqual(buildRegistrationFields({ endpoint: "https://push.example/x" }).gift_addresses, []);
-  assert.match(fnSource("collectWebPushRegistration"), /giftAddresses: Object\.keys\(waitingGiftLinks\(\)\)\.sort\(\)\.slice\(0, PUSH_LIMITS\.giftAddresses\)/);
+  // newest first, gifts and invites in turn (K b4ca4a7b, audit 2026-12-05-2 L10)
+  assert.match(fnSource("collectWebPushRegistration"), /giftAddresses: waitingGiftLinksNewestFirst\(\)\.slice\(0, PUSH_LIMITS\.giftAddresses\)/);
   assert.match(fnSource("webPushMirror"), /giftLinks: giftLinkKindsForPush\(\),/);
 });
 test("the app files it in the bell (a day back) and as a banner (3 minutes), naming the opener as K does", () => {
   const announce = fnSource("announceGiftOpened");
   assert.match(announce, /if \(engine\.address !== account\) return;/);
   assert.match(announce, /if \(age < 86_400_000\) recordGlobalNotification\(\{ id: `\$\{kind\}-opened-\$\{txId\}`/);
-  assert.match(announce, /if \(age < 3 \* 60_000\) void showAppNotification\(\{ title, body, tag: `kachat-gift-opened-\$\{txId\}`, key: txId \}\);/);
+  // the row and the banner open Kaspa Gifts, and no amount says none (K b4ca4a7b, audit 2026-12-05-2 M2, L8, L13)
+  assert.match(announce, /if \(age < 3 \* 60_000\) void showAppNotification\(\{ title, body, tag: `kachat-gift-opened-\$\{txId\}`, key: txId, route: \{ kind: "gifts" \} \}\);/);
+  assert.match(announce, /timestamp: when, targetKind: "gifts" \}\)/);
+  assert.match(announce, /\(amount \? `Someone opened your gift: \$\{amount\}` : "Someone opened your gift\."\)/);
   const name = fnSource("giftOpenerName");
   assert.match(name, /contact\?\.nameIsCustom[\s\S]*addressBookName\(lower\)[\s\S]*verifyKachatLabel\(lower\)/);
   assert.match(read("ui/gift-manager.js"), /if \(!wentHome && !isOurs && find\(address\)\) \{[\s\S]{0,400}deps\.onOpened\?\.\(\{ kind: "gift"/);
@@ -71,9 +75,13 @@ test("the app files it in the bell (a day back) and as a banner (3 minutes), nam
 test("a new account's gift link is a Setup Guide step after Choose Your Currency, and comes back if left unopened", () => {
   assert.match(app, /if \(SETUP_STEPS\[setupStepIndex\]\?\.extra === "currency" && \(setupGuideGift \|\| takeSetupGuideGift\(\)\)\) \{\s*showSetupGuideGift\(\(\) => \{ setupStepIndex \+= 1; renderSetupStep\(\); \}\);/);
   assert.match(fnSource("takeSetupGuideGift"), /if \(!setupGuideIsOnboardingRun \|\| setupGuideGift\) return/);
-  assert.match(fnSource("closeSetupGuide"), /if \(setupGuideGiftLeftUnopened\) \{[\s\S]*openPendingGiftLink\(\);\s*\} else \{ dropPendingGiftLink\(\); setClaimGiftOffer\(engine\.address, null\); \}/);
+  // another link that came in during the guide keeps its place (K b4ca4a7b, audit 2026-12-05-2 L14)
+  assert.match(app, /const another = waiting != null && waiting !== setupGuideGift\.link;\s*if \(setupGuideGiftLeftUnopened\) \{\s*if \(!another\)[\s\S]{0,200}openPendingGiftLink\(\);\s*\} else \{\s*if \(!another\) dropPendingGiftLink\(\);\s*setClaimGiftOffer\(engine\.address, null\);/);
   assert.match(read("ui/gift-screens.js"), /onClosed: \(\) => \{ stop\(\); onDone\?\.\(!isGiftOver\(manager\.state\(address\)\)\); \},/);
-  assert.match(read("ui/invite-screens.js"), /: isOurs && !onDone \? `<button type="button" class="ss-bar-cancel invite-say-hi"/);
+  // Say Hi in the guide too: their chat once the guide is done (K b4ca4a7b, audit 2026-12-05-2 M14)
+  assert.match(read("ui/invite-screens.js"), /: isOurs \? `<button type="button" class="ss-bar-cancel invite-say-hi"/);
+  assert.match(read("ui/invite-screens.js"), /if \(onDone\) \{ sayHi = link\.inviterAddress \|\| null; screen\.close\(\); return; \}/);
+  assert.match(app, /window\.setTimeout\(\(\) => \{ try \{ openChatWithAddress\(\{ address \}\); \} catch \{ \/\* signed out meanwhile \*\/ \} \}, 900\);/);
 });
 test("pinned circles have no pin badge", () => {
   assert.doesNotMatch(app, /class="chat-circle-pin"|CHAT_CIRCLE_PIN_SVG/);

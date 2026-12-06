@@ -1078,17 +1078,21 @@ async function openMoveSheet(txId) {
   const tx = (source?.transactions || []).find((t) => t.id === txId);
   if (!tx) return;
   const others = state.portfolios.filter((p) => p.id !== source.id);
+  // which transaction is moving, as its row shows it (audit 2026-12-05-2 L17)
+  const typeName = tx.type === "sell" ? "Sell" : tx.type === "transfer" ? "Transfer" : "Buy";
+  const what = `${typeName} · ${fmtKas(tx.amountKas)} · ${fmtDate(tx.timestamp)}`;
   if (!others.length) {
-    await askInPanel({ title: "Move to Portfolio", note: "Create another portfolio first, then you can move transactions into it.", choices: [{ id: "ok", title: "OK", icon: DIALOG_PANEL_ICONS.check }] });
+    await askInPanel({ title: "Move to Portfolio", note: `${what}\n\nCreate another portfolio first, then you can move transactions into it.`, choices: [{ id: "ok", title: "OK", icon: DIALOG_PANEL_ICONS.check }] });
     return;
   }
   const alreadyHolding = portfolioIdsContainingTx(tx.sourceTxId || "");
   const choice = await askInPanel({
     title: "Move to Portfolio",
+    note: what,
     choices: [
       ...others.map((p) => ({
-        id: p.id, title: p.name, icon: DIALOG_PANEL_ICONS.folder, showsHint: true,
-        hint: alreadyHolding.has(p.id) ? "Already has this transaction." : "Move this transaction here.",
+        id: p.id, title: p.name, icon: DIALOG_PANEL_ICONS.folder, disabled: alreadyHolding.has(p.id),
+        ...(alreadyHolding.has(p.id) ? { hint: "Already has this transaction.", showsHint: true } : { hint: "Move this transaction here." }),
       })),
       { id: "", title: "Cancel", icon: DIALOG_PANEL_ICONS.xmark, startsGroup: true },
     ],
