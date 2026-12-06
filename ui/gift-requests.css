@@ -76,3 +76,30 @@
 .gr-say-foot { width: 100%; display: flex; justify-content: space-between; gap: 10px; font-size: 12px; color: var(--muted); text-align: left; font-variant-numeric: tabular-nums; }
 .gr-turn { width: 100%; display: flex; gap: 7px; margin: 0; font-size: 12px; line-height: 1.4; color: var(--ios-orange, #ff9f0a); text-align: left; }
 .gr-turn svg { flex: none; width: 16px; height: 16px; }
+
+/* The sign-in screen's card for a waiting gift, invite or gift request link (K b5b43d9f LinkWaitingCard): a solid card
+   in Create New Account's color, a dark round icon that breathes, a title and what to do. It takes the screen's top
+   row, above the K globe. */
+.logged-out-content > .link-waiting-card {
+  grid-row: 1; align-self: start;
+  display: flex; align-items: center; gap: 14px;
+  margin: 0 0 18px; padding: 16px;
+  border-radius: 20px;
+  background: var(--kaspa, #70c7ba);
+  color: #000;
+  box-shadow: 0 6px 18px rgba(112, 199, 186, .45);
+  text-align: left;
+}
+.link-waiting-card[hidden] { display: none !important; }
+.link-waiting-icon {
+  flex: none; display: grid; place-items: center;
+  width: 48px; height: 48px; border-radius: 50%;
+  background: rgba(0, 0, 0, .85); color: var(--kaspa, #70c7ba);
+  animation: link-waiting-breathe 1.1s ease-in-out infinite alternate;
+}
+.link-waiting-icon svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.link-waiting-text { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.link-waiting-text strong { font-size: 17px; font-weight: 700; line-height: 1.25; overflow-wrap: anywhere; }
+.link-waiting-text span { font-size: 15px; line-height: 1.3; opacity: .8; }
+@keyframes link-waiting-breathe { from { transform: scale(1); } to { transform: scale(1.08); } }
+@media (prefers-reduced-motion: reduce) { .link-waiting-icon { animation: none; } }

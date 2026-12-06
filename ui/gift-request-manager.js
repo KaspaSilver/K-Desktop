@@ -274,13 +274,16 @@ export function createGiftRequestManager(deps, { storage = globalThis.localStora
     try { daa = BigInt(await deps.virtualDaa()); } catch { daa = null; }
     return { status: "open", readyAt: daa == null ? null : readyAt(usable, daa) };
   }
-  /** Whether an address has never received or sent anything: only those can ask (null: couldn't tell). */
+  /** Whether an address has never received or sent anything: only those can ask (null: couldn't tell). Its history
+   *  from the Kaspa REST API; when that can't be read (a slow or blocked connection), the node: an address holding
+   *  nothing counts as new, as the owner's K still tags it by its history (K b5b43d9f). */
   async function isUnused(address) {
     try {
       const history = await deps.history(address, { maxTransactions: 5 });
       if (history?.transactions?.length) return false;
-      return history?.complete ? true : null;
-    } catch { return null; }
+      if (history?.complete) return true;
+    } catch { /* the node, below */ }
+    try { return (await deps.utxos([address])).length === 0; } catch { return null; }
   }
 
   /** The request, from this account's Chatting Address, waiting for the pot's turn (`onWait` hears when it's expected)

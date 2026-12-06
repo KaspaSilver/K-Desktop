@@ -221,7 +221,7 @@ await test("Kaspa Gifts opens on its choices, Gift Requests among them; links, t
   assert.match(app, /<small>New to K\? Ask them for a gift\.<\/small>/);
   assert.match(app, /if \(internal\.kind === "giftAsk"\) return "Gift request link";/);
   assert.match(app, /const ask = \/\^#ask\\\/\(\[\^\/\?#\]\*\)\\\/\?\$\/i\.exec/);
-  assert.match(app, /if \(gift\.ask\) \{ if \(!openGiftAsk\(gift\.parsed\.address, \{ onDone \}\)\) then\(\); \}/);
+  assert.match(app, /if \(gift\.ask\) \{ if \(!openGiftAsk\(gift\.parsed\.address, \{ onDone, brandNew: !setupGuideIsImportRun \}\)\) then\(\); \}/);
   assert.match(app, /giftRequestPots: \(\(\) => \{/);
   assert.match(push, /gift_request_pots: cappedUnique\(/);
   assert.match(sw, /if \(type === "gift_request"\) \{/);

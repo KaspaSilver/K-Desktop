@@ -227,7 +227,7 @@ function openGiftRequestsHelp() {
 /** A gift request link tapped or pasted: whose it is, a message, and Ask for a Gift. In a new account's Setup Guide it's
  *  one of the guide's steps (`onDone(leftUnopened)`), as a gift's is. One that comes during the pot's wait counts down to
  *  its turn, and goes out the next time K opens if K is closed before then. */
-export function openGiftAsk(ownerAddress, { onDone = null } = {}) {
+export function openGiftAsk(ownerAddress, { onDone = null, brandNew = false } = {}) {
   const me = deps.account()?.toLowerCase();
   if (!me) return null;
   const owner = String(ownerAddress).toLowerCase();
@@ -320,7 +320,8 @@ export function openGiftAsk(ownerAddress, { onDone = null } = {}) {
     const [name, state, unused] = await Promise.all([
       Promise.resolve(deps.verifiedUsername?.(owner)).catch(() => null),
       manager.status(owner),
-      manager.isUnused(me),
+      // made a moment ago in this Welcome Guide: nothing to ask the network (K b5b43d9f)
+      brandNew ? true : manager.isUnused(me),
     ]);
     if (!screen.open) return;
     isNew = unused; couldntCheck = unused == null;

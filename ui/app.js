@@ -137,7 +137,7 @@ import { covenantRoot, submitContractSpend } from "../engine/contract-spend.js";
 import { runCovenantWork } from "../engine/covenant-work.js";
 import { createGiftManager } from "./gift-manager.js";
 import { createGiftRequestManager, GIFT_REQUESTS_THREAD, GIFT_REQUESTS_BELL_TARGET } from "./gift-request-manager.js";
-import { initGiftRequestScreens, openGiftRequests, openGiftAsk, shortAsk as shortGiftAskAddress } from "./gift-request-screens.js";
+import { initGiftRequestScreens, openGiftRequests, openGiftAsk, shortAsk as shortGiftAskAddress, HAND_ICON } from "./gift-request-screens.js";
 import { parseGiftAskLink, giftAskUrl } from "../engine/gift-request.js";
 import { createInviteManager } from "./invite-manager.js";
 import { initInviteScreens, openInvites, openInviteLink, inviteKeepNoteHtml, keepInvites, inviteCardHtml, INVITE_ICON } from "./invite-screens.js";
@@ -2802,6 +2802,7 @@ function routeLaunchGiftLink() {
     pendingGiftLinkReadySince = 0;
   }
   openPendingGiftLink();
+  paintLinkWaitingCard();
 }
 function openPendingGiftLink() {
   window.clearTimeout(pendingGiftLinkTimer);
@@ -2883,6 +2884,52 @@ claimGiftToast?.querySelector("[data-claim-gift-toast-claim]")?.addEventListener
 claimGiftToast?.querySelector("[data-claim-gift-toast-close]")?.addEventListener("click", () => setClaimGiftOffer(engine.address, null));
 // Sign-in, a lock, switching accounts and the Setup Guide all change whether it shows: a cheap look now and then.
 window.setInterval(paintClaimGiftToast, 1000);
+// --- The sign-in screen's card for a waiting link (K b5b43d9f LinkWaitingCard, owner 2026-12-05) -------------------
+// Someone who came from a gift, invite or gift request link sees, above the K globe, that it's still waiting and what
+// to do for it: a solid card in Create New Account's color with a title, so it can't be missed.
+const linkWaitingCard = document.querySelector("[data-link-waiting-card]");
+/** Gift request owners' verified usernames, looked up once each for the card's title (null while looking). */
+const linkWaitingAskNames = new Map();
+/** What the card says for a waiting launch link, or null when there's none worth saying anything about. */
+function linkWaitingCardContent(link) {
+  if (!link || link === ASK_LINK_BROKEN) return null;
+  const ask = parseGiftAskLink(link);
+  if (ask) {
+    if (!isOffered("gifts")) return null;
+    const key = ask.address.toLowerCase();
+    if (!linkWaitingAskNames.has(key)) {
+      linkWaitingAskNames.set(key, null);
+      verifyKachatLabel(ask.address)
+        .then((label) => { linkWaitingAskNames.set(key, label ? String(label).replace(/^@/, "") : ""); paintLinkWaitingCard(); })
+        .catch(() => linkWaitingAskNames.set(key, ""));
+    }
+    const name = linkWaitingAskNames.get(key);
+    return { kind: "ask", icon: HAND_ICON, title: name ? `Ask @${name} for a Gift` : "Ask for a Gift",
+      detail: "Create a new account to ask for a gift. Only brand-new accounts can ask." };
+  }
+  if (isInviteCode(link)) {
+    if (!isOffered("invites") || !parseInviteLink(link)) return null;
+    return { kind: "invite", icon: INVITE_ICON, title: "You're Invited to K",
+      detail: "You're invited to K, with some Kaspa to start with. Create an account to open it." };
+  }
+  if (!isOffered("gifts") || !parseGiftLink(link)) return null;
+  return { kind: "gift", icon: GIFT_ICON, title: "A Kaspa Gift Is Waiting",
+    detail: "A Kaspa gift is waiting for you. Create an account or sign in to open it." };
+}
+function paintLinkWaitingCard() {
+  if (!linkWaitingCard) return;
+  const signedOut = Boolean(loggedOutScreen && !loggedOutScreen.hidden);
+  const content = signedOut ? linkWaitingCardContent(readPendingGiftLink()) : null;
+  if (!content) { if (!linkWaitingCard.hidden) linkWaitingCard.hidden = true; return; }
+  const html = `<span class="link-waiting-icon" aria-hidden="true">${content.icon}</span>
+    <span class="link-waiting-text"><strong>${escapeHtml(content.title)}</strong><span>${escapeHtml(content.detail)}</span></span>`;
+  if (linkWaitingCard.dataset.kind !== content.kind || linkWaitingCard.innerHTML !== html) {
+    linkWaitingCard.dataset.kind = content.kind;
+    linkWaitingCard.innerHTML = html;
+  }
+  if (linkWaitingCard.hidden) linkWaitingCard.hidden = false;
+}
+window.setInterval(paintLinkWaitingCard, 1000);
 /** An invite's link in pasted text (Receive Kaspa Gift takes both, K 7e0a520b), through the same parse as a clicked one. */
 function inviteLinkIn(text) {
   if (!invitesOpen()) return null;
@@ -16091,10 +16138,10 @@ document.querySelector("[data-help-kusdt]")?.addEventListener("click", () => { o
 const APP_VERSION = "5.5";
 // The build shown: "5.5 (1)". Bumped by one on every push, so About says exactly which build is
 // running; it started over at 1 for the Beta-5.5 test site (after 5.5 (390) on desktop.kachat.app).
-const APP_DISPLAY_BUILD = 45;
+const APP_DISPLAY_BUILD = 46;
 // Never shown, never reset: bumped by one on every push too, so an open K compares builds in order
 // (ui/app-update.js reads version.json's build) - a reset count would leave everyone on 390 behind.
-const APP_BUILD = 435;
+const APP_BUILD = 436;
 // "5.2.2 (194)", as iOS AppVersion.display writes it.
 const APP_VERSION_LABEL = `${APP_VERSION} (${APP_DISPLAY_BUILD})`;
 // Stay on the newest build without a manual reload (ui/app-update.js): never while a message of
@@ -31921,7 +31968,8 @@ function showSetupGuideGift(then) {
   const gift = setupGuideGift;
   if (!gift || !(gift.invite ? invitesOpen() : giftsOpen()) || (gift.ask && !giftRequestManager)) { then(); return; }
   const onDone = (leftUnopened, { sayHi = null } = {}) => { setupGuideGiftLeftUnopened = leftUnopened; if (sayHi) setupGuideSayHi = sayHi; then(); };
-  if (gift.ask) { if (!openGiftAsk(gift.parsed.address, { onDone })) then(); }
+  // an account made in this guide counts as new without asking the network (K b5b43d9f); an imported one is asked
+  if (gift.ask) { if (!openGiftAsk(gift.parsed.address, { onDone, brandNew: !setupGuideIsImportRun })) then(); }
   else if (gift.invite) openInviteLink(gift.parsed, { onDone });
   else openGiftLink(gift.parsed, { onDone });
 }
