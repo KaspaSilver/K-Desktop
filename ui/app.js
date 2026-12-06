@@ -2888,8 +2888,11 @@ window.setInterval(paintClaimGiftToast, 1000);
 // Someone who came from a gift, invite or gift request link sees, above the K globe, that it's still waiting and what
 // to do for it: a solid card in Create New Account's color with a title, so it can't be missed.
 const linkWaitingCard = document.querySelector("[data-link-waiting-card]");
-/** Gift request owners' verified usernames, looked up once each for the card's title (null while looking). */
+/** Gift request owners' verified usernames for the card's title: `{ name, at }`, `name` null until one is found. A page
+ *  opened from the link paints the card before usernames can be looked up, so no name yet is asked again every few
+ *  seconds while the card shows (a confirmed answer is kept by verifyKachatLabel itself). */
 const linkWaitingAskNames = new Map();
+const LINK_WAITING_NAME_RETRY_MS = 5_000;
 /** What the card says for a waiting launch link, or null when there's none worth saying anything about. */
 function linkWaitingCardContent(link) {
   if (!link || link === ASK_LINK_BROKEN) return null;
@@ -2897,13 +2900,16 @@ function linkWaitingCardContent(link) {
   if (ask) {
     if (!isOffered("gifts")) return null;
     const key = ask.address.toLowerCase();
-    if (!linkWaitingAskNames.has(key)) {
-      linkWaitingAskNames.set(key, null);
+    const known = linkWaitingAskNames.get(key);
+    if (!known || (!known.name && !known.looking && Date.now() - known.at > LINK_WAITING_NAME_RETRY_MS)) {
+      const entry = { name: null, at: Date.now(), looking: true };
+      linkWaitingAskNames.set(key, entry);
       verifyKachatLabel(ask.address)
-        .then((label) => { linkWaitingAskNames.set(key, label ? String(label).replace(/^@/, "") : ""); paintLinkWaitingCard(); })
-        .catch(() => linkWaitingAskNames.set(key, ""));
+        .then((label) => { entry.name = label ? String(label).replace(/^@/, "") : null; })
+        .catch(() => {})
+        .finally(() => { entry.looking = false; entry.at = Date.now(); if (entry.name) paintLinkWaitingCard(); });
     }
-    const name = linkWaitingAskNames.get(key);
+    const name = linkWaitingAskNames.get(key)?.name;
     return { kind: "ask", icon: HAND_ICON, title: name ? `Ask @${name} for a Gift` : "Ask for a Gift",
       detail: "Create a new account to ask for a gift. Only brand-new accounts can ask." };
   }
@@ -16138,10 +16144,10 @@ document.querySelector("[data-help-kusdt]")?.addEventListener("click", () => { o
 const APP_VERSION = "5.5";
 // The build shown: "5.5 (1)". Bumped by one on every push, so About says exactly which build is
 // running; it started over at 1 for the Beta-5.5 test site (after 5.5 (390) on desktop.kachat.app).
-const APP_DISPLAY_BUILD = 46;
+const APP_DISPLAY_BUILD = 47;
 // Never shown, never reset: bumped by one on every push too, so an open K compares builds in order
 // (ui/app-update.js reads version.json's build) - a reset count would leave everyone on 390 behind.
-const APP_BUILD = 436;
+const APP_BUILD = 437;
 // "5.2.2 (194)", as iOS AppVersion.display writes it.
 const APP_VERSION_LABEL = `${APP_VERSION} (${APP_DISPLAY_BUILD})`;
 // Stay on the newest build without a manual reload (ui/app-update.js): never while a message of

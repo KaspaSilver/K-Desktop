@@ -47,6 +47,8 @@ await test("the sign-in screen's card: solid, titled, for gifts, invites and gif
   assert.match(app, /const signedOut = Boolean\(loggedOutScreen && !loggedOutScreen\.hidden\);/, "only on the sign-in screen");
   assert.match(app, /if \(!link \|\| link === ASK_LINK_BROKEN\) return null;/, "nothing for a broken link");
   assert.match(app, /window\.setInterval\(paintLinkWaitingCard, 1000\);/);
+  // a page opened from the link paints before usernames can be looked up: no name yet is asked again
+  assert.match(app, /!known\.name && !known\.looking && Date\.now\(\) - known\.at > LINK_WAITING_NAME_RETRY_MS/);
   assert.match(app, /openPendingGiftLink\(\);\n  paintLinkWaitingCard\(\);/, "painted as a launch link lands");
   assert.match(css, /\.logged-out-content > \.link-waiting-card \{\n  grid-row: 1;/);
   assert.match(css, /background: var\(--kaspa, #70c7ba\);\n  color: #000;/);
