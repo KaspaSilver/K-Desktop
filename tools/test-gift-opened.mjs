@@ -67,8 +67,8 @@ test("the app files it in the bell (a day back) and as a banner (3 minutes), nam
   assert.match(announce, /if \(engine\.address !== account\) return;/);
   assert.match(announce, /if \(age < 86_400_000\) recordGlobalNotification\(\{ id: `\$\{kind\}-opened-\$\{txId\}`/);
   // the row and the banner open Kaspa Gifts, and no amount says none (K b4ca4a7b, audit 2026-12-05-2 M2, L8, L13)
-  assert.match(announce, /if \(age < 3 \* 60_000\) void showAppNotification\(\{ title, body, tag: `kachat-gift-opened-\$\{txId\}`, key: txId, route: \{ kind: "gifts" \}, silent: giftBannerSilent\(\) \}\);/);
-  assert.match(announce, /timestamp: when, targetKind: "gifts" \}\)/);
+  assert.match(announce, /if \(age < 3 \* 60_000\) void showAppNotification\(\{ title, body, tag: `kachat-gift-opened-\$\{txId\}`, key: txId, route: \{ kind: "giftOpened", txId \}, silent: giftBannerSilent\(\) \}\);/, "that person's chat (K 46d49917)");
+  assert.match(announce, /timestamp: when, targetKind: "giftOpened", targetId: txId \}\)/);
   assert.match(announce, /\(amount \? `Someone opened your gift: \$\{amount\}` : "Someone opened your gift\."\)/);
   const name = fnSource("giftOpenerName");
   assert.match(name, /contact\?\.nameIsCustom[\s\S]*addressBookName\(lower\)[\s\S]*verifyKachatLabel\(lower\)/);

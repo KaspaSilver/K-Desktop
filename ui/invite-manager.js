@@ -42,7 +42,8 @@ const countOf = (coins) => coins.reduce((total, coin) => { const n = BigInt(coin
  * ownNames(): the account's held usernames, `[{ name, fields }]`; nameScript(fields); registryCovenantId(): hex;
  * takeInvites({ name, coin, pot, count, keeper }): the username's invite transaction, sent, -> txid; ownsAny(): a username
  * on any of the account's addresses, as last known; isOwnerAnywhere(): asked now, true / false / null; mark / setMark: the
- * invite this browser opened, `{ link, opener, at, isSure }`; onOpened({ kind, txId, opener, sompi, at }) for one someone else opened; onActivity(); log(text).
+ * invite this browser opened, `{ link, opener, at, isSure }`; onOpened({ kind, txId, opener, sompi, at }) for one someone else opened;
+ * onOpenedHere({ kind: "invite", link, inviter }) for one this browser opened; onActivity(); log(text).
  */
 export function createInviteManager(deps, { storage = globalThis.localStorage, now = () => Date.now(), wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms)) } = {}) {
   const c = INVITES;
@@ -432,7 +433,11 @@ export function createInviteManager(deps, { storage = globalThis.localStorage, n
     const locks = globalThis.navigator?.locks;
     const opened = await (locks ? locks.request("kachat-invite-open", () => openNow(found, owner, address)) : openNow(found, owner, address));
     if (!opened) return;
-    if (owner === account) setOpened(address, true);
+    if (owner === account) {
+      setOpened(address, true);
+      // whoever invited them joins Chats, with the invite in it (K 0e2946a6)
+      try { deps.onOpenedHere?.({ kind: "invite", link: address, inviter: found.inviterAddress }); } catch { /* opened anyway */ }
+    }
     deps.onActivity?.();
     changed();
   }

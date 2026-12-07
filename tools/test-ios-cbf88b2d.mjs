@@ -105,9 +105,9 @@ const app = read("ui/app.js"), screens = read("ui/gift-request-screens.js"), css
 
 await test("the owner's side: the asker's chat, with a card and Send a Gift, then Gifted; no bell row (Message Requests first since K 65001a63)", () => {
   const post = fnSource(app, "postGiftRequestRow");
-  assert.match(post, /if \(!incoming\) acceptChat\(peer\);/);
+  assert.match(post, /if \(accepted\) acceptChat\(peer\);/);
   assert.match(post, /applyMessagePatch\(row, \{ txid: id, blockTime: Number\(at\) \|\| Date\.now\(\), messageType: "giftRequest" \}\);/);
-  assert.match(post, /if \(incoming && isLiveMessageTime\(row\.createdAt\)\) \{/, "it rings and counts like a message");
+  assert.match(post, /if \(incoming && !quiet && isLiveMessageTime\(row\.createdAt\)\) \{/, "it rings and counts like a message (a gift note is quiet, K 0e2946a6)");
   assert.match(post, /if \(tomb && !tomb\.reopened\) return;/, "a deleted chat stays deleted (K 65001a63)");
   assert.match(fnSource(app, "postWaitingGiftRequests"), /Date\.now\(\) - Number\(request\.at \|\| 0\) < 30 \* 86_400_000/);
   assert.match(app, /onWaiting: postWaitingGiftRequests,/);

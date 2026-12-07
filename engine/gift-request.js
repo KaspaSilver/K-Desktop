@@ -106,6 +106,10 @@ export function giftRequestCoinCount(total) {
 export const giftAskRowId = (account, owner, message) =>
   hex(sha256(new TextEncoder().encode(`kachat-giftask-row:${String(account).toLowerCase()}:${String(owner).toLowerCase()}:${message}`)));
 
+/** A stable row id for a gift or invite note with no transaction of its own here: an invite opened on this browser (K
+ *  0e2946a6 GiftRequestChat.noteId). */
+export const giftNoteRowId = (text) => hex(sha256(new TextEncoder().encode(`kachat-gift-note:${String(text).toLowerCase()}`)));
+
 /** A coin a request can use: ordinary, and able to pay one. */
 export const takesGiftRequests = (coin) => !coin.covenantId && BigInt(coin.amountSompi) >= GIFT_REQUEST_LEAST + GIFT_REQUEST_MAX_FEE;
 

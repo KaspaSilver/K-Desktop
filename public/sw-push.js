@@ -488,8 +488,8 @@
       }
       out.options.tag = `kachat-gift-opened-${lower(p.tx_id) || address}`;
       out.options.data.key = lower(p.tx_id);
-      // a tap opens Kaspa Gifts (audit 2026-12-05-2 M2)
-      out.options.data.route = { kind: "gifts" };
+      // a tap opens that person's chat, where Accept or Reject is; no chat yet, Kaspa Gifts (K 46d49917)
+      out.options.data.route = lower(p.tx_id) ? { kind: "giftOpened", txId: lower(p.tx_id) } : { kind: "gifts" };
       return out;
     }
 

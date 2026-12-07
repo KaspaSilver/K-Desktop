@@ -182,8 +182,9 @@ await test("a request lands in Message Requests, never brings back a deleted cha
   const post = fnSource(app, "postGiftRequestRow");
   assert.match(post, /if \(tomb && !tomb\.reopened\) return;/);
   assert.doesNotMatch(post, /reopenDeletedContactAddress/);
-  assert.match(post, /relationshipState: incoming \? "incoming-request" : "legacy-manual"/);
-  assert.match(post, /if \(!incoming\) acceptChat\(peer\);/);
+  assert.match(post, /function postGiftRequestRow\(\{ txId, address, message, at, incoming, accepted = !incoming, quiet = false \}\)/);
+  assert.match(post, /relationshipState: accepted \? "legacy-manual" : "incoming-request"/);
+  assert.match(post, /if \(accepted\) acceptChat\(peer\);/);
   assert.match(fnSource(app, "isHiddenMessageRequest"), /giftRequest/, "shown even with usernames only");
   const gifted = fnSource(app, "markGiftRequestGifted");
   assert.match(gifted, /giftingRequestId/, "only the request Send a Gift was for");

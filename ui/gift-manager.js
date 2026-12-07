@@ -184,6 +184,9 @@ export function createGiftManager(deps, { storage = globalThis.localStorage, now
       justSent.set(address, { state: next, at: now() });
       if (mine) setOpenedHere(address, true);
       states.set(address, next);
+      // whoever gave it joins Chats, with the gift in it, so a thank-you is one tap away (K 0e2946a6); the giver is in the
+      // gift's own script
+      if (mine) { try { deps.onOpenedHere?.({ kind: "gift", txId: transaction.txId, giver: gift.senderAddress, sompi: next.sompi }); } catch { /* opened anyway */ } }
       deps.onActivity?.();
       // what the chain says of it, once it's there
       wait(95_000).then(() => { if (owner === account) refresh(gift); });
