@@ -9144,6 +9144,9 @@ async function syncOneConversationWork(conversationEntry, { quiet, catchUp, cont
         cursor: 0,
         limit: 100,
         ownAddresses: ownWalletAddressSet(),
+        // what you paid them from another device, its row with its memo (K fetchOutgoingPayments); not while a payment of
+        // this device's is on its way here, which may be on the page before it has its txid
+        includeSent: !(conversationEntry.messages || []).some((m) => m.direction === "outgoing" && isPaymentLikeMessage(m) && !m.txid && m.status !== MESSAGE_STATUSES.FAILED),
       });
       if (!account.still()) return added;
       // Contract transactions the scan skipped stay suppressed on every path (iOS 32fdaa4).
@@ -9164,9 +9167,13 @@ async function syncOneConversationWork(conversationEntry, { quiet, catchUp, cont
           // A live payment sent from their chat notifies like a message: "<who>" / "Sent you 1.5
           // KAS" (iOS dcb329a, the "payment" push). A plain transfer is Address Activity's banner
           // (iOS 56b75c8), so it stays silent here.
-          if (incoming.chatPayment && !catchUp && isLiveMessageTime(message.createdAt)) maybeNotifyIncoming(conversationEntry, contact, message);
+          if (incoming.direction === "incoming" && incoming.chatPayment && !catchUp && isLiveMessageTime(message.createdAt)) maybeNotifyIncoming(conversationEntry, contact, message);
           // a live payment that came in counts as unread too, as any message does (K addMessageToConversation; audit 2026-12-05)
           if (message.direction === "incoming" && !catchUp && isLiveMessageTime(message.createdAt)) liveAdded += 1;
+          // one you sent them from another device answers their gift request here at once (owner, 2026-12-07)
+          if (message.direction === "outgoing") {
+            try { giftRequestManager?.noteGifts(contact.address, [{ txId: incoming.txid, sompi: kasToSompi(incoming.paymentAmountKas) ?? 0n, at: message.createdAt }]); } catch { /* the next read finds it */ }
+          }
         }
       }
     } catch (error) {
@@ -16607,10 +16614,10 @@ document.querySelector("[data-help-kusdt]")?.addEventListener("click", () => { o
 const APP_VERSION = "5.5";
 // The build shown: "5.5 (1)". Bumped by one on every push, so About says exactly which build is
 // running; it started over at 1 for the Beta-5.5 test site (after 5.5 (390) on desktop.kachat.app).
-const APP_DISPLAY_BUILD = 56;
+const APP_DISPLAY_BUILD = 57;
 // Never shown, never reset: bumped by one on every push too, so an open K compares builds in order
 // (ui/app-update.js reads version.json's build) - a reset count would leave everyone on 390 behind.
-const APP_BUILD = 446;
+const APP_BUILD = 447;
 // "5.2.2 (194)", as iOS AppVersion.display writes it.
 const APP_VERSION_LABEL = `${APP_VERSION} (${APP_DISPLAY_BUILD})`;
 // Stay on the newest build without a manual reload (ui/app-update.js): never while a message of

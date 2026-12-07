@@ -1443,7 +1443,12 @@ export async function sentPaymentMemoFromPayload(payloadHex, recipientAddress, d
  * only the coins: `lookupIndexerSender(txid, walletAddress, blockTime)` (default: the KaChat
  * indexer's /payments/by-receiver) must name the same sender too (IOS-096).
  */
-export async function syncIncomingPaymentsFromRest({ conversationId, contact, walletAddress, knownTxids = [], cursor = 0, limit = 100, decryptMessage = null, confirmUnspentPayment = null, lookupIndexerSender = indexerPaymentSender, ownAddresses = null, log = null } = {}) {
+/** A chat payment's payload roots, and a KaPosts tip's, hex as the REST API serves them (ui/app.js CHAT_PAYMENT_HEX_PREFIXES). */
+const SENT_PAYMENT_PAYLOAD_PREFIXES = ["kchat:1:pay:", "ciph_msg:1:pay:", "ciph_msg:pay:", "kchat:1:tip:"].map((value) => textToHex(value));
+/** Any other KaChat or Kasia payload: a message's own transaction, never a payment row. */
+const SENT_MESSAGE_PAYLOAD_PREFIXES = ["kchat:", "ciph_msg:"].map((value) => textToHex(value));
+
+export async function syncIncomingPaymentsFromRest({ conversationId, contact, walletAddress, knownTxids = [], cursor = 0, limit = 100, decryptMessage = null, decryptSent = null, includeSent = false, confirmUnspentPayment = null, lookupIndexerSender = indexerPaymentSender, ownAddresses = null, log = null } = {}) {
   if (!conversationId) throw new Error("conversationId is required for payment sync.");
   if (!contact?.address?.startsWith(ADDRESS_PREFIX)) throw new Error("A kaspa: contact address is required for payment sync.");
   if (!walletAddress?.startsWith(ADDRESS_PREFIX)) throw new Error("Load a wallet before syncing payments.");
@@ -1513,6 +1518,28 @@ export async function syncIncomingPaymentsFromRest({ conversationId, contact, wa
     // No inputs (a block reward): never a chat payment, and nothing in it can be checked (IOS-094).
     if (!inputs.length) { if (isHeld) releaseHeldPayment(walletAddress, txid); continue; }
     const inputAddresses = inputs.map(addressFromInput).filter((value) => value.startsWith(ADDRESS_PREFIX));
+    // What this wallet paid them from another device (K fetchOutgoingPayments, every sync): its row, with its memo read back
+    // with the seed, as the account restore files it (owner, 2026-12-07: a gift sent from the phone never showed here).
+    // Never one of ours this device has (known), and never a message's own transaction (a handshake): only a payment.
+    if (includeSent && inputAddresses.some((address) => address.toLowerCase() === walletAddress.toLowerCase())) {
+      const sentSompi = restPaymentSompiTo(tx, contact.address);
+      const payload = String(tx?.payload || "").toLowerCase();
+      const chatPayment = SENT_PAYMENT_PAYLOAD_PREFIXES.some((prefix) => payload.startsWith(prefix));
+      const message = !chatPayment && SENT_MESSAGE_PAYLOAD_PREFIXES.some((prefix) => payload.startsWith(prefix));
+      if (sentSompi > 0n && !message && !isHeld) {
+        const amountKas = kasTextFromSompi(sentSompi);
+        let memo = "";
+        if (chatPayment && decryptSent) { try { memo = await sentPaymentMemoFromPayload(tx?.payload, contact.address, decryptSent); } catch { memo = ""; } }
+        messages.push({
+          id: `payment-${txid}`, conversationId, contactId: contact.id, direction: "outgoing",
+          text: memo ? `Sent ${amountKas} ${KAS_UNIT} — ${memo}` : `Sent ${amountKas} ${KAS_UNIT}`, sender: walletAddress, receiver: contact.address,
+          status: "confirmed", txid, confirmations: 1, network: NETWORK, messageType: "payment",
+          paymentAmountKas: amountKas, transport: "kaspa-payment", createdAt, updatedAt: Date.now(),
+        });
+        known.add(txid);
+      }
+      continue;
+    }
     if (!inputAddresses.includes(contact.address)) continue;
 
     // What it pays us, by script, never by the unsigned label (IOS-098).

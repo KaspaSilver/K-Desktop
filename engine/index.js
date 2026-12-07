@@ -2061,8 +2061,10 @@ export class KaspaEngine {
     if (!this.address) throw new Error("Generate or import a wallet before payment sync.");
     // The decryptor reads the memo a payment carries in its payload (kchat:1:pay:), when it has one.
     const decryptMessage = this.privateKeyHex ? async (encryptedHex) => this.decryptKasiaMessage(encryptedHex) : null;
+    // what this wallet sent them from another device comes back with its memo too (K fetchOutgoingPayments)
+    const decryptSent = this.privateKeyHex ? (encryptedHex, address) => this.decryptSentMessage(encryptedHex, address) : null;
     return syncIncomingPaymentsFromRest({
-      ...details, walletAddress: this.address, decryptMessage,
+      ...details, walletAddress: this.address, decryptMessage, decryptSent,
       confirmUnspentPayment: (txid, walletAddress, amountSompi) => this.nodeConfirmsIncomingPayment(txid, walletAddress, amountSompi),
       log: (line) => this.log?.(line),
     });

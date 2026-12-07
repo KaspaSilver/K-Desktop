@@ -270,18 +270,39 @@ export function createGiftRequestManager(deps, { storage = globalThis.localStora
           sompi: (tx.outputs || []).filter((o) => String(o.script_public_key_address || "").toLowerCase() === address)
             .reduce((total, o) => total + BigInt(o.amount || 0), 0n),
         }))
-        .filter((p) => p.txId && p.at && p.sompi > 0n && !used.has(p.txId))
-        .sort((a, b) => a.at - b.at);
-      for (const payment of payments) {
-        const request = requests.filter((r) => String(r.address).toLowerCase() === address && r.answer?.kind === "waiting" && r.at <= payment.at)
-          .sort((a, b) => b.at - a.at)[0];
-        if (!request) continue;
-        request.answer = { kind: "gifted", sompi: String(payment.sompi), txId: payment.txId };
-        used.add(payment.txId);
-        gifted.push(request);
-      }
+        .filter((p) => p.txId && p.at && p.sompi > 0n && !used.has(p.txId));
+      gifted.push(...matchGifts(address, payments, used));
     }
     if (!gifted.length || owner !== account) return;
+    save(); changed();
+    for (const request of gifted) { try { deps.onGifted?.(request); } catch { /* marked anyway */ } }
+  }
+  /** Payments to `address` (`{ txId, sompi, at }`), oldest first, each answering the newest request of theirs still
+   *  waiting from before it. The requests marked. */
+  function matchGifts(address, payments, used) {
+    const marked = [];
+    for (const payment of [...payments].sort((a, b) => a.at - b.at)) {
+      if (used.has(payment.txId)) continue;
+      const request = requests.filter((r) => String(r.address).toLowerCase() === address && r.answer?.kind === "waiting" && r.at <= payment.at)
+        .sort((a, b) => b.at - a.at)[0];
+      if (!request) continue;
+      request.answer = { kind: "gifted", sompi: String(payment.sompi), txId: payment.txId };
+      used.add(payment.txId);
+      marked.push(request);
+    }
+    return marked;
+  }
+  /** A payment of this account's to `address` the chat just filed (one sent from another device): its request Gifted at
+   *  once, not at the next read of the requests. */
+  function noteGifts(address, payments) {
+    load();
+    if (!account) return;
+    const who = String(address || "").toLowerCase();
+    const used = new Set(requests.map((r) => (r.answer?.kind === "gifted" ? String(r.answer.txId || "").toLowerCase() : "")).filter(Boolean));
+    const clean = (payments || []).map((p) => ({ txId: String(p.txId || "").toLowerCase(), sompi: BigInt(p.sompi || 0), at: Number(p.at) || 0 }))
+      .filter((p) => p.txId && p.at && p.sompi > 0n);
+    const gifted = matchGifts(who, clean, used);
+    if (!gifted.length) return;
     save(); changed();
     for (const request of gifted) { try { deps.onGifted?.(request); } catch { /* marked anyway */ } }
   }
@@ -585,7 +606,7 @@ export function createGiftRequestManager(deps, { storage = globalThis.localStora
   }
 
   return {
-    load, refresh, answer, delete: remove, clearIgnored, takeOut, addedToPot,
+    load, refresh, answer, noteGifts, delete: remove, clearIgnored, takeOut, addedToPot,
     status, isUnused, prepare, start, ask, resumePending, hasAsked, potFor: (address) => GiftRequestPot.forAddress(address),
     /** A request is going out from this browser right now. */
     isRunning: () => asking,
