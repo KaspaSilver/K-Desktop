@@ -127,7 +127,8 @@ export function openGiftRequests() {
   const timer = window.setInterval(() => { if (!document.hidden) manager.refresh({ force: true }); }, 20_000);
   // the note counts down a second at a time; nothing else redraws
   const ticker = window.setInterval(() => {
-    if (Date.now() >= nextLook) void lookTurn();
+    // the network only while it shows (audit 2026-12-07 L14)
+    if (Date.now() >= nextLook && !document.hidden) void lookTurn();
     const note = screen.el?.querySelector(".gr-turn-note span");
     if (note && potTurnAt && potTurnAt > Date.now()) note.textContent = turnText();
     else if (note) screen.update();
@@ -186,7 +187,14 @@ export const giftRequestCountdownState = () => countdown;
 /** A prepared request on its way, counted down on its row: false when one is already going. */
 export function startGiftRequestCountdown(request, turnAt = null) {
   const rowId = giftAskRowId(request.account, request.owner, request.message);
-  const sending = manager.start(request, { onWait: (next) => { if (countdown?.rowId === rowId) { countdown.phase = { kind: "waiting", at: next }; deps.onCountdown?.(); } } });
+  // only when its turn moves: the 1 s ticker in the chat counts down, and a redraw every loop redrew the open chat
+  // every few seconds for nothing (audit 2026-12-07 L9)
+  const sending = manager.start(request, { onWait: (next) => {
+    if (countdown?.rowId !== rowId) return;
+    const was = countdown.phase?.at ?? null;
+    countdown.phase = { kind: "waiting", at: next };
+    if ((was == null) !== (next == null) || Math.abs((Number(next) || 0) - (Number(was) || 0)) > 3_000) deps.onCountdown?.(request.owner);
+  } });
   if (!sending) return false;
   countdown = { account: request.account, rowId, phase: { kind: "waiting", at: turnAt } };
   // the owner's chat, with the request in it, at once: the countdown is there
@@ -196,12 +204,13 @@ export function startGiftRequestCountdown(request, turnAt = null) {
     if (countdown?.rowId === rowId) countdown.phase = { kind: "sent" };
     deps.onCountdown?.();
   }, (error) => {
-    // kept for the next time K opens, or why it can't go: said on its message, or nobody hears it (K audit 2026-12-06 M2)
-    if (manager.pending()) { if (countdown?.rowId === rowId) countdown.phase = { kind: "later" }; }
+    // kept for the next time K opens, or why it can't go: said on its message, or nobody hears it (K audit 2026-12-06 M2).
+    // Its own account's: after a switch it's still waiting there, not failed (audit 2026-12-07 L6).
+    if (manager.pending(request.account)) { if (countdown?.rowId === rowId) countdown.phase = { kind: "later" }; }
     else {
       const why = userFacingError(error);
       if (countdown?.rowId === rowId) countdown.phase = { kind: "failed", why };
-      deps.markAskFailed?.(rowId, why);
+      deps.markAskFailed?.(rowId, why, request.account);
     }
     deps.onCountdown?.();
   });

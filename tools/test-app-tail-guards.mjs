@@ -305,6 +305,8 @@ await test("payment: the txid is persisted as soon as the node accepts, before v
   const verify = deferred();
   const ctx = sandbox([extractFunction(app, "sendKasPayment")], {
     paymentSendInFlight: false,
+    // what the engine can spend (audit 2026-12-07 L13): every coin, here
+    sendKaspaUnreservedBalance: (balance) => balance,
     state: { conversations: [conversationEntry] },
     contactForConversation: () => ({ id: "k1", address: "kaspa:them" }),
     normalizeKasAmount: (v) => String(v),

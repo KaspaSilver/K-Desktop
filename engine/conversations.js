@@ -98,6 +98,13 @@ export function normalizeMessage(message, conversationId) {
     // a payment that is a KaPost tip: the post it tipped; or checked and not one (K b0f0a4e6)
     ...(/^[0-9a-f]{64}$/.test(String(message?.tipPostId || "")) ? { tipPostId: String(message.tipPostId) } : {}),
     ...(message?.tipChecked === true ? { tipChecked: true } : {}),
+    // Kept across a reload (audit 2026-12-07 H1): an edit lives only here (its envelope isn't a message, and the cursor is
+    // past it), so dropping it put the original text back; and what the chain and the payment checks wrote.
+    ...(message?.edit && typeof message.edit === "object" && typeof message.edit.text === "string"
+      ? { edit: { text: message.edit.text, at: Number(message.edit.at) || 0, ...(message.edit.status ? { status: String(message.edit.status) } : {}) } } : {}),
+    ...(Number(message?.blockTime) > 0 ? { blockTime: Number(message.blockTime) } : {}),
+    ...(message?.nodeOnlyConfirmed === true ? { nodeOnlyConfirmed: true } : {}),
+    ...(message?.chatPayment ? { chatPayment: message.chatPayment } : {}),
     note: message?.note ? String(message.note) : null,
     localNonce: String(message?.localNonce || createId()),
     transport: String(message?.transport || "preview"),

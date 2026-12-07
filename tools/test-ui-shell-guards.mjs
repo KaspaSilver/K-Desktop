@@ -350,6 +350,9 @@ await test("notifications: ids are unique per page and a foreign or old-style id
       setActiveAppTab: () => {},
       // Chess Online not holding the dock (audit 2026-11-25 #28: the click waits on its may-leave check)
       chessTournamentsMayLeave: async () => mayLeave,
+      // someone signed in, the app open (audit 2026-12-07 L11: a click waits for an account)
+      engine: { address: "kaspa:qqme" },
+      isAppLocked: () => false,
     };
     const run = new Function("scope", `with (scope) { ${source}\n${extractFunction(app, "routeNotificationClick")}\n${extractFunction(app, "leaveChessForNotificationThen")}\n${extractFunction(app, "routeNotificationClickNow")}\n return { pendingNotificationClicks, newNotificationClickId, routeNotificationClick }; }`);
     const api = run(new Proxy(scope, {

@@ -39,7 +39,8 @@ function timeoutSignal(ms) {
  * An address's history from the Kaspa REST server, newest first, a page at a time: `{ transactions,
  * complete }`. `complete` is false when a page could not be read after every try (a genuinely
  * incomplete read, not the end of the list): the caller says so rather than present a short list as
- * the whole story. `fetchImpl(url, init)` is the fetch to use; `sleep(ms)` waits between tries.
+ * the whole story; `truncated` is true when it stopped at `maxTransactions` (more may be there). `fetchImpl(url, init)` is
+ * the fetch to use; `sleep(ms)` waits between tries.
  */
 export async function fetchAddressHistoryResult(address, {
   baseUrl, pageSize = 50, maxTransactions = 10_000, fetchImpl = globalThis.fetch, sleep = defaultSleep,
@@ -79,7 +80,9 @@ export async function fetchAddressHistoryResult(address, {
     if (page.length < pageSize) break;
     offset += page.length;
   }
-  return { transactions: all.slice(0, maxTransactions), complete: true };
+  // `truncated`: it stopped at `maxTransactions`, so older ones may be there unread; "nothing older" can't be told from it
+  // (audit 2026-12-07 M13)
+  return { transactions: all.slice(0, maxTransactions), complete: true, truncated: all.length >= maxTransactions };
 }
 
 /**

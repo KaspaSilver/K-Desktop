@@ -226,10 +226,12 @@ await test("Kaspa Gifts opens on its choices, Gift Requests among them; links, t
   assert.match(app, /giftRequestPots: \(\(\) => \{/);
   assert.match(push, /gift_request_pots: cappedUnique\(/);
   assert.match(sw, /if \(type === "gift_request"\) \{/);
-  assert.match(sw, /out\.options\.data\.route = \{ kind: "giftRequests" \};/);
+  // with its transaction since audit 2026-12-07 M2: the click opens the asker's chat
+  assert.match(sw, /out\.options\.data\.route = \{ kind: "giftRequests", txId: lower\(p\.tx_id\) \};/);
   // no bell row for a request since K cbf88b2d: it's a chat; the rows older builds filed go
   assert.match(app, /String\(n\.id \|\| ""\)\.startsWith\("giftask-"\)/);
-  assert.match(app, /else if \(notif\.targetKind === "gifts" \|\| notif\.targetKind === "giftRequests"\) \{|\} else if \(notif\.targetKind === "gifts" \|\| notif\.targetKind === "giftRequests"\) \{/);
+  // a request's bell row opens the asker's chat since audit 2026-12-07 M2
+  assert.match(app, /\} else if \(notif\.targetKind === "giftRequests"\) \{\n\s+void openGiftRequestChat\(notif\.targetId\);/);
   assert.match(read("engine/explorer.js"), /giftRequest: \{ title: "Gift Request"/);
 });
 

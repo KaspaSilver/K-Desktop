@@ -16,6 +16,9 @@ import { roomCacheForStorage } from "../ui/room-cache-budget.js";
 import { createChainHistory } from "../engine/chain-history.js";
 
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
+// These managers stand for separate browsers: no lock shared between them (the lock is checked on its own, audit
+// 2026-12-07 M6, in test-audit-2026-12-07.mjs).
+Object.defineProperty(globalThis, "navigator", { value: {}, configurable: true });
 let passed = 0, failed = 0;
 async function test(name, fn) {
   try { await fn(); passed += 1; console.log(`ok - ${name}`); }
@@ -110,7 +113,7 @@ await test("the link's owner joins the chat list, accepted, unless blocked or de
   assert.match(add, /if \(ids\.has\(id\) \|\| isChatBlocked\(peer\)\) return;/);
   assert.match(add, /acceptChat\(peer\);/);
   assert.match(add, /nameIsCustom: false/);
-  assert.match(app, /onAsked: \(owner, account, message\) => postAskedGiftRequestRow\(owner, message, account\),/);
+  assert.match(app, /onAsked: \(owner, account, message\) => \{ postAskedGiftRequestRow\(owner, message, account\);/);
 });
 
 await test("the pot takes no less than a request needs (L3)", () => {
@@ -201,7 +204,7 @@ await test("Portfolio's 24h has no base from an old saved copy (M1)", () => {
 await test("the open post's pinned copy wins (M15); a stuck part group is fetched again once (L20); links wait for their account (L23); an early post notification waits (L24)", () => {
   assert.match(fnSource(posts, "findPost"), /if \(threadStack\.includes\(id\) && openedPosts\.has\(id\)\) return openedPosts\.get\(id\);/);
   const refetch = fnSource(app, "scheduleIncompletePartsRefetch");
-  assert.match(refetch, /if \(Date\.now\(\) - first < 60_000\) continue;/);
+  assert.match(refetch, /if \(Date\.now\(\) - first < 60_000 \|\| Date\.now\(\) - first > REFETCH_REACH_MS\) continue;/);
   assert.match(refetch, /incompletePartsAttempted\.add\(cluster\.noteKey\);/);
   assert.match(app, /else scheduleIncompletePartsRefetch\(conversationEntry\);/);
   assert.match(fnSource(app, "dropPendingLinksOfAccount"), /\?\.owner\) sessionStorage\.removeItem\(key\)/);

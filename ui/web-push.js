@@ -72,6 +72,13 @@ function releasePushOwner() {
   claimedWallet = "";
   try { if (readPushOwner()?.tabId === PUSH_TAB_ID) localStorage.removeItem(WEB_PUSH_OWNER_KEY); } catch { /* expires on its own */ }
 }
+/** Whether this tab speaks for the browser's notifications: it holds the registration, or no tab does. Another tab,
+ *  signed in to another account, wrote its own open chat and unread count over the owner's: a push for the owner's
+ *  account was silenced as "on screen", and the icon showed the other account's total (audit 2026-12-07 L11). */
+function speaksForPushes() {
+  const owner = readPushOwner();
+  return !owner || owner.tabId === PUSH_TAB_ID;
+}
 function pushOwnerHeartbeat() {
   const owner = readPushOwner();
   if (owner?.tabId === PUSH_TAB_ID) writePushOwner(owner.wallet);
@@ -603,6 +610,7 @@ export function forgetAppliedAppIconBadge() { lastBadge = null; }
 export async function setAppIconBadge(count) {
   const value = Math.max(0, Math.floor(Number(count) || 0));
   if (value === lastBadge) return;
+  if (!speaksForPushes()) return;
   lastBadge = value;
   try {
     if (value > 0) await navigator.setAppBadge?.(value);
@@ -611,6 +619,7 @@ export async function setAppIconBadge(count) {
   try { await kvSet("badge", value); } catch { /* the worker counts from its own number */ }
 }
 async function writeFocus() {
+  if (!speaksForPushes()) return;
   let key = "";
   try { key = document.visibilityState === "visible" ? String(deps?.focusKey?.() || "") : ""; } catch { key = ""; }
   if (key === lastFocusKey) return;

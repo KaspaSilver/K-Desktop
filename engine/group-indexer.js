@@ -28,8 +28,10 @@ function reconstructPayload(messagePayloadHex, prefix) {
   } catch { return null; }
 }
 
+/** A read that hangs ends after 20 s, so the sweep goes on (audit 2026-12-07 H2). */
+const readTimeout = () => (typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function" ? AbortSignal.timeout(20_000) : undefined);
 async function fetchRows(url) {
-  const response = await fetch(url, { headers: { Accept: "application/json" }, cache: "no-store" });
+  const response = await fetch(url, { headers: { Accept: "application/json" }, cache: "no-store", signal: readTimeout() });
   if (!response.ok) {
     let detail = "";
     try { const body = await response.json(); detail = body?.error ? ` ${body.error}` : ""; } catch {}
@@ -97,6 +99,7 @@ export async function queryGroupMessagesSince({ indexerUrl, blindedGroupIds, sin
     headers: { "Content-Type": "application/json", Accept: "application/json" },
     body: JSON.stringify({ blindedGroupIds, sinceBlockTime, limit }),
     cache: "no-store",
+    signal: readTimeout(),
   });
   if ([404, 405, 501].includes(response.status)) {
     const error = new Error("The indexer does not serve /group-messages/since.");

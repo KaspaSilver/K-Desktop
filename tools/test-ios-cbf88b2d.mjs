@@ -124,7 +124,7 @@ await test("the owner's side: the asker joins Chats, accepted, with a card and S
 await test("the asker's side: the owner's chat holds what they asked, counting down there; no toast", () => {
   assert.ok(!screens.includes("gr-countdown") && !css.includes(".gr-countdown"), "no toast");
   assert.match(fnSource(screens, "startGiftRequestCountdown"), /deps\.postAskRow\?\.\(request\.owner, request\.message, request\.account\);/);
-  assert.match(fnSource(screens, "startGiftRequestCountdown"), /deps\.markAskFailed\?\.\(rowId, why\);/);
+  assert.match(fnSource(screens, "startGiftRequestCountdown"), /deps\.markAskFailed\?\.\(rowId, why, request\.account\);/);
   assert.match(app, /postAskRow: postAskedGiftRequestRow, markAskFailed: markGiftAskRowFailed, onCountdown: rerenderGiftRequestRows,/);
   assert.match(fnSource(app, "giftRequestSendingText"), /`Request your gift in \$\{Math\.floor\(left \/ 60\)\}:\$\{String\(left % 60\)\.padStart\(2, "0"\)\}`/);
   assert.ok(screens.includes("This link is busy right now. The next turn is in "));
@@ -140,7 +140,7 @@ await test("Referral Link: Profile's button under the banner; the link, the pot,
   const posts = read("ui/kaposts.js");
   assert.match(posts, /data-kaposts-referral>\$\{REFERRAL_LINK_SVG\}Referral Link<\/button>/);
   assert.match(posts, /if \(event\.target\.closest\("\[data-kaposts-referral\]"\)\) \{ deps\.openReferralLink\?\.\(\); return; \}/);
-  assert.match(app, /openReferralLink: \(\) => \{ if \(giftsOpen\(\) && giftRequestManager\) openGiftRequests\(\); \},/);
+  assert.match(app, /openReferralLink: \(\) => \{\n\s+if \(giftsOpen\(\) && giftRequestManager\) \{ openGiftRequests\(\); return; \}/);
   assert.match(screens, /title: "Referral Link", back: "close"/);
   assert.match(screens, /<strong>Your Referral Link<\/strong>/);
   assert.match(screens, /<h3 class="ss-question gifts-given-head">Gifts You've Given<\/h3>\n\s+\$\{givenGiftsSectionHtml\(\)\}/);

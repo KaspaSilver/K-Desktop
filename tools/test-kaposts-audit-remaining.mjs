@@ -501,7 +501,8 @@ test("10: a page that reaches what was seen has no gap", () => {
 });
 
 test("10: wiring: a gap reopens the backfill with a floor, and every account starts over", () => {
-  const backfill = fnText(broadcasts, "backfillChannel");
+  // the work is backfillChannelNow since audit 2026-12-07 L14 (backfillChannel keeps one going a room)
+  const backfill = fnText(broadcasts, "backfillChannelNow");
   ordered(backfill, "roomPollGapFloor(result, roomNewestSeen.get(channel))", "deepBackfillFloor.set(channel, gapFloor)", "the gap sets the floor");
   ordered(backfill, "deepBackfilled.delete(channel)", "if (!deepBackfilled.has(channel)) {", "and falls through to the page-back");
   assert.match(fnText(broadcasts, "resetBroadcastsForAccount"), /roomNewestSeen\.clear\(\)/);

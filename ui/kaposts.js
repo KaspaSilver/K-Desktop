@@ -994,6 +994,7 @@ async function loadFeed() {
       seedPager(feedPager, result.posts, null);
     } else {
       remotePosts = carryingUnsentComments(remotePosts, page);
+      refreshPinnedPosts(remotePosts);
       // A refresh just delivered whatever the pill was offering.
       pendingNewPosts = [];
       pendingNewPostsHaveGap = false;
@@ -1176,6 +1177,17 @@ function pinOpenedPost(post) {
   openedPosts.delete(post.id);
   openedPosts.set(post.id, post);
   while (openedPosts.size > 50) openedPosts.delete(openedPosts.keys().next().value);
+}
+
+/** A reload's fresh copies bring their counts (likes, reposts, tips, and yours) into the pinned ones, which keep their
+ *  replies: the open thread kept the counts from when it opened (audit 2026-12-07 M12). */
+function refreshPinnedPosts(list) {
+  if (!openedPosts.size) return;
+  for (const fresh of list || []) {
+    const pinned = openedPosts.get(fresh?.id);
+    if (!pinned || pinned === fresh) continue;
+    for (const [key, value] of Object.entries(fresh)) if (key !== "comments" && value !== undefined) pinned[key] = value;
+  }
 }
 
 function findPostWhere(match) {
@@ -1775,6 +1787,16 @@ function mergeLivePosts(live) {
   }
   const amended = applyLiveAmendments(remotePosts);
   if (amended !== remotePosts) { remotePosts = amended; renderFeed(); }
+  // an edit or deletion of an open post reaches its pinned copy too (audit 2026-12-07 M12)
+  let pinsChanged = false;
+  for (const [key, pinned] of [...openedPosts.entries()]) {
+    const after = applyLiveAmendments([pinned]);
+    if (after === undefined || after.length === 1 && after[0] === pinned) continue;
+    pinsChanged = true;
+    if (!after.length) openedPosts.delete(key);
+    else Object.assign(pinned, { text: after[0].text, editedAt: after[0].editedAt });
+  }
+  if (pinsChanged && threadStack.length) renderThread();
   const merged = livePostsMerged(live, remotePosts, loadedFeedSource);
   if (merged === remotePosts) return;
   remotePosts = merged;
@@ -4374,6 +4396,12 @@ function removePostEverywhere(post) {
   if (activePanel?.posts) activePanel.posts = prune(activePanel.posts);
   if (activePanel?.replies) activePanel.replies = prune(activePanel.replies);
   for (const [key, chain] of threadChains.entries()) threadChains.set(key, prune(chain));
+  // and the pinned copies of open posts: the pin wins while its thread is open, so a deleted reply stayed on screen
+  // (audit 2026-12-07 M12)
+  for (const [key, pinned] of [...openedPosts.entries()]) {
+    if (gone(pinned)) openedPosts.delete(key);
+    else if (Array.isArray(pinned.comments)) pinned.comments = prune(pinned.comments);
+  }
   if (threadStack.includes(id)) {
     threadStack = threadStack.filter((entry) => entry !== id);
     pendingThreadScrollRemoteId = null;

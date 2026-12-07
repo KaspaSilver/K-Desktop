@@ -271,7 +271,9 @@ async function lookUpTransaction({ rpc, withRpc, id, afterRejection = false, tru
   try {
     const base = restBaseForLookup(afterRejection);
     if (base && typeof fetch === "function") {
-      const response = await fetch(`${base}/transactions/${id}?inputs=false&outputs=false&resolve_previous_outpoints=no`, { headers: { Accept: "application/json" }, cache: "no-store" });
+      // 8 s at most: this runs in a send's error path, and a hung server left the swipe on "Sending" (audit 2026-12-07 M17)
+      const signal = typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function" ? AbortSignal.timeout(8_000) : undefined;
+      const response = await fetch(`${base}/transactions/${id}?inputs=false&outputs=false&resolve_previous_outpoints=no`, { headers: { Accept: "application/json" }, cache: "no-store", signal });
       if (response.ok && (await response.json())?.is_accepted === true) return true;
     }
   } catch { /* unknown: treated as not found */ }
@@ -626,10 +628,12 @@ async function sweepAllToSelfNow({ kaspa, rpc, withRpc, privateKey, sourceAddres
     const total = totalUtxoSompi(chunk);
     const draft = kaspa.createTransaction(chunk, [{ address: to, amount: total - (total / 20n) }], 0n);
     const floorFeeSompi = floorFeeSompiFor(kaspa, draft) ?? 0n;
-    // The displayed policy fee is what the whole compound pays when it fits one transaction;
-    // a chunked compound pays each chunk's own network floor at the speed picked.
+    // The displayed policy fee is what the whole compound pays when it fits one transaction; a chunked compound pays its
+    // share of it by coins, never under the chunk's own network floor at the speed picked. A custom fee was dropped for
+    // the floor before (audit 2026-12-07 L13).
     const multiplier = BigInt(Math.max(1, Math.trunc(Number(feeMultiplier) || 1)));
-    let fee = chunks.length === 1 && totalFeeSompi != null ? BigInt(totalFeeSompi) : floorFeeSompi * multiplier;
+    const share = totalFeeSompi != null ? BigInt(totalFeeSompi) * BigInt(chunk.length) / BigInt(entries.length) : 0n;
+    let fee = chunks.length === 1 && totalFeeSompi != null ? BigInt(totalFeeSompi) : (share > floorFeeSompi * multiplier ? share : floorFeeSompi * multiplier);
     if (fee < floorFeeSompi) fee = floorFeeSompi;
     const amount = total - fee;
     if (amount <= 0n) throw new Error("Balance too low to compound after network fees.");
@@ -909,6 +913,9 @@ async function retryOnTransientUtxo(run, log) {
     } catch (error) {
       lastError = error;
       if (attempt >= maxAttempts || !isTransientUtxoError(error)) throw error;
+      // "insufficient" is asked again once (a change not landed yet); a real lack of funds said so after 5 tries and
+      // about 5 seconds (audit 2026-12-07 L13)
+      if (attempt >= 2 && String(error?.message || error || "").toLowerCase().includes("insufficient")) throw error;
       log?.(`Send attempt ${attempt} hit a transient UTXO state (${error.message}); retrying in ${retryDelayMs}ms.`);
       await sleep(retryDelayMs);
     }

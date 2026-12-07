@@ -324,6 +324,7 @@ export async function testKasiaIndexer(indexerUrl = DEFAULT_KASIA_INDEXER_URL) {
   const response = await fetch(`${baseUrl}/metrics`, {
     headers: { Accept: "application/json" },
     cache: "no-store",
+    signal: timeoutSignal(SYNC_READ_TIMEOUT_MS),
   });
   if (!response.ok) throw new Error(`Indexer health check failed (${response.status}).`);
   const metrics = await response.json();
@@ -594,6 +595,9 @@ export async function syncConversationFromIndexerWithLegacyAliases({ legacyAlias
 // "Building" (the send waits on the probe) and the inbox sweep forever: these give up (audit 2026-11-13).
 const INBOX_PROBE_TIMEOUT_MS = 8_000;
 const INBOX_PAGE_TIMEOUT_MS = 15_000;
+/** Every read the sync makes ends: one that hung held the whole sweep, so no chat got new messages (audit 2026-12-07
+ *  H2), and it never counted as an indexer failure. */
+const SYNC_READ_TIMEOUT_MS = 20_000;
 function timeoutSignal(ms) {
   return typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function" ? AbortSignal.timeout(ms) : undefined;
 }
@@ -641,7 +645,7 @@ async function resolveHandshakeSenderFromTransaction(txid, receiver) {
   try {
     const url = new URL(`${getEndpoint("kaspaApi")}/transactions/${encodeURIComponent(txid)}`);
     url.searchParams.set("resolve_previous_outpoints", "light");
-    const response = await fetch(url, { headers: { Accept: "application/json" }, cache: "no-store" });
+    const response = await fetch(url, { headers: { Accept: "application/json" }, cache: "no-store", signal: timeoutSignal(SYNC_READ_TIMEOUT_MS) });
     if (!response.ok) return "";
     const transaction = await response.json();
     const inputs = Array.isArray(transaction?.inputs) ? transaction.inputs : [];
@@ -737,7 +741,7 @@ async function fetchHandshakeTransactionsFromKaspaRest({ walletAddress, cursor =
   url.searchParams.set("limit", String(Math.max(1, Math.min(100, Number(limit) || 100))));
   url.searchParams.set("offset", "0");
   url.searchParams.set("resolve_previous_outpoints", "light");
-  const response = await fetch(url, { headers: { Accept: "application/json" }, cache: "no-store" });
+  const response = await fetch(url, { headers: { Accept: "application/json" }, cache: "no-store", signal: timeoutSignal(SYNC_READ_TIMEOUT_MS) });
   if (!response.ok) throw new Error(`Kaspa REST handshake scan failed (${response.status}).`);
   const transactions = await response.json();
   if (!Array.isArray(transactions)) throw new Error("Kaspa REST returned an unexpected transaction response.");
@@ -960,7 +964,7 @@ async function fetchSelfStashTransactionsFromChain({ walletAddress, cursor = 0, 
   url.searchParams.set("limit", String(Math.max(1, Math.min(100, Number(limit) || 100))));
   url.searchParams.set("offset", "0");
   url.searchParams.set("resolve_previous_outpoints", "light");
-  const response = await fetch(url, { headers: { Accept: "application/json" }, cache: "no-store" });
+  const response = await fetch(url, { headers: { Accept: "application/json" }, cache: "no-store", signal: timeoutSignal(SYNC_READ_TIMEOUT_MS) });
   if (!response.ok) throw new Error(`Kaspa REST self-stash scan failed (${response.status}).`);
   const transactions = await response.json();
   if (!Array.isArray(transactions)) throw new Error("Kaspa REST returned an unexpected transaction response.");
@@ -1009,7 +1013,7 @@ export async function fetchSavedHandshakeNotes({ walletAddress, privateKeyHex, d
   }
   for (let page = 0; page < maxPages; page += 1) {
     const query = new URLSearchParams({ owner: walletAddress, scope: scopeHex, limit: String(limit), block_time: String(blockTime) });
-    const response = await fetch(`${baseUrl}/self-stash/by-owner?${query.toString()}`, { headers: { Accept: "application/json" }, cache: "no-store" });
+    const response = await fetch(`${baseUrl}/self-stash/by-owner?${query.toString()}`, { headers: { Accept: "application/json" }, cache: "no-store", signal: timeoutSignal(SYNC_READ_TIMEOUT_MS) });
     if (!response.ok) throw new Error(`Saved contact read-back failed (${response.status}).`);
     const rows = await response.json();
     if (!Array.isArray(rows)) throw new Error("The indexer returned an unexpected saved-contact response.");
@@ -1154,7 +1158,11 @@ export async function syncConversationPreview({ conversationId, contact, walletA
 
 
 const paymentPageCache = new Map(); // url -> { at, promise }
-const PAYMENT_PAGE_TTL_MS = 4000;
+// Half a minute, and dropped at once when the wallet's balance changes (invalidatePaymentPages): at 4 s, a chat left open
+// re-read the wallet's last 100 full transactions about 15 times a minute (audit 2026-12-07 M14).
+const PAYMENT_PAGE_TTL_MS = 30_000;
+/** The wallet moved (its balance changed): the next payment scan reads afresh. */
+export function invalidatePaymentPages() { paymentPageCache.clear(); }
 
 // --- Received-payment signature check (iOS 5806362 + 8116ab9, ChatService.verifyIncomingPaymentSignatures) ---
 // A payment read from the REST API is shown only once its signatures check out. One that cannot be
@@ -1212,7 +1220,7 @@ const restTxCache = new Map(); // url -> { at, promise }
 function fetchRestJsonCached(url) {
   const cached = restTxCache.get(url);
   if (cached && Date.now() - cached.at < 30_000) return cached.promise;
-  const promise = fetch(url, { headers: { Accept: "application/json" }, cache: "no-store" })
+  const promise = fetch(url, { headers: { Accept: "application/json" }, cache: "no-store", signal: timeoutSignal(SYNC_READ_TIMEOUT_MS) })
     .then((response) => (response.ok ? response.json() : null))
     .catch(() => null);
   restTxCache.set(url, { at: Date.now(), promise });
@@ -1467,7 +1475,7 @@ export async function syncIncomingPaymentsFromRest({ conversationId, contact, wa
     transactions = await cachedPage.promise;
   } else {
     const promise = (async () => {
-      const response = await fetch(url, { headers: { Accept: "application/json" }, cache: "no-store" });
+      const response = await fetch(url, { headers: { Accept: "application/json" }, cache: "no-store", signal: timeoutSignal(SYNC_READ_TIMEOUT_MS) });
       if (!response.ok) throw new Error(`Kaspa REST payment scan failed (${response.status}).`);
       return normalizeTransactions(await response.json());
     })();

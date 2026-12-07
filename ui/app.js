@@ -33,7 +33,7 @@ import { FAILED_ROW_TAKEOVER_WINDOW_MS } from "./leftover-sends.js";
 import { fullHistoryWindow } from "./chat-history-cap.js";
 import { setCapped } from "./capped-map.js";
 import { parsePaymentPoolEnvelope, validPaymentNotice, encodePaymentNotice, paymentNoticeText, paymentNoticePlacement, checkPaymentNoticeTx, chatPaymentNotificationBody } from "../engine/payment-notice.js";
-import { isScriptAddress, isKachatContractTransaction, legacyWireAliases, transactionBelongsInHistory, restPaymentSompiTo, restPaymentSender, fetchHeldPaymentRows, strangerPaymentStep } from "../engine/sync.js";
+import { invalidatePaymentPages, isScriptAddress, isKachatContractTransaction, legacyWireAliases, transactionBelongsInHistory, restPaymentSompiTo, restPaymentSender, fetchHeldPaymentRows, strangerPaymentStep } from "../engine/sync.js";
 import { KASIA_PROTOCOL } from "../engine/kasia-protocol.js";
 import { mediaFrameByteLength, mediaFrameForEnvelope } from "../engine/media-frame.js";
 import { groupParts, isLaterPart, VOICE_PATHS, voicePartSizes, PHOTO_TIERS, photoEstimatedFeeSompi, photoTierMaxBytes } from "../engine/voice-parts.js";
@@ -136,7 +136,7 @@ import { parseGiftLink, hasGiftLink, isInviteCode, giftLinkPreview, giftSenderKe
 import { covenantRoot, submitContractSpend } from "../engine/contract-spend.js";
 import { runCovenantWork } from "../engine/covenant-work.js";
 import { createGiftManager } from "./gift-manager.js";
-import { createGiftRequestManager, GIFT_REQUESTS_THREAD, GIFT_REQUESTS_BELL_TARGET } from "./gift-request-manager.js";
+import { createGiftRequestManager, GIFT_REQUESTS_THREAD, GIFT_REQUESTS_BELL_TARGET, GIFT_REQUEST_PENDING_KEY_V2 } from "./gift-request-manager.js";
 import { initGiftRequestScreens, openGiftRequests, openGiftAsk, resumeGiftRequest, giftRequestCountdownState, shortAsk as shortGiftAskAddress, HAND_ICON } from "./gift-request-screens.js";
 import { parseGiftAskLink, giftAskUrl, giftAskRowId, GIFT_REQUEST_LEAST, GIFT_REQUEST_MAX_FEE } from "../engine/gift-request.js";
 import { createInviteManager } from "./invite-manager.js";
@@ -958,7 +958,7 @@ function restoreSigningKeyAfterUnlock() {
 async function handleLockedByAnotherTab() {
   refreshPasswordStatus();
   if (!isAppLocked()) return; // no password left to enter (it was removed there)
-  closeAccountBackup(); // the words stay off screen behind the lock
+  closeKeySheets(); // the words stay off screen behind the lock
   if (!engine.privateKeyHex && !lockedSigningAddress) { renderSavedAccountsScreen(); return; } // signed out: the sign-in screen is the lock
   dropSigningKeyWhileLocked();
   if (lockedByAnotherTabPromptOpen) return;
@@ -978,7 +978,7 @@ async function handleLockedByAnotherTab() {
  *  marking every tab logged out. */
 async function signOutLockedTab() {
   try {
-    closeAccountBackup();
+    closeKeySheets();
     persistState();
     clearSessionActive();
     await engine.disconnect?.();
@@ -1013,7 +1013,7 @@ window.addEventListener("storage", (event) => {
   if (event.key !== ACCOUNT_DELETED_SIGNAL_KEY || !event.newValue || (event.storageArea && event.storageArea !== localStorage)) return;
   const address = String(engine.address || "").trim();
   if (!address || canonicalAccountAddress(address) !== event.newValue) return;
-  closeAccountBackup();
+  closeKeySheets();
   clearSessionActive();
   engine.clearSession();
   state = { contacts: [], conversations: [] };
@@ -1290,7 +1290,13 @@ document.querySelector("[data-password-forgot]")?.addEventListener("click", asyn
     destructive: true,
   });
   if (!confirmed) return;
+  let before = [];
+  try { before = loadSavedAccounts().map((entry) => String(entry.address || "")).filter(Boolean); } catch { before = []; }
   const removed = resetForgottenAppPassword(forgotFor);
+  // the accounts it took off this browser stop their closed-app notifications too (audit 2026-12-07 L3)
+  let after = new Set();
+  try { after = new Set(loadSavedAccounts().map((entry) => canonicalAccountAddress(entry.address))); } catch { /* none forgotten */ }
+  for (const address of before) if (!after.has(canonicalAccountAddress(address))) webPushForgetAccount(address).catch(() => {});
   refreshPasswordStatus();
   renderSavedAccountsScreen();
   showCopyToast(removed ? "Password reset. Import your account with its 12 or 24 words." : "Password reset.");
@@ -1993,8 +1999,11 @@ async function openSavedAccountDelete(account) {
     });
     if (!ok) return;
   }
+  // The password opened the vault (every account sharing it) on a screen where nobody is signed in: it locks again once
+  // this is over, done or not, so no key stays in memory or in the remembered record (audit 2026-12-07 L4).
+  const relock = () => { if (!engine.address) { try { lockKeyVault(); } catch { /* nothing open */ } } };
   // the sheet may have let another account action start meanwhile
-  if (!beginSavedAccountAction("remove")) return;
+  if (!beginSavedAccountAction("remove")) { relock(); return; }
   try {
     removeSavedAccountFromDevice(account);
   } catch (error) {
@@ -2002,6 +2011,7 @@ async function openSavedAccountDelete(account) {
     showCopyToast(userFacingError(error));
   } finally {
     endSavedAccountAction("remove");
+    relock();
   }
 }
 
@@ -2056,6 +2066,11 @@ function removeUtxoLabelsForAddresses(addresses) {
 function removeAccountScopedLocalData(address, { spendingAddresses = [], keepCoinLabels = false } = {}) {
   const cleanAddress = String(address || "").trim();
   if (!cleanAddress) return;
+  // Its gift request still waiting its turn is filed outside the account's prefix: gone here, on either network, even
+  // if Gift Requests never started (audit 2026-12-07 L3)
+  for (const encoded of new Set([cleanAddress, reencodeAddress(cleanAddress, "kaspa"), reencodeAddress(cleanAddress, "kaspatest")].filter(Boolean))) {
+    try { localStorage.removeItem(`${GIFT_REQUEST_PENDING_KEY_V2}:${encoded.toLowerCase()}`); } catch { /* storage unavailable */ }
+  }
   // Tips From lives in the shared prefs, under the address on either network (KaPost ee5ec98).
   if (accountShellPrefs.kaPostsTipSources) {
     const sources = { ...accountShellPrefs.kaPostsTipSources };
@@ -2785,7 +2800,9 @@ function readPendingGiftLink() {
   try {
     const saved = JSON.parse(sessionStorage.getItem(PENDING_GIFT_LINK_KEY) || "null");
     const age = Date.now() - Number(saved?.at || 0);
-    if (typeof saved?.link === "string" && age >= 0 && age < PENDING_GIFT_LINK_TTL_MS) return saved.link;
+    // one that came while another account was in is that account's, never this one's (audit 2026-12-07 L7)
+    const othersLink = saved?.owner && engine.address && String(saved.owner).toLowerCase() !== String(engine.address).toLowerCase();
+    if (typeof saved?.link === "string" && age >= 0 && age < PENDING_GIFT_LINK_TTL_MS && !othersLink) return saved.link;
     sessionStorage.removeItem(PENDING_GIFT_LINK_KEY);
   } catch { /* nothing kept */ }
   return null;
@@ -3627,11 +3644,17 @@ function openCreatePaymentRequest() {
     amountInput.dispatchEvent(new Event("input"));
     return true;
   });
+  // the KAS typed, kept across a switch to the currency and back while the currency amount isn't touched: through 2
+  // decimals it came back changed, and so did what the request asks for (audit 2026-12-07 L13)
+  let kasPin = null;
   unitToggle?.addEventListener("click", () => {
     if (!price) return;
     const value = Number(amountInput?.value);
     if (isFinite(value) && value > 0) {
-      amountInput.value = unit === "kas" ? (value * price).toFixed(selectedCurrency === "btc" ? 8 : 2) : trimKas8(value / price);
+      const back = unit === "fiat" && kasPin && kasPin.shown === amountInput.value ? kasPin.kas : null;
+      const typed = amountInput.value;
+      amountInput.value = unit === "kas" ? (value * price).toFixed(selectedCurrency === "btc" ? 8 : 2) : (back ?? trimKas8(value / price));
+      kasPin = unit === "kas" ? { shown: amountInput.value, kas: typed } : null;
     }
     unit = unit === "kas" ? "fiat" : "kas";
     renderAmount();
@@ -3803,7 +3826,10 @@ async function proxiedFetchHtml(url, { policy = false } = {}) {
   // A KaPost preview (KaPost b78fdb0): the relay follows its redirects only to allowed https pages.
   const headers = { Accept: "text/html,application/xhtml+xml", "x-preview": "1" };
   if (policy) headers["x-preview-policy"] = "page";
-  const res = await fetch(proxiedUrl(url), { headers });
+  // a page that never answers ends after 15 s, or its link stayed "pending" for good (audit 2026-12-07 L14)
+  const signal = typeof AbortSignal?.timeout === "function" ? AbortSignal.timeout(15_000) : undefined;
+  let res;
+  try { res = await fetch(proxiedUrl(url), { headers, signal }); } catch { return null; }
   if (!res.ok) return null;
   const type = res.headers.get("content-type") || "";
   if (!/text\/html|xml/i.test(type)) return null;
@@ -3895,6 +3921,8 @@ function resolveLinkPreview(url) {
   const ytId = youtubeVideoId(url);
   const fetcher = ytId ? fetchYouTubeMeta(url, ytId) : fetchOpenGraph(url);
   const p = fetcher.catch(() => null).then((data) => {
+    // the 1,000 newest: a long session no longer keeps every page it ever previewed (audit 2026-12-07 L14)
+    if (linkPreviewCache.size >= 1_000) linkPreviewCache.delete(linkPreviewCache.keys().next().value);
     linkPreviewCache.set(url, data || null);
     linkPreviewStateVersion += 1;
     linkPreviewPending.delete(url);
@@ -3922,6 +3950,12 @@ function resolveLinkPreview(url) {
 }
 
 // Re-render the open thread once a preview resolves (debounced) so the card appears in place.
+/** The chat list once, a moment after a burst of changes (reactions, edits) rather than once for each. */
+let renderChatsTimer = 0;
+function scheduleRenderChats() {
+  if (renderChatsTimer) return;
+  renderChatsTimer = window.setTimeout(() => { renderChatsTimer = 0; try { renderChats(); } catch { /* the next render */ } }, 120);
+}
 function scheduleActiveThreadRerender() {
   if (linkPreviewRerenderTimer) return;
   linkPreviewRerenderTimer = window.setTimeout(() => {
@@ -4032,6 +4066,8 @@ function buildRichLinkCard(url, data, { kapost = false } = {}) {
   card.className = "message-link-card";
   card.href = url; card.target = "_blank"; card.rel = "noopener noreferrer";
   card.addEventListener("click", (event) => {
+    // Select mode: the click selects the message (audit 2026-12-07 L10)
+    if (card.closest(".k-link-choices") && (messageSelectionMode || groupSelectionMode)) { event.preventDefault(); return; }
     event.stopPropagation();
     // in a chat (private, group or public): the link's choices, as a click on its text (K audit 2026-12-06 M9); Posts'
     // cards still open on a click
@@ -4097,6 +4133,8 @@ function renderTextWithLinks(container, text) {
     anchor.rel = "noopener noreferrer";
     anchor.textContent = url;
     anchor.addEventListener("click", (event) => {
+      // Select mode: the click selects the message, as anywhere on it (audit 2026-12-07 L10)
+      if (anchor.closest(".k-link-choices") && (messageSelectionMode || groupSelectionMode)) { event.preventDefault(); return; }
       event.stopPropagation();
       // in a chat's message: its choices, never opened by a click alone (K e15d1503)
       const host = anchor.closest(".k-link-choices");
@@ -5342,7 +5380,7 @@ async function showAppNotification({ title, body, tag, key = "", silent = false,
       if (pendingNotificationClicks.size > 200) pendingNotificationClicks.delete(pendingNotificationClicks.keys().next().value);
     }
     try {
-      await registration.showNotification(title || "K", { ...options, data: { clickId, route, key } });
+      await registration.showNotification(title || "K", { ...options, data: { clickId, route, key, account: String(engine.address || "").toLowerCase() } });
       return true;
     } catch { /* fall back to a page notification */ }
   }
@@ -5389,13 +5427,22 @@ function leaveChessForNotificationThen(run) {
     try { run(); } catch { /* the page may still be booting */ }
   });
 }
-function routeNotificationClickNow(data) {
+function routeNotificationClickNow(data, waitedSince = Date.now()) {
   const handler = ownNotificationClickHandler(data.clickId);
   if (handler) {
     pendingNotificationClicks.delete(data.clickId);
     try { handler(); } catch {}
     return;
   }
+  // Nobody in yet (the sign-in or unlock screen, or still starting): it waits for the account, up to two minutes, instead
+  // of landing on a tab with nothing loaded (audit 2026-12-07 L11)
+  if (!engine.address || isAppLocked() || !state.conversations) {
+    if (Date.now() - waitedSince < 120_000) window.setTimeout(() => routeNotificationClickNow(data, waitedSince), 500);
+    return;
+  }
+  // another account's notification (a tab signed in to a different one took the click): it doesn't open this account's
+  // chat with the same address (audit 2026-12-07 L11)
+  if (data.account && String(data.account).toLowerCase() !== String(engine.address).toLowerCase()) return;
   const route = data.route || {};
   try {
     if (route.kind === "chat" && route.conversationId && state.conversations.some((entry) => entry.id === route.conversationId)) { setActiveAppTab("chats"); openConversation(route.conversationId); }
@@ -5410,7 +5457,8 @@ function routeNotificationClickNow(data) {
     else if (route.kind === "tab" && route.tab === "kaposts") { if (setActiveAppTab("profile")) openKaPostFromNotification(""); }
     // a gift or invite of yours opened: Kaspa Gifts; someone asked for a gift: Gift Requests (K b4ca4a7b GiftsRoute,
     // GiftRequestRoute)
-    else if (route.kind === "gifts" || route.kind === "giftRequests") openGiftsRoute(route.kind);
+    else if (route.kind === "giftRequests") void openGiftRequestChat(route.txId);
+    else if (route.kind === "gifts") openGiftsRoute(route.kind);
     else if (route.kind === "tab" && route.tab) setActiveAppTab(route.tab);
     // A "Received" / "Balance increased" for one address opens that address's History (iOS 13046ad).
     else if (route.kind === "address" && route.address) routeToOwnAddress(route.address);
@@ -5571,6 +5619,20 @@ function announceGiftReturned({ id, sompi, at, txId }) {
   recordGlobalNotification({ id, source: "wallet", title, body, timestamp: when, targetKind: "gifts" });
   if (txId && Date.now() - when < 3 * 60_000) void showAppNotification({ title, body, tag: `kachat-gift-returned-${txId}`, key: txId, route: { kind: "gifts" }, silent: giftBannerSilent() });
 }
+/** Someone asked for a gift (its push, or an old bell row): their chat, where the request is since K cbf88b2d, once the pot
+ *  has been read; Chats when it can't be found (audit 2026-12-07 M2). */
+async function openGiftRequestChat(txId) {
+  const id = String(txId || "").toLowerCase();
+  setActiveAppTab("chats");
+  closeOpenSheets();
+  const find = () => (id ? state.conversations?.find((entry) => (entry.messages || []).some((m) => String(m.txid || "").toLowerCase() === id)) : null);
+  let entry = find();
+  if (!entry && giftsOpen() && giftRequestManager) {
+    try { await giftRequestManager.refresh({ force: true }); } catch { /* Chats, below */ }
+    entry = find();
+  }
+  if (entry) openConversation(entry.id);
+}
 /** Wallet's Kaspa Gifts, or Gift Requests over it, from a notification or its bell row. */
 function openGiftsRoute(kind) {
   setActiveAppTab("wallet");
@@ -5594,7 +5656,8 @@ function startGiftRequests() {
     onWaiting: postWaitingGiftRequests, onPotUsed: () => scheduleWebPushSync(),
     // submitContractSpend already counts a transaction the network had as sent
     acceptedTxId: () => null, log: appendEngineLog,
-    onAsked: (owner, account, message) => postAskedGiftRequestRow(owner, message, account),
+    // it went: its row, and no failure left on it from an earlier try (audit 2026-12-07 L6)
+    onAsked: (owner, account, message) => { postAskedGiftRequestRow(owner, message, account); markGiftAskRowFailed(giftAskRowId(account, owner, message), null, account); },
   });
   initGiftRequestScreens({
     manager: giftRequestManager, account: () => engine.address || null,
@@ -5629,17 +5692,35 @@ function startGiftRequests() {
 const GIFT_REQUEST_ROWS_KEY = "kachat-gift-request-rows-v1";
 const GIFT_REQUEST_ROWS_FAILED_KEY = "kachat-gift-request-rows-failed-v1";
 const GIFT_REQUEST_BARE = { incoming: "Asked you for a gift.", outgoing: "You asked for a gift." };
+// Read once per account and kept until written: every message of every render asked, and each ask parsed up to 2,000 ids
+// from storage (audit 2026-12-07 L9).
+const giftRequestRowCache = { key: null, ids: null, failedKey: null, failed: null };
 function giftRequestRowIds() {
-  try { const list = JSON.parse(localStorage.getItem(accountScopedKey(GIFT_REQUEST_ROWS_KEY)) || "[]"); return new Set(Array.isArray(list) ? list : []); } catch { return new Set(); }
+  const key = accountScopedKey(GIFT_REQUEST_ROWS_KEY);
+  if (giftRequestRowCache.key !== key) {
+    let ids;
+    try { const list = JSON.parse(localStorage.getItem(key) || "[]"); ids = new Set(Array.isArray(list) ? list : []); } catch { ids = new Set(); }
+    Object.assign(giftRequestRowCache, { key, ids });
+  }
+  return giftRequestRowCache.ids;
 }
-function giftRequestRowFailures() {
-  try { return JSON.parse(localStorage.getItem(accountScopedKey(GIFT_REQUEST_ROWS_FAILED_KEY)) || "{}") || {}; } catch { return {}; }
+function giftRequestRowFailures(account = engine.address) {
+  const key = accountScopedKey(GIFT_REQUEST_ROWS_FAILED_KEY, account);
+  if (giftRequestRowCache.failedKey === key) return giftRequestRowCache.failed;
+  let failed;
+  try { failed = JSON.parse(localStorage.getItem(key) || "{}") || {}; } catch { failed = {}; }
+  if (key === accountScopedKey(GIFT_REQUEST_ROWS_FAILED_KEY)) Object.assign(giftRequestRowCache, { failedKey: key, failed });
+  return failed;
 }
-/** An asked request that can't go: its row says why from now on. */
-function markGiftAskRowFailed(rowId, why) {
-  const failed = giftRequestRowFailures();
-  failed[String(rowId).toLowerCase()] = String(why || "");
-  try { localStorage.setItem(accountScopedKey(GIFT_REQUEST_ROWS_FAILED_KEY), JSON.stringify(failed)); } catch { /* the row says Asked */ }
+/** An asked request that can't go: its row says why from now on; `why` null clears it (it went after all). Written under
+ *  the account it was asked from, whoever is in now (audit 2026-12-07 L6). */
+function markGiftAskRowFailed(rowId, why, account = engine.address) {
+  if (!account) return;
+  const failed = { ...giftRequestRowFailures(account) };
+  const id = String(rowId).toLowerCase();
+  if (why == null) { if (!(id in failed)) return; delete failed[id]; } else failed[id] = String(why || "");
+  try { localStorage.setItem(accountScopedKey(GIFT_REQUEST_ROWS_FAILED_KEY, account), JSON.stringify(failed)); } catch { /* the row says Asked */ }
+  giftRequestRowCache.failedKey = null;
   rerenderGiftRequestRows();
 }
 /** The request in `address`'s chat, once: accepted, as New Chat adds someone. Someone blocked, or a chat deleted after
@@ -5653,6 +5734,10 @@ function postGiftRequestRow({ txId, address, message, at, incoming }) {
   if (ids.has(id) || isChatBlocked(peer)) return;
   const tomb = loadDeletedContactMap()[peer] || Object.entries(loadDeletedContactMap()).find(([k]) => k.toLowerCase() === peer)?.[1];
   if (tomb && !tomb.reopened && (Number(tomb.at) >= Number(at) || tomb.txIds?.includes(id))) return;
+  // a chat deleted before the request comes back with it, as every other way in reopens one: left as it was, the next
+  // load dropped the chat again and the request was gone for good (audit 2026-12-07 M8)
+  const tombKey = Object.keys(loadDeletedContactMap()).find((k) => k.toLowerCase() === peer);
+  if (tombKey) reopenDeletedContactAddress(tombKey);
   ids.add(id);
   try { localStorage.setItem(accountScopedKey(GIFT_REQUEST_ROWS_KEY), JSON.stringify([...ids].slice(-2_000))); } catch { /* shown this time */ }
   let contact = state.contacts.find((entry) => String(entry.address).toLowerCase() === peer);
@@ -5703,7 +5788,19 @@ function postWaitingGiftRequests(waiting) {
 /** The asker's side: what they asked, in the owner's chat, from the moment it's asked. */
 function postAskedGiftRequestRow(owner, message, account = engine.address) {
   if (!account || String(account).toLowerCase() !== String(engine.address || "").toLowerCase()) return;
-  postGiftRequestRow({ txId: giftAskRowId(account, owner, message), address: owner, message, at: Date.now(), incoming: false });
+  const rowId = giftAskRowId(account, owner, message);
+  // An earlier ask to the same link in other words never went (a link takes one ask from a browser): it says so, not Sent
+  // (audit 2026-12-07 L6).
+  const peer = String(owner || "").toLowerCase();
+  const contact = state.contacts?.find((entry) => String(entry.address).toLowerCase() === peer);
+  const entry = contact && state.conversations?.find((e) => e.contactId === contact.id);
+  for (const m of entry?.messages || []) {
+    const id = String(m.txid || "").toLowerCase();
+    if (m.messageType === "giftRequest" && m.direction !== "incoming" && id && id !== rowId && !(id in giftRequestRowFailures(account))) {
+      markGiftAskRowFailed(id, "This request didn't go out. You asked again.", account);
+    }
+  }
+  postGiftRequestRow({ txId: rowId, address: owner, message, at: Date.now(), incoming: false });
 }
 /** What a row shows: null for any other message. */
 function giftRequestCardFor(message) {
@@ -5752,8 +5849,10 @@ function buildGiftRequestCard(card, message) {
     ${bare ? "" : `<p class="gift-request-card-text">${escapeHtml(message.text)}</p>`}${foot}`;
   el.querySelector("[data-gift-request-send]")?.addEventListener("click", (event) => {
     event.stopPropagation();
-    giftingRequestId = event.currentTarget.dataset.giftRequestSend;
+    const id = event.currentTarget.dataset.giftRequestSend;
     openPaymentSheet();
+    // after opening, which starts every sheet with no request of its own (audit 2026-12-07 M1)
+    giftingRequestId = id;
   });
   return el;
 }
@@ -5771,17 +5870,22 @@ function markGiftRequestGifted(conversationId, txId, amountSompi) {
   if (!giftRequestManager) { giftingRequestId = null; return; }
   const contact = contactForConversation(state.conversations.find((entry) => entry.id === conversationId));
   const waiting = giftRequestManager.waiting();
-  const request = (giftingRequestId && waiting.find((r) => r.id === giftingRequestId))
-    || waiting.filter((r) => contact && String(r.address).toLowerCase() === String(contact.address).toLowerCase()).sort((a, b) => b.at - a.at)[0];
+  // only a request of this chat's contact: a Send a Gift opened and cancelled elsewhere never marks another (audit
+  // 2026-12-07 M1)
+  const theirs = waiting.filter((r) => contact && String(r.address).toLowerCase() === String(contact.address).toLowerCase());
+  const request = (giftingRequestId && theirs.find((r) => r.id === giftingRequestId)) || theirs.sort((a, b) => b.at - a.at)[0];
   giftingRequestId = null;
   if (!request) return;
   giftRequestManager.answer(request.id, { kind: "gifted", sompi: String(amountSompi ?? 0), txId: String(txId || "").toLowerCase() });
   rerenderGiftRequestRows();
 }
-/** The open chat again, when a request card's state changed. */
-function rerenderGiftRequestRows() {
+/** The open chat again, when a request card's state changed; with `owner`, only if it's that link owner's chat (audit
+ *  2026-12-07 L9). */
+function rerenderGiftRequestRows(owner = null) {
   const entry = activeConversationId && state.conversations?.find((e) => e.id === activeConversationId);
-  if (entry) renderMessages(entry);
+  if (!entry) return;
+  if (owner && String(contactForConversation(entry)?.address || "").toLowerCase() !== String(owner).toLowerCase()) return;
+  renderMessages(entry);
 }
 // the asker's countdown, a second at a time, on its card in the chat
 window.setInterval(() => {
@@ -6312,21 +6416,25 @@ function validateContactAddress(value) {
   }
 }
 
+/** Where the last key read at launch came from ("account", "persisted" or "legacy"): a key that won't open clears only
+ *  that source (audit 2026-12-07 L4). */
+let storedWalletKeySource = "";
 function getStoredTestingWalletHex() {
+  storedWalletKeySource = "";
   try {
     const activeAddress = String(readActiveAccountAddress() || "").trim();
     if (activeAddress) {
       const account = loadSavedAccounts().find((entry) => entry.address === activeAddress);
-      if (account?.privateKeyHex) return String(account.privateKeyHex).trim();
+      if (account?.privateKeyHex) { storedWalletKeySource = "account"; return String(account.privateKeyHex).trim(); }
     }
     const raw = localStorage.getItem(PERSISTED_WALLET_KEY);
     if (raw) {
       const parsed = JSON.parse(raw);
-      if (parsed?.privateKeyHex) return String(parsed.privateKeyHex).trim();
+      if (parsed?.privateKeyHex) { storedWalletKeySource = "persisted"; return String(parsed.privateKeyHex).trim(); }
     }
     // The pre-v2 bare key: plaintext without a password, sealed in the vault with one.
     const legacy = readLegacyWalletKey();
-    if (legacy) return String(legacy).trim();
+    if (legacy) { storedWalletKeySource = "legacy"; return String(legacy).trim(); }
   } catch (error) {
     appendEngineLog(`Wallet storage read failed: ${error.message}`);
   }
@@ -6506,7 +6614,10 @@ function restorePersistedTestingWallet() {
     preScopedAddress = "";
     return true;
   } catch (error) {
-    clearPersistedTestingWallet();
+    // Only where the key that failed came from: the pre-v2 key was deleted along with a registry key that failed, and if
+    // it held another account never filed, that was its only copy (audit 2026-12-07 L4).
+    if (storedWalletKeySource === "persisted") localStorage.removeItem(PERSISTED_WALLET_KEY);
+    else if (storedWalletKeySource === "legacy") clearPersistedTestingWallet();
     if (preScopedAddress) { engine.address = null; preScopedAddress = ""; activateWalletDataScope(""); }
     appendEngineLog(`Stored testing wallet could not be restored: ${error.message}`);
     restoreFailureReason = userFacingError(error) || "";
@@ -7388,6 +7499,8 @@ function normalizeConversation(conversationEntry) {
       lastFound: Number(conversationEntry?.sync?.lastFound || 0),
       runs: Number(conversationEntry?.sync?.runs || 0),
       cursor: Number(conversationEntry?.sync?.cursor || 0),
+      // kept too (audit 2026-12-07 H1): dropped, every session read the whole sent history again from the start
+      sentCursor: Number(conversationEntry?.sync?.sentCursor || 0),
       lastNote: String(conversationEntry?.sync?.lastNote || ""),
     },
     messages,
@@ -7905,7 +8018,7 @@ function accountHasStoredContacts(address) {
   } catch { return false; }
 }
 function activateWalletDataScope(address, { migrateLegacy = true } = {}) {
-  try { closeAccountBackup(); } catch { /* not yet initialized */ }
+  try { closeKeySheets(); } catch { /* not yet initialized */ }
   // Creating or importing an account while signed in keeps this page alive, so the chat, group or
   // room open in the old account would stay open in the new one. Every account starts on its own
   // list, nothing selected (iOS c130dc1 ChatListView). Rooms close in resetBroadcastsForAccount.
@@ -8642,7 +8755,10 @@ async function refreshBalanceOnly({ quiet = true } = {}) {
     // Another account opened (or none) while this ran: its figure would show, and be remembered
     // as the last balance, under the account now open.
     if (!account.still()) return false;
+    const balanceBefore = currentBalanceKas;
     currentBalanceKas = balance.totalKas ?? balance.kas ?? "--"; rememberLastBalance();
+    // something moved: a payment's page is read afresh, not after its half minute (audit 2026-12-07 M14)
+    if (String(balanceBefore) !== String(currentBalanceKas)) invalidatePaymentPages();
     updateWalletUi();
     updateServiceSummary();
     if (!quiet) setStatus("Balance refreshed");
@@ -9045,17 +9161,24 @@ async function syncOneConversationWork(conversationEntry, { quiet, catchUp, cont
 // again; a day rather than genesis because the paged fetch stops well short on a long thread.
 // Each original is tried once per session unless the reader taps the quote again.
 const replyGapAttempted = new Set();
+/** How far back a missing reply or an incomplete note is fetched again by itself (audit 2026-12-07 M10). */
+const REFETCH_REACH_MS = 7 * 86_400_000;
 /** A photo or voice note from them whose parts are still incomplete a minute after the first came: the parts the cursor
  *  passed are read again, once per note a session ("Receiving… 10 of 12" for good, K audit 2026-12-06 L20). */
 const incompletePartsAttempted = new Set();
 function scheduleIncompletePartsRefetch(conversationEntry) {
   if (!conversationEntry) return false;
+  // a chat with no note in parts asks nothing: grouping the whole chat on every quiet sweep cost the most for the least
+  // (audit 2026-12-07 L9); the last render's grouping when there is one
+  if (!(conversationEntry.messages || []).some((m) => String(m.text || "").startsWith("{"))) return false;
   let floor = null;
-  for (const cluster of oneToOnePartsFor(conversationEntry).clusters.values()) {
+  for (const cluster of (lastOneToOneParts.get(conversationEntry.id) || oneToOnePartsFor(conversationEntry)).clusters.values()) {
     if (cluster.isComplete || incompletePartsAttempted.has(cluster.noteKey)) continue;
     if (!cluster.members.some((m) => m.direction === "incoming")) continue;
     const first = Math.min(...cluster.members.map((m) => Number(m.createdAt || 0) || Date.now()));
-    if (Date.now() - first < 60_000) continue;
+    // only a recent one: a sender who gave up on some parts left a note incomplete for good, and every session rewound
+    // months to it (audit 2026-12-07 M10)
+    if (Date.now() - first < 60_000 || Date.now() - first > REFETCH_REACH_MS) continue;
     incompletePartsAttempted.add(cluster.noteKey);
     floor = floor == null ? first : Math.min(floor, first);
   }
@@ -9071,16 +9194,24 @@ function scheduleIncompletePartsRefetch(conversationEntry) {
 }
 function scheduleReplyGapRefetch(conversationEntry, { force = false, onlyTxid = null } = {}) {
   if (!conversationEntry) return false;
-  const have = new Set((conversationEntry.messages || []).flatMap((m) => [m.txid, m.id].filter(Boolean).map(String)));
+  // what isn't a gap: a message you deleted (it's hidden, not gone), and a gift request's row, whose id was never a message
+  // on chain (audit 2026-12-07 M10)
+  const have = new Set([
+    ...(conversationEntry.messages || []).flatMap((m) => [m.txid, m.id].filter(Boolean).map(String)),
+    ...(conversationEntry.hiddenMessageKeys || []).map(String),
+    ...giftRequestRowIds(),
+  ]);
   let floor = null;
   for (const m of conversationEntry.messages || []) {
     const env = parseReplyEnvelope(m.text);
     const target = String(env?.replyToId || "");
-    if (!target || have.has(target)) continue;
+    if (!target || have.has(target) || have.has(target.toLowerCase())) continue;
     if (onlyTxid && target !== onlyTxid) continue;
     if (!force && replyGapAttempted.has(target)) continue;
-    replyGapAttempted.add(target);
     const at = Number(m.createdAt || 0) || Date.now();
+    // a reply from long ago isn't worth rewinding months for in every session; a tap on its quote still asks (force)
+    if (!force && Date.now() - at > REFETCH_REACH_MS) continue;
+    replyGapAttempted.add(target);
     floor = floor == null ? at : Math.min(floor, at);
   }
   if (floor == null) return false;
@@ -9974,7 +10105,8 @@ function startAutomaticRefresh() {
   startSweepLoop();
   startActiveChatPoll();
   if (!chainClockTimer) {
-    chainClockTimer = window.setInterval(() => { if (!document.hidden) checkClockAgainstChain(); }, 5 * 60_000);
+    // only with someone signed in: after Log Out it opened a node connection again and kept it alive (audit 2026-12-07 L14)
+    chainClockTimer = window.setInterval(() => { if (!document.hidden && engine.address) checkClockAgainstChain(); }, 5 * 60_000);
     checkClockAgainstChain();
   }
 }
@@ -10444,7 +10576,9 @@ function openGlobalNotification(id) {
   } else if (notif.targetKind === "group") {
     setActiveAppTab("chats");
     if (notif.targetId) { try { openGroupChat(notif.targetId); } catch {} }
-  } else if (notif.targetKind === "gifts" || notif.targetKind === "giftRequests") {
+  } else if (notif.targetKind === "giftRequests") {
+    void openGiftRequestChat(notif.targetId);
+  } else if (notif.targetKind === "gifts") {
     openGiftsRoute(notif.targetKind);
   } else if (notif.targetKind === "kusdt") {
     // "Received X kUSDT" opens Manage kUSDT (KaPay 3d126db: a token notification opens its screen).
@@ -10888,7 +11022,10 @@ async function quantumAddressSpentState(address) {
   if (Date.now() - (quantumUnspentSeenAt.get(address) || 0) < 60_000) return false;
   const spent = await quantumSpentFromHistory(address, async (offset, limit) => {
     const url = `${getEndpoint("kaspaApi")}/addresses/${encodeURIComponent(address)}/full-transactions?limit=${limit}&offset=${offset}&resolve_previous_outpoints=light`;
-    const response = await fetch(url, { headers: { Accept: "application/json" }, cache: "no-store" });
+    // each page ends: a hung one held the address list's check for good (audit 2026-12-07 M16); unread is "couldn't tell"
+    const signal = typeof AbortSignal?.timeout === "function" ? AbortSignal.timeout(15_000) : undefined;
+    let response;
+    try { response = await fetch(url, { headers: { Accept: "application/json" }, cache: "no-store", signal }); } catch { return null; }
     if (!response.ok) return null;
     return response.json();
   });
@@ -13568,7 +13705,8 @@ function chattingAddressRowHtml(hasDomain = false) {
 // uncached (`cache: "no-store"`, no memo): Receive Kaspa and Generate need the
 // live answer. `timeoutMs` bounds a probe so a hung REST endpoint can't stall a
 // caller; others keep the previous unbounded behavior.
-async function spendingAddressHasHistory(address, { timeoutMs = 0 } = {}) {
+// 8 s unless asked otherwise: one that hung kept Generate Address busy for good, and Receive waiting (audit 2026-12-07 M16)
+async function spendingAddressHasHistory(address, { timeoutMs = 8_000 } = {}) {
   if (!String(address || "").trim()) return false; // empty address would 404 as /addresses//…
   try {
     const url = `${getEndpoint("kaspaApi")}/addresses/${encodeURIComponent(address)}/full-transactions?limit=1&offset=0&resolve_previous_outpoints=no`;
@@ -15833,12 +15971,12 @@ async function freshReceiveAddress({ revealing = true } = {}) {
     if (!revealing) return;
     revealWaitingReceiveAddress(index, owner);
   };
-  // Rule 1: the pointer from last time, while it is still untouched - and quantum-safe (iOS
-  // bba1b1e). A legacy pointer, even unused, carries its key in the address itself (P2PK), so the
-  // QR moves to the quantum chain the first time it is opened after the upgrade.
-  // Rule 2: the lowest quantum slot never used (recycling a hidden unused one), else a brand-new
-  // slot past the quantum chain's end. Either answer is dropped after a switch
-  // (ui/spending-discovery.js chooseReceiveAddress).
+  // Receive hands out REGULAR (P2PK) addresses (owner, 2026-11-19, as K and KaPay; confirmed 2026-12-07 after the audit
+  // found this comment saying quantum): a regular address takes kUSDT as well as Kaspa, and a quantum-safe one can't,
+  // so nobody ends up with tokens on one by mistake. Quantum-safe addresses are made on purpose in Manage Addresses.
+  // Rule 1: the pointer from last time, while it is still untouched - and regular.
+  // Rule 2: the lowest regular slot never used (recycling a hidden unused one), else a brand-new slot past the regular
+  // chain's end. Either answer is dropped after a switch (ui/spending-discovery.js chooseReceiveAddress).
   let remembered = null;
   try { remembered = JSON.parse(localStorage.getItem(accountScopedKey(RECEIVE_INDEX_KEY, owner)) || "null"); } catch { remembered = null; }
   return chooseReceiveAddress({
@@ -16385,10 +16523,10 @@ document.querySelector("[data-help-kusdt]")?.addEventListener("click", () => { o
 const APP_VERSION = "5.5";
 // The build shown: "5.5 (1)". Bumped by one on every push, so About says exactly which build is
 // running; it started over at 1 for the Beta-5.5 test site (after 5.5 (390) on desktop.kachat.app).
-const APP_DISPLAY_BUILD = 52;
+const APP_DISPLAY_BUILD = 53;
 // Never shown, never reset: bumped by one on every push too, so an open K compares builds in order
 // (ui/app-update.js reads version.json's build) - a reset count would leave everyone on 390 behind.
-const APP_BUILD = 442;
+const APP_BUILD = 443;
 // "5.2.2 (194)", as iOS AppVersion.display writes it.
 const APP_VERSION_LABEL = `${APP_VERSION} (${APP_DISPLAY_BUILD})`;
 // Stay on the newest build without a manual reload (ui/app-update.js): never while a message of
@@ -17392,6 +17530,9 @@ let sendKaspaFeeError = "";
 // The usable recipient (iOS hasValidRecipient), from the controller: Max and the fee wait for it.
 let sendKaspaRecipient = null;
 
+/** How many decimals an amount in the chosen currency takes: bitcoin's 8, the others' 2. The chat's Send KAS and the Tip
+ *  sheet took 2 for bitcoin too: 0.00 BTC, and nothing under 0.01 BTC (audit 2026-12-07 M4). */
+function fiatDecimalsNow() { return selectedCurrency === "btc" ? 8 : 2; }
 function sendKaspaTotalFeeKas() {
   if (sendKaspaBaseFeeKas == null) return 0;
   // a quantum-safe source's change too small to stand is paid once, as part of the fee, whatever the speed: a faster
@@ -17789,6 +17930,17 @@ async function fillMaxAmountNow() {
     return;
   }
   if (token !== sendKaspaMaxToken || source !== sendKaspaSourceIndex) { maxSuperseded(); return; }
+  // The plan paid the network's floor for the coins there now (more came since the sheet opened): the Review shows that
+  // fee, not the lower one priced from the coins it saw first, so paid == shown (audit 2026-12-07 M3).
+  const shownFeeSompi = kasToSompi(totalFeeKas) ?? 0n;
+  if (plan.feeSompi != null && BigInt(plan.feeSompi) > shownFeeSompi) {
+    // the base the total is made from (times the speed, or under a custom fee as is), so the total reads the plan's fee
+    const speed = sendKaspaCustomFeeKas != null ? 1 : (SEND_FEE_MULTIPLIERS[sendKaspaFeeTier] || 1);
+    sendKaspaBaseFeeKas = Math.max(sendKaspaBaseFeeKas || 0, Number(plan.feeSompi) / 1e8 / speed);
+    if (sendKaspaCustomFeeKas != null) sendKaspaCustomFeeKas = Math.max(sendKaspaCustomFeeKas, Number(plan.feeSompi) / 1e8);
+    if (maxFee) maxFee = { ...maxFee, base: sendKaspaBaseFeeKas };
+    applySendKaspaFeeField();
+  }
   // Available follows the coins Max was just computed from (reserved ones left out).
   sendKaspaAvailableKas = Number(plan.availableSompi) / 1e8;
   renderSendKaspaSourcePill(kasTextFromSompi(plan.availableSompi));
@@ -18077,7 +18229,7 @@ const sendKaspaController = makeSendController({
     if (sendKaspaDeposit) waitingPeriods.add(sendKaspaDeposit);
     if (sendKaspaCompound) {
       // The displayed policy fee is what the compound pays, same as a Max send. Past 80 coins each
-      // chunk pays its own floor at the speed picked (KaPost 071e901); a custom fee keeps the floor.
+      // chunk pays its share of it, never under its own floor at the speed picked (audit 2026-12-07 L13).
       const totalFeeKas = trimKas8(sendKaspaTotalFeeKas());
       const feeMultiplier = sendKaspaCustomFeeKas != null ? 1 : (SEND_FEE_MULTIPLIERS[sendKaspaFeeTier] || 1);
       // a quantum-safe address's coins move to a fresh quantum-safe slot (K 5d9bb760 M2)
@@ -19393,18 +19545,30 @@ const kasPriceCache = new Map();
 
 function currencyMeta() { return CURRENCIES[selectedCurrency] || CURRENCIES[DEFAULT_CURRENCY]; }
 
+// One ask at a time per currency, 10 s at most, and a failure waits half a minute: every send and portfolio open asked
+// again after a refusal, with nothing to end a hung one (audit 2026-12-07 L14).
+const kasPriceInFlight = new Map();
+const kasPriceFailedAt = new Map();
 async function fetchKasPrice(currency) {
   const cached = kasPriceCache.get(currency);
   if (cached && Date.now() - cached.at < 60000) return cached.price;
-  try {
-    const url = `https://api.coingecko.com/api/v3/simple/price?ids=kaspa&vs_currencies=${encodeURIComponent(currency)}`;
-    const res = await fetch(url, { cache: "no-store" });
-    if (!res.ok) throw new Error(`price ${res.status}`);
-    const data = await res.json();
-    const price = data?.kaspa?.[currency];
-    if (typeof price === "number") { kasPriceCache.set(currency, { price, at: Date.now() }); return price; }
-  } catch { /* offline / rate-limited — fiat features degrade gracefully */ }
-  return null;
+  if (kasPriceInFlight.has(currency)) return kasPriceInFlight.get(currency);
+  if (Date.now() - (kasPriceFailedAt.get(currency) || 0) < 30_000) return cached?.price ?? null;
+  const asking = (async () => {
+    try {
+      const url = `https://api.coingecko.com/api/v3/simple/price?ids=kaspa&vs_currencies=${encodeURIComponent(currency)}`;
+      const signal = typeof AbortSignal?.timeout === "function" ? AbortSignal.timeout(10_000) : undefined;
+      const res = await fetch(url, { cache: "no-store", signal });
+      if (!res.ok) throw new Error(`price ${res.status}`);
+      const data = await res.json();
+      const price = data?.kaspa?.[currency];
+      if (typeof price === "number") { kasPriceCache.set(currency, { price, at: Date.now() }); return price; }
+    } catch { /* offline / rate-limited — fiat features degrade gracefully */ }
+    kasPriceFailedAt.set(currency, Date.now());
+    return null;
+  })();
+  kasPriceInFlight.set(currency, asking);
+  try { return await asking; } finally { kasPriceInFlight.delete(currency); }
 }
 
 // The value in the app's currency for a screen that draws at once, from the price last fetched
@@ -21747,7 +21911,8 @@ function renderMessages(conversationEntry) {
     attachDoubleTap(bubble, (event) => {
       // A payment card's pending single-click (its details) gives way to the double.
       if (bubble.paymentOpenTimer) { window.clearTimeout(bubble.paymentOpenTimer); bubble.paymentOpenTimer = 0; }
-      if (messageSelectionMode || isPendingHandshakeRequest) return;
+      // no reactions on a gift request's row: it isn't a message on chain (audit 2026-12-07 M9)
+      if (messageSelectionMode || isPendingHandshakeRequest || giftCard) return;
       event.preventDefault();
       openQuickReactionBar(conversationEntry, message, bubble);
     });
@@ -22819,7 +22984,7 @@ if (tipAmountField && window.matchMedia?.("(pointer: coarse)").matches) {
 wireKeypad(tipAmountBody.querySelector(".ss-keypad"), (key) => {
   const tip = tipState;
   if (!tipAmountField || !tip || tip.sending) return false;
-  const next = applyKeypadKey(key, tipAmountField.value, tip.unit === "fiat" ? 2 : 8);
+  const next = applyKeypadKey(key, tipAmountField.value, tip.unit === "fiat" ? fiatDecimalsNow() : 8);
   if (next === tipAmountField.value) return false;
   tip.max = null; // a typed amount is no longer Max
   tipAmountField.value = next;
@@ -23655,7 +23820,7 @@ async function tipSetMax({ force = false } = {}) {
   tipRenderFee();
   if (amountSompi <= 0n) { tip.max = null; tipSetError("Balance too low after network fees."); return; }
   // A currency amount is rounded DOWN (DSK-042); the tip pays the pinned sompi either way.
-  const text = tip.unit === "fiat" && tip.price > 0 ? fiatTextFloorFromSompi(amountSompi, tip.price, 2) : kasTextFromSompi(amountSompi);
+  const text = tip.unit === "fiat" && tip.price > 0 ? fiatTextFloorFromSompi(amountSompi, tip.price, fiatDecimalsNow()) : kasTextFromSompi(amountSompi);
   input.value = text;
   tip.max = { amountSompi, outpoints: plan.outpoints, extraFeeSompi: extra, settingsKey, text, unit: tip.unit, capped: Boolean(plan.cappedAtInputLimit) };
   tipRefreshUnitUi();
@@ -24043,7 +24208,7 @@ tipQ("[data-tip-amount]")?.addEventListener("input", (event) => {
   if (event.isTrusted && tipState) tipState.max = null; // a typed amount is no longer Max
   const input = tipQ("[data-tip-amount]");
   // Digits and one decimal point; at most 8 decimals for KAS, 2 for a currency.
-  const sanitized = sanitizeAmountText(input.value, tipState?.unit === "fiat" ? 2 : 8);
+  const sanitized = sanitizeAmountText(input.value, tipState?.unit === "fiat" ? fiatDecimalsNow() : 8);
   if (sanitized !== input.value) input.value = sanitized;
   if (tipState) tipState.error = "";
   tipRefreshUnitUi();
@@ -24073,10 +24238,16 @@ tipQ("[data-tip-unit]")?.addEventListener("click", () => {
   const input = tipQ("[data-tip-amount]");
   if (pinned && input) {
     // Max converts from its exact sompi, the currency side rounded down (DSK-042), and stays Max.
-    pinned.text = tip.unit === "fiat" ? fiatTextFloorFromSompi(pinned.amountSompi, tip.price, 2) : kasTextFromSompi(pinned.amountSompi);
+    pinned.text = tip.unit === "fiat" ? fiatTextFloorFromSompi(pinned.amountSompi, tip.price, fiatDecimalsNow()) : kasTextFromSompi(pinned.amountSompi);
     pinned.unit = tip.unit;
     input.value = pinned.text;
-  } else if (input) input.value = kas == null ? "" : (tip.unit === "fiat" ? (kas * tip.price).toFixed(2) : formatKasPlain(kas));
+  } else if (input) {
+    // Back to KAS with the currency amount untouched: the exact KAS typed before, not one rounded through 2 decimals
+    // (audit 2026-12-07 L13)
+    const back = tip.unit === "kas" && tip.kasPin && tip.kasPin.shown === input.value ? tip.kasPin.kas : null;
+    input.value = back ?? (kas == null ? "" : (tip.unit === "fiat" ? (kas * tip.price).toFixed(fiatDecimalsNow()) : formatKasPlain(kas)));
+    tip.kasPin = tip.unit === "fiat" && kas != null ? { shown: input.value, kas: kasTextFromSompi(sompi) } : null;
+  }
   tipRefreshUnitUi();
   input?.focus();
 });
@@ -26822,7 +26993,7 @@ if (payAmountInput && window.matchMedia?.("(pointer: coarse)").matches) {
 }
 wireKeypad(payAmountBody.querySelector(".ss-keypad"), (key) => {
   if (!payAmountInput || paymentSendInFlight) return false;
-  const next = applyKeypadKey(key, payAmountInput.value, paymentUnit === "fiat" ? 2 : 8);
+  const next = applyKeypadKey(key, payAmountInput.value, paymentUnit === "fiat" ? fiatDecimalsNow() : 8);
   if (next === payAmountInput.value) return false;
   paymentMax = null; // a typed amount is no longer Max
   payAmountInput.value = next;
@@ -26951,7 +27122,7 @@ function currentPaymentMemo() { return clampPaymentMemo(payMemoInput?.value || "
 
 // Digits and one decimal point; at most 8 decimals for KAS, 2 for a currency (iOS sanitizedAmount).
 function sanitizePaymentAmount(value) {
-  return sanitizeAmountText(value, paymentUnit === "fiat" ? 2 : 8);
+  return sanitizeAmountText(value, paymentUnit === "fiat" ? fiatDecimalsNow() : 8);
 }
 
 function refreshPaymentUnitUi() {
@@ -27202,7 +27373,7 @@ async function fillPaymentMax() {
     return;
   }
   // A currency amount is rounded DOWN (DSK-042); the payment pays the pinned sompi either way.
-  const text = paymentUnit === "fiat" && paymentPrice > 0 ? fiatTextFloorFromSompi(amountSompi, paymentPrice, 2) : kasTextFromSompi(amountSompi);
+  const text = paymentUnit === "fiat" && paymentPrice > 0 ? fiatTextFloorFromSompi(amountSompi, paymentPrice, fiatDecimalsNow()) : kasTextFromSompi(amountSompi);
   payAmountInput.value = text;
   paymentMax = {
     amountSompi, outpoints: plan.outpoints, floorFeeSompi: floor, extraFeeSompi: extra,
@@ -27303,6 +27474,8 @@ function openPaymentSheet() {
   // address while the chatting address is empty - the sheet then says the payee can't be told yet
   // (iOS 710fdc0, IOS-086).
   closeComposerMenu();
+  // a fresh sheet is no request's until Send a Gift says so (audit 2026-12-07 M1)
+  giftingRequestId = null;
   paySheetConversationId = conversationEntry.id;
   paymentSourceIndex = null;
   paymentSourceLabel = null;
@@ -27329,6 +27502,8 @@ function closePaymentSheet({ force = false } = {}) {
   if (!paySheet || paySheet.hidden) return;
   // A payment on its way can't be walked away from mid-send (iOS interactiveDismissDisabled).
   if ((paymentSendInFlight || paySwipe.sending) && !force) return;
+  // a Send a Gift that was cancelled is for nobody now (audit 2026-12-07 M1)
+  giftingRequestId = null;
   cancelPaymentHold();
   closeCoinControlPicker();
   paySheet.hidden = true;
@@ -27370,13 +27545,13 @@ paymentUnitToggle?.addEventListener("click", () => {
   paymentUnit = paymentUnit === "fiat" ? "kas" : "fiat";
   if (pinned && payAmountInput) {
     // Max converts from its exact sompi, the currency side rounded down (DSK-042), and stays Max.
-    pinned.text = paymentUnit === "fiat" ? fiatTextFloorFromSompi(pinned.amountSompi, paymentPrice, 2) : kasTextFromSompi(pinned.amountSompi);
+    pinned.text = paymentUnit === "fiat" ? fiatTextFloorFromSompi(pinned.amountSompi, paymentPrice, fiatDecimalsNow()) : kasTextFromSompi(pinned.amountSompi);
     pinned.unit = paymentUnit;
     payAmountInput.value = pinned.text;
   } else if (payAmountInput) {
     // A switch only changes what's shown (iOS 3942a5b7): the exact KAS stays what is sent, and
     // comes back on the switch back.
-    payAmountInput.value = sompi == null ? "" : (paymentUnit === "fiat" ? (Number(sompi) / 1e8 * paymentPrice).toFixed(2) : kasTextFromSompi(sompi));
+    payAmountInput.value = sompi == null ? "" : (paymentUnit === "fiat" ? (Number(sompi) / 1e8 * paymentPrice).toFixed(fiatDecimalsNow()) : kasTextFromSompi(sompi));
     paymentKasPin = sompi != null && paymentUnit === "fiat" ? { text: payAmountInput.value, amountSompi: sompi } : null;
   }
   refreshPaymentUnitUi();
@@ -27860,8 +28035,10 @@ async function sendKasPayment(conversationId, rawAmount, { note = "", onSubmitte
     if (extraSompi < 0n) extraSompi = 0n;
     const feeReserveSompi = 10000n + extraSompi;
     const manualKeys = Array.isArray(manualUtxos) && manualUtxos.length ? manualUtxos.map(String) : null;
-    // Coin control: only the chosen coins count, and they must still be there.
-    let spendableSompi = balance.totalSompi;
+    // Coin control: only the chosen coins count, and they must still be there. Otherwise what the engine can spend: not
+    // kUSDT's coins, a covenant's, held ones or ones just spent, which passed here and then left a Failed bubble instead of
+    // this message (audit 2026-12-07 L13).
+    let spendableSompi = sendKaspaUnreservedBalance(balance).totalSompi;
     if (manualKeys) {
       const wanted = new Set(manualKeys);
       const chosen = (balance.entries || []).filter((entry) => wanted.has(utxoEntryKey(entry)));
@@ -30312,8 +30489,9 @@ function appendIncomingOrReactionMessage(conversationEntry, message) {
     const editorAddress = message.direction === "outgoing" ? (engine.address || "") : (message.sender || "");
     if (applyLocalEdit(conversationEntry, edit.targetTxId, editorAddress, edit.text, messageEventTime(message))) {
       schedulePersistState();
-      if (activeConversationId === conversationEntry.id) renderMessages(conversationEntry);
-      renderChats();
+      // batched: a sync can bring hundreds, and each repainted everything (audit 2026-12-07 L14)
+      if (activeConversationId === conversationEntry.id) scheduleActiveThreadRerender();
+      scheduleRenderChats();
     }
     return null;
   }
@@ -30325,8 +30503,9 @@ function appendIncomingOrReactionMessage(conversationEntry, message) {
     // Debounced: a first sync or a rewind can bring hundreds of reactions, and each wrote the
     // whole state synchronously.
     schedulePersistState();
-    if (activeConversationId === conversationEntry.id) renderMessages(conversationEntry);
-    renderChats();
+    // batched: a sync can bring hundreds, and each repainted everything (audit 2026-12-07 L14)
+    if (activeConversationId === conversationEntry.id) scheduleActiveThreadRerender();
+    scheduleRenderChats();
     return null;
   }
   // Payment-pool envelopes are never bubbles (iOS 927322b). A payment_notice may file the
@@ -33612,6 +33791,14 @@ function revealRecoveryPhraseAfterHold() {
   }, 1000);
 }
 
+/** Signed out, locked, deleted or another account in: the words and keys leave the screen and memory with the backup.
+ *  A private key or recovery words left open stayed over the sign-in screen, and Reveal then asked no password (audit
+ *  2026-12-07 M5). Delete Account's wait for the words to close isn't answered: that flow is over too. */
+function closeKeySheets() {
+  closeAccountBackup();
+  try { closePrivatekeyModal(); } catch { /* not ready yet */ }
+  try { recoveryModalClosed = null; closeRecoveryModal(); } catch { /* not ready yet */ }
+}
 function closeRecoveryModal() {
   resetRecoveryHold();
   stopRecoveryViewTimer();
@@ -33766,7 +33953,7 @@ function setAccountSwitching(on) {
  *  the keys leaving this tab's memory. */
 async function performLogout({ fromAnotherTab = false } = {}) {
   try {
-    closeAccountBackup();
+    closeKeySheets();
     clearShownNotifications().catch(() => {});
     // a gift request of this account's still waiting its turn is kept for it: it goes on when it signs in again (K audit
     // 2026-12-06 L8); the links it was about to open go (L23)
@@ -33797,7 +33984,10 @@ async function performLogout({ fromAnotherTab = false } = {}) {
     }
     clearSessionActive();
     lockedSigningAddress = "";
-    try { await engine.disconnect?.(); } catch (error) { if (!fromAnotherTab) throw error; }
+    // a dead connection can't hold Log Out: it goes on after 5 seconds (audit 2026-12-07 L1)
+    try {
+      await Promise.race([engine.disconnect?.(), new Promise((resolve) => window.setTimeout(resolve, 5_000))]);
+    } catch (error) { appendEngineLog(`Disconnect at logout: ${error.message}`); }
     engine.clearSession();
     lockKeyVault(); // with a password, signing back in asks for it again
     // The Address Book's photos go with the account (K audit 2026-11-24 #17).
@@ -33811,6 +34001,9 @@ async function performLogout({ fromAnotherTab = false } = {}) {
     showLoggedOutScreen();
   } catch (error) {
     appendEngineLog(`Logout failed: ${error.message}`);
+    // Only a save that failed stops it (the account would be gone from this browser): said, never a click that seems to
+    // do nothing while the keys stay in (audit 2026-12-07 L1)
+    if (!fromAnotherTab) showCopyToast(`Couldn't log out: ${userFacingError(error)} You're still signed in, so nothing is lost. Free some browser storage and try again.`, { style: "error" });
   }
 }
 
@@ -33858,7 +34051,7 @@ async function deleteCurrentAccount() {
     // Read while the account is still open: the vault locks below, and a sealed login or seed
     // can't be read after that.
     const removal = accountRemovalContext(address);
-    closeAccountBackup();
+    closeKeySheets();
     clearShownNotifications().catch(() => {});
     // No more closed-app notifications for it; signed with the wallet key while it is still here.
     if (engine.privateKeyHex) webPushSignOut({ privateKeyHex: engine.privateKeyHex, address }).catch(() => {});
@@ -35111,7 +35304,11 @@ queueMicrotask(async () => {
       openRequestPayment: () => openCreatePaymentRequest(),
       // Profile's Referral Link button under the banner (K cbf88b2d): the link, its pot, the gifts you've given
       referralLinkOffered: () => isOffered("gifts"),
-      openReferralLink: () => { if (giftsOpen() && giftRequestManager) openGiftRequests(); },
+      // right after sign-in it may not have started: said, never a click that does nothing (audit 2026-12-07 L12)
+      openReferralLink: () => {
+        if (giftsOpen() && giftRequestManager) { openGiftRequests(); return; }
+        showCopyToast("Referral Link is still starting. Try again in a moment.");
+      },
       // A link to KaChat's own site draws its preview card under the post (KaPost f81c467).
       buildLinkPreviewCard,
       resolveLinkPreview,
@@ -36330,10 +36527,23 @@ function dedupeStoredGroupMessages(groupId) {
   if (list.length < 2) return 0;
   const kept = [];
   let removed = 0;
+  // Indexed by what two copies can share (a txid, a sender's msg id, a row id), so each message is compared only with the
+  // few that could be it: the scan of everything kept so far was O(n²) on every repaint of a big group (audit 2026-12-07
+  // M11). groupMessagesAreSame still decides.
+  const byTx = new Map(), byMsg = new Map(), byId = new Map(), keptAt = new Map();
+  const add = (map, key, m) => { if (!key) return; const list = map.get(key); if (list) { if (!list.includes(m)) list.push(m); } else map.set(key, [m]); };
+  const index = (m) => { add(byTx, m.txId, m); add(byMsg, m.msgIdHex ? `${m.senderAddress || ""}|${m.msgIdHex}` : "", m); add(byId, m.id, m); };
   for (const message of list) {
-    const existing = kept.find((m) => groupMessagesAreSame(m, message));
-    if (!existing) { kept.push(message); continue; }
+    const candidates = [
+      ...(message.txId ? byTx.get(message.txId) || [] : []),
+      ...(message.msgIdHex ? byMsg.get(`${message.senderAddress || ""}|${message.msgIdHex}`) || [] : []),
+      ...(message.id ? byId.get(message.id) || [] : []),
+    ];
+    // the earliest kept that matches, as the scan found it
+    const existing = candidates.filter((m) => groupMessagesAreSame(m, message)).sort((a, b) => keptAt.get(a) - keptAt.get(b))[0];
+    if (!existing) { keptAt.set(message, kept.length); kept.push(message); index(message); continue; }
     fillGroupRowIds(existing, message);
+    index(existing);
     // A confirmed copy beats a pending one that never got patched.
     if (message.status === MESSAGE_STATUSES.CONFIRMED && existing.status !== MESSAGE_STATUSES.CONFIRMED) {
       existing.status = message.status;
@@ -37459,17 +37669,30 @@ function messageMenuRows({ txid, kindInfo, copyText, onReply, onSelect, onRetry,
  *  (K e15d1503). `source()`: what lifts. */
 function offerLinkChoices(host, source, onReply) {
   host.classList.add("k-link-choices");
+  // what pressed it, for a browser whose click carries no pointerType (some WebKit: audit 2026-12-07 L10)
+  if (!host.kLinkPointerWired) {
+    host.kLinkPointerWired = true;
+    host.addEventListener("pointerdown", (event) => { host.kLinkPointer = event.pointerType || ""; }, { passive: true });
+  }
   host.kLinkChoices = (event) => {
     // A tap on a phone waits out a double-tap first: a second tap there is the quick reactions, not the choices (K audit
     // 2026-12-06 L18). A mouse click opens them at once.
-    if (event.pointerType === "touch" || event.sourceCapabilities?.firesTouchEvents) {
+    const pointer = event.pointerType || host.kLinkPointer || "";
+    if (pointer === "touch" || event.sourceCapabilities?.firesTouchEvents) {
       const tap = { target: event.target, clientX: event.clientX, clientY: event.clientY };
+      const href = event.target?.closest?.("a")?.getAttribute("href") || "";
+      const messageId = host.dataset?.messageId || "";
       let doubled = false;
       const second = () => { doubled = true; };
       host.addEventListener("touchstart", second, { once: true, passive: true });
       window.setTimeout(() => {
         host.removeEventListener("touchstart", second);
-        if (!doubled && host.isConnected) openLinkActionsMenuFor(source(), tap, onReply);
+        if (doubled) return;
+        if (host.isConnected) { openLinkActionsMenuFor(source(), tap, onReply); return; }
+        // the row was drawn again meanwhile (a preview landed): its new copy, and its link (audit 2026-12-07 L10)
+        const again = messageId ? document.querySelector(`[data-message-id="${CSS.escape(messageId)}"]`) : null;
+        const link = again && href ? [...again.querySelectorAll("a")].find((x) => x.getAttribute("href") === href) : null;
+        if (link) openLinkActionsMenuFor(again, { target: link, clientX: tap.clientX, clientY: tap.clientY }, onReply);
       }, 360);
       return;
     }
@@ -37515,22 +37738,26 @@ function openOneToOneMessageMenu(messageId, press, kindOverride = null) {
   const editable = message.direction === "outgoing" && message.status === MESSAGE_STATUSES.CONFIRMED && Boolean(message.txid)
     && kindInfo.kind === "text" && !["handshake", "payment"].includes(message.messageType) && isEditableContent(message.text);
   const copyText = displayTextForMessage(message);
+  // A gift request's row isn't a message on chain (its id is the request's, or one made on this device): Copy and Select
+  // only. Edit sent a paid edit nobody could match, Explorer opened nothing, and a reaction or reply pointed at an id the
+  // other side never has (audit 2026-12-07 M9).
+  const giftRow = message.messageType === "giftRequest";
   const items = messageMenuRows({
-    txid: message.txid,
+    txid: giftRow ? null : message.txid,
     kindInfo,
     copyText,
-    onReply: () => startReplyTo(message.id),
+    onReply: giftRow ? null : () => startReplyTo(message.id),
     onSelect: () => enterMessageSelection(message.id),
     onRetry: failed && partCluster ? () => retryOneToOneParts(conversationEntry.id, partCluster)
       : failed && chessRetryFits(conversationEntry, message) ? () => runEngineSendPipeline(conversationEntry.id, message.id) : null,
-    onEdit: editable ? () => startEditMessage(message.id) : null,
-    reactionCount: (conversationEntry.reactionsByTxId?.[targetTxId] || []).length,
+    onEdit: editable && !giftRow ? () => startEditMessage(message.id) : null,
+    reactionCount: giftRow ? 0 : (conversationEntry.reactionsByTxId?.[targetTxId] || []).length,
     onReactions: () => openReactionsSheet(conversationEntry, targetTxId),
   }).filter(Boolean);
   if (!items.length) return;
   // The quick reactions on top, as in Public Chats (owner, Build 298): one click gives both.
   const myReaction = (conversationEntry.reactionsByTxId?.[targetTxId] || []).find((e) => e.reactorAddress === (engine.address || ""))?.emoji || null;
-  const reaction = { current: myReaction, onPick: (emoji) => sendReaction(conversationEntry, message, emoji) };
+  const reaction = giftRow ? null : { current: myReaction, onPick: (emoji) => sendReaction(conversationEntry, message, emoji) };
   openMessageMenu({ press, reaction, items });
 }
 

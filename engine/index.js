@@ -75,6 +75,8 @@ function plainUtxo(e) {
   };
 }
 
+/** How long a node's last answer stands for "it's up" before connect() asks it again (audit 2026-12-07 M15). */
+const RPC_FRESH_MS = 10_000;
 export class KaspaEngine {
   constructor({ log = () => {} } = {}) {
     this.log = log;
@@ -946,7 +948,11 @@ export class KaspaEngine {
   async connect({ force = false } = {}) {
     this.requireSdk();
     const probed = this.rpc;
+    // The node answered a moment ago: no GetServerInfo before every call (balance, coins, fees, submit asked it two or
+    // three times over). A call that fails still fails over as before (audit 2026-12-07 M15).
+    if (!force && probed && this.rpcAnsweredAt && Date.now() - this.rpcAnsweredAt < RPC_FRESH_MS) return probed;
     if (!force && probed && await probeRpc(probed)) {
+      this.rpcAnsweredAt = Date.now();
       this.setConnectionState({ primary: "ready", primaryEndpoint: this.rpc?.url || probed.url || "", lastError: "" });
       this.startRpcHeartbeat();
       queueMicrotask(() => this.ensureStandby());
@@ -1093,11 +1099,19 @@ export class KaspaEngine {
         if (!this.address) return;
         // Offline: every attempt would fail; the `online` event tries at once (B7).
         if (browserOffline(globalThis.navigator)) return;
+        // Backing off, to about two minutes: a node that stays down (a user's own) was dialled every 15 seconds for
+        // good, hidden tab included (audit 2026-12-07 L14).
+        if (this.reconnectAfter && Date.now() < this.reconnectAfter) return;
         try {
           await this.connect({ force: true });
           await this.rebuildWalletSubscription();
           await this.rebuildBroadcastBlockScan();
-        } catch { /* still unreachable; retry on the next tick */ }
+          this.reconnectFailures = 0;
+          this.reconnectAfter = 0;
+        } catch {
+          this.reconnectFailures = (this.reconnectFailures || 0) + 1;
+          this.reconnectAfter = Date.now() + Math.min(15_000 * 2 ** Math.min(this.reconnectFailures, 4), 120_000);
+        }
         return;
       }
       // Backstop for the live broadcast scan: any path that swapped the primary out from
@@ -1157,9 +1171,13 @@ export class KaspaEngine {
       let rpc = null;
       try {
         rpc = await this.connect();
-        return await operation(rpc);
+        const answer = await operation(rpc);
+        if (rpc === this.rpc) this.rpcAnsweredAt = Date.now();
+        return answer;
       } catch (error) {
         lastError = error;
+        // a failed call is no proof the node is up: the next one asks it again
+        this.rpcAnsweredAt = 0;
         const badNode = error?.badNode === true;
         if (attempt >= retries || !(badNode || isRpcConnectionError(error))) throw error;
         if (badNode) {

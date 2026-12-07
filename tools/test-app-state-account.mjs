@@ -97,6 +97,7 @@ function balanceHarness({ switchDuring = null } = {}) {
     networkIndicator: null, networkStatus: null, networkBadge: null,
     refreshSubscriptionAddresses: () => log.push("subscriptions"),
     appendEngineLog: () => {},
+    invalidatePaymentPages: () => {},
   };
   const source = between("async function connectAndRefresh(", "/// A conversation just became real");
   const api = build(source, env, "{ connectAndRefresh, refreshBalanceOnly, balance: () => currentBalanceKas }",
@@ -242,7 +243,7 @@ test("a decodable voice note still gets its waveform, and its context closed", a
 });
 
 // --- Restoring the stored account at launch --------------------------------------------------
-function restoreHarness({ importFails = false, saveFails = false } = {}) {
+function restoreHarness({ importFails = false, saveFails = false, keySource = "legacy" } = {}) {
   const log = [];
   const engine = {
     kaspa: {},
@@ -268,6 +269,9 @@ function restoreHarness({ importFails = false, saveFails = false } = {}) {
     activateWalletDataScope: (address) => log.push(`scope:${address}`),
     appendEngineLog: () => {},
     userFacingError: (error) => error?.message || "",
+    // where the key came from (audit 2026-12-07 L4): only that source is cleared when it doesn't open
+    storedWalletKeySource: keySource,
+    PERSISTED_WALLET_KEY: "kachat-shell-testing-wallet-v2",
   }, "{ restorePersistedTestingWallet, reason: () => restoreFailureReason }", 'let preScopedAddress = "";');
   return { restorePersistedTestingWallet, log, reason };
 }
@@ -279,11 +283,14 @@ test("a re-save that fails at launch never deletes the stored keys", () => {
   assert.deepEqual(log, ["save", "active", "scope:kaspa:me"]);
 });
 
-test("a stored key that does not open is still cleared, as before", () => {
-  const { restorePersistedTestingWallet, log, reason } = restoreHarness({ importFails: true });
-  assert.equal(restorePersistedTestingWallet(), false);
-  assert.deepEqual(log, ["CLEAR"]);
-  assert.equal(reason(), "bad key", "the reason waits for the sign-in screen (iOS d23e6f7a)");
+test("a stored key that does not open clears only where it came from (audit 2026-12-07 L4)", () => {
+  const legacy = restoreHarness({ importFails: true, keySource: "legacy" });
+  assert.equal(legacy.restorePersistedTestingWallet(), false);
+  assert.deepEqual(legacy.log, ["CLEAR"], "the pre-v2 key that failed goes");
+  assert.equal(legacy.reason(), "bad key", "the reason waits for the sign-in screen (iOS d23e6f7a)");
+  const account = restoreHarness({ importFails: true, keySource: "account" });
+  assert.equal(account.restorePersistedTestingWallet(), false);
+  assert.deepEqual(account.log, [], "a saved account's key that failed never takes the pre-v2 copy with it");
 });
 
 // --- A sign-in's failure survives its reload (iOS d23e6f7a signInFailureMessage) ---------------

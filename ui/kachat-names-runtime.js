@@ -165,6 +165,8 @@ export function verifyKachatLabel(address) {
   })().then((answer) => {
     labelChecks.delete(key);
     if (answer === undefined) { labelCheckFailedAt.set(key, Date.now()); return null; } // couldn't be checked: not kept
+    // the 5,000 newest (audit 2026-12-07 L14)
+    if (verifiedLabels.size >= 5_000) verifiedLabels.delete(verifiedLabels.keys().next().value);
     verifiedLabels.set(key, { label: answer, at: Date.now() });
     return answer;
   });

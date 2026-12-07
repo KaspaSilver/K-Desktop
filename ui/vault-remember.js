@@ -11,8 +11,8 @@
 // another tab (that tab's keys are no longer current).
 //
 // Trade-off, stated plainly: like the iOS keychain, anyone who can open this browser profile on
-// the unlocked device opens the account. Turning "Keep me signed in" off brings back a locked
-// launch.
+// the unlocked device opens the account. "Keep me signed in" is always on (owner, 2026-12-07: the
+// audit asked, and it stays): there is no switch to turn it off, and Log Out is how to leave.
 
 import { exportOpenVaultKeys, unlockWithVaultKeys, onKeyVaultStateChanged } from "./key-vault.js";
 
@@ -70,9 +70,20 @@ let writing = Promise.resolve();
 /** Writes what is open now (or erases the blob when nothing is open / it is switched off). */
 function saveNow() {
   writing = writing.then(async () => {
-    const keys = enabled() ? exportOpenVaultKeys() : {};
+    let keys = enabled() ? exportOpenVaultKeys() : {};
     if (!Object.keys(keys).length) { await remove(BLOB_ID); return; }
     const key = await deviceKey({ create: true });
+    // Other tabs' accounts stay remembered: each tab wrote only its own open vaults over the whole record, and the
+    // account another tab had open came back locked (audit 2026-12-07 L2). A key a password change replaced is refused
+    // at the next launch, as before; Log Out (nothing open) still erases the record.
+    try {
+      const blob = await get(BLOB_ID);
+      if (blob?.iv && blob?.ct) {
+        const plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv: blob.iv, additionalData: AAD }, key, blob.ct);
+        const kept = JSON.parse(dec.decode(plain));
+        if (kept && typeof kept === "object") keys = { ...kept, ...keys };
+      }
+    } catch { /* unreadable: this tab's alone */ }
     const iv = crypto.getRandomValues(new Uint8Array(12));
     const ct = await crypto.subtle.encrypt({ name: "AES-GCM", iv, additionalData: AAD }, key, enc.encode(JSON.stringify(keys)));
     await put(BLOB_ID, { v: 1, iv, ct: new Uint8Array(ct), savedAt: Date.now() });

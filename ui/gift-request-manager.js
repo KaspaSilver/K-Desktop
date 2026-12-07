@@ -99,7 +99,14 @@ export function createGiftRequestManager(deps, { storage = globalThis.localStora
         if (daa != null && owner === account) await keepCoins(worth, daa, owner, p);
         changed();
       }
-      const history = await deps.history(address, { maxTransactions: requests.length ? 200 : 1_000 });
+      let history = await deps.history(address, { maxTransactions: requests.length ? 200 : 1_000 });
+      // The newest 200 don't reach back to the newest request read: K was off a while on a busy link. Back to it, up to
+      // 1,000, as K does, or the older ones are never read (audit 2026-12-07 M7).
+      const newestKnown = requests.reduce((at, r) => Math.max(at, Number(r.at) || 0), 0);
+      const oldestRead = (history?.transactions || []).reduce((at, tx) => Math.min(at, Number(tx.block_time) || Infinity), Infinity);
+      if (requests.length && history?.truncated && oldestRead > newestKnown - 15 * 60_000) {
+        history = await deps.history(address, { maxTransactions: 1_000 });
+      }
       const key = deps.privateKey();
       if (owner !== account || !key) return;
       // a read cut short is asked again soon, not in 30 s (K audit 2026-12-06 M5)
@@ -146,7 +153,8 @@ export function createGiftRequestManager(deps, { storage = globalThis.localStora
    *  small to take a request) is folded in, so the coins already ready keep their clocks and the link doesn't stop to
    *  wait. A pot already that many coins is left alone, so a split never splits again (K cbf88b2d keepCoins). */
   async function keepCoins(coins, daa, owner, p) {
-    if (isMerging || !coins.length) return;
+    // never during Take Out: both spend the same coins, and Take Out lost (audit 2026-12-07 L5)
+    if (isMerging || isTakingOut || !coins.length) return;
     const total = sum(coins);
     const target = giftRequestCoinCount(total);
     const usable = coins.filter(takesGiftRequests);
@@ -198,7 +206,8 @@ export function createGiftRequestManager(deps, { storage = globalThis.localStora
       if (owner !== account || !row) return;
       row.username = name || null;
       const before = (history?.transactions || []).filter((tx) => (Number(tx.block_time) || Infinity) < request.at);
-      if (before.length) row.isNewAccount = false; else if (history?.complete) row.isNewAccount = true;
+      // only a whole read says nothing came before: one cut short by the newest 20 can't (audit 2026-12-07 M13)
+      if (before.length) row.isNewAccount = false; else if (history?.complete && !history.truncated) row.isNewAccount = true;
       row.factsChecked = Boolean(history?.complete) || before.length > 0;
       any = true;
     }
@@ -251,6 +260,8 @@ export function createGiftRequestManager(deps, { storage = globalThis.localStora
     if (!owner || !address || !key) throw failure.signedOut();
     isTakingOut = true; changed();
     try {
+      // a rearrangement already on its way finishes first (audit 2026-12-07 L5)
+      for (let i = 0; isMerging && i < 40; i += 1) await wait(250);
       const spent = new Set();
       for (let round = 0; round < 5; round += 1) {
         const coins = (await deps.utxos([address])).filter((coin) => !coin.covenantId && !spent.has(idOf(coin)))
@@ -277,7 +288,11 @@ export function createGiftRequestManager(deps, { storage = globalThis.localStora
   function phone() {
     const saved = readJson(PHONE_KEY, null);
     if (saved && /^[0-9a-f]{64}$/.test(saved.secret || "")) return { secret: saved.secret, asked: Array.isArray(saved.asked) ? saved.asked : [] };
-    if (saved) return null; // there, but not readable: never a new secret over it
+    // there, but not readable (not even as JSON): never a new secret over it, or the links it asked through could be
+    // asked again (audit 2026-12-07 L7)
+    let raw = null;
+    try { raw = storage.getItem(PHONE_KEY); } catch { return null; }
+    if (saved || raw != null) return null;
     const bytes = new Uint8Array(32);
     globalThis.crypto.getRandomValues(bytes);
     const made = { secret: hex(bytes), asked: [] };
@@ -368,7 +383,12 @@ export function createGiftRequestManager(deps, { storage = globalThis.localStora
   function start(request, { onWait = () => {} } = {}) {
     if (asking) return null;
     asking = true;
-    return send(request, onWait).finally(() => { asking = false; });
+    // one tab at a time for an account: two tabs both resumed its waiting request and both sent it (audit 2026-12-07 M6)
+    const locks = globalThis.navigator?.locks;
+    const going = locks?.request
+      ? locks.request(`kachat-giftask-${request.account}`, { ifAvailable: true }, (lock) => (lock ? send(request, onWait) : Promise.reject(failure.anotherWaiting())))
+      : send(request, onWait);
+    return going.finally(() => { asking = false; });
   }
 
   /** From this account's Chatting Address, waiting for the pot's turn for up to about twelve minutes; past that it stays
@@ -393,8 +413,10 @@ export function createGiftRequestManager(deps, { storage = globalThis.localStora
       if (daa == null) { onWait(null); await wait(3_000); continue; }
       const fresh = coins.filter((coin) => !lost.has(idOf(coin)));
       // the largest coin old enough for the network: the contract asks GAP, the sequence lock the same
+      // the largest first, and of equal ones (the pot's coins are made equal) always the same, by outpoint: a retry after a
+      // lost answer tries the coin it sent on, not another, which would be a second request (audit 2026-12-07 L5)
       const ready = fresh.filter((coin) => daa >= BigInt(coin.blockDaaScore || 0) + GIFT_REQUEST_GAP + 1n)
-        .sort((a, b) => (BigInt(b.amountSompi) > BigInt(a.amountSompi) ? 1 : -1));
+        .sort((a, b) => (BigInt(b.amountSompi) > BigInt(a.amountSompi) ? 1 : BigInt(b.amountSompi) < BigInt(a.amountSompi) ? -1 : idOf(a) < idOf(b) ? -1 : idOf(a) > idOf(b) ? 1 : 0));
       const coin = ready[0];
       if (!coin) {
         const next = readyAt(fresh.length ? fresh : coins, daa);
@@ -404,6 +426,8 @@ export function createGiftRequestManager(deps, { storage = globalThis.localStora
         continue;
       }
       onWait(null);
+      // asked meanwhile (another tab, or a resume that won): nothing more to send (audit 2026-12-07 M6)
+      if (hasAsked(potAddress)) { setPending(me, null); throw failure.alreadyAsked(); }
       const spend = p.ask({ coin, payload });
       try {
         await deps.submit(spend, "Gift request");
@@ -457,8 +481,8 @@ export function createGiftRequestManager(deps, { storage = globalThis.localStora
     status, isUnused, prepare, start, ask, resumePending, hasAsked, potFor: (address) => GiftRequestPot.forAddress(address),
     /** A request is going out from this browser right now. */
     isRunning: () => asking,
-    /** The signed-in account's waiting request. */
-    pending: () => pendingFor(deps.account()),
+    /** The signed-in account's waiting request, or `account`'s. */
+    pending: (account = deps.account()) => pendingFor(account),
     pot, requests: () => { load(); return requests; },
     waiting: () => { load(); return requests.filter((r) => r.answer?.kind === "waiting"); },
     gifted: () => { load(); return requests.filter((r) => r.answer?.kind === "gifted"); },
@@ -468,7 +492,8 @@ export function createGiftRequestManager(deps, { storage = globalThis.localStora
     registeredPot: () => (deps.account() ? storage.getItem(deps.scopedKey(GIFT_REQUEST_POT_KEY)) : null),
     /** An account deleted from this browser: its waiting request goes (it's kept through Log Out, K audit 2026-12-06 L8). */
     forgetAccount: (address) => { if (address) setPending(address, null); },
-    reset: () => { account = null; requests = []; deleted = []; deletedSet = new Set(); potSompi = null; isTaking = false; refreshingFor = null; changed(); },
+    // isRefreshing too: the old account's read skips its own cleanup, and the spinner stayed (audit 2026-12-07 L14)
+    reset: () => { account = null; requests = []; deleted = []; deletedSet = new Set(); potSompi = null; isTaking = false; refreshingFor = null; isRefreshing = false; changed(); },
     subscribe: (listener) => { listeners.add(listener); return () => listeners.delete(listener); },
   };
 }

@@ -73,7 +73,8 @@ await test("1:1, group and room bubbles open their menu on a left click; double-
   assert.doesNotMatch(app + rooms, /onDoubleGesture\(/);
 });
 await test("the 1:1 and group menus carry the quick reactions, like the room menu", () => {
-  assert.match(app, /const reaction = \{ current: myReaction, onPick: \(emoji\) => sendReaction\(conversationEntry, message, emoji\) \};\n\s+openMessageMenu\(\{ press, reaction, items \}\);/);
+  // (none on a gift request's row, audit 2026-12-07 M9)
+  assert.match(app, /const reaction = giftRow \? null : \{ current: myReaction, onPick: \(emoji\) => sendReaction\(conversationEntry, message, emoji\) \};\n\s+openMessageMenu\(\{ press, reaction, items \}\);/);
   assert.match(app, /onPick: \(emoji\) => sendGroupReaction\(activeGroupId, message, emoji\),\n\s+\} : null;\n\s+openMessageMenu\(\{ press, reaction, items \}\);/);
   assert.match(rooms, /reaction: pending \? null : \{ current, onPick:/);
 });

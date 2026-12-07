@@ -57,9 +57,19 @@ export function createChainHistory({ now = () => Date.now(), sleep = (ms) => new
   /** `address`'s accepted transactions since `since` (ms), oldest first. Throws when the history runs
    *  past the page cap before reaching `since`: a partial read would move the caller's cursor past
    *  the part it never saw. */
+  // An address's read already going serves a second ask from the same time or later: handshakes, messages and stash
+  // notes of one address each walked up to 20 pages before the cache filled (audit 2026-12-07 L14).
+  const going = new Map(); // address -> { since, promise }
   async function chainTransactions(address, since = 0) {
     const key = String(address || "").toLowerCase();
     const floor = Math.max(0, Number(since) || 0);
+    const current = going.get(key);
+    if (current && current.since <= floor) return (await current.promise).filter((tx) => tx.blockTime >= floor);
+    const promise = chainTransactionsNow(key, floor);
+    going.set(key, { since: floor, promise });
+    try { return await promise; } finally { if (going.get(key)?.promise === promise) going.delete(key); }
+  }
+  async function chainTransactionsNow(key, floor) {
     const held = cache.get(key);
     if (held && held.since <= floor && now() - held.at < CACHE_LIFETIME_MS) return held.transactions.filter((tx) => tx.blockTime >= floor);
     const root = String(restBase() || "").replace(/\/+$/, "");
@@ -68,7 +78,8 @@ export function createChainHistory({ now = () => Date.now(), sleep = (ms) => new
     for (let page = 0; page < CHAIN_MAX_PAGES; page += 1) {
       await reserveSlot();
       const url = `${root}/addresses/${encodeURIComponent(key)}/full-transactions?limit=${CHAIN_PAGE_SIZE}&offset=${page * CHAIN_PAGE_SIZE}&resolve_previous_outpoints=light`;
-      const response = await fetchImpl(url, { headers: { Accept: "application/json" }, cache: "no-store" });
+      // a read that hangs ends, so the sweep goes on (audit 2026-12-07 H2)
+      const response = await fetchImpl(url, { headers: { Accept: "application/json" }, cache: "no-store", signal: typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function" ? AbortSignal.timeout(20_000) : undefined });
       if (response.status !== 200) {
         if (response.status === 429 || response.status >= 500) blockedUntil = now() + BACK_OFF_MS;
         throw new Error(`The Kaspa REST API answered ${response.status}`);

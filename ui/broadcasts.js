@@ -1675,7 +1675,17 @@ function settlePendingFromEarlierRuns(channel) {
 // was waiting on the indexer when the account changed drops its answer instead of merging the last
 // account's rows into this one's rooms.
 let roomAccountGeneration = 0;
-async function backfillChannel(channel, { quiet = true } = {}) {
+/** One back-fill a room at a time: the 8 s poll overlapped a long first page-back, and a gap could start a second one
+ *  (audit 2026-12-07 L14). A second ask joins the one going. */
+const backfillsGoing = new Map();
+function backfillChannel(channel, options = {}) {
+  const going = backfillsGoing.get(channel);
+  if (going) return going;
+  const run = backfillChannelNow(channel, options).finally(() => { if (backfillsGoing.get(channel) === run) backfillsGoing.delete(channel); });
+  backfillsGoing.set(channel, run);
+  return run;
+}
+async function backfillChannelNow(channel, { quiet = true } = {}) {
   const generation = roomAccountGeneration;
   try {
     let added = 0;

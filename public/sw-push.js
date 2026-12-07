@@ -259,7 +259,7 @@
     const unreadHint = Number.isFinite(Number(p.unread)) && String(p.unread).trim() !== "" ? Math.max(0, Math.floor(Number(p.unread))) : null;
     const out = {
       title: "K",
-      options: { body: "", tag: "kachat-push", icon: o.icon || undefined, badge: o.badgeIcon || undefined, silent: !soundOn, renotify: false, data: { route: { kind: "tab", tab: "chats" }, key: String(p.tx_id || p.dedup || ""), push: true } },
+      options: { body: "", tag: "kachat-push", icon: o.icon || undefined, badge: o.badgeIcon || undefined, silent: !soundOn, renotify: false, data: { route: { kind: "tab", tab: "chats" }, key: String(p.tx_id || p.dedup || ""), push: true, account } },
       badge: null,
       suppress: false,
     };
@@ -499,7 +499,8 @@
       out.options.body = "Someone new asked you for a gift.";
       out.options.tag = `kachat-gift-request-${lower(p.tx_id) || pot}`;
       out.options.data.key = lower(p.tx_id);
-      out.options.data.route = { kind: "giftRequests" };
+      // a request is a chat since K cbf88b2d: the click opens the asker's (audit 2026-12-07 M2)
+      out.options.data.route = { kind: "giftRequests", txId: lower(p.tx_id) };
       return out;
     }
 

@@ -131,7 +131,8 @@ export function createGiftManager(deps, { storage = globalThis.localStorage, now
     if (coins.length && sumOf(coins) >= least) return setState(address, { kind: "waiting", sompi: sumOf(coins) });
     // nothing there: not landed yet, or already spent, by one of the two
     const history = await deps.history(address).catch(() => ({ transactions: [], complete: false }));
-    if (owner !== account || !history.complete) return known;
+    // a read cut short at its limit can't say what took it (audit 2026-12-07 M13)
+    if (owner !== account || !history.complete || history.truncated) return known;
     const from = (tx) => (tx.inputs || []).filter((input) => String(input.previous_outpoint_address || "").toLowerCase() === address);
     const taken = (tx) => from(tx).reduce((sum, input) => sum + big(input.previous_outpoint_amount), 0n);
     // the one that took the most: specks can be sent to its address, and opened, after it
@@ -139,8 +140,10 @@ export function createGiftManager(deps, { storage = globalThis.localStorage, now
     const entry = spend && giftEntryOf(spend, address);
     if (entry) {
       const sompi = taken(spend), paid = (to) => (spend.outputs || []).some((output) => String(output.script_public_key_address || "").toLowerCase() === to.toLowerCase());
-      // one's own link opened by oneself is a gift taken back early
-      const wentHome = entry === "takeBack" || paid(gift.senderAddress);
+      // one's own link opened by oneself is a gift taken back early: the most of it back to the giver, not just a speck the
+      // opener chose to send there (audit 2026-12-07 L8)
+      const largest = [...(spend.outputs || [])].sort((a, b) => (big(b.amount) > big(a.amount) ? 1 : big(b.amount) < big(a.amount) ? -1 : 0))[0];
+      const wentHome = entry === "takeBack" || String(largest?.script_public_key_address || "").toLowerCase() === String(gift.senderAddress || "").toLowerCase();
       // two people can open one at the same moment: whose it is, the chain says (K audit 2026-12-04 M7)
       const isOurs = !wentHome && paid(owner);
       if (isOurs !== openedHere.has(address)) setOpenedHere(address, isOurs);
