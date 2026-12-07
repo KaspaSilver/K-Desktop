@@ -2,23 +2,18 @@
 // M3, M4, L4, L5, L7, L8), the Swap and Buy part, on Desktop. Pure logic from ui/swap-start.js and
 // ui/swap-portfolio.js, the flow in ui/swaps.js run against stubs (nothing reaches a network, no
 // exchange is made), and the wiring in ui/app.js and index.html read as text. Covers:
-//   - the Wallet's row is Send, Receive, Swap, Buy (Buy on the right), each asking first in a
-//     full-height step sheet: Swap "What do you want to swap?" (Kaspa with kUSDT, Kaspa with Other
-//     Cryptos), Buy "What do you want to buy?" (the two debit card rows; on testnet the mainnet-only
-//     line), in K's words;
-//   - Swap > kUSDT: "Which address do you want to swap with?", then the order titled Swap with the
-//     flip; Swap > Other Cryptos: the order first, a coin picker on either side with Kaspa always one
-//     of them, the flip, then "Where should your Kaspa land?" / "Where are you selling from?" whose
-//     button is Swap; Done at the top right, no back arrow on their first screens;
+//   - the Wallet's Swap and Buy open at once (K cf8b57dd: Trestly closed, so there's nothing to choose
+//     between): Swap is ChangeNOW's order, Buy is Buy Kaspa with Crypto;
+//   - Swap: the order first, a coin picker on either side with Kaspa always one of them, the flip,
+//     then "Where should your Kaspa land?" (or From on the order, selling Kaspa) whose button is Swap;
+//     Done at the top right, no back arrow on its first screen;
 //   - Buy/Sell History: its count on the Wallet card, Select (Select All / Deselect All, Delete,
 //     confirmed, one or many), Done at the top right, no trash per row;
 //   - a finished swap's details: a big Add to Portfolio first, "Added to Portfolio" (off) while a
 //     portfolio holds it, back on once that entry is gone; Add to Portfolio's two steps;
-//   - M4: closing Swap declines its kUSDT approval (swapScreenClosed); L8: kUSDT amounts keep 6
-//     decimals.
-// Desktop has no in-app card purchase (Trestly's page opens in a new tab) and no site wallet, so
-// L5's order hold and L7's Permit, Sign and Connect sheets have no counterpart here; M3 was already
-// refused in engine/kusdt-trade.js (refuseCoinsInUse).
+//   - M4: closing Swap lets a 'creating' state go (swapScreenClosed).
+// (Swap > kUSDT, the card buy sheets, the kUSDT approval and kUSDT's 6 decimals went with Trestly,
+// K cf8b57dd; a past Trestly swap still shows in the history.)
 // Run from the repo root:
 //
 //   node tools/test-ios-5d9bb760-swap.mjs
@@ -43,25 +38,12 @@ async function check(name, fn) {
 const ST = await import("../ui/swap-start.js");
 const SF = await import("../ui/swap-sell-from.js");
 
-await check("K's words: Swap's and Buy's sheets", () => {
+await check("K's words: Swap and Buy open at once (K cf8b57dd)", () => {
   assert.equal(ST.WALLET_SWAP_TEXT.title, "Swap");
-  assert.equal(ST.WALLET_SWAP_TEXT.question, "What do you want to swap?");
-  assert.deepEqual(ST.walletSwapChoices().map((c) => [c.id, c.title, c.subtitle, c.icon]), [
-    ["kusdt", "Kaspa with kUSDT", "Swap between Kaspa and kUSDT, right on one of your addresses.", "kusdt"],
-    ["other", "Kaspa with Other Cryptos", "Swap between Kaspa and Bitcoin, Ethereum, USDT and more.", "kaspa"],
-  ]);
-  assert.equal(ST.WALLET_BUY_TEXT.title, "Buy");
-  assert.equal(ST.WALLET_BUY_TEXT.question, "What do you want to buy?");
-  assert.deepEqual(ST.walletBuyChoices(true).map((c) => [c.id, c.title, c.subtitle, c.icon]), [
-    ["kaspaCard", "Buy Kaspa with Debit Card", "Pay by card. It lands as kUSDT, then you buy Kaspa with it.", "kaspa"],
-    ["kusdtCard", "Buy kUSDT with Debit Card", "Pay by card. The kUSDT lands on one of your addresses.", "kusdt"],
-  ]);
-  assert.deepEqual(ST.walletBuyChoices(false), [], "testnet: nothing to pick");
-  assert.equal(ST.walletBuyNote(false), "Buying with a debit card is only available on mainnet.");
-  assert.equal(ST.walletBuyNote(true), "");
-  assert.deepEqual({ ...ST.WALLET_SWAP_STARTS }, { kusdt: "swapKusdt", other: "swapOther" });
-  assert.equal(SF.SELL_FROM_TEXT.kusdtSwapQuestion, "Which address do you want to swap with?");
-  assert.equal(SF.SELL_FROM_TEXT.kusdtSwapNote, "Your Kaspa and kUSDT both come from and land on this address.");
+  assert.deepEqual({ ...ST.WALLET_SWAP_STARTS }, { other: "swapOther", buy: "buy" });
+  assert.equal(ST.walletSwapChoices, undefined, "no Swap chooser");
+  assert.equal(ST.walletBuyChoices, undefined, "no Buy chooser");
+  assert.equal(SF.SELL_FROM_TEXT.kusdtSwapQuestion, undefined);
   assert.equal(ST.sideCoinQuestion("pay"), "What do you want to pay with?");
   assert.equal(ST.sideCoinQuestion("get"), "What do you want to get?");
   assert.equal(ST.deleteSwapsTitle(1), "Delete this swap?");
@@ -199,7 +181,6 @@ registerHooks({
 let account = "kaspa:qchat";
 const agreed = (kind) => `kachat-account-data-v1:${account}:kachat-swap-agreement-${kind}-v1`;
 store.set(agreed("changenow"), "1");
-store.set(agreed("trestly"), "1");
 const historyKey = () => `kachat-account-data-v1:${account}:kachat-swap-history-v1`;
 const finished = { id: "cn1", fromTicker: "usdttrc20", fromNetwork: "trx", toTicker: "kas", toNetwork: "kas", fromAmount: "25", toAmount: "250", payinAddress: "TXdeposit", payoutAddress: "kaspa:qa5", status: "finished", createdAt: 3, provider: "changenow" };
 const waiting = { ...finished, id: "cn2", status: "waiting", createdAt: 2 };
@@ -226,20 +207,13 @@ const deps = {
   leaveSwap: () => {},
   sectionSwitchedOff: () => true,
   sendKasTo: (what) => { sent.push(what); },
-  cardBuyOffered: () => true,
   addressChoices: {
     saved: () => listed,
     live: async () => listed,
-    kusdtUnitsOf: () => 0n,
-    refreshKusdt: async () => {},
     quantumSpent: () => false,
   },
-  kusdt: {
-    balancesOf: async () => ({ kasSompi: 10n * KAS, units: 0n }),
-    saleMax: async () => 950_000_000n,
-    fromChoices: async () => [{ label: "Chatting Address", address: "kaspa:qchat", spendingIndex: null, units: 0n }],
-    holdingsState: () => ({ known: true, failed: false }),
-  },
+  saleBalance: async () => 10n * KAS,
+  saleMax: async () => 950_000_000n,
 };
 const swaps = await import("../ui/swaps.js");
 swaps.initSwaps(deps);
@@ -265,58 +239,22 @@ await check("the Wallet card's count: what Buy/Sell History holds", () => {
   assert.equal(swaps.swapHistoryCount(), 3);
 });
 
-await check("Swap's sheet: full height, its question, two choices, Cancel; a pick answers it", async () => {
-  const answer = swaps.chooseWalletSwap();
-  const html = sheet("step-choice").body.innerHTML;
-  assert.match(sheet("step-choice").body.className, /swap-step-sheet/);
-  assert.match(html, /<h2>Swap<\/h2>/);
-  assert.match(html, /What do you want to swap\?/);
-  assert.match(html, /data-swap-step-pick="kusdt"[\s\S]*?<strong>Kaspa with kUSDT<\/strong><small>Swap between Kaspa and kUSDT, right on one of your addresses\.<\/small>/);
-  assert.match(html, /data-swap-step-pick="other"[\s\S]*?<strong>Kaspa with Other Cryptos<\/strong>/);
-  assert.match(html, /data-swap-sheet-close data-close>Cancel<\/button>/);
-  await sheetClick("step-choice", "data-swap-step-pick", { swapStepPick: "other" });
-  assert.equal(await answer, "other");
-  assert.equal(sheet("step-choice").hidden, true);
-  const cancelled = swaps.chooseWalletSwap();
-  await sheetClick("step-choice", "data-swap-sheet-close");
-  assert.equal(await cancelled, null, "Cancel picks nothing");
+await check("Swap and Buy: no sheet, what to open answered at once", async () => {
+  assert.equal(await swaps.chooseWalletSwap(), "other");
+  assert.equal(await swaps.chooseWalletBuy({ cardOffered: true }), "buy");
+  assert.equal(sheet("step-choice"), undefined, "no chooser sheet");
+  assert.equal(swaps.chooseCardBuyAddress, undefined, "no debit card buy");
 });
-await check("Buy's sheet: the two card rows on mainnet; on testnet why there's nothing", async () => {
-  let answer = swaps.chooseWalletBuy({ cardOffered: true });
-  let html = sheet("step-choice").body.innerHTML;
-  assert.match(html, /What do you want to buy\?/);
-  assert.match(html, /data-swap-step-pick="kaspaCard"[\s\S]*?Buy Kaspa with Debit Card[\s\S]*?data-swap-step-pick="kusdtCard"[\s\S]*?Buy kUSDT with Debit Card/);
-  assert.doesNotMatch(html, /Buy Kaspa with Crypto|only available on mainnet/);
-  await sheetClick("step-choice", "data-swap-step-pick", { swapStepPick: "kusdtCard" });
-  assert.equal(await answer, "kusdtCard");
-  answer = swaps.chooseWalletBuy({ cardOffered: false });
-  html = sheet("step-choice").body.innerHTML;
-  assert.doesNotMatch(html, /data-swap-step-pick=/);
-  assert.match(html, /Buying with a debit card is only available on mainnet\./);
-  await sheetClick("step-choice", "data-swap-step-pick", { swapStepPick: "kaspaCard" });
-  assert.equal(sheet("step-choice").hidden, false, "a row that isn't there can't be picked");
-  swaps.resetSwapsForAccount(); // closes it, answering nothing
-  assert.equal(await answer, null);
-});
-
-await check("Swap > kUSDT: the address first, then the order titled Swap with the flip", async () => {
-  swaps.openSwapFlow("swapKusdt");
+await check("a start from before Trestly closed opens Buy/Sell's home, never a kUSDT step", async () => {
+  for (const old of ["swapKusdt", "buyKusdt", "buyKusdtHow"]) {
+    swaps.openSwapFlow(old);
+    await settle();
+    assert.equal(title(), "Buy/Sell", old);
+    assert.doesNotMatch(root.innerHTML, /kUSDT/, old);
+  }
+  swaps.openSwapFlow("swap");
   await settle();
-  assert.equal(title(), "Swap");
-  assert.match(root.innerHTML, /Which address do you want to swap with\?/);
-  assert.match(root.innerHTML, /Your Kaspa and kUSDT both come from and land on this address\./);
-  assert.match(root.innerHTML, /data-swap-done>Done<\/button>/, "Done at the top right");
-  assert.doesNotMatch(root.innerHTML, /data-swap-back/, "no back arrow: Done is the way out");
-  await click("data-swap-sell-continue");
-  assert.equal(title(), "Swap");
-  assert.match(root.innerHTML, /data-swap-flip aria-label="Swap Direction"/);
-  assert.match(root.innerHTML, /You Pay[\s\S]*?Kaspa[\s\S]*?You Get[\s\S]*?kUSDT/);
-  assert.doesNotMatch(root.innerHTML, /data-swap-pick-side/, "kUSDT's coins are fixed");
-  assert.match(root.innerHTML, /data-swap-create[^>]*>Swap<\/button>/);
-  await click("data-swap-flip");
-  assert.match(root.innerHTML, /You Pay[\s\S]*?kUSDT[\s\S]*?You Get[\s\S]*?Kaspa/, "flipped: kUSDT for Kaspa");
-  await click("data-swap-back");
-  assert.match(root.innerHTML, /Which address do you want to swap with\?/);
+  assert.equal(title(), "Swap", "\"swap\" is the Wallet's Swap");
 });
 
 await check("Swap > Other Cryptos: the order first, a coin on either side, Kaspa always one of them", async () => {
@@ -330,7 +268,7 @@ await check("Swap > Other Cryptos: the order first, a coin on either side, Kaspa
   assert.match(picker, /What do you want to pay with\?/);
   assert.match(picker, /Choose a Coin/);
   assert.match(picker, /data-swap-side-coin="kas"/, "Kaspa can be picked");
-  assert.doesNotMatch(picker, /kUSDT|data-swap-side-coin="kusdt/, "kUSDT is its own Swap");
+  assert.doesNotMatch(picker, /kUSDT|data-swap-side-coin="kusdt/, "no kUSDT (K cf8b57dd)");
   await sheetClick("side-coin", "data-swap-side-coin", { swapSideCoin: "btc:btc" });
   assert.match(root.innerHTML, /data-swap-pick-side="pay"[\s\S]*?Bitcoin[\s\S]*?data-swap-pick-side="get"[\s\S]*?Kaspa/);
   // Kaspa picked to pay: it moves there, Bitcoin to the other side
@@ -498,48 +436,31 @@ await check("Add to Portfolio for an unpriced swap: the day's price is looked up
   assert.match(sheet("portfolio").body.innerHTML, /data-swap-pf-price value="0\.05"/);
 });
 
-await check("M4: closing Swap declines its kUSDT approval and lets a 'creating' state go", () => {
+await check("M4: closing Swap lets a 'creating' state go", () => {
   const src = read("ui", "swaps.js");
   assert.equal(typeof swaps.swapScreenClosed, "function");
   // (and, since K 46bde0ad W1, a ChangeNOW create still in flight only files its exchange)
-  assert.match(src, /export function swapScreenClosed\(\) \{\n\s+if \(!started\) return;\n\s+endKusdtSession\(\);\n(?:\s+\/\/[^\n]*\n)*\s+changeNowSession = null;\n\s+if \(createState\.status === "creating"\) createState = \{ status: "idle", result: null, errorMessage: null \};\n\}/);
-  assert.match(src, /function endKusdtSession\(\) \{\n\s+kusdtSession = null;\n\s+answerApproval\(false\);\n\}/);
-  // the trade's own session: a closed Swap is never shown the approval, and the run stops
-  assert.match(src, /if \(session !== kusdtSession\) return Promise\.resolve\(false\);/);
-  assert.match(src, /isClosed: \(\) => !started \|\| account\(\) !== startedOn \|\| !mine\(\),/);
+  assert.match(src, /export function swapScreenClosed\(\) \{\n\s+if \(!started\) return;\n(?:\s+\/\/[^\n]*\n)*\s+changeNowSession = null;\n\s+if \(createState\.status === "creating"\) createState = \{ status: "idle", result: null, errorMessage: null \};\n\}/);
   // the screen hiding is Swap closing; Done, Not Now, a new flow and an account switch too
   assert.match(src, /if \(hidden && !wasHidden\) swapScreenClosed\(\);/);
   assert.match(src, /observe\(screen, \{ attributes: true, attributeFilter: \["hidden"\] \}\)/);
   assert.match(src, /if \(event\.target\.closest\("\[data-swap-done\]"\)\) \{\n\s+swapScreenClosed\(\);/);
   assert.match(src, /export function openSwapFlow[^\n]*\n\s+if \(!started\) return;\n[^\n]*\n\s+swapScreenClosed\(\);/);
-  assert.match(src, /export function resetSwapsForAccount\(\) \{\n\s+if \(!started\) return;\n\s+closeAllSheets\(\);\n[^\n]*\n\s+endKusdtSession\(\);/);
 });
-await check("L8: a kUSDT amount keeps 6 decimals, typed or carried over", () => {
+await check("no kUSDT left in Swap (K cf8b57dd)", () => {
   const src = read("ui", "swaps.js");
-  assert.match(src, /function decimalsFor\(coin\) \{ return isTrestlyCoin\(coin\) \? 6 : 8; \}/);
-  assert.match(src, /const value = cleanSwapAmount\(field\.value, decimalsFor\(coin\)\);/);
-  assert.match(src, /const cut = cleanSwapAmount\(amountText, decimalsFor\(fromCoin\(\)\)\);\n\s+if \(cut !== amountText\) amountText = cut;/);
+  assert.doesNotMatch(src, /from "\.\.\/engine\/kusdt|from "\.\/kusdt-|swap-approval|KUSDT_COIN|isTrestlyCoin|executeKusdtSwap|chooseCardBuyAddress|openStepChoiceSheet/);
 });
 
 // --- The wiring (ui/app.js, index.html) ------------------------------------------------------------
 const app = read("ui", "app.js");
 const html = read("index.html");
-await check("the Wallet's actions, out of Transact (K a512e744): Send, Receive, Request Payment, Swap, Buy; no Sell", () => {
-  const items = app.slice(app.indexOf("function walletActionItems()"), app.indexOf("registerActionMenu(\"[data-wallet-transact]\""));
-  assert.deepEqual([...items.matchAll(/title: "([^"]+)"/g)].map((m) => m[1]), ["Send", "Receive", "Request Payment", "Swap", "Buy with Debit Card"]);
+await check("the Wallet's Buy/Sell History square and its count", () => {
   assert.doesNotMatch(html + app, /data-wallet-sell|wallet-actions/);
   assert.match(html, /data-wallet-swap-history>[\s\S]*?>Buy\/Sell History<\/span>\s*<span class="wallet-square-detail" data-wallet-swap-history-count><\/span>/);
 });
-await check("app.js: Swap and Buy ask first, then open what was picked", () => {
-  assert.match(app, /import \{ initSwaps, refreshSwaps, resetSwapsForAccount, selectSwapCoin, openSwapFlow, chooseCardBuyAddress, chooseWalletSwap, chooseWalletBuy \} from "\.\/swaps\.js";/);
+await check("app.js: Swap opens what chooseWalletSwap answers", () => {
   assert.match(app, /pick = await chooseWalletSwap\(\);[\s\S]{0,120}if \(!pick \|\| engine\.address !== owner \|\| !WALLET_SWAP_STARTS\[pick\]\) return;\n\s+openBuySell\(WALLET_SWAP_STARTS\[pick\]\);/);
-  assert.match(app, /pick = await chooseWalletBuy\(\{ cardOffered: debitCardBuyOffered\(\) \}\);/);
-  assert.match(app, /if \(pick === "kaspaCard"\) openDebitCardBuy\(\{\}\);\n\s+else if \(pick === "kusdtCard"\) openDebitCardBuy\(\{ kusdtOnly: true \}\);/);
-  // the funding cards keep Buy Kaspa with Crypto, with no Buy kUSDT row
-  const start = app.indexOf("async function openBuyKaspa(");
-  const buy = app.slice(start, app.indexOf("\n}\n", start));
-  assert.match(buy, /title: "Buy Kaspa with Crypto"/);
-  assert.doesNotMatch(buy, /offersKusdt|id: "kusdt"/);
 });
 
 if (failures.length) {

@@ -39,18 +39,6 @@ await test("the chart card: its line fills the box, a flat value runs through th
   assert.match(trendCardHtml({ icon: "", title: "Value", value: "", points: [], placeholder: "Too little" }), /Too little/);
   assert.match(trendCardHtml({ icon: "", title: "Value", value: "", points: [] }), /initial-sync-spinner/);
 });
-await test("Assets' one figure: dollars together, another currency beside them, a dash while unknown", () => {
-  const env = {};
-  vm.runInNewContext(fnSource(app, "walletAssetsWorth"), env);
-  const format = (value, currency) => `${currency}:${value.toFixed(2)}`;
-  const worth = (over) => env.walletAssetsWorth({ kaspaSompi: 200_000_000n, price: 0.5, kusdtUnits: 3_000_000n, currency: "usd", format, ...over });
-  assert.equal(worth({}), "usd:4.00");
-  assert.equal(worth({ currency: "eur" }), "eur:1.00 + usd:3.00", "never added to euros");
-  assert.equal(worth({ currency: "eur", kusdtUnits: 0n }), "eur:1.00");
-  assert.equal(worth({ kaspaSompi: null }), "--");
-  assert.equal(worth({ kusdtUnits: null }), "--");
-  assert.equal(worth({ price: 0 }), "");
-});
 await test("the price left Portfolio for Wallet; Portfolio's Value is the whole width", () => {
   assert.doesNotMatch(portfolio, /portfolio-square|data-portfolio-open="price"/);
   assert.match(portfolio, /\$\{valueCardHtml\(summary\)\}/);
@@ -195,13 +183,13 @@ await test("seven pages, each built from a section of that name; every old optio
     "Appearance": ["data-language-select", "data-currency-select", "data-pref-estimate-fees", "data-pref-profile-badge", 'data-settings-open-subscreen="kaspa-hub"'],
     "Storage": ["data-retention-select", 'data-settings-open-subscreen="cache"', 'data-shell-action="export-history"', 'data-shell-action="import-history"', 'data-settings-open-subscreen="nextcloud"', 'data-shell-action="resync"'],
     "Advanced": ['data-settings-open-subscreen="connection-settings"', 'data-settings-open-subscreen="explorer"', 'data-settings-open-subscreen="diagnostics"', "data-pref-testnet"],
-    "Help & About": ["data-help-welcome", "data-help-kns", "data-help-kusdt", "data-profile-created", "data-profile-version", "data-settings-terms", "data-profile-licenses"],
+    "Help & About": ["data-help-welcome", "data-help-kns", "data-profile-created", "data-profile-version", "data-settings-terms", "data-profile-licenses"],
   })) for (const marker of markers) assert.ok(on(name).includes(marker), `${name}: ${marker}`);
   // balanced: one page's markup never runs into the next
   for (const page of pages) { const body = page.slice(0, page.indexOf("</section>")); assert.equal((body.match(/<div\b/g) || []).length, (body.match(/<\/div>/g) || []).length, body.slice(0, 120)); }
 });
 await test("no text still names an old Settings page", () => {
-  for (const file of ["ui/app.js", "ui/kaposts.js", "ui/kusdt-screens.js", "ui/account-backup.js", "ui/broadcasts.js", "index.html"]) {
+  for (const file of ["ui/app.js", "ui/kaposts.js", "ui/account-backup.js", "ui/broadcasts.js", "index.html"]) {
     assert.doesNotMatch(read(file), /Settings > (?:Customization|KaPost|Posts|Back Up Account|Connection\b(?! Settings))/, file);
   }
 });

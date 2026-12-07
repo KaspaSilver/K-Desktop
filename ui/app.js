@@ -12,9 +12,9 @@ import { initHubSettings, openHubSettings } from "./hub-settings.js";
 import { setSettingItem } from "./settings-storage.js";
 import { KAPOSTS_REGISTRATION_OFF } from "./web-push-core.js";
 import { initAddressDomainsTab, renderAddressDomainsTab } from "./address-domains-tab.js";
-import { catchUpLook, CATCH_UP_TX_COUNT, outputsSompiTo, spendsOwnFunds, markOwnTransaction, isMarkedOwnTransaction, txBlockTimeMs, parseMutedAddresses, withAddressSwitch, ringsOnReceive, listsInBell, unattributedCoinReceipts, stableNotificationHash } from "./address-activity.js";
+import { catchUpLook, CATCH_UP_TX_COUNT, outputsSompiTo, spendsOwnFunds, markOwnTransaction, isMarkedOwnTransaction, txBlockTimeMs, parseMutedAddresses, withAddressSwitch, ringsOnReceive, listsInBell, unattributedCoinReceipts } from "./address-activity.js";
 import { createOwedSpendingNotices } from "./owed-spending-notices.js";
-import { isRecentForBanner, bellTimestamp, noteChainTime, chainNow, KUSDT_RING_WINDOW_MS } from "./notification-recency.js";
+import { isRecentForBanner, bellTimestamp, noteChainTime, chainNow } from "./notification-recency.js";
 import { loadRemovedWalletIds, saveRemovedWalletIds, loadMentionsClearedThrough, saveMentionsClearedThrough, isMentionBeforeClear } from "./bell-removed.js";
 import { walletRowsToClear } from "./bell-removed.js";
 import { ownHistoryAmount } from "../engine/history-amounts.js";
@@ -156,11 +156,9 @@ import { registerActionMenu, attachHoldMenu, openMessageHold, stillWhileHeld, sh
 import { growField } from "./grow-field.js";
 import { isLocalHostname } from "./nextcloud-availability.js";
 import { initNextcloud, noteContactActivity, resetNextcloudForAccount, uploadNextcloudMedia, isNextcloudConnected, nextcloudHostname, openNextcloudMediaPicker, nextcloudDirectOnly, storedNextcloudLoginsFor, revokeNextcloudLogins } from "./nextcloud.js";
-// Swap (K 5.4 SwapView): ChangeNOW for other coins and kUSDT through Trestly's pool; the Wallet's Swap button and the dock.
-import { initSwaps, refreshSwaps, resetSwapsForAccount, selectSwapCoin, openSwapFlow, chooseCardBuyAddress, chooseWalletSwap, chooseWalletBuy } from "./swaps.js";
+// Swap (K 5.4 SwapView): ChangeNOW for other coins (kUSDT through Trestly's pool left with Trestly, K cf8b57dd); the Wallet's Swap button and the dock.
+import { initSwaps, refreshSwaps, resetSwapsForAccount, openSwapFlow, chooseWalletSwap } from "./swaps.js";
 import { WALLET_SWAP_STARTS } from "./swap-start.js";
-import { kusdtWalletCore } from "../engine/kusdt-wallet-core.js";
-import { kusdtDeployment } from "../engine/kusdt.js";
 import { sealBackupEnvelope, openBackupEnvelope, openEncryptedArchive } from "./backup-crypto.js";
 import { calculateMass, calculateFee, fetchCoinsOf, fetchQuotedFeeRateSompiPerGram, MIN_RELAY_FEE_PER_GRAM } from "./kspt.js";
 import {
@@ -203,6 +201,7 @@ import { sendEmptiesSource } from "../engine/transactions.js";
 // `kachatReadOwnersOfNames` ({ owners, complete }), read through the namespace: Manage Addresses'
 // one-time tidy runs only once it is there and answers complete (K 46bde0ad S2).
 import * as kachatNamesLive from "./kachat-names-live.js";
+import { freshRegularIndex, firstVerifiedFreshIndex, FRESH_SLOT_UNCHECKED_MESSAGE, FRESH_SLOT_ALL_USED_MESSAGE } from "./receive-waiting.js";
 import { RECEIVE_WAITING_KEY, RECEIVE_HANDED_OUT_KEY, FRESH_SLOT_PURPOSE, createFreshSlotHolds, readWaitingSet, writeWaitingSet, reservedReceiveIndices, revealReceivePatch, releaseFundedWaiting, showsFundButton, RECEIVE_SWITCHER, receiveSwitcherPages, receiveQrFitSize, RECEIVE_QR_MAX, FUND_RECEIVE_OPTION, FUND_BUTTON_TEXT } from "./receive-waiting.js";
 import { createCoalescedJsonCache, createRecentList } from "./coalesced-json-cache.js";
 import { configureAccountBackup, openAccountBackup, openBackupHygiene, closeAccountBackup } from "./account-backup.js";
@@ -231,19 +230,12 @@ import { configureKeyVault, hasAppPassword as vaultHasAppPassword, isAppLocked, 
 import { biometricName, biometricRowLabel, biometricButtonLabel, biometricEnvironmentProblem, canOfferBiometricUnlock, canAutoPromptBiometric, checkBiometricSupport, enrolBiometric, finishBiometricEnrolment, unlockWithBiometric, turnOffBiometricUnlock, BIOMETRIC_UNSUPPORTED_MESSAGE } from "./biometric-unlock.js";
 import { sameAccountAddress as sameStoredAccountAddress } from "../engine/network.js";
 import { openEmojiReactionPicker, openComposerEmojiPopover, closeComposerEmojiPopover, recordEmojiRecent } from "./emoji.js";
-// kUSDT (KaPay iOS 3d126db): the state (ui/kusdt-wallet.js) and its screens (ui/kusdt-screens.js).
 import { NETWORK_ID } from "../engine/network.js";
-import { forgetAccount as forgetKusdtStorage, activityId as kusdtActivityId } from "../engine/kusdt-store.js";
-import { createKusdtWallet, freshRegularIndex, firstVerifiedFreshIndex, FRESH_SLOT_UNCHECKED_MESSAGE, FRESH_SLOT_ALL_USED_MESSAGE, holdingIdFor as kusdtHoldingIdFor, manageAddressesHideRefusal, reshowListedHidden, hideAllKeepingListed, KUSDT_LISTED_HIDE_MESSAGE, KUSDT_LISTED_ALERT_TITLE, kasAmountText as kusdtKasAmountText } from "./kusdt-wallet.js";
+// Wallet's Send chooser and the Receive notes (they lived with kUSDT's screens until kUSDT left K, K cf8b57dd).
+import { chooseWalletSend, kaspaCoinIconHtml } from "./send-choice.js";
+import { receiveNotesHtml } from "./receive-notes.js";
 import { startInlineRename, inlineRenameActive } from "./inline-rename.js";
 import { addressHistoryMemory, fetchAddressHistoryResult, loadAddressHistory } from "./address-history.js";
-import { initKusdtScreens, openManageKusdt, openWalletSend, openKusdtGuide, receiveNotesHtml, closeKusdtForAccountSwitch, closeKusdtScreens, openKusdtSend, openTipAssetChooser, kusdtTotalText, kusdtLooking } from "./kusdt-screens.js";
-import { kusdtCoinIconHtml } from "./kusdt-icons.js";
-import { verifiedCoins as verifiedKusdtCoins } from "../engine/kusdt-balances.js";
-// Send Dollars in a 1:1 chat (KaChat iOS 5b7c772c): the token_payment_notice and its chain check.
-import { validTokenPaymentNotice, encodeTokenPaymentNotice, tokenPaymentText, unverifiedTokenPaymentText, tokenOfPaymentText, checkTokenNoticeOnChain } from "../engine/token-payment-notice.js";
-// KaPost Settings > Tip In (KaPost iOS f954738).
-import { TIP_IN_OPTIONS, TIP_IN_ASK, TIP_IN_KASPA, TIP_IN_KUSDT, storedTipIn, effectiveTipIn, withTipIn, tipInLayout } from "./kaposts-tip-in.js";
 import { createTipResolver, tipNeedsLookup } from "./kapost-tip-ledger.js";
 // K 518fdc8c: Tip in a 1:1 chat (and the default tip's 10 KAS cap), Who Can Message You?, room pins.
 import { instantTipPlan, INSTANT_TIP_LIMIT_NOTICE, INSTANT_TIP_LIMIT_FOOTER } from "./kaposts-tip-in.js";
@@ -268,9 +260,6 @@ window.KaspaEngineClass = KaspaEngine;
 window.__kaspaEngineStep = "kachat-shell-step-71";
 
 const engine = new KaspaEngine({ log: appendEngineLog });
-// The account's kUSDT (ui/kusdt-wallet.js), made once the rest of the app is up (initKusdt below);
-// null until then, so every caller checks it.
-let kusdtWallet = null;
 // A message or payment the network never answered (SEND_OUTCOME_UNKNOWN): it may still land, so it
 // says "Not confirmed" with its txid and no Retry, and turns sent once the network has it (iOS
 // e5a9b11, as rooms, KaPosts and chess do). See sendFailurePatch and settleUnconfirmedSends.
@@ -2087,10 +2076,10 @@ function removeAccountScopedLocalData(address, { spendingAddresses = [], keepCoi
     accountShellPrefs.kaPostsTipSources = sources;
     try { persistAccountShellPreferences(); } catch { /* storage full: gone for this session */ }
   }
-  // So does KaPost's Tip In (KaPost iOS f954738), kept per account the same way.
+  // So did KaPost's Tip In (KaPost iOS f954738; gone with kUSDT, K cf8b57dd): an old stored choice goes with the account.
   if (accountShellPrefs.kaPostsTipIn) {
-    let tipIn = accountShellPrefs.kaPostsTipIn;
-    for (const encoded of [cleanAddress, reencodeAddress(cleanAddress, "kaspa"), reencodeAddress(cleanAddress, "kaspatest")]) if (encoded) tipIn = withTipIn(tipIn, encoded, null);
+    const tipIn = { ...accountShellPrefs.kaPostsTipIn };
+    for (const encoded of [cleanAddress, reencodeAddress(cleanAddress, "kaspa"), reencodeAddress(cleanAddress, "kaspatest")]) if (encoded) delete tipIn[encoded];
     accountShellPrefs.kaPostsTipIn = tipIn;
     try { persistAccountShellPreferences(); } catch { /* storage full: gone for this session */ }
   }
@@ -2116,9 +2105,14 @@ function removeAccountScopedLocalData(address, { spendingAddresses = [], keepCoi
   for (const encoded of new Set([cleanAddress, reencodeAddress(cleanAddress, "kaspa"), reencodeAddress(cleanAddress, "kaspatest")])) {
     // its .kachat reminders would keep firing for names this device no longer holds (iOS 6128f1e)
     if (encoded) { try { removeKachatNameReminders(encoded); } catch { /* not stored */ } }
-    // Its kUSDT history, known coins and Address Visibility lists (KaPay 3d126db
-    // TokenWallet.forgetLocalData, engine/kusdt-store.js forgetAccount), and the figures in memory.
-    if (encoded) { try { kusdtWallet ? kusdtWallet.forgetAccount(encoded) : forgetKusdtStorage(localStorage, encoded); } catch { /* not stored */ } }
+    // Its old kUSDT history and lists (engine/kusdt-store.js before kUSDT left K, K cf8b57dd: token_<kind>_<token>_<address>
+    // and token_indices_<address>), filed outside the account prefix: still removed with the account.
+    if (encoded) {
+      for (let index = localStorage.length - 1; index >= 0; index -= 1) {
+        const key = localStorage.key(index);
+        if (key?.startsWith("token_") && key.endsWith(`_${encoded}`)) { try { localStorage.removeItem(key); } catch { /* storage blocked */ } }
+      }
+    }
     // What this device remembers of its .kachat names, filed by address outside the account prefix.
     // An unfinished KNS reveal or transfer stays: its record is what returns coins already
     // committed, if the seed comes back (engine/kns-reveal-recovery.js).
@@ -5194,10 +5188,9 @@ function maybeNotifyIncoming(conversationEntry, contact, message) {
   // Payment-pool envelopes are silent (iOS 6333dd3), except a payment_notice for a payment to our
   // chatting address, which reads "Received payment": no amount, as it is only what the sender
   // claims until the chain says (iOS 927322b NotificationService, XP-023 / IOS-080). A
-  // token_payment_notice (Send Dollars, KaChat iOS 5b7c772c) is announced the same way.
+  // token_payment_notice (kUSDT, gone since 2026-12-07, K cf8b57dd) is silent.
   const poolEnvelope = parsePaymentPoolEnvelope(message.text);
-  if (poolEnvelope && !((poolEnvelope.kind === "notice" && validPaymentNotice(poolEnvelope.notice, engine.address))
-    || (poolEnvelope.kind === "tokenNotice" && validTokenPaymentNotice(poolEnvelope.notice, engine.address)))) return;
+  if (poolEnvelope && !(poolEnvelope.kind === "notice" && validPaymentNotice(poolEnvelope.notice, engine.address))) return;
   // Nothing at all from a blocked address; one "New message request" per requester, then
   // silence until accepted (NO_HANDSHAKE_MESSAGING.md §4).
   if (isChatBlocked(contact?.address)) return;
@@ -5240,10 +5233,7 @@ function maybeNotifyIncoming(conversationEntry, contact, message) {
   // payment", never the amount it claims.
   const title = displayNameForAddress(contact) || contact?.name || shortAddress(contact?.address || "");
   let body;
-  // A contact's Send Dollars pings under their name like a Kaspa payment (K b0f0a4e6): "Sent you
-  // kUSDT", no amount, as it is only the sender's claim until the coin is checked.
-  if (poolEnvelope?.kind === "tokenNotice") body = "Sent you kUSDT";
-  else if (poolEnvelope) body = "Received payment";
+  if (poolEnvelope) body = "Received payment";
   else if (isPaymentBubble(message)) body = chatPaymentNotificationBody({ amountKas: message.paymentAmountKas, unit: KAS_UNIT });
   // A payment request link is a card in the chat, never a link to read out (iOS bfe9f022).
   else if (parsePaymentRequestLinkCached(displayTextForMessage(message))) body = "Requested for payment";
@@ -6088,6 +6078,8 @@ function initInvites() {
     onOpened: (opened) => { void announceGiftOpened(opened); },
     // one opened here: whoever gave it joins Chats with it (K 0e2946a6)
     onOpenedHere: (opened) => noteGiftOpenedHere(opened),
+    // one cancelled or gone back to the shared pot here: its push is never "opened" (K cf8b57dd)
+    noteTakenBack: noteGiftTakenBack,
     onActivity: ownAddressActivity, log: appendEngineLog,
   });
   initInviteScreens({
@@ -8159,9 +8151,6 @@ function activateWalletDataScope(address, { migrateLegacy = true } = {}) {
   try { closeStepScreens({ force: true }); giftManager?.reset(); waitingPeriods?.reset(); inviteManager?.reset(); giftRequestManager?.reset(); } catch { /* not yet initialized */ }
   try { resetColdStorageForAccount(); } catch { /* not yet initialized */ }
   try { resetSwapsForAccount(); } catch { /* not yet initialized */ }
-  // kUSDT's figures are the account's own (ui/kusdt-wallet.js drops the old ones on its next read);
-  // its screens close.
-  try { closeKusdtForAccountSwitch(); } catch { /* not yet initialized */ }
   try { resetNextcloudForAccount(); } catch { /* not yet initialized */ }
   // The Address Book is per wallet: its screens go back to the list (the store reads the new
   // wallet's book on its next read).
@@ -10545,41 +10534,6 @@ function recordGlobalNotification(item) {
   // Profile's bell, if open, shows it now (audit 2026-11-29): Clear All takes only rows it drew
   try { kaPostsWalletNotificationsChanged(); } catch { /* KaPost not started */ }
 }
-/** A row for `account`'s bell (K 46bde0ad TrestlyTrade.recordInBell, audit 2026-12-01-3 W4): the
- *  bell in memory when that account is the one open, else that saved account's stored feed, newest
- *  first and capped as the bell caps it, shown the next time it signs in. An account no longer saved
- *  here gets nothing, and a stored feed that can't be read is left as it is. */
-function recordGlobalNotificationFor(account, item) {
-  const owner = String(account || "").trim();
-  if (!owner) return;
-  if (owner === engine.address) { recordGlobalNotification(item); return; }
-  const id = String(item?.id || "");
-  if (!id || !NOTIF_CENTER_SOURCES.has(item?.source)) return;
-  let saved = null;
-  try { saved = loadSavedAccounts().find((entry) => String(entry?.address || "").trim().toLowerCase() === owner.toLowerCase()) || null; } catch { saved = null; }
-  if (!saved) return;
-  const scoped = (base) => accountScopedKey(base, saved.address);
-  try { if (loadRemovedWalletIds(localStorage, scoped).includes(id)) return; } catch { /* none removed */ }
-  const key = scoped(NOTIF_CENTER_KEY);
-  let stored = [];
-  try {
-    const raw = localStorage.getItem(key);
-    if (raw) {
-      const parsed = JSON.parse(raw);
-      if (!Array.isArray(parsed)) return;
-      stored = parsed;
-    }
-  } catch { return; }
-  if (stored.some((n) => n?.id === id)) return;
-  const now = Date.now();
-  stored.unshift({
-    id, source: item.source, title: String(item.title || ""), body: String(item.body || ""),
-    timestamp: Number(item.timestamp) || now, targetKind: item.targetKind || item.source || null,
-    targetId: item.targetId || null, recordedAt: now,
-  });
-  stored.sort((a, b) => Number(b?.timestamp || 0) - Number(a?.timestamp || 0));
-  try { localStorage.setItem(key, JSON.stringify(stored.slice(0, NOTIF_CENTER_MAX))); } catch { /* full */ }
-}
 /** Room messages deleted for everyone: their mention rows leave the bell (K d88891ea L10). */
 function removeMentionNotifications(txIds) {
   const gone = new Set((txIds || []).map((id) => `mention-${String(id || "").toLowerCase()}`));
@@ -10724,9 +10678,8 @@ function openGlobalNotification(id) {
   } else if (notif.targetKind === "giftOpened") {
     void openGiftOpenedChat(notif.targetId);
   } else if (notif.targetKind === "kusdt") {
-    // "Received X kUSDT" opens Manage kUSDT (KaPay 3d126db: a token notification opens its screen).
+    // An old "Received X kUSDT" row opens Wallet (K cf8b57dd: the bell's .token rows; Manage kUSDT went with Trestly).
     setActiveAppTab("wallet");
-    try { openManageKusdt(); } catch { /* not started */ }
   } else if (notif.targetKind === "address" && notif.targetId) {
     // A receipt on one of your addresses opens that address on its History tab (iOS 13046ad).
     routeToOwnAddress(notif.targetId);
@@ -11084,8 +11037,9 @@ function revealWaitingReceiveAddress(index, owner = engine.address) {
     const set = waitingReceiveIndices(owner);
     set.add(index);
     setWaitingReceiveIndices(set, owner);
-    // the handed-out set keeps regular slots from being recycled; quantum slots never are (K 46bde0ad)
-    if (!isQuantumIndex(index)) noteHandedOutReceive(index, owner);
+    // the handed-out set keeps these slots from being handed out again, on both chains: Receive hands out quantum slots
+    // too (K cf8b57dd)
+    noteHandedOutReceive(index, owner);
   }
   // its first payment rings (K f5def5c8)
   if (owner === engine.address) { try { noteFreshAddressesHandedOut([deriveSpendingAddressAt(index)]); } catch { /* not derivable */ } }
@@ -11480,7 +11434,7 @@ function holdsKachatNameCached(address) {
 /// A send emptied spending address `oldIndex` and its change went to `fresh` (K 46bde0ad
 /// WalletManager.replaceSpendingAddress): the new address is shown in its place, named after it and the
 /// primary if it was; the old one hides as waiting, so Kaspa landing there later brings it back. It
-/// stays shown when it holds a .kachat name or kUSDT, or when a fresh read of it still finds Kaspa
+/// stays shown when it holds a .kachat name, or when a fresh read of it still finds Kaspa
 /// beyond the send's own coins and the ones sends from here hold (audit 2026-12-01-3 S3). Only after
 /// the node took the send, for the account it was sent from.
 async function replaceSpendingAddress(oldIndex, fresh, owner, { oldAddress = null, spentOutpoints = [] } = {}) {
@@ -11492,7 +11446,6 @@ async function replaceSpendingAddress(oldIndex, fresh, owner, { oldAddress = nul
   showSpendingSlotFor(newIndex, owner);
   let hidesOld = !keepsReplacedShown({
     index: oldIndex, holdsName: holdsKachatNameCached(source), activeOwner: active,
-    kusdtListed: active && kusdtListedSpendingIndices().has(oldIndex),
   });
   if (hidesOld && source) {
     // the node lists the send's own coins until it is in a block; anything else is Kaspa still there
@@ -12807,53 +12760,9 @@ function isPaymentNeedingAttention(message) {
   return message?.direction === "incoming" && message?.status === MESSAGE_STATUSES.BROADCAST && isPaymentBubble(message);
 }
 
-// ---------------------------------------------------------------------------
-// Send Dollars: token payments in a 1:1 chat (KaChat iOS 5b7c772c, MESSAGING.md "Token Payments in
-// a Chat"; recordTokenPayment / handleTokenPaymentNotice / checkTokenNoticeOnChain). A kUSDT
-// transfer carries no chat payload and pays a P2SH coin, so the payer's chatting address sends a
-// `token_payment_notice` in the chat right after it (engine/token-payment-notice.js), the same way
-// a payment_notice travels: sendPaymentNoticeEnvelope, and kept for the account that paid when it
-// can't go yet (keepUnsentPaymentNotice). The payer's bubble is made here at once; the payee's once
-// the chain backs it. Bubbles read "Sent 12.50 kUSDT" / "Received 12.50 kUSDT", which the payment
-// card draws with the kUSDT coin (parsePaymentCardParts).
-// ---------------------------------------------------------------------------
-
-// The kUSDT payments notices filed in their chats, per account (iOS markNoticeBubble): the wallet's
-// own "Received kUSDT" banner stays quiet for them (ui/kusdt-wallet.js isNoticeFiled).
-const TOKEN_NOTICE_TXIDS_KEY = "kachat-token-notice-txids-v1";
-function readTokenNoticeTxids(walletAddress = engine.address) {
-  if (!walletAddress) return [];
-  try {
-    const list = JSON.parse(localStorage.getItem(accountScopedKey(TOKEN_NOTICE_TXIDS_KEY, walletAddress)) || "[]");
-    return Array.isArray(list) ? list.map((id) => String(id).toLowerCase()) : [];
-  } catch { return []; }
-}
-function writeTokenNoticeTxids(walletAddress, list) {
-  if (!walletAddress) return;
-  try {
-    const key = accountScopedKey(TOKEN_NOTICE_TXIDS_KEY, walletAddress);
-    if (list.length) localStorage.setItem(key, JSON.stringify(list.slice(-300)));
-    else localStorage.removeItem(key);
-  } catch { /* storage full: the banner may show once */ }
-}
-function markTokenNoticeFiled(txId, walletAddress) {
-  const list = readTokenNoticeTxids(walletAddress);
-  if (!list.includes(txId)) writeTokenNoticeTxids(walletAddress, [...list, txId]);
-}
-function unmarkTokenNoticeFiled(txId, walletAddress) {
-  const list = readTokenNoticeTxids(walletAddress);
-  if (list.includes(txId)) writeTokenNoticeTxids(walletAddress, list.filter((id) => id !== txId));
-}
-function isTokenNoticeFiled(txId) {
-  return readTokenNoticeTxids().includes(String(txId || "").toLowerCase());
-}
-
-// Token payment bubbles, per wallet (KaChat iOS 4703f59b markTokenPaymentBubble). A token
-// payment's txid is a covenant transaction: it spends a token coin (a P2SH input), so the contract
-// filter (isKachatContractTransaction) suppresses it as a KAS payment for good, and
-// removeSuppressedPaymentMessages then took the bubble with it - the payer's card showed and
-// vanished once the chatting address's own transactions were read. The token bubbles are listed
-// here (the newest 2,000), and that cleanup leaves them alone.
+// Token payment rows saved before kUSDT left K with Trestly (K cf8b57dd, 2026-12-07; KaChat iOS 4703f59b
+// markTokenPaymentBubble). A token payment's txid is a covenant transaction, so the contract filter suppresses it as a KAS
+// payment; the token rows listed here (the newest 2,000) stay out of that cleanup, so an old "Sent 12.50 kUSDT" still reads.
 const TOKEN_PAYMENT_BUBBLES_KEY = "kachat-token-payment-bubbles-v1";
 function tokenPaymentBubbleTxIds(walletAddress = engine.address) {
   if (!walletAddress) return new Set();
@@ -12862,264 +12771,7 @@ function tokenPaymentBubbleTxIds(walletAddress = engine.address) {
     return new Set(Array.isArray(list) ? list.map((id) => String(id).toLowerCase()) : []);
   } catch { return new Set(); }
 }
-function markTokenPaymentBubble(txId, walletAddress) {
-  const id = normalizePaymentTxId(txId);
-  if (!walletAddress || !id) return;
-  const list = [...tokenPaymentBubbleTxIds(walletAddress)];
-  if (list.includes(id)) return;
-  list.push(id);
-  try { localStorage.setItem(accountScopedKey(TOKEN_PAYMENT_BUBBLES_KEY, walletAddress), JSON.stringify(list.slice(-2000))); }
-  catch { /* storage full: the bubble may go with the next suppression */ }
-}
 
-/** Every stored row (any chat) with this txid. */
-function messagesWithTxid(txId) {
-  const rows = [];
-  for (const entry of state.conversations || []) {
-    for (const row of entry.messages || []) if (normalizePaymentTxId(row.txid) === txId) rows.push(row);
-  }
-  return rows;
-}
-function hiddenInConversation(conversationEntry, txId) {
-  return (conversationEntry?.hiddenMessageKeys || []).some((key) => normalizePaymentTxId(key) === txId);
-}
-
-// The payments this session already recorded (the send and its "Not confirmed" lookup can both
-// report one): one bubble and one notice per txid.
-const recordedTokenPayments = new Set();
-
-/// Send Dollars went out (iOS recordTokenPayment): the payer's bubble in the chat at once, and the
-/// notice that puts it in the contact's chat too, from the chatting address of `owner` (the account
-/// that paid). If another account is open by now, nothing is written into it: the notice is kept
-/// for the account that paid and goes once it is open again with KAS, and reading it back there
-/// makes the bubble. A notice that can't go (an empty chatting address) is kept the same way.
-function recordTokenPayment({ owner, conversationId, contactAddress, txId, index = 0, amount }) {
-  const txid = normalizePaymentTxId(txId);
-  const address = String(contactAddress || "").trim();
-  if (!owner || !/^[0-9a-f]{64}$/.test(txid) || !address) return;
-  const key = `${owner}:${txid}`;
-  if (recordedTokenPayments.has(key)) return;
-  recordedTokenPayments.add(key);
-  const selfChat = address.toLowerCase() === String(owner).toLowerCase();
-  // the payee's chatting address; no notice to yourself (your own transfer)
-  const payload = selfChat ? "" : encodeTokenPaymentNotice({ txId: txid, index, amount, address });
-  if (engine.address !== owner) {
-    if (payload) keepUnsentPaymentNotice(owner, { contactAddress: address, payload, txId: txid });
-    appendEngineLog(`token_payment_notice for ${txid.slice(0, 12)} kept for the account that paid`);
-    return;
-  }
-  const lower = address.toLowerCase();
-  const contact = state.contacts.find((entry) => String(entry.address || "").toLowerCase() === lower);
-  const conversationEntry = state.conversations.find((entry) => entry.id === conversationId && entry.contactId === contact?.id)
-    || (contact ? state.conversations.find((entry) => entry.contactId === contact.id) : null);
-  if (!contact || !conversationEntry) {
-    if (payload) keepUnsentPaymentNotice(owner, { contactAddress: address, payload, txId: txid });
-    return;
-  }
-  // Our own bubble, straight into the chat; deleted stays deleted.
-  if (!(conversationEntry.messages || []).some((entry) => normalizePaymentTxId(entry.txid) === txid) && !hiddenInConversation(conversationEntry, txid)) {
-    const bubble = createMessage({
-      conversationId: conversationEntry.id,
-      contactId: contact.id,
-      direction: "outgoing",
-      text: tokenPaymentText({ amount, outgoing: true }),
-      sender: owner,
-      receiver: contact.address,
-      status: MESSAGE_STATUSES.CONFIRMED,
-      transport: "kaspa-payment",
-      createdAt: Date.now(),
-    });
-    markTokenPaymentBubble(txid, owner);
-    applyMessagePatch(bubble, { messageType: "payment", txid, confirmations: 1, network: NETWORK });
-    addMessageToConversation(conversationEntry, bubble);
-    schedulePersistState();
-    if (activeConversationId === conversationEntry.id) renderMessages(conversationEntry);
-    renderChats();
-  }
-  if (!payload) return;
-  Promise.resolve().then(async () => {
-    try {
-      await sendPaymentNoticeEnvelope(conversationEntry, contact, payload, owner);
-      appendEngineLog(`Sent token_payment_notice for ${txid.slice(0, 12)}`);
-    } catch (error) {
-      appendEngineLog(`token_payment_notice send failed for ${txid.slice(0, 12)}, kept for later: ${error?.message || error}`);
-      keepUnsentPaymentNotice(owner, { contactAddress: contact.address, payload, txId: txid });
-    }
-  });
-}
-
-/// A `token_payment_notice` in a 1:1 chat (iOS handleTokenPaymentNotice): theirs (they sent us
-/// dollars) or our own read back on another device. It must name the receiving side's chatting
-/// address and a token this app knows, else it is dropped. Nothing already stored under that txid
-/// is moved or overwritten; only this notice's own unverified bubble is checked again. A received
-/// one shows once the chain check answers: the amount when it passes, "Unverified kUSDT payment"
-/// when the chain can't say yet, nothing when it fails. Our own read back is filed at once and
-/// returned (null otherwise).
-function handleTokenPaymentNotice(conversationEntry, message, notice) {
-  const walletAddress = engine.address;
-  const contact = contactForConversation(conversationEntry);
-  if (!walletAddress || !contact?.address || isSelfConversation(conversationEntry)) return null;
-  const outgoing = message.direction === "outgoing";
-  const valid = validTokenPaymentNotice(notice, outgoing ? contact.address : walletAddress);
-  if (!valid) {
-    if (notice) appendEngineLog(`Dropped token_payment_notice ${String(notice.txId || "").slice(0, 12)} - not a payment to the chatting address`);
-    return null;
-  }
-  const { txId } = valid;
-  // deleted from this chat stays deleted. Not the suppressed list: a token payment's txid is
-  // always on it, as a covenant transaction (KaChat iOS 4703f59b), and a contract chat's contact
-  // is never a chatting address, so validTokenPaymentNotice already turned that away.
-  if (hiddenInConversation(conversationEntry, txId)) return null;
-  const rows = messagesWithTxid(txId);
-  if (rows.length) {
-    if (outgoing) return null;
-    // only this notice's own unverified bubble is checked again; anything else stays
-    const here = rows.length === 1 && (conversationEntry.messages || []).includes(rows[0]) ? rows[0] : null;
-    if (!here || !isPaymentNeedingAttention(here) || String(here.sender || "").toLowerCase() !== contact.address.toLowerCase()) return null;
-    checkReceivedTokenNotice(conversationEntry.id, contact, message, valid, walletAddress, { recheck: true });
-    return null;
-  }
-  if (outgoing) {
-    // our own notice on another device: the bubble this device doesn't have
-    const bubble = createMessage({
-      conversationId: conversationEntry.id,
-      contactId: contact.id,
-      direction: "outgoing",
-      text: tokenPaymentText({ amount: valid.amount, outgoing: true, token: valid.token }),
-      sender: walletAddress,
-      receiver: valid.address,
-      status: MESSAGE_STATUSES.CONFIRMED,
-      transport: "kaspa-payment",
-      createdAt: messageEventTime(message),
-    });
-    markTokenPaymentBubble(txId, walletAddress);
-    applyMessagePatch(bubble, { messageType: "payment", txid: txId, confirmations: 1, network: NETWORK });
-    addMessageToConversation(conversationEntry, bubble);
-    schedulePersistState();
-    if (activeConversationId === conversationEntry.id) renderMessages(conversationEntry);
-    renderChats();
-    appendEngineLog(`Token payment ${txId.slice(0, 12)} filed from our own token_payment_notice`);
-    return bubble;
-  }
-  checkReceivedTokenNotice(conversationEntry.id, contact, message, valid, walletAddress, { recheck: false });
-  return null;
-}
-
-/** Received token notices whose chain check is running, by txid (one check per payment). */
-const tokenNoticesChecking = new Set();
-
-/** Every address of ours, for the token notice's input rule (as payment_notice's: this account's
- *  chatting, spending and Cold Storage addresses and the other saved accounts'). */
-function tokenNoticeOwnAddresses() {
-  const addresses = allOwnAddressSet();
-  try {
-    for (const index of spendingRevealedIndices()) addresses.add(String(deriveSpendingAddressAt(index) || "").toLowerCase());
-  } catch { /* no spending chain yet */ }
-  if (engine.address) addresses.add(engine.address.toLowerCase());
-  addresses.delete("");
-  return [...addresses];
-}
-
-/// The chain check of a token notice we received (iOS checkTokenNoticeOnChain), then the filing.
-/// The REST read gets a few tries a few seconds apart (its index may lag the notice, as for
-/// payment_notice); the node confirms the covenant id while the coin is unspent (K 01f71184 C7). Every
-/// step is tied to the account it started on: an answer after a switch is dropped.
-async function checkReceivedTokenNotice(conversationId, contact, message, valid, walletAddress, { recheck = false } = {}) {
-  const { txId } = valid;
-  if (tokenNoticesChecking.has(txId)) return;
-  tokenNoticesChecking.add(txId);
-  try {
-    let tx = null;
-    for (let attempt = 0; attempt < 5 && !tx; attempt += 1) {
-      if (attempt > 0) await new Promise((resolve) => window.setTimeout(resolve, 3000));
-      if (engine.address !== walletAddress) return;
-      try {
-        const base = String(getEndpoint("kaspaApi") || "").replace(/\/+$/, "");
-        const response = await fetch(`${base}/transactions/${txId}?resolve_previous_outpoints=light`, { headers: { Accept: "application/json" }, cache: "no-store" });
-        if (response.ok) tx = await response.json();
-      } catch { /* unreachable: try again */ }
-    }
-    if (engine.address !== walletAddress) return;
-    const verdict = await checkTokenNoticeOnChain({
-      tx, notice: valid, paidAddress: walletAddress, payer: contact.address,
-      ownAddresses: tokenNoticeOwnAddresses(),
-      otherContactAddresses: (state.contacts || []).map((entry) => entry?.address).filter(Boolean),
-      readNodeUtxos: (address) => engine.getUtxosWithCovenants([address]),
-      network: NETWORK_ID,
-    });
-    if (engine.address !== walletAddress) return;
-    const conversationEntry = state.conversations.find((entry) => entry.id === conversationId);
-    if (!conversationEntry) return;
-    const text = tokenPaymentText({ amount: valid.amount, outgoing: false, token: valid.token });
-    if (recheck) {
-      // still this notice's unverified bubble after the awaits?
-      const bubble = (conversationEntry.messages || []).find((entry) => normalizePaymentTxId(entry.txid) === txId && isPaymentNeedingAttention(entry)
-        && String(entry.sender || "").toLowerCase() === contact.address.toLowerCase());
-      if (!bubble || verdict.status === "unknown") return;
-      if (verdict.status === "invalid") {
-        conversationEntry.messages = conversationEntry.messages.filter((entry) => entry !== bubble);
-        unmarkTokenNoticeFiled(txId, walletAddress);
-        appendEngineLog(`Removed the unverified kUSDT payment ${txId.slice(0, 12)} - ${verdict.reason}`);
-      } else {
-        applyMessagePatch(bubble, { status: MESSAGE_STATUSES.CONFIRMED, text });
-        appendEngineLog(`kUSDT payment ${txId.slice(0, 12)} from a token_payment_notice verified on chain`);
-      }
-      schedulePersistState();
-      if (activeConversationId === conversationEntry.id) renderMessages(conversationEntry);
-      renderChats();
-      return;
-    }
-    // after the awaits: still nothing stored under that txid, and not deleted here
-    if (messagesWithTxid(txId).length || hiddenInConversation(conversationEntry, txId)) return;
-    if (verdict.status === "invalid") {
-      appendEngineLog(`Dropped token_payment_notice ${txId.slice(0, 12)} - ${verdict.reason}`);
-      return;
-    }
-    // An unchecked claim shows without its amount: anyone can make a look-alike coin with plain
-    // KAS, and only the covenant id (checked once the chain answers) tells them apart.
-    const unverified = verdict.status !== "valid";
-    // the generic kUSDT watch leaves it to this notice to announce
-    markTokenNoticeFiled(txId, walletAddress);
-    markTokenPaymentBubble(txId, walletAddress);
-    const bubble = createMessage({
-      conversationId: conversationEntry.id,
-      contactId: contact.id,
-      direction: "incoming",
-      text: unverified ? unverifiedTokenPaymentText(valid.token) : text,
-      sender: contact.address,
-      receiver: valid.address,
-      status: unverified ? MESSAGE_STATUSES.BROADCAST : MESSAGE_STATUSES.CONFIRMED,
-      transport: "kaspa-payment",
-      createdAt: messageEventTime(message),
-    });
-    applyMessagePatch(bubble, { messageType: "payment", txid: txId, confirmations: 1, network: NETWORK });
-    addMessageToConversation(conversationEntry, bubble);
-    schedulePersistState();
-    if (activeConversationId === conversationEntry.id) renderMessages(conversationEntry);
-    renderChats();
-    appendEngineLog(`kUSDT payment ${txId.slice(0, 12)} filed in its chat from a token_payment_notice${unverified ? " (not verified yet)" : ""}`);
-    if (isLiveMessageTime(bubble.createdAt)) {
-      if (!chatOnScreen(conversationEntry.id)) conversationEntry.unreadCount = Number(conversationEntry.unreadCount || 0) + 1;
-      // the notice itself notifies: "Received payment", never the amount it claims
-      maybeNotifyIncoming(conversationEntry, contact, message);
-      renderChats();
-    }
-  } finally {
-    tokenNoticesChecking.delete(txId);
-  }
-}
-
-/** Whether the network has accepted a transaction (REST `is_accepted`): a "Not confirmed" Send
- *  Dollars is looked up with this (ui/kusdt-screens.js). null when the API can't say. */
-async function isTransactionAcceptedRest(txid) {
-  const base = String(getEndpoint("kaspaApi") || "").replace(/\/+$/, "");
-  try {
-    const response = await fetch(`${base}/transactions/${encodeURIComponent(String(txid))}`, { headers: { Accept: "application/json" }, cache: "no-store" });
-    if (!response.ok) return null;
-    const tx = await response.json();
-    return tx?.is_accepted === true || tx?.isAccepted === true;
-  } catch { return null; }
-}
 
 function isValidKaspaAddressString(address) {
   if (!isWellFormedKaspaAddress(address)) return false;
@@ -13216,7 +12868,7 @@ function renderProfileAccountTotal() {
   const chatting = sompiFromUserText(String(currentBalanceKas ?? ""));
   const spending = profileSpendingTotal.get();
   const total = walletTotalSompi(chatting, spending);
-  // Assets' Kaspa row; the Chatting / Spending breakdown is on Manage Addresses' Total Balance card
+  // Wallet's Kaspa row (K cf8b57dd); the Chatting / Spending breakdown is on Manage Addresses' Total Balance card
   document.querySelector("[data-wallet-total]").textContent = walletAmountLabel(total);
   // What the total is worth in your currency. Testnet coins aren't worth anything. Only while the
   // screen is up: reading the line starts a price fetch when the last one is old.
@@ -13226,33 +12878,11 @@ function renderProfileAccountTotal() {
   const fiatText = total == null || IS_TESTNET ? null : kasFiatTextNow(Number(total) / 1e8, renderProfileAccountTotal, { decimals: 2 });
   fiat.hidden = !fiatText;
   fiat.textContent = fiatText ? fiatText.replace(/^≈ /, "") : "";
-  renderWalletAssetsWorth(total);
 }
-/** The Assets row's one figure (K a512e744 WalletAssetsRow.worth): in US dollars, Kaspa and kUSDT
- *  together; in another currency the dollars stay beside Kaspa's value, never added to it. Nothing on
- *  testnet or with no price; a dash while a balance is unknown. */
-function walletAssetsWorth({ kaspaSompi, price, kusdtUnits, currency, format }) {
-  if (!(price > 0)) return "";
-  if (kaspaSompi == null || kusdtUnits == null) return "--";
-  const kaspa = (Number(kaspaSompi) / 1e8) * price;
-  const dollars = Number(kusdtUnits) / 1e6;
-  if (currency === "usd") return format(kaspa + dollars, "usd");
-  return [format(kaspa, currency), ...(dollars > 0 ? [format(dollars, "usd")] : [])].join(" + ");
-}
-function renderWalletAssetsWorth(total = walletTotalSompi(sompiFromUserText(String(currentBalanceKas ?? "")), profileSpendingTotal.get())) {
-  const el = document.querySelector("[data-wallet-assets-worth]");
-  if (!el) return;
-  const units = kusdtWallet ? kusdtWallet.balance() : 0n;
-  el.textContent = IS_TESTNET ? "" : walletAssetsWorth({
-    kaspaSompi: total, price: kasPriceCache.get(selectedCurrency)?.price || 0, kusdtUnits: units, currency: selectedCurrency,
-    format: (value, currency) => fiatFixedText(value, (CURRENCIES[currency] || currencyMeta()).symbol, { decimals: currency === "btc" ? 8 : 2, currency }),
-  });
-}
-// Assets: what the account holds, a row each (K a512e744 WalletAssetsView).
-const walletAssetsScreen = document.querySelector("[data-wallet-assets-screen]");
-function closeWalletAssets() { if (walletAssetsScreen) walletAssetsScreen.hidden = true; }
-document.querySelector("[data-wallet-assets]")?.addEventListener("click", () => { if (engine.address && walletAssetsScreen) { walletAssetsScreen.hidden = false; renderProfileAccountTotal(); } });
-document.querySelector("[data-close-wallet-assets]")?.addEventListener("click", closeWalletAssets);
+// Wallet's Kaspa row (K cf8b57dd WalletAssetsRow; it opened Assets, with kUSDT beside Kaspa, until Trestly closed): the
+// Kaspa logo, everything held and what it's worth. A click opens Manage Addresses.
+document.querySelector("[data-wallet-assets]")?.addEventListener("click", () => { if (engine.address) openSpendingManageScreen(); });
+{ const logo = document.querySelector("[data-wallet-assets-kaspa]"); if (logo) logo.innerHTML = kaspaCoinIconHtml(36); }
 // Portfolio and Cold Storage, from Wallet's squares (K a512e744 squares), and the price card's full chart.
 document.querySelector('[data-app-tab-screen="wallet"]')?.addEventListener("click", (event) => {
   if (!engine.address) return;
@@ -13280,9 +12910,18 @@ function renderWalletSquares() {
   const cold = document.querySelector("[data-wallet-cold-count]");
   if (cold) { try { cold.textContent = coldStorageOnDesktop() ? String(coldStorageAccountCount()) : "In K on your phone"; } catch { cold.textContent = ""; } }
 }
-// Send asks what first, Kaspa or kUSDT, each with its balance (KaPay 3d126db SendAssetChooser).
-function walletSend() {
-  if (kusdtWallet) openWalletSend(); else openSendKaspaModal();
+// Send asks what first (K cf8b57dd SendAssetChooser): Kaspa, with its balance, or a Kaspa Gift.
+async function walletSend() {
+  const owner = engine.address;
+  if (!owner) return;
+  const total = walletTotalSompi(sompiFromUserText(String(currentBalanceKas ?? "")), profileSpendingTotal.get());
+  const pick = await chooseWalletSend({
+    kaspaTotal: total == null ? "--" : `${kasTextFromSompi(total)} ${KAS_UNIT}`, unit: KAS_UNIT,
+    giftIconHtml: giftsOpen() && activeAccountMnemonic() ? `<span class="gift-choice-icon">${GIFT_ICON}</span>` : "",
+  });
+  if (engine.address !== owner) return;
+  if (pick === "gift") openSendKaspaModal({ gift: true });
+  else if (pick === "kaspa") openSendKaspaModal({});
 }
 /** Covenants' square, once offered (ui/offered.js), three across. Kaspa Gifts' left Wallet for Profile's Referral Link
  *  (K cbf88b2d). */
@@ -13341,8 +12980,8 @@ function openBuySell(start, options = {}) {
   try { openSwapFlow(start, options); } catch { /* not started */ }
   setActiveAppTab("swaps", { fromEntryPoint: true });
 }
-// Swap: "What do you want to swap?", Kaspa with kUSDT (an address, then KAS ⇄ kUSDT on it, Trestly) or
-// Kaspa with Other Cryptos (ChangeNOW, a coin on either side) (K 5d9bb760 SwapStartSheet).
+// Swap: ChangeNOW's swap at once, Kaspa with another coin either way round (K cf8b57dd; it asked Kaspa with kUSDT or
+// with Other Cryptos until Trestly closed).
 async function walletSwap() {
   const owner = engine.address;
   let pick = null;
@@ -13350,16 +12989,9 @@ async function walletSwap() {
   if (!pick || engine.address !== owner || !WALLET_SWAP_STARTS[pick]) return;
   openBuySell(WALLET_SWAP_STARTS[pick]);
 }
-// Buy: "What do you want to buy?", the card purchases only, Kaspa or kUSDT (K 5d9bb760 BuyStartSheet:
-// crypto moved to Swap); on testnet it says card buying is mainnet only. Trestly's page opens in a
-// new tab (openDebitCardBuy).
-async function walletBuy() {
-  const owner = engine.address;
-  let pick = null;
-  try { pick = await chooseWalletBuy({ cardOffered: debitCardBuyOffered() }); } catch { pick = null; }
-  if (!pick || engine.address !== owner || !debitCardBuyOffered()) return;
-  if (pick === "kaspaCard") openDebitCardBuy({});
-  else if (pick === "kusdtCard") openDebitCardBuy({ kusdtOnly: true });
+// Buy: Buy Kaspa with Crypto, ChangeNOW's buy, at once (K cf8b57dd; the debit card buy left with Trestly).
+function walletBuy() {
+  if (engine.address) openBuySell("buy");
 }
 // Transact (K a512e744 actionsMenu, owner 2026-12-02; a row of four round buttons before).
 function walletActionItems() {
@@ -13369,7 +13001,7 @@ function walletActionItems() {
     { id: "receive", title: "Receive", icon: glyph('<path d="M12 4v16M5.5 13.5 12 20l6.5-6.5"/>'), action: openWalletReceive },
     { id: "request", title: "Request Payment", icon: glyph('<path d="M6.5 3h7.8L18.5 7.2V20a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1Z"/><path d="M14 3v4.5h4.5M8.5 12h7M8.5 16h7"/>'), action: () => openCreatePaymentRequest() },
     { id: "swap", title: "Swap", icon: glyph('<path d="M4 8h15M15 4l4 4-4 4"/><path d="M20 16H5M9 12l-4 4 4 4"/>'), action: walletSwap },
-    { id: "buy", title: "Buy with Debit Card", icon: glyph('<rect x="2.5" y="5" width="19" height="14" rx="2.5"/><path d="M2.5 9.5h19M6 15h4"/>'), action: walletBuy },
+    { id: "buy", title: "Buy", icon: glyph('<circle cx="9" cy="20" r="1.3"/><circle cx="17.5" cy="20" r="1.3"/><path d="M2.5 3.5h2.6l2.3 11.2a1.5 1.5 0 0 0 1.5 1.2h8.4a1.5 1.5 0 0 0 1.5-1.1l1.7-6.8H6.2"/>'), action: walletBuy },
   ];
 }
 registerActionMenu("[data-wallet-transact]", { label: "Transact", width: 264, placement: "pill", intercept: () => !engine.address, items: walletActionItems });
@@ -13381,31 +13013,20 @@ document.addEventListener("click", (event) => {
   openBuyKaspa({ toChatting: true });
 });
 
-/** The debit card buy is offered (K DebitCardBuy.isOffered): mainnet only, Trestly sells by card
- *  there alone. Buy Kaspa with Debit Card and Buy kUSDT's Pay with Debit Card both follow it. */
-function debitCardBuyOffered() {
-  return !IS_TESTNET;
-}
-// The funding cards' Buy (K 824a30bb BuyKaspaSheet; K 5d9bb760 keeps Buy Kaspa with Crypto here, the
-// Wallet's Buy is cards only): Buy Kaspa with Crypto or with Debit Card, on mainnet; elsewhere Buy
-// goes straight to crypto (Trestly sells by card on mainnet only).
-// `offersReceive` (the top bar's fund button, K 09c9e601 buyKaspaFlow(offersReceive:)): the sheet
-// also has Receive Kaspa, the Chatting Address's QR, and shows on testnet too. Answers the choice.
+// The funding cards' Buy (K 824a30bb BuyKaspaSheet): Buy Kaspa with Crypto (the debit card buy left with Trestly, K
+// cf8b57dd). `offersReceive` (the top bar's fund button, K 09c9e601 buyKaspaFlow(offersReceive:)): a sheet with Receive
+// Kaspa too, the Chatting Address's QR. Answers the choice.
 async function openBuyKaspa({ toChatting = false, offersReceive = false } = {}) {
   if (!engine.address) return null;
-  if (IS_TESTNET && !offersReceive) { openBuySell("buy", { toChatting }); return "crypto"; }
+  if (!offersReceive) { openBuySell("buy", { toChatting }); return "crypto"; }
   const choice = await chooseDialog({
     title: "Buy Kaspa",
     options: [
-      { id: "crypto", title: "Buy Kaspa with Crypto", subtitle: "Pay with another coin, like kUSDT or Bitcoin." },
-      debitCardBuyOffered() ? { id: "card", title: "Buy Kaspa with Debit Card", subtitle: "Pay by card on Trestly's site. It lands as kUSDT, then you buy Kaspa with it." } : null,
-      offersReceive ? FUND_RECEIVE_OPTION : null,
-      // no Buy kUSDT here any more (K 5d9bb760: the Wallet's Buy has Buy kUSDT with Debit Card, its
-      // Swap Kaspa with kUSDT)
+      { id: "crypto", title: "Buy Kaspa with Crypto", subtitle: "Pay with another coin, like Bitcoin or USDT." },
+      FUND_RECEIVE_OPTION,
     ],
   });
   if (choice === "crypto") openBuySell("buy", { toChatting });
-  else if (choice === "card") openDebitCardBuy({ toChatting });
   else if (choice === "receive") openChattingAddressScreen();
   return choice;
 }
@@ -13436,15 +13057,10 @@ async function openFundChattingAddress() {
   }
 }
 
-// Buy Kaspa with Debit Card on Desktop (owner, 2026-11-27): K runs Trestly's buy page inside the app
-// and signs its one USDC permit as the buyer's Ethereum wallet (K bc0e6ba9 CardBuy); Desktop embeds no
-// sites (CSP frame-src 'none'), so the page opens in a new tab and the buyer's own Ethereum wallet
-// signs there. What K's first step asks stays: "Where should your kUSDT land?", Fresh Address (the
-// default: the next regular address, kept apart from your username and chats) or the Chatting
-// Address. That address is copied before the tab opens, to paste into Trestly's Kaspa address field.
-// Once the kUSDT is in, Buy Kaspa with kUSDT trades it for KAS.
+// A fresh regular address for a swap's payout (K e0ecf6ec, audit 2026-11-27; the debit card buy used it too until it left
+// with Trestly, K cf8b57dd).
 /** The next regular address that has really never been used (audit 2026-11-27): past every revealed
- *  one, skipping those holding kUSDT, and checked on chain, since after a restore Discover only
+ *  one, skipping those handed out, and checked on chain, since after a restore Discover only
  *  reveals addresses that still hold something. Every candidate is checked, the last of 20 too, and
  *  a slot the network can't answer for (asked twice) is never taken as fresh (audit 2026-11-29 #4).
  *  Null without words, or when none could be checked: verifiedFreshRegularSlot says why. */
@@ -13458,7 +13074,7 @@ async function verifiedFreshRegularIndex(owner = engine.address) {
 async function verifiedFreshRegularSlot(owner = engine.address, { purpose = null } = {}) {
   if (!activeAccountMnemonic()) return { index: null, message: null };
   for (let attempt = 0; attempt < 3; attempt += 1) {
-    const taken = [...kusdtListedSpendingIndices(), ...reservedReceiveIndexSet(owner, { except: purpose })];
+    const taken = [...reservedReceiveIndexSet(owner, { except: purpose })];
     const found = await firstVerifiedFreshIndex({
       start: freshRegularIndex(getSpendingState(owner).maxIndex, taken),
       next: (index) => freshRegularIndex(index, taken),
@@ -13478,85 +13094,14 @@ async function verifiedFreshRegularSlot(owner = engine.address, { purpose = null
   }
   return { index: null, message: FRESH_SLOT_UNCHECKED_MESSAGE };
 }
-/** Whether `address` is this account's where the pick says it is (K e0ecf6ec isOwnRegularAddress):
- *  the Chatting Address (`spendingIndex` null) or the regular address derived at `spendingIndex`. */
-function isOwnRegularAddress(address, spendingIndex, owner = engine.address) {
-  const wanted = String(address || "").trim().toLowerCase();
-  if (!owner || !wanted || owner !== engine.address) return false;
-  if (spendingIndex === null || spendingIndex === undefined) return owner.toLowerCase() === wanted;
-  if (!Number.isInteger(spendingIndex) || spendingIndex < 0 || isQuantumIndex(spendingIndex)) return false;
-  return String(deriveSpendingAddressAt(spendingIndex) || "").toLowerCase() === wanted;
-}
-const CARD_BUY_NOT_OWN_MESSAGE = "This address isn't one of this account's addresses, so K won't buy to it. Pick another address.";
 /** A swap whose payout isn't the address it previewed (K e0ecf6ec SwapService.executeSwap). */
 const SWAP_PAYOUT_UNSET_MESSAGE = "K couldn't set up the address your Kaspa lands on. Nothing was sent. Try again.";
 
-// `kusdtOnly` (K 7dcef32f, Buy kUSDT > Pay with Debit Card): only kUSDT is bought, so its step is
-// titled Buy kUSDT; nothing after it offers Kaspa.
-async function openDebitCardBuy({ toChatting = false, kusdtOnly = false } = {}) {
-  if (!engine.address) return;
-  const owner = engine.address;
-  const purpose = FRESH_SLOT_PURPOSE.cardBuy;
-  let freshIndex = activeAccountMnemonic() ? freshRegularIndex(getSpendingState(owner).maxIndex, [...kusdtListedSpendingIndices(), ...reservedReceiveIndexSet(owner, { except: purpose })]) : null;
-  let freshAddress = freshIndex != null ? deriveSpendingAddressAt(freshIndex) : null;
-  // held while the sheet shows it, so Receive, kUSDT's Receive or a swap's payout can't hand out
-  // the same address meanwhile (K e0ecf6ec holdFreshRegularIndex(.cardBuy)); let go when it closes
-  if (freshIndex != null) freshSlotHolds().hold(owner, purpose, freshIndex);
-  try {
-    // checked on chain while the sheet is up, and drawn again with the checked one before Continue,
-    // so the address shown is the one copied (audit 2026-11-29 wallet 5); after a restore one used
-    // before is skipped (audit 2026-11-27)
-    const verifyFresh = async () => {
-      const slot = await verifiedFreshRegularSlot(owner, { purpose });
-      if (engine.address !== owner) return null;
-      const address = slot.index != null ? deriveSpendingAddressAt(slot.index) : null;
-      return address ? { index: slot.index, address, title: spendingIndexTitle(slot.index) } : { address: null, message: slot.message };
-    };
-    // Fresh Address or Choose an Address, any regular one, the Chatting Address too (K 09c9e601); a
-    // chat's funding card starts on Choose an Address with the Chatting Address picked
-    const picked = await chooseCardBuyAddress({
-      freshAddress,
-      freshTitle: freshIndex != null ? spendingIndexTitle(freshIndex) : "Fresh Address",
-      freshIndex,
-      verifyFresh,
-      toChatting,
-      kusdtOnly,
-      message: "Trestly's buy page opens in a new tab. Its card payment buys USDC into your own Ethereum wallet, which signs once, and Trestly's bridge sends it to this address as kUSDT. The address is copied for you to paste there.",
-    });
-    if (!picked || engine.address !== owner) return;
-    const choice = picked.kind === "fresh" ? "fresh" : "picked";
-    if (choice === "fresh" && picked.address) {
-      // the one the sheet showed, checked on chain before Continue
-      freshIndex = Number.isInteger(picked.index) ? picked.index : freshIndex;
-      freshAddress = picked.address;
-    }
-    const address = choice === "fresh" ? freshAddress : picked.address;
-    if (!address) return;
-    // only an address of this account (K e0ecf6ec): the kUSDT lands where this says, so a pick
-    // carried over from another account, or a stale one, is refused
-    const pickedIndex = choice === "fresh" ? freshIndex : picked.kind === "chatting" ? null : picked.index;
-    if (!isOwnRegularAddress(address, pickedIndex, owner)) {
-      showCopyToast(CARD_BUY_NOT_OWN_MESSAGE, { style: "error" });
-      return;
-    }
-    try { await copyTextToClipboard(address); } catch { /* shown below to copy by hand */ }
-    const site = String(kusdtDeployment(NETWORK_ID)?.siteUrl || "https://trestly.io").replace(/\/+$/, "");
-    window.open(`${site}/buy`, "_blank", "noopener,noreferrer");
-    // the fresh address is revealed (watched, and in kUSDT's lookups) now that it's handed out, but
-    // stays off Manage Addresses until it's paid (K 09c9e601 revealFreshReceiveAddress)
-    if (choice === "fresh") kusdtRevealSpendingSlot(freshIndex, owner, { waiting: true });
-    showCopyToast(`${addressCopiedToastText(address)}. Paste it into Trestly's Kaspa address field.`);
-  } finally {
-    // revealed (and so waiting, or past the chain's end) or not taken: either way no longer held
-    freshSlotHolds().release(owner, purpose);
-  }
-}
 document.querySelector("[data-wallet-refresh]")?.addEventListener("click", async (event) => {
   const button = event.currentTarget;
   button.classList.add("spinning");
   button.disabled = true;
-  // kUSDT's balances too (KaPay 3d126db: the Wallet's pull refreshes its token card).
-  try { await Promise.all([refreshBalanceOnly(), refreshSpendingSummary(), kusdtWallet?.refresh()]); } catch { /* each stays as it was */ }
+  try { await Promise.all([refreshBalanceOnly(), refreshSpendingSummary()]); } catch { /* each stays as it was */ }
   // The spinner ends once the balances are in; the sweep goes on under the card.
   button.classList.remove("spinning");
   button.disabled = false;
@@ -13586,11 +13131,6 @@ async function walletRefreshSweep() {
   }
   if (engine.address !== wallet) return;
   try { await Promise.all([refreshBalanceOnly(), refreshSpendingSummary()]); } catch { /* as it was */ }
-  // ...and Manage kUSDT's Discover, after the addresses (KaPay 3d126db AddressScan.run): it reads
-  // the regular addresses the sweep just revealed.
-  if (engine.address !== wallet || !kusdtWallet) return;
-  if (note) note.hidden = false;
-  try { await kusdtWallet.discover(); } catch { /* the card keeps what it had */ } finally { if (note) note.hidden = true; }
 }
 // Coalesces the bursts own-address activity arrives in (iOS WalletView.scheduleRefresh).
 let walletRefreshTimer = 0;
@@ -13945,13 +13485,13 @@ function spendingTidyDue(owner = engine.address) {
 }
 /// Once per account (K 46bde0ad hideEmptyUsedAddressesOnce, owner 2026-12-01): Manage Addresses had
 /// filled with addresses K added by itself (old send change, old requests), so every shown spending
-/// address that is used and holds nothing is hidden, except the primary, Tips From, anything holding
-/// or listed for kUSDT and an address holding a .kachat name. `rows`: the live list ({ index, address,
+/// address that is used and holds nothing is hidden, except the primary, Tips From and an address
+/// holding a .kachat name. `rows`: the live list ({ index, address,
 /// hidden, used, kas }); while any shown row's use or balance is unknown it waits for a later load,
 /// not marked done. Address Visibility brings any back. Returns whether it hid something.
 function hideEmptyUsedAddressesOnce(rows, nameOwners, owner) {
   const state = getSpendingState(owner);
-  const keep = new Set([state.activeIndex, ...kusdtListedSpendingIndices()]);
+  const keep = new Set([state.activeIndex]);
   const tipsFrom = accountShellPrefs.kaPostsTipSources?.[owner];
   if (Number.isInteger(tipsFrom)) keep.add(tipsFrom);
   for (const row of rows) if (nameOwners.has(row.address)) keep.add(row.index);
@@ -14095,26 +13635,7 @@ function openSpendingManageScreen() {
   if (!spendingManageScreen) return;
   updateSpendingActionsPill();
   spendingManageScreen.hidden = false;
-  showKusdtListedSpendingAddresses();
   renderSpendingList();
-  // ...and again once kUSDT's list is current, for this account only (KaPay 3d126db
-  // showKusdtListedAddresses: refreshIfStale first).
-  const account = accountGuard(() => engine.address);
-  kusdtWallet?.refreshIfStale().then(() => {
-    if (account.still() && !spendingManageScreen.hidden && showKusdtListedSpendingAddresses()) renderSpendingList();
-  }).catch(() => {});
-}
-/// Every address Manage kUSDT lists is shown here too (owner's call, 2026-11-20, KaPay 3d126db):
-/// one hidden here (Hide, Hide All, an older choice) is shown again. True when anything changed.
-function kusdtListedSpendingIndices() {
-  try { return kusdtWallet?.listedSpendingIndices() || new Set(); } catch { return new Set(); }
-}
-function showKusdtListedSpendingAddresses() {
-  const state = getSpendingState();
-  const next = reshowListedHidden(state.hidden, kusdtListedSpendingIndices());
-  if (next === state.hidden) return false;
-  saveSpendingState({ hidden: next });
-  return true;
 }
 
 // A new chatting balance, on Manage Addresses' first row and its total, without a full reload.
@@ -14290,7 +13811,7 @@ function spendingVisibilityChattingRowHtml() {
 // One row of Address Visibility (iOS SpendingAddressVisibilityView). Every row toggles both ways,
 // funded ones too (iOS 245a5d2): Hide All starts the list over, and nothing is lost - hidden
 // addresses still count in the totals.
-function spendingVisibilityRowHtml(index, address, state, visible, kusdtListed = false) {
+function spendingVisibilityRowHtml(index, address, state, visible) {
   const customLabel = (state.labels?.[index] ?? state.labels?.[String(index)] ?? "").toString().trim();
   const checkSvg = visible
     ? SPENDING_VIS_CHECKED_SVG
@@ -14302,7 +13823,7 @@ function spendingVisibilityRowHtml(index, address, state, visible, kusdtListed =
     ? '<span class="spending-visibility-shield" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 2.2 4 5.3v6.2c0 5 3.4 9.3 8 10.5 4.6-1.2 8-5.5 8-10.5V5.3Z"/></svg></span>'
     : "";
   return `
-    <div class="spending-visibility-row${visible ? "" : " off"}${kusdtListed ? " kusdt-listed" : ""}" data-vis-row="${index}"${kusdtListed ? " data-vis-kusdt-listed" : ""}>
+    <div class="spending-visibility-row${visible ? "" : " off"}" data-vis-row="${index}">
       <button type="button" class="spending-visibility-toggle${visible ? " on" : ""}" data-spending-vis-toggle="${index}" aria-pressed="${visible}" aria-label="Toggle visibility of spending address #${number}">${checkSvg}</button>
       <div class="spending-visibility-info">
         <div class="spending-visibility-head">
@@ -14338,12 +13859,8 @@ async function renderSpendingVisibilityPage() {
   const pageChanged = spendingVisibilityList.dataset.page !== `${spendingVisibilityChain}:${spendingVisibilityPage}`;
   spendingVisibilityList.dataset.page = `${spendingVisibilityChain}:${spendingVisibilityPage}`;
   const chattingRow = spendingVisibilityChain === "legacy" && spendingVisibilityPage === 0 && engine.address ? spendingVisibilityChattingRowHtml() : "";
-  // On the kUSDT list: always shown here, checked and dimmed (KaPay 3d126db).
-  const kusdtListed = kusdtListedSpendingIndices();
   spendingVisibilityList.innerHTML = chattingRow + rows
-    .map((r) => (kusdtListed.has(r.index)
-      ? spendingVisibilityRowHtml(r.index, r.address, state, true, true)
-      : spendingVisibilityRowHtml(r.index, r.address, state, r.visible)))
+    .map((r) => spendingVisibilityRowHtml(r.index, r.address, state, r.visible))
     .join("");
   // Every page (and every chain) starts at its top, as iOS's list does (.id(page)); a toggle keeps
   // the place.
@@ -14403,19 +13920,8 @@ spendingVisHideAllBtn?.addEventListener("click", async () => {
     destructive: true,
   });
   if (!ok) return;
-  // Which addresses hold kUSDT has to be known first, or every one of them would be hidden too
-  // (audit 2026-11-29 wallet 6): looked up now when it isn't, refused if it still can't be.
-  if (kusdtWallet) {
-    const account = accountGuard(() => engine.address);
-    if (kusdtWallet.heldHoldings() == null) { try { await kusdtWallet.refreshIfStale(); } catch { /* checked below */ } }
-    if (!account.still()) return;
-    if (kusdtWallet.heldHoldings() == null) { showCopyToast("Your kUSDT balances couldn't be checked yet. Try Hide All again in a moment."); return; }
-  }
-  // Both chains (iOS bba1b1e hideAllSpendingAddresses); the cards' counts follow. An empty address
-  // comes off Manage kUSDT's list too (owner, 2026-11-28, K 09c9e601): only the kUSDT-listed ones
-  // holding kUSDT stay shown, since what Manage kUSDT lists always shows here.
-  try { kusdtWallet?.clearShownEmpty?.(); } catch { /* kUSDT not started: nothing listed */ }
-  saveSpendingState({ hidden: hideAllKeepingListed(spendingRevealedIndices(), kusdtListedSpendingIndices()) });
+  // Both chains (iOS bba1b1e hideAllSpendingAddresses); the cards' counts follow.
+  saveSpendingState({ hidden: spendingRevealedIndices() });
   // hidden by hand now: none comes back by itself when paid (audit 2026-11-28 L14)
   setWaitingReceiveIndices(new Set());
   renderSpendingVisibilityCards();
@@ -14445,11 +13951,6 @@ spendingVisibilityList?.addEventListener("click", async (event) => {
   // The WHOLE row toggles, not just the checkmark.
   const row = event.target.closest("[data-vis-row]");
   if (!row) return;
-  // A kUSDT-listed address can't be hidden here (KaPay 3d126db "Shown for kUSDT").
-  if (row.hasAttribute("data-vis-kusdt-listed")) {
-    alertDialog({ title: KUSDT_LISTED_ALERT_TITLE, message: KUSDT_LISTED_HIDE_MESSAGE });
-    return;
-  }
   const index = Number(row.dataset.visRow);
   if (!Number.isInteger(index) || index < 0) return;
   // hidden or shown by hand: no longer one waiting for its first payment (K 09c9e601)
@@ -14605,9 +14106,6 @@ spendingListEl?.addEventListener("click", async (event) => {
         onDone: () => renderSpendingList(),
       });
     } else if (action === "hide") {
-      // An address on the kUSDT list stays (KaPay 3d126db): hide it from Manage kUSDT first.
-      const refusal = manageAddressesHideRefusal(index, kusdtListedSpendingIndices());
-      if (refusal) { showCopyToast(refusal); return; }
       // Same effect as unchecking it in Address Visibility. Any address, funded too (iOS 245a5d2):
       // it comes back from there, and its Kaspa still counts in the total.
       const hiddenSet = new Set(state.hidden || []);
@@ -14662,334 +14160,6 @@ initAddressDomainsTab({
   // the .kachat list's refresh (iOS KachatAddressLiveNamesList: registry.refresh)
   refreshKachat: async () => { await kachatNames()?.registry?.refresh?.(); },
 });
-
-// --- kUSDT (KaPay iOS 3d126db; ui/kusdt-wallet.js, ui/kusdt-screens.js) ---
-// What only app.js knows, handed to the kUSDT modules: the account's regular spending addresses and
-// their keys, Send Kaspa (Fund This Address), the recipient card's lookups, the bell. Keys: the
-// Chatting Address's is engine.privateKeyHex; a regular spending address's is derived from the
-// account's words for that one build (never a quantum-safe one: they don't hold kUSDT). No password
-// is asked: plain sends need none (owner, 2026-11-17).
-/// A regular spending index of the active account (kUSDT never lives on a quantum-safe one).
-function kusdtRegularAddressAt(index) {
-  if (!Number.isInteger(index) || index < 0 || isQuantumIndex(index) || !activeAccountMnemonic()) return null;
-  return deriveSpendingAddressAt(index);
-}
-async function kusdtRegularAddressesInRange(start, end) {
-  const account = captureActiveSpendingAccount();
-  if (!account) return new Map();
-  const map = await deriveSpendingAddressesInRangeFor(account, Math.max(0, start), Math.min(end, QUANTUM_INDEX_BASE));
-  // the account the range was derived for, still the one on screen
-  return account.owner === engine.address ? map : new Map();
-}
-/// A regular slot onto `owner`'s Manage Addresses list (Discover's furthest find, Generate New
-/// Address, a fresh receive address once handed out): its bound raised to it with the slots between
-/// left hidden, and the slot itself shown (iOS revealSpendingAddress(at:owner:)). Nothing is written
-/// once that account was removed.
-/// `{ waiting: true }`: a fresh receive address handed out (Receive kUSDT, the debit card buy; K
-/// 09c9e601 revealFreshReceiveAddress): revealed, so it's watched, but off the list until it's paid,
-/// and only when this call newly revealed it and it holds no kUSDT; an address already on the
-/// chain stays as it is (audit 2026-11-28 M4).
-function kusdtRevealSpendingSlot(index, owner = engine.address, { waiting = false } = {}) {
-  if (!Number.isInteger(index) || index < 0 || isQuantumIndex(index) || !spendingAccountStillSaved(owner)) return;
-  if (waiting) {
-    const newly = index > getSpendingState(owner).maxIndex;
-    const holdsKusdt = owner === engine.address && kusdtListedSpendingIndices().has(index);
-    // a fresh slot another reveal passed over while it was held (kept hidden there) waits too, so
-    // it's never handed out again (K e0ecf6ec extendRegularChain)
-    const passedOver = !newly && getSpendingState(owner).hidden.map(Number).includes(index);
-    if ((newly || passedOver) && !holdsKusdt) revealWaitingReceiveAddress(index, owner);
-    else if (newly) saveSpendingState(revealReceivePatch(getSpendingState(owner), index, { shown: true }).patch, owner);
-    if (owner === engine.address) { try { if (spendingManageScreen && !spendingManageScreen.hidden) renderSpendingList(); } catch { /* repaints on the next open */ } }
-    return;
-  }
-  const current = getSpendingState(owner);
-  let hidden = current.hidden;
-  const patch = {};
-  if (index > current.maxIndex) {
-    patch.maxIndex = index;
-    for (let n = current.maxIndex + 1; n < index; n += 1) if (!hidden.includes(n)) hidden = [...hidden, n];
-  }
-  if (hidden.includes(index)) hidden = hidden.filter((i) => i !== index);
-  if (hidden !== current.hidden) patch.hidden = hidden;
-  if (Object.keys(patch).length) saveSpendingState(patch, owner);
-  if (owner !== engine.address) return;
-  try { if (spendingManageScreen && !spendingManageScreen.hidden) renderSpendingList(); } catch { /* repaints on the next open */ }
-  try { refreshSpendingSummary(); } catch { /* the Wallet repaints on show */ }
-}
-/// A transaction's inputs, resolved (findReceived's own-transfer check), and its block time (when a
-/// received coin came, K 961fc05a): null when the REST API can't say.
-async function kusdtTransactionInputs(txid) {
-  const base = String(getEndpoint("kaspaApi") || "").replace(/\/+$/, "");
-  const response = await fetch(`${base}/transactions/${encodeURIComponent(txid)}?resolve_previous_outpoints=light`, { headers: { Accept: "application/json" }, cache: "no-store" });
-  if (!response.ok) return null;
-  const tx = await response.json();
-  const blockTimeMs = txBlockTimeMs(tx) || null;
-  if (!Array.isArray(tx?.inputs)) return { inputs: null, blockTimeMs };
-  return {
-    inputs: tx.inputs.map((input) => ({
-      hash: input?.previous_outpoint_hash ?? input?.previousOutpoint?.transactionId ?? null,
-      index: input?.previous_outpoint_index ?? input?.previousOutpoint?.index ?? null,
-      address: input?.previous_outpoint_address || input?.previous_outpoint_resolved?.script_public_key_address || null,
-    })),
-    blockTimeMs,
-  };
-}
-/// The key of a kUSDT address ({ spendingIndex, address }) for one build or trade, or null: the
-/// Chatting Address's is engine.privateKeyHex; a regular spending address's is derived from the
-/// account's words and must give that very address (never a quantum-safe one).
-function kusdtSecretKeyFor(holding) {
-  if (holding?.spendingIndex == null) return String(engine.privateKeyHex || "").trim() || null;
-  if (isQuantumIndex(holding.spendingIndex)) return null;
-  const account = captureActiveSpendingAccount();
-  if (!account || account.owner !== engine.address) return null;
-  const spending = engine.deriveSpendingWallet(account.mnemonic, holding.spendingIndex, account.passphrase, { passphraseForm: account.passphraseForm });
-  if (String(spending?.address || "").toLowerCase() !== String(holding.address || "").toLowerCase()) return null;
-  return String(spending?.privateKeyHex || "").trim() || null;
-}
-/// Swap's kUSDT side (K 5.4 TrestlyTrade, ui/swaps.js, engine/kusdt-trade.js): Trestly's pinned
-/// pool code in its own worker (engine/kusdt-wallet-core.js, its API straight from there, never
-/// /nc-proxy), the key only on Approve (kusdtSecretKeyFor, checked against the address there), the
-/// coins a trade spends held like a send's, and the swap in that address's kUSDT history and the bell.
-function swapKusdtDeps() {
-  const deployment = kusdtDeployment(NETWORK_ID);
-  const kasSompiOf = (kas) => (Number.isFinite(Number(kas)) ? sompiFromUserText(Number(kas).toFixed(8)) : null);
-  return {
-    siteUrl: () => deployment.siteUrl,
-    // Buy Kaspa with kUSDT (K 4ada9c85): "none" only once kUSDT was looked up for this account (K
-    // TokenWallet.holdingsKnown), and whether the last lookup failed (K lastError)
-    holdingsState: () => ({ known: Boolean(kusdtWallet?.lastRefreshed), failed: Boolean(kusdtWallet?.error) }),
-    tradeDeps: {
-      walletCall: (fn, request) => kusdtWalletCore().walletCall(fn, request),
-      network: () => NETWORK_ID,
-      apiUrl: () => getEndpoint("trestlyApi") || deployment.apiBase,
-      storage: localStorage,
-      // every coin the node lists there, held ones included (a hold ends once one is really gone)
-      outpointsOf: async (address) => (await engine.getUtxosWithCovenants([address], { includeJustSpent: true }))
-        .map((u) => `${String(u?.outpoint?.transactionId || "").toLowerCase()}:${Number(u?.outpoint?.index)}`),
-      secretFor: (target) => kusdtSecretKeyFor(target),
-      noteSpentOutpoints: (keys) => noteSpentOutpoints(keys),
-      markOwnTransaction: (txid) => markOwnTransaction(txid),
-      // The swap's coins show once Trestly lists them: looked up again on a widening schedule until
-      // one does (K 961fc05a TokenWallet.followTrade). A trade with no txid (it may have gone out)
-      // gets the one look 4 s later, as before.
-      afterTrade: ({ txid = null } = {}) => {
-        if (txid) kusdtWallet?.followTrade(txid);
-        window.setTimeout(() => {
-          if (!txid) kusdtWallet?.refresh().catch(() => {});
-          refreshBalanceOnly().catch(() => {});
-        }, 4000);
-      },
-    },
-    // Swap From (K KusdtSwapFromPicker): the Chatting Address, every address holding kUSDT, and the
-    // regular spending addresses holding KAS. Never a quantum-safe one.
-    fromChoices: async () => {
-      const owner = engine.address;
-      if (!owner) return [];
-      const held = kusdtWallet?.heldHoldings?.() || [];
-      const unitsOf = (address) => held.find((h) => h.address === address)?.units ?? 0n;
-      const list = [{ label: "Chatting Address", address: owner, spendingIndex: null, units: unitsOf(owner) }];
-      for (const h of held) {
-        if (h.spendingIndex == null || isQuantumIndex(h.spendingIndex) || list.some((c) => c.address === h.address)) continue;
-        list.push({ label: kusdtWallet.labelOf(h), address: h.address, spendingIndex: h.spendingIndex, units: h.units ?? 0n });
-      }
-      const rows = [];
-      if (activeAccountMnemonic()) {
-        const state = getSpendingState();
-        for (const index of spendingRevealedIndices(state)) {
-          if (isQuantumIndex(index)) continue;
-          const address = deriveSpendingAddressAt(index);
-          if (address && !list.some((c) => c.address === address)) rows.push({ index, address, label: spendingLabelFor(state, index) });
-        }
-      }
-      const kasOf = new Map();
-      const all = [...list.map((c) => c.address), ...rows.map((r) => r.address)];
-      for (let i = 0; i < all.length; i += 8) {
-        await Promise.all(all.slice(i, i + 8).map(async (address) => { kasOf.set(address, (await spendingUsageFor(address)).kas); }));
-        if (engine.address !== owner) return [];
-      }
-      for (const r of rows) if (Number(kasOf.get(r.address)) > 0) list.push({ label: r.label, address: r.address, spendingIndex: r.index, units: 0n });
-      return list.map((c) => ({ ...c, kasSompi: kasSompiOf(kasOf.get(c.address)) }));
-    },
-    // "Available" and Max on a kUSDT swap (K 6b99c6dd SwapService.refreshKusdtBalances): the Swap
-    // From address's plain KAS (kUSDT coins sit at the token's own script, so they aren't in it;
-    // covenant-bound, just-spent and held coins can't go either) and its kUSDT, in units.
-    // `kasOnly`: a ChangeNOW sale checks the address's Kaspa only (K 09c9e601, audit 2026-11-28 L5).
-    // the most one transaction can send from there after its fee (a sale's Max, K readSaleMax). Any address prices
-    // the same, so its own stands in for ChangeNOW's, which isn't known until the exchange is made.
-    saleMax: async (address) => { await ensureRuntimes({ quiet: true }); return BigInt((await engine.estimateMaxSend({ sourceAddress: address, destinationAddress: address })).amountSompi); },
-    balancesOf: async (address, { kasOnly = false } = {}) => {
-      const owner = engine.address;
-      let kasSompi = null;
-      try {
-        const { entries } = await engine.balanceForAddress(address);
-        kasSompi = totalUtxoSompi(excludeReservedUtxos(excludeJustSpentUtxos(excludeCovenantUtxos(entries))));
-      } catch { kasSompi = null; }
-      if (engine.address !== owner) return null;
-      if (kasOnly) return { kasSompi, units: null };
-      // not read since the page opened (the Wallet wasn't visited): read it now
-      if (kusdtWallet && kusdtWallet.heldHoldings?.() == null) {
-        try { await kusdtWallet.refresh(); } catch { /* unknown stays unknown */ }
-        if (engine.address !== owner) return null;
-      }
-      const held = kusdtWallet?.heldHoldings?.();
-      const units = held ? held.filter((h) => h.address === address).reduce((s, h) => s + BigInt(h.units || 0), 0n) : null;
-      return { kasSompi, units };
-    },
-    // Swap's Available follows the trade's lookups (K 961fc05a): `onLook` after each one.
-    followTrade: (txid, onLook) => kusdtWallet?.followTrade(txid, { onLook }),
-    // The kUSDT side in that address's history, and a line in the bell (K TrestlyTrade.recordSwap).
-    noteSwap: ({ record, target, owner }) => {
-      if (!record || !owner) return;
-      try {
-        const holdingId = kusdtHoldingIdFor(target?.spendingIndex ?? null);
-        kusdtWallet?.storeFor(owner)?.record({
-          id: kusdtActivityId(record.txid, holdingId, "swapped"), kind: "swapped", units: record.kusdtUnits,
-          counterparty: "Trestly", holdingId, fee: record.fee, outgoing: record.sold,
-        });
-      } catch { /* the history's own problem */ }
-      // the bell of the account the trade started on, as its history, even after a switch (K
-      // 46bde0ad, audit 2026-12-01-3 W4)
-      recordGlobalNotificationFor(owner, { id: `trestly-swap-${record.txid}`, source: "wallet", title: record.title, body: record.text, timestamp: Date.now(), targetKind: "kusdt" });
-    },
-    // A trade whose outcome isn't known (maybe sent): a line in the bell of the account it started
-    // on, opening Manage kUSDT, whether or not Swap is still open (K 46bde0ad
-    // TrestlyTrade.recordMaybeSent, audit 2026-12-01-3 W4). `summary` is what was traded, when known.
-    noteMaybeSentSwap: ({ owner, summary = "", message = "" }) => {
-      const now = Date.now();
-      recordGlobalNotificationFor(owner, {
-        id: `trestly-swap-unknown-${now}`, source: "wallet", title: "Swap Outcome Unknown",
-        body: summary ? `${summary}\n${message}` : String(message || ""), timestamp: now, targetKind: "kusdt",
-      });
-    },
-  };
-}
-function initKusdt() {
-  kusdtWallet = createKusdtWallet({
-    account: () => engine.address,
-    network: NETWORK_ID,
-    storage: localStorage,
-    engine,
-    apiBase: () => getEndpoint("trestlyApi"),
-    // Straight to Trestly, past the relay wrapper (engine/endpoints.js): never through /nc-proxy.
-    fetchImpl: (url, init) => (window.__kasiaNativeFetch || window.fetch.bind(window))(url, init),
-    maxSpendingIndex: () => (activeAccountMnemonic() ? getSpendingState().maxIndex : -1),
-    // Receive kUSDT holds the fresh slot it shows (K e0ecf6ec holdFreshRegularIndex(.kusdtReceive))
-    reservedSpendingIndices: ({ exceptReceiveHold = false } = {}) => [...reservedReceiveIndexSet(engine.address, { except: exceptReceiveHold ? FRESH_SLOT_PURPOSE.kusdtReceive : null })],
-    heldFreshReceiveIndex: () => freshSlotHolds().held(engine.address, FRESH_SLOT_PURPOSE.kusdtReceive),
-    holdFreshReceiveIndex: (index) => freshSlotHolds().hold(engine.address, FRESH_SLOT_PURPOSE.kusdtReceive, index),
-    releaseFreshReceiveIndex: () => freshSlotHolds().release(engine.address, FRESH_SLOT_PURPOSE.kusdtReceive),
-    spendingAddressAt: kusdtRegularAddressAt,
-    spendingAddressesInRange: kusdtRegularAddressesInRange,
-    revealSpendingSlot: kusdtRevealSpendingSlot,
-    spendingLabel: (index) => spendingLabelFor(getSpendingState(), index),
-    ownAddresses: () => [engine.address, ...(activeAccountMnemonic() ? spendingRevealedIndices().map((i) => deriveSpendingAddressAt(i)) : [])].filter(Boolean),
-    fetchTransactionInputs: kusdtTransactionInputs,
-    // Settings > Notifications > Address Activity, as Kaspa's receives (KaPay 3d126db).
-    notificationsEnabled: () => addressActivityFeatureEnabled(),
-    // `ring` false: none of the coins came in the last six minutes (KUSDT_RING_WINDOW_MS, K 961fc05a
-    // TokenWallet.ringWindow), so the bell only, dated when the newest came (`happenedAtMs`).
-    // `outpoints` ("txid:index" of the coins announced): the same coins always make the same bell id,
-    // so a coin announced again (it dropped out of one refresh and came back) is refused by the
-    // bell's dedupe and replaces the notification (K 46bde0ad, audit 2026-12-01-3 N3).
-    notify: ({ title, body, ring = true, happenedAtMs = null, outpoints = null }) => {
-      const stamp = Date.now();
-      const stable = Array.isArray(outpoints) && outpoints.length ? stableNotificationHash([...outpoints].map(String).sort().join(",")) : null;
-      if (ring) postDesktopNotification({
-        title, body, tag: `kachat-kusdt-received-${stable || stamp}`, route: { kind: "tab", tab: "wallet" },
-        onClick: () => { setActiveAppTab("wallet"); openManageKusdt(); },
-      });
-      recordGlobalNotification({ id: `kusdt-${stable || stamp}`, source: "wallet", title, body, timestamp: bellTimestamp(happenedAtMs, stamp), targetKind: "kusdt" });
-    },
-    // A holding's own address (K 46bde0ad, audit 2026-12-01-3 S5/N6): whether its received coins go
-    // in the bell (its notifications switch, shared with Received KAS) and whether they ping (that
-    // switch, Address Activity and Settings' spending-address switch, as Kaspa's receives).
-    listsInBell: (address) => addressListsInBell(address),
-    ringsOnReceive: (address, { isChatting = false } = {}) => addressRingsOnReceive(address, { isChatting }),
-    ringWindowMs: KUSDT_RING_WINDOW_MS,
-    markOwnTransaction: (txid) => markOwnTransaction(txid),
-    // a contact's Send Dollars its chat already filed and announced (KaChat iOS 5b7c772c)
-    isNoticeFiled: (txid) => isTokenNoticeFiled(txid),
-    isVisible: () => document.visibilityState === "visible",
-    log: appendEngineLog,
-  });
-  initKusdtScreens({
-    wallet: kusdtWallet, engine, network: NETWORK_ID, kasUnit: KAS_UNIT,
-    account: () => engine.address,
-    // Receive kUSDT's hold of the account it was open for, let go on a switch (K e0ecf6ec)
-    releaseFreshReceiveFor: (owner) => freshSlotHolds().release(owner, FRESH_SLOT_PURPOSE.kusdtReceive),
-    showToast: showCopyToast, copyText: copyTextToClipboard, addressCopiedToastText,
-    explorerTxUrl, explorerAddressUrl,
-    addressCardHtml: (address, opts) => addressResolutionCardHtml(address, opts),
-    // Send kUSDT's Review: To and From as every send's Review (K 46bde0ad SendReviewParty)
-    reviewPartyHtml: (opts) => sendReviewPartyHtml(opts),
-    // Open Trestly on Manage kUSDT's Total Balance card (K 46bde0ad): the site the card buy opens
-    trestlySiteUrl: () => String(kusdtDeployment(NETWORK_ID)?.siteUrl || "https://trestly.io"),
-    addressBookName: (address) => addressBookEntry(address)?.name || null,
-    // Send Kaspa's own recipient lookup (an address or a .kachat name), no balance.
-    makeRecipientController: (els, { onRecipientChange }) => makeSendController(els, { slideToSend: true, onRecipientChange, getBalance: async () => ({}) }),
-    pickFromAddressBook: () => pickFromAddressBook(),
-    drawQr: (canvas, address) => engine.drawQrFor(canvas, address, { dark: "#06110f", light: "#ffffff" }),
-    secretKeyFor: (holding) => kusdtSecretKeyFor(holding),
-    // Fund This Address's request (KaPay 3d126db openFunding): the shortfall to the sending address,
-    // signed by the Chatting Address so it reads as yours. Paid as a plain send even to the Chatting
-    // Address: Desktop pays a chatting-address request as a chat payment, which here would be a chat
-    // with yourself.
-    makeFundingRequest: ({ address, amountSompi, memo }) => {
-      const unsigned = makePaymentRequest({ address, amountSompi, memo, toChattingAddress: false });
-      const key = String(engine.privateKeyHex || "").trim();
-      return (key && engine.address && signPaymentRequest(unsigned, engine.address, key)) || unsigned;
-    },
-    openSendKaspa: (options) => openSendKaspaModal(options || {}),
-    // Gift Kaspa, in Wallet's Send (K 7d1617b9 SendAssetChooser): only an account with words can make a link
-    giftIconHtml: () => (giftsOpen() && activeAccountMnemonic() ? `<span class="gift-choice-icon">${GIFT_ICON}</span>` : ""),
-    openManageAddresses: () => openSpendingManageScreen(),
-    onKusdtTotal: () => renderWalletAssetsWorth(),
-    // Send kUSDT with none held: Buy kUSDT with Debit Card, on mainnet (K 345a03c3, owner 2026-12-03)
-    openCardBuy: debitCardBuyOffered() ? () => openDebitCardBuy({ kusdtOnly: true }) : null,
-    // ...or Swap with kUSDT picked (K 5.4's Swap replaced Swap Stablecoins).
-    openSwap: (coinKey) => { try { selectSwapCoin(coinKey); } catch { /* not started */ } setActiveAppTab("swaps", { fromEntryPoint: true }); },
-    kaspaTotalSompi: () => walletTotalSompi(sompiFromUserText(String(currentBalanceKas ?? "")), profileSpendingTotal.get()),
-    spendingAddressesInRange: kusdtRegularAddressesInRange,
-    revealSpendingSlot: kusdtRevealSpendingSlot,
-    customLabel: (index) => spendingCustomLabel(getSpendingState(), index),
-    renameSpending: (index, label) => {
-      saveSpendingLabel(index, label);
-      try { if (spendingManageScreen && !spendingManageScreen.hidden) renderSpendingList(); } catch { /* repaints on the next open */ }
-    },
-    // Manage Addresses' Used: ever used or holding KAS, as last known.
-    usedSpendingIndices: () => {
-      const used = new Set();
-      if (!activeAccountMnemonic()) return used;
-      const cache = loadSpendingBalCache();
-      for (const index of spendingRevealedIndices()) {
-        if (isQuantumIndex(index)) continue;
-        const entry = cache[deriveSpendingAddressAt(index)];
-        if (entry?.used === true || Number(entry?.kas) > 0) used.add(index);
-      }
-      return used;
-    },
-    // kUSDT Address Visibility's KAS and Used, as Kaspa's list (K 5d9bb760): Manage Addresses' last
-    // known first (an address never read gives null, shown as nothing, never 0), then the row's
-    // own read (spendingUsageFor: its KAS and history), reset on each open as Kaspa's is.
-    spendingKasInfo: (address) => {
-      const entry = loadSpendingBalCache()[address];
-      const kas = entry?.kas;
-      return { kasSompi: kas == null ? null : kasToSompi(kas), used: entry?.used === true ? true : null };
-    },
-    spendingUsage: async (address) => {
-      const usage = await spendingUsageFor(address);
-      return { kasSompi: kasToSompi(Number(usage.kas) || 0), used: usage.used };
-    },
-    resetSpendingUsage: () => spendingUsageCache.clear(),
-    chattingKasSompi: () => sompiFromUserText(String(currentBalanceKas ?? "")),
-    // The kUSDT sheets sit just under Send Kaspa's, so Fund This Address's Send Kaspa (and the
-    // scanner and pickers after it) open over them.
-    modalAnchor: () => sendKaspaModal,
-    // Send Dollars' "Not confirmed" lookup (KaChat iOS 5b7c772c: every 10 s, 18 times)
-    isTransactionAccepted: (txid) => isTransactionAcceptedRest(txid),
-    log: appendEngineLog,
-  });
-}
 
 // iOS SpendingAddressTransactionHistoryView utxosList: Compound UTXOs (more than one) with its
 // footer, then each coin - icon (a cube for coinbase), its label, amount and outpoint, a
@@ -15141,8 +14311,7 @@ async function openSpendingQrScreen(index, address) {
   if (title) title.textContent = spendingIndexTitle(index); // iOS bba1b1e entry.displayTitle
   const addressEl = spendingQrScreen.querySelector("[data-spending-qr-address]");
   if (addressEl) addressEl.textContent = address;
-  // A regular address takes Kaspa and kUSDT; a quantum-resistant one Kaspa only (KaPay 3d126db
-  // ManageAddressesView's receive notes).
+  // Kaspa only, on either kind (K cf8b57dd ManageAddressesView's receive notes).
   const { privacyHtml, notesHtml } = receiveNotesHtml(isQuantumIndex(index) ? "quantum" : "spending");
   const privacyEl = spendingQrScreen.querySelector("[data-spending-qr-privacy]");
   const notesEl = spendingQrScreen.querySelector("[data-spending-qr-notes]");
@@ -15211,11 +14380,11 @@ function renderSpendingDiscoverStatus() {
 }
 
 // The floating + (K e36493c5, owner 2026-12-03; a sheet before): a Regular or a Quantum-Protected address in the
-// action button's panel, each saying what it's for, and that kUSDT can't go to or from a quantum-protected one.
+// action button's panel, each saying what it's for (K cf8b57dd: no kUSDT warning since kUSDT left).
 registerActionMenu("[data-spending-actions-toggle]", {
-  label: "New Address", width: 312, warning: "kUSDT can't be sent to or received on a quantum-protected address.",
+  label: "New Address", width: 312,
   items: () => [
-    { id: "regular", title: "Regular Address", hint: "Works with everything: Kaspa and kUSDT.", showsHint: true, icon: addressMenuIcon("plus"), action() { revealNextSpendingAddress({ quantum: false }); } },
+    { id: "regular", title: "Regular Address", hint: "A standard Kaspa address.", showsHint: true, icon: addressMenuIcon("plus"), action() { revealNextSpendingAddress({ quantum: false }); } },
     { id: "quantum", title: "Quantum-Protected Address", hint: "Keeps its key hidden until it spends. Kaspa only.", showsHint: true, icon: addressMenuIcon("shield"), action() { spendingGenerateBtn?.click(); } },
   ],
 });
@@ -15627,7 +14796,7 @@ function setActiveAppTab(tab, { fromEntryPoint = false } = {}) {
   try { markOpenChatsRead(); } catch { /* not started */ }
   // Wallet's Your Usernames count reads it too, since the old Profile screen went (Build 310).
   if (screenTab === "profile" || screenTab === "wallet") refreshOwnProfileSummary();
-  try { if (screenTab === "wallet") { renderProfileAccountTotal(); refreshSpendingSummaryOnShow(); warmReceiveAddressOnShow(); renderWalletSquares(); refreshWalletPrice(); kusdtWallet?.refreshIfStale().catch(() => {}); } } catch { /* not started */ }
+  try { if (screenTab === "wallet") { renderProfileAccountTotal(); refreshSpendingSummaryOnShow(); warmReceiveAddressOnShow(); renderWalletSquares(); refreshWalletPrice(); } } catch { /* not started */ }
   if (screenTab === "kaposts") { try { setKaPostsRootMode("feed"); } catch { /* not started */ } refreshKaPostsFeed(); }
   else {
     stopKaPostsPolling();
@@ -15642,7 +14811,6 @@ function setActiveAppTab(tab, { fromEntryPoint = false } = {}) {
     if (chatListShows("rooms")) { try { checkListedRoomsAgainstIndexer(); } catch { /* rooms not started */ } }
   }
   else { stopBroadcastPolling(); syncPublicChatsPane(); }
-  closeWalletAssets();
   if (screenTab === "portfolio") refreshPortfolio();
   try { showKasPrice(screenTab === "kas-price"); } catch { /* not started */ }
   if (screenTab === "cold-storage") { if (paintColdStorageElsewhere()) refreshColdStorage(); }
@@ -16100,25 +15268,37 @@ applyDockLayout();
 // spending-address Receive), just without the chat-fee note — the old inline
 // profile-qr-card toggle looked nothing like it.
 // Receive Kaspa resolves a fresh address before drawing the QR, so the code on screen is never
-// one that has already appeared on chain (iOS ReceiveKaspaQRView / freshReceiveAddress). A regular
-// address (KaPay 3d126db / KaChat 5b7c772c, owner's call 2026-11-19): it takes kUSDT too, which a
-// quantum-safe one can't trade; quantum-safe addresses are made on purpose in Address Actions.
-//   1. the pointer from last time, if it is still untouched and on the regular chain;
-//   2. the lowest hidden regular slot confirmed unused, else one past the regular chain's end.
+// one that has already appeared on chain (iOS ReceiveKaspaQRView / freshReceiveAddress). A
+// quantum-protected address (K cf8b57dd, owner 2026-12-07: with kUSDT gone nothing needs a regular
+// one); regular addresses are made on purpose in Manage Addresses.
+//   1. the pointer from last time, while it's a quantum slot still untouched;
+//   2. a fresh quantum slot past everything handed out, never a recycled one.
 const RECEIVE_INDEX_KEY = "kachat-receive-address-index-v1";
 // Receive is for everything except chatting and domains; the chatting address caption below is the
 // other half (iOS 492aa53). Wallet's Receive says it in its notes now (KaPay 3d126db), so its old
 // "This is a fresh address, never used before." subtitle is gone.
 const CHATTING_ADDRESS_SUBTITLE = "Use for chatting and acquiring usernames.";
-async function freshReceiveAddress({ revealing = true } = {}) {
+// One pick at a time: the Wallet's warm-up and the Receive screen both ask as it opens, and two at once each took a new
+// slot, the screen showing one while the other was remembered. The second waits, then reuses the first's.
+let receivePicks = Promise.resolve();
+function freshReceiveAddress(options = {}) {
+  const pick = receivePicks.then(() => pickReceiveAddress(options));
+  receivePicks = pick.catch(() => {});
+  return pick;
+}
+async function pickReceiveAddress({ revealing = true } = {}) {
   if (!activeAccountMnemonic()) return null;
   // The QR is for the account active now: an answer that comes back after a switch belongs to the
   // other account and is dropped, nothing written (iOS fb2323e, IOS-109).
   const owner = engine.address;
   if (!owner) return null;
   const state = getSpendingState();
-  const untouched = async (address) => {
+  const untouched = async (index, address) => {
     if (!address) return false;
+    // never a send's change on its way, and never one whose key a spend revealed (K cf8b57dd)
+    const claims = changeSlotClaims.get(owner);
+    if ((claims?.get(chainLocalIndex(index)) || 0) > Date.now()) return false;
+    if (isQuantumAddressSpentLocally(address, owner)) return false;
     spendingUsageCache.delete(address); // live answer: a QR is scanned the instant it appears
     const usage = await spendingUsageFor(address);
     // the pointer from last time stays unless it's known used: an unanswered check doesn't move the QR (K f5def5c8 M2)
@@ -16136,57 +15316,36 @@ async function freshReceiveAddress({ revealing = true } = {}) {
     if (!revealing) return;
     revealWaitingReceiveAddress(index, owner);
   };
-  // Receive hands out REGULAR (P2PK) addresses (owner, 2026-11-19, as K and KaPay; confirmed 2026-12-07 after the audit
-  // found this comment saying quantum): a regular address takes kUSDT as well as Kaspa, and a quantum-safe one can't,
-  // so nobody ends up with tokens on one by mistake. Quantum-safe addresses are made on purpose in Manage Addresses.
-  // Rule 1: the pointer from last time, while it is still untouched - and regular.
-  // Rule 2: the lowest regular slot never used (recycling a hidden unused one), else a brand-new slot past the regular
-  // chain's end. Either answer is dropped after a switch (ui/spending-discovery.js chooseReceiveAddress).
-  let remembered = null;
-  try { remembered = JSON.parse(localStorage.getItem(accountScopedKey(RECEIVE_INDEX_KEY, owner)) || "null"); } catch { remembered = null; }
+  // Receive hands out QUANTUM-PROTECTED addresses (K cf8b57dd, owner 2026-12-07; regular before, owner 2026-11-19, for
+  // kUSDT, which is gone): the key stays hidden until the address spends (KIP-22). Either answer is dropped after a
+  // switch (ui/spending-discovery.js chooseReceiveAddress).
+  const remembered = receiveIndexOf(owner);
+  const account = captureActiveSpendingAccount();
+  // In line with the change picks and payment requests, and remembered as the pointer in the same step, so no send's
+  // change lands on it (freshQuantumSlotFor skips the pointer).
+  const freshIndex = () => {
+    if (!account) return null;
+    const pick = changeSlotPicks.then(async () => {
+      const { index } = await freshQuantumSlotFor(account);
+      if (!Number.isInteger(index) || !spendingAccountStillSaved(owner)) return null;
+      try { localStorage.setItem(accountScopedKey(RECEIVE_INDEX_KEY, owner), String(index)); } catch { /* asked again next time */ }
+      return index;
+    });
+    changeSlotPicks = pick.catch(() => {});
+    return pick;
+  };
   return chooseReceiveAddress({
     owner,
     activeAddress: () => engine.address,
     rememberedIndex: remembered,
     deriveAt: deriveSpendingAddressAt,
     untouched,
-    lowestUnusedIndex: lowestUnusedRegularIndex,
+    freshIndex,
     fallbackAddress: () => deriveSpendingAddressAt(state.activeIndex),
-    remember: (index) => { try { localStorage.setItem(accountScopedKey(RECEIVE_INDEX_KEY, owner), String(index)); } catch {} },
+    // a regular pointer from before is kept as handed out, so that address is never given out again
+    retire: (index) => noteHandedOutReceive(index, owner),
     reveal,
   });
-}
-
-/// The next fresh regular (P2PK) slot (KaPay 3d126db lowestUnusedRegularAddress): the lowest hidden
-/// regular slot confirmed unused - not the primary, no balance, no history (recycling un-hides it) -
-/// else one past the regular chain's end. A visible index is never picked (Generate would keep
-/// returning the same row), and an unknown balance or history never recycles.
-async function lowestUnusedRegularIndex() {
-  const state = getSpendingState();
-  const hidden = new Set(state.hidden.map(Number));
-  // a waiting address, or the pointer (used by now, or this isn't asked), is never picked again
-  // (audit 2026-11-29 wallet 1)
-  const reserved = reservedReceiveIndexSet();
-  const candidates = [];
-  for (const i of spendingRevealedIndices(state)) {
-    if (isQuantumIndex(i) || !hidden.has(i) || i === state.activeIndex || reserved.has(i)) continue;
-    const address = deriveSpendingAddressAt(i);
-    if (address) candidates.push([i, address]);
-  }
-  candidates.sort((a, b) => a[0] - b[0]);
-  if (candidates.length) {
-    let balances = null;
-    try { balances = await spendingBalancesBatchSompi(candidates.map(([, address]) => address)); } catch { balances = null; }
-    if (balances) {
-      for (const [i, address] of candidates) {
-        if (Number(balances.get(address) || 0) > 0) continue;
-        // the probe awaited: another screen may have handed it out meanwhile (K e0ecf6ec)
-        if ((await spendingAddressHasHistory(address)) === false && !reservedReceiveIndexSet().has(i)) return i;
-      }
-    }
-  }
-  // read again: the awaits above can be long, and holds and waiting slots change meanwhile
-  return freshRegularIndex(getSpendingState().maxIndex, [...reservedReceiveIndexSet()]);
 }
 
 // Profile decides the Receive address on its way in (iOS warmReceiveAddress /
@@ -16230,8 +15389,8 @@ function setChattingAddressStatus(text, { spinner = false } = {}) {
 // The screen opens at once: on the warmed address when Wallet already decided one, else on
 // "Preparing a fresh address" until it is decided. The live check then runs either way and swaps
 // the code only if the warmed answer went stale - a QR is scanned the instant it appears.
-// Its notes say the rest (KaPay 3d126db WalletView receive): fresh and private, Kaspa and kUSDT both
-// welcome, and that it lands in this account - so no subtitle under the address.
+// Its notes say the rest (K cf8b57dd WalletView receive): fresh and private, Kaspa only, quantum-protected, and that it
+// lands in this account - so no subtitle under the address.
 const RECEIVE_SCREEN_OPTIONS = { balanceText: "--", subtitle: null, notes: "wallet", title: "Receive Kaspa", showsBalance: false };
 let receiveScreenRun = 0;
 // `switcher: "fresh"`: Wallet's Receive sheet (K 5d9bb760), titled "Receive", with the address's
@@ -16662,14 +15821,7 @@ document.querySelector("[data-close-domains-screen]")?.addEventListener("click",
 document.addEventListener("keydown", (event) => {
   if (event.key !== "Escape") return;
   if (domainsScreenEl && !domainsScreenEl.hidden) closeDomainsScreen();
-  // (not under Manage Addresses or Manage kUSDT, which opened over it)
-  else if (walletAssetsScreen && !walletAssetsScreen.hidden && topmostScreenIs(walletAssetsScreen)) closeWalletAssets();
 });
-/** Whether `el` is what's drawn at the middle of the window: nothing opened over it. */
-function topmostScreenIs(el) {
-  const hit = document.elementFromPoint(window.innerWidth / 2, window.innerHeight / 2);
-  return Boolean(hit) && el.contains(hit);
-}
 
 // Settings > Help & About's guides (the guides' modal band is above the overlays, so closing one comes
 // back to the page).
@@ -16680,18 +15832,16 @@ document.querySelector("[data-help-welcome]")?.addEventListener("click", () => {
 document.querySelector("[data-help-kns]")?.addEventListener("click", () => {
   openKachatSetupGuide();
 });
-// ...and the kUSDT Guide after it (KaPay 3d126db TokenGuideView).
-document.querySelector("[data-help-kusdt]")?.addEventListener("click", () => { openKusdtGuide(); });
 
 // --- Settings > Help & About: Version (iOS d1844582 AccountAboutPage).
 // 5.5 with K d4edbbc6 (K 5.4 is on the App Store).
 const APP_VERSION = "5.5";
 // The build shown: "5.5 (1)". Bumped by one on every push, so About says exactly which build is
 // running; it started over at 1 for the Beta-5.5 test site (after 5.5 (390) on desktop.kachat.app).
-const APP_DISPLAY_BUILD = 58;
+const APP_DISPLAY_BUILD = 59;
 // Never shown, never reset: bumped by one on every push too, so an open K compares builds in order
 // (ui/app-update.js reads version.json's build) - a reset count would leave everyone on 390 behind.
-const APP_BUILD = 448;
+const APP_BUILD = 449;
 // "5.2.2 (194)", as iOS AppVersion.display writes it.
 const APP_VERSION_LABEL = `${APP_VERSION} (${APP_DISPLAY_BUILD})`;
 // Stay on the newest build without a manual reload (ui/app-update.js): never while a message of
@@ -23271,25 +22421,6 @@ function kaPostsTipSourceTitle() {
   const index = kaPostsTipSourceIndex();
   return index == null ? "Chatting Address" : spendingSourceLabel(index);
 }
-// KaPost Settings > Tip In (KaPost iOS f954738 kaPostsTipAsset): what a click on Tip sends, kept per
-// account (ui/kaposts-tip-in.js). In use: the stored choice, else Kaspa while an instant tip is
-// set, else Ask Each Time.
-function kaPostsTipInInUse() {
-  return effectiveTipIn({ stored: storedTipIn(accountShellPrefs.kaPostsTipIn, engine.address), hasInstantTip: Boolean(kaPostsDefaultTip()) });
-}
-function setKaPostsTipIn(value) {
-  const address = engine.address || "";
-  if (!address) return;
-  accountShellPrefs.kaPostsTipIn = withTipIn(accountShellPrefs.kaPostsTipIn, address, value);
-  try { persistAccountShellPreferences(); } catch { /* storage full: kept for this session */ }
-}
-/** A KaPost tip in kUSDT (KaPost iOS f954738): the kUSDT send with the recipient locked to the
- *  poster's chatting address, balances looked up as it opens and on window focus. A plain kUSDT
- *  send: it sends no chat notice and isn't counted on the post (Trestly's builder sets the
- *  transaction's payload, so it can't carry KaPost's tip record). */
-function openKaPostKusdtTip(address, name) {
-  openKusdtSend({ recipient: address, recipientName: name || shortAddress(address), locked: true, refresh: "always" });
-}
 /** A currency amount as the app writes it ("$1.50"), in `currency` rather than the app's own. */
 function fiatAmountText(value, currency = selectedCurrency) {
   const v = Number(value);
@@ -23297,7 +22428,7 @@ function fiatAmountText(value, currency = selectedCurrency) {
   const btc = currency === "btc";
   return `${(CURRENCIES[currency] || currencyMeta()).symbol}${v.toLocaleString(undefined, { minimumFractionDigits: btc ? 0 : 2, maximumFractionDigits: btc ? 8 : 2 })}`;
 }
-// Settings > Chats & Posts > Tipping (K 518fdc8c KaPostsSettingsView): Tip In, the instant-tip switch with
+// Settings > Chats & Posts > Tipping (K 518fdc8c KaPostsSettingsView; Tip In went with kUSDT, K cf8b57dd): the instant-tip switch with
 // its amount (the Kaspa logo or the currency's symbol, the field, and the unit, tapped to switch between
 // KAS and the app's currency, with what a tip sends under it) and Tips From, for a post's Tip and a
 // chat's alike. Posts' cool down, Muted, Blocked and notification switches are on Settings' own pages.
@@ -23326,11 +22457,6 @@ function openTippingSettings() {
         </div>
         <p class="settings-group-label">Tipping</p>
         <div class="settings-list-card">
-          <label class="settings-list-row settings-menu-row" data-kaposts-tip-in-row>
-            <span class="settings-row-copy"><strong>Tip In</strong></span>
-            <span class="settings-menu-value"><span data-kaposts-tip-in-current></span><svg class="settings-menu-updown" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 9.5 12 5.5l4 4M8 14.5l4 4 4-4"/></svg></span>
-            <select class="settings-menu-select" data-kaposts-tip-in aria-label="Tip In">${TIP_IN_OPTIONS.map((option) => `<option value="${escapeHtml(option.value)}">${escapeHtml(option.label)}</option>`).join("")}</select>
-          </label>
           <div class="settings-page-form" data-kaposts-instant-tip-group>
             <div class="settings-toggle-row"><span><strong>Send a default tip instantly</strong></span><label class="switch-control"><input type="checkbox" data-kaposts-instant-tip ${current ? "checked" : ""}><span></span></label></div>
             <div class="settings-toggle-row kaposts-tip-amount-row" data-kaposts-tip-amount-row ${current ? "" : "hidden"}>
@@ -23339,7 +22465,6 @@ function openTippingSettings() {
           </div>
           <button class="settings-list-row" type="button" data-kaposts-open-tips-from data-kaposts-tips-from-row><span class="settings-row-copy"><strong>Tips From</strong></span><span class="settings-row-value" data-kaposts-tips-from-title>${escapeHtml(kaPostsTipSourceTitle())}</span><svg class="settings-dropdown-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
         </div>
-        <p class="settings-group-footer" data-kaposts-tip-in-footer hidden></p>
         <p class="settings-group-footer" data-kaposts-tip-footer ${current ? "" : "hidden"}></p>
         <p class="settings-group-footer kaposts-tip-too-small" data-kaposts-tip-too-small hidden></p>
       </div>
@@ -23477,36 +22602,6 @@ function openTippingSettings() {
     commit();
   });
   amount.addEventListener("input", () => { tooSmall.hidden = true; paintUnit(); });
-  // Tip In (KaPost iOS f954738): the instant tip's rows only for Kaspa, Tips From for all but kUSDT,
-  // and Ask Each Time / kUSDT turn the instant tip off and clear it (it is always Kaspa).
-  const tipInSelect = backdrop.querySelector("[data-kaposts-tip-in]");
-  let tipIn = kaPostsTipInInUse();
-  const paintTipIn = () => {
-    const layout = tipInLayout(tipIn);
-    tipInSelect.value = tipIn;
-    backdrop.querySelector("[data-kaposts-tip-in-current]").textContent = TIP_IN_OPTIONS.find((option) => option.value === tipIn)?.label || "";
-    backdrop.querySelector("[data-kaposts-instant-tip-group]").hidden = !layout.instantTipRows;
-    amountRow.hidden = !layout.instantTipRows || !toggle.checked;
-    footer.hidden = !layout.instantTipRows || !toggle.checked;
-    if (!layout.instantTipRows) tooSmall.hidden = true;
-    backdrop.querySelector("[data-kaposts-tips-from-row]").hidden = !layout.tipsFrom;
-    const tipInFooter = backdrop.querySelector("[data-kaposts-tip-in-footer]");
-    tipInFooter.textContent = layout.footer || "";
-    tipInFooter.hidden = !layout.footer;
-  };
-  tipInSelect.addEventListener("change", () => {
-    const next = [TIP_IN_ASK, TIP_IN_KASPA, TIP_IN_KUSDT].includes(tipInSelect.value) ? tipInSelect.value : TIP_IN_ASK;
-    if (next === kaPostsTipInInUse()) { tipIn = next; paintTipIn(); return; }
-    setKaPostsTipIn(next);
-    if (tipInLayout(next).clearsInstantTip) {
-      if (editing) { editing = false; paintEdit(); }
-      toggle.checked = false;
-      setKaPostsDefaultTip(null);
-    }
-    tipIn = next;
-    paintTipIn();
-  });
-  paintTipIn();
   paintEdit();
   // Flips the tip between KAS and the app's currency, carrying the amount over at today's price
   // (the number stays as typed while there is no price yet).
@@ -25743,9 +24838,8 @@ function closeWindowScreens() {
   shut("[data-spending-detail-screen]", closeSpendingDetailScreen);
   shut("[data-spending-visibility-screen]", closeSpendingVisibilityScreen);
   shut("[data-domains-screen]", closeDomainsScreen);
-  shut("[data-wallet-assets-screen]", closeWalletAssets);
   shut("[data-group-manage-screen]", closeGroupManage);
-  try { closeKusdtScreens(); closeMultisigScreens(); closeStepScreens(); } catch { /* not started */ }
+  try { closeMultisigScreens(); closeStepScreens(); } catch { /* not started */ }
 }
 
 function openPublicChatsTab() {
@@ -27918,10 +27012,24 @@ function parsePaymentCardParts(message) {
     .find((token) => token && Number.isFinite(Number(token.replace(",", "."))));
   if (!amountToken) return null;
   const note = noteRaw ? noteRaw.trim() : "";
-  // A token payment ("Sent 12.50 kUSDT", Send Dollars - KaChat iOS 5b7c772c): its coin and symbol
-  // stand in for Kaspa's. null for a Kaspa payment.
-  const token = tokenOfPaymentText(head);
+  // A token payment saved before kUSDT left K with Trestly ("Sent 12.50 kUSDT", K cf8b57dd): its symbol stands in for
+  // Kaspa's. null for a Kaspa payment.
+  const token = legacyTokenOfPaymentText(head);
   return { amountText: amountToken, note: note || null, token, unit: token ? token.symbol : KAS_UNIT };
+}
+
+/** The token a saved payment row names ("Sent 12.50 kUSDT"), from before kUSDT left K (K cf8b57dd
+ *  PaymentCardParts.legacyTokenSymbols): `{ symbol }`, or null for a Kaspa payment. */
+const LEGACY_TOKEN_SYMBOLS = ["kUSDT"];
+function legacyTokenOfPaymentText(text) {
+  const words = String(text || "").split(" — ")[0].split(/\s+/);
+  const symbol = LEGACY_TOKEN_SYMBOLS.find((t) => words.includes(t));
+  return symbol ? { symbol } : null;
+}
+/** A dollar token payment's mark on a row saved before kUSDT left (K cf8b57dd LegacyTokenPaymentIcon): a white $ on a
+ *  green circle. Our own static markup. */
+function legacyTokenPaymentIconHtml(size) {
+  return `<span class="legacy-token-icon" style="width:${Number(size)}px;height:${Number(size)}px;font-size:${Math.round(Number(size) * 0.5)}px" aria-hidden="true">$</span>`;
 }
 
 // Builds the payment card element. All content is set via textContent (never
@@ -27953,9 +27061,9 @@ function buildPaymentCard(parts, outgoing, message = null) {
   logoWrap.className = "payment-card-logo";
   logoWrap.setAttribute("aria-hidden", "true");
   if (parts.token) {
-    // the kUSDT coin (iOS TokenIcon at 46), our own static markup
+    // a dollar mark for a row saved before kUSDT left (K cf8b57dd), our own static markup
     logoWrap.classList.add("is-token");
-    logoWrap.innerHTML = kusdtCoinIconHtml(46);
+    logoWrap.innerHTML = legacyTokenPaymentIconHtml(46);
   } else {
     const logo = document.createElement("img");
     logo.src = kaspaLogoUrl;
@@ -28006,7 +27114,7 @@ function openPaymentDetailSheet(conversationId, messageId) {
     <section class="contact-modal payment-detail-sheet" role="dialog" aria-modal="true" aria-label="${escapeHtml(outgoing ? "Sent payment" : "Received payment")}">
       <button class="modal-close" type="button" data-payment-detail-close aria-label="Close">×</button>
       <div class="payment-detail-head">
-        ${parts?.token || tokenOfPaymentText(message.text) ? kusdtCoinIconHtml(40) : `<img class="payment-detail-logo" src="${escapeHtml(kaspaLogoUrl)}" alt="" />`}
+        ${parts?.token || legacyTokenOfPaymentText(message.text) ? legacyTokenPaymentIconHtml(40) : `<img class="payment-detail-logo" src="${escapeHtml(kaspaLogoUrl)}" alt="" />`}
         <p class="payment-detail-direction">${escapeHtml(outgoing ? "Sent" : "Received")}</p>
         ${parts
           ? `<p class="payment-detail-amount">${escapeHtml(`${parts.amountText} ${parts.unit || KAS_UNIT}`)}</p>${parts.note ? `<p class="payment-detail-memo">${escapeHtml(parts.note)}</p>` : ""}`
@@ -28367,10 +27475,9 @@ async function sendKasPayment(conversationId, rawAmount, { note = "", onSubmitte
 }
 
 // The "+" (K 1de489f0 plusItems, owner 2026-12-03; a sheet of tiles before): the app's panel over it, tapped or
-// held and slid to a choice. What a choice asks next (which dollars, on chain or Nextcloud, a chess time
-// control) is a card in its place, with Cancel.
+// held and slid to a choice. What a choice asks next (on chain or Nextcloud, a chess time control) is a card in its
+// place, with Cancel. Send Dollars left with kUSDT (K cf8b57dd).
 const COMPOSER_PLUS_ICONS = {
-  dollars: `<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.2"/><path d="M14.8 9.2c-.4-1-1.5-1.6-2.8-1.6-1.6 0-2.8.8-2.8 2.1 0 2.8 5.8 1.5 5.8 4.4 0 1.3-1.3 2.2-3 2.2-1.4 0-2.6-.7-3-1.8M12 6v1.6M12 16.3V18"/></svg>`,
   timer: `<svg viewBox="0 0 24 24"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2M9 2h6"/></svg>`,
   handshake: `<svg viewBox="0 0 24 24"><path d="M7 11.5 3.5 15a2 2 0 0 0 2.83 2.83L9.5 14.7"/><path d="m9.5 14.7 1.5 1.5a2 2 0 0 0 2.83-2.83l-3.9-3.9a3 3 0 0 0-4.24 0L4.5 11.5"/><path d="M13.5 8.5 16 6a2 2 0 0 1 2.83 0l1.67 1.67a2 2 0 0 1 0 2.83L18 13"/><path d="M11 6.5 12.5 5a2 2 0 0 1 2.83 0"/></svg>`,
 };
@@ -28397,8 +27504,6 @@ function composerPlusItems() {
   const items = [{ id: "pay", title: "Send Kaspa", hint: "Send Kaspa to this contact.", picture: KASPA_LOGO_PICTURE, action: () => openPaymentSheet() }];
   // A bot only takes text and Kaspa (iOS d1844582).
   if (isKachatBot(contact?.address)) return items;
-  // Which dollars, as the panel's next step (K 4b37172c dollarItems): each dollar token with its balance, kUSDT today
-  if (kusdtWallet) items.push({ id: "dollars", title: "Send Dollars", hint: "Send dollars (kUSDT) to this contact.", icon: COMPOSER_PLUS_ICONS.dollars, next: composerDollarItems(), nextNote: "Which stablecoin are you sending?" });
   // with a Nextcloud server, on chain or via Nextcloud is the panel's next step too (K 4b37172c ComposerMediaRouteStep.choices)
   const media = (kind) => (isNextcloudConnected() ? { next: mediaRouteItems(kind, "oneToOne", (viaNextcloud) => startComposerMedia(kind, viaNextcloud)) } : { action: () => startComposerMedia(kind, false) });
   items.push(
@@ -28424,49 +27529,7 @@ function putComposerKeyboardAway() {
   const field = document.activeElement;
   if (field instanceof HTMLElement && field.matches("textarea, input")) field.blur();
 }
-registerActionMenu("[data-composer-plus]", { label: "Send", placement: "above", width: 236, items: composerPlusItems, onOpen: () => { putComposerKeyboardAway(); lookUpComposerDollars("[data-composer-plus]"); } });
-/** The + opened: each dollar token's balance looked up if it's stale (K b4ca4a7b discoverIfStale(maxAge: 300)), the open
- *  panel's rows drawn again once it's in. Not in a bot's chat, and not twice at once. */
-var composerDollarsLooking = false;
-function lookUpComposerDollars(selector) {
-  if (!kusdtWallet || composerDollarsLooking) return;
-  try { if (isKachatBot(contactForConversation(state.conversations.find((entry) => entry.id === activeConversationId))?.address)) return; } catch { /* no chat */ }
-  composerDollarsLooking = true;
-  const redraw = () => { const button = document.querySelector(selector); if (button) refreshActionMenu(button); };
-  // the panel is up once its opening is done: "Checking…" from then
-  window.setTimeout(redraw, 0);
-  kusdtWallet.discoverIfStale(300_000).catch(() => {}).finally(() => { composerDollarsLooking = false; redraw(); });
-}
-// Send Dollars (KaChat iOS 5b7c772c, K 4b37172c): which stablecoin (kUSDT today) in the panel's next step, then the kUSDT
-// send with the recipient locked to this chat's address. Picking it runs Discover unless one ran in the last 5 minutes for
-// this account, so kUSDT that arrived anywhere since is found on the spot.
-function composerDollarItems() {
-  // "Checking…" while a look-up runs and nothing's known yet (audit 2026-12-05-2 M10: it read "--")
-  const total = kusdtTotalText();
-  return [{
-    id: "kusdt", title: "kUSDT", hint: total !== "--" ? total : (kusdtLooking() || composerDollarsLooking ? "Checking…" : "--"), showsHint: true, picture: kusdtCoinIconHtml(28), startsGroup: true,
-    action: () => { kusdtWallet?.discoverIfStale().catch(() => {}); openChatDollarSend(); },
-  }];
-}
-/** The kUSDT send locked to this chat's contact, with its bubble and notice here (Send Dollars). */
-function openChatDollarSend() {
-  if (!kusdtWallet) return;
-  const conversationEntry = state.conversations.find((entry) => entry.id === activeConversationId);
-  const contact = contactForConversation(conversationEntry);
-  const owner = engine.address;
-  if (!conversationEntry || !contact?.address || !owner) return;
-  const conversationId = conversationEntry.id;
-  const contactAddress = contact.address;
-  openKusdtSend({
-    recipient: contactAddress,
-    recipientName: displayNameForAddress(contact) || contact.name || shortAddress(contactAddress),
-    locked: true,
-    refresh: "discover",
-    // the bubble here, and the notice that puts it in their chat too (once per txid)
-    onSent: (txid, index, amount) => recordTokenPayment({ owner, conversationId, contactAddress, txId: txid, index, amount }),
-  });
-}
-
+registerActionMenu("[data-composer-plus]", { label: "Send", placement: "above", width: 236, items: composerPlusItems, onOpen: () => { putComposerKeyboardAway(); } });
 function pickComposerGif() {
   if (!activeConversationId || !photoFileInput) return;
   photoViaNextcloud = false;
@@ -30678,12 +29741,10 @@ function appendIncomingOrReactionMessage(conversationEntry, message) {
   // back returns its bubble; a received one files - and notifies, counting as unread - once the
   // chain check answers (IOS-083). addr_pool and addr_pool_request are retired and dropped (iOS
   // 6333dd3). Unknown {type:...} values fall through to the normal pipeline per the wire contract.
-  // A token_payment_notice (Send Dollars, KaChat iOS 5b7c772c) files a kUSDT payment the same way,
-  // once checked on chain (handleTokenPaymentNotice).
+  // A token_payment_notice (kUSDT, which left K with Trestly on 2026-12-07, K cf8b57dd) is dropped quietly.
   const poolEnvelope = parsePaymentPoolEnvelope(message.text);
   if (poolEnvelope) {
     if (poolEnvelope.kind === "notice") return handlePaymentNotice(conversationEntry, message, poolEnvelope.notice);
-    if (poolEnvelope.kind === "tokenNotice") return handleTokenPaymentNotice(conversationEntry, message, poolEnvelope.notice);
     // a gift of ours, given from another device or before the words were typed in here: it can come back from here
     if (poolEnvelope.kind === "giftNote" && poolEnvelope.notice && contactForConversation(conversationEntry)?.address === engine.address) {
       try { giftManager?.noteOwn(poolEnvelope.notice, messageEventTime(message)); } catch { /* found from the words instead */ }
@@ -35372,17 +34433,7 @@ queueMicrotask(async () => {
         const heldUntil = instantTipHolds.get(inFlightKey);
         if (heldUntil && heldUntil > Date.now()) { showKaPostsActionToast(SEND_OUTCOME_UNKNOWN_MESSAGE); return; }
         instantTipHolds.delete(inFlightKey);
-        // Tip In (KaPost iOS f954738): kUSDT opens its send to the poster, Ask Each Time asks
-        // first. Only a Kaspa tip can be instant.
-        const tipIn = kusdtWallet ? kaPostsTipInInUse() : TIP_IN_KASPA;
-        if (tipIn !== TIP_IN_KASPA) {
-          const balanceSompi = currentBalanceKas == null ? null : sompiFromUserText(String(currentBalanceKas));
-          const choice = tipIn === TIP_IN_KUSDT ? TIP_IN_KUSDT
-            : await openTipAssetChooser({ kaspaBalanceText: balanceSompi == null ? "--" : kusdtKasAmountText(balanceSompi, KAS_UNIT) });
-          if (choice === TIP_IN_KASPA) openTipModal({ address, name, tip, onTipped });
-          else if (choice === TIP_IN_KUSDT) openKaPostKusdtTip(address, name);
-          return;
-        }
+        // A tip is always Kaspa (K cf8b57dd: Tip In and kUSDT tips left with Trestly).
         const defaultTip = sheet ? null : kaPostsDefaultTip();
         if (!defaultTip) { openTipModal({ address, name, tip, onTipped }); return; }
         // A failed instant tip is a red toast, and the tip sheet stays shut (KaPost b78fdb0).
@@ -35728,10 +34779,6 @@ queueMicrotask(async () => {
       // Buy/Sell is Wallet's (no dock item, owner 2026-11-30): its screen is only its flows from
       // Wallet, so Back from a flow's first step returns to Wallet (openBuySell)
       sectionSwitchedOff: () => true,
-      // Buy kUSDT's Pay with Debit Card (K 7dcef32f): where Buy Kaspa with Debit Card is offered,
-      // the card purchase in its kUSDT-only mode
-      cardBuyOffered: () => debitCardBuyOffered(),
-      openKusdtCardBuy: () => { openDebitCardBuy({ kusdtOnly: true }); },
       // the deposit screen's Send KAS from K: Send Kaspa filled in with the deposit (K SwapDepositScreen)
       // `source`: a sale's address, picked on Sell's first step, the send locked to it (K 09c9e601
       // sellSourceBySwapId); `sourceAddress` makes the send refuse if that index isn't it (L7).
@@ -35745,19 +34792,27 @@ queueMicrotask(async () => {
           ...(locked ? { spendingIndex: source.spendingIndex, lockSource: true, sourceAddress: source.address } : {}),
         });
       },
-      // Sell's and Buy kUSDT's address step (K 09c9e601 SwapSellFromStep): the saved list at once,
-      // then the node's; kUSDT only where the wallet already looks, when stale (audit 2026-11-28 M6).
+      // Sell's address step (K 09c9e601 SwapSellFromStep): the saved list at once, then the node's.
       addressChoices: {
         saved: () => savedOwnAddressEntries(),
         live: async () => { await ensureRuntimes({ quiet: true }); return loadOwnAddressEntries(); },
-        kusdtUnitsOf: (address) => (kusdtWallet?.heldHoldings?.() || []).filter((h) => h.address === address).reduce((sum, h) => sum + BigInt(h.units || 0), 0n),
-        refreshKusdt: () => kusdtWallet?.refreshIfStale(),
         quantumSpent: (address) => isQuantumAddressSpentLocally(address),
       },
       // Choose an Address on the swap steps: the same list every send's From has.
       mountOwnAddressList: (list, options) => mountOwnAddressListFor(list, options),
-      // kUSDT through Trestly's pool (K 5.4 TrestlyTrade).
-      kusdt: swapKusdtDeps(),
+      // A Kaspa sale's "Available" and Max (K 6b99c6dd SwapService.refreshKusdtBalances, Kaspa side): the From address's
+      // plain KAS - covenant-bound, just-spent and held coins can't go - in sompi, null when it can't be read or the
+      // account switched meanwhile; and the most a send from it can carry.
+      saleBalance: async (address) => {
+        const owner = engine.address;
+        let kasSompi = null;
+        try {
+          const { entries } = await engine.balanceForAddress(address);
+          kasSompi = totalUtxoSompi(excludeReservedUtxos(excludeJustSpentUtxos(excludeCovenantUtxos(entries))));
+        } catch { kasSompi = null; }
+        return engine.address === owner ? kasSompi : null;
+      },
+      saleMax: async (address) => { await ensureRuntimes({ quiet: true }); return BigInt((await engine.estimateMaxSend({ sourceAddress: address, destinationAddress: address })).amountSompi); },
       // Choose Address (iOS SwapAddressPickerView): every revealed spending address of either chain
       // with its balance and used flag. Hidden ones are left out before anything is asked of the
       // network, and the rest are checked a few at a time.
@@ -35783,11 +34838,10 @@ queueMicrotask(async () => {
       },
       // A swap payout takes the next LEGACY slot (iOS 28ecee0 SwapService.nextFreshSpendingIndex /
       // generateNextSpendingAddress), never a quantum one: one past the legacy chain.
-      // The preview starts on the slot revealNextSwapAddress starts from (past kUSDT and reserved
-      // ones), then shows the one checked on chain (audit 2026-11-29 #4).
-      // The checked one is held for the swap (K e0ecf6ec holdFreshRegularIndex(.swapPayout)), so the
-      // card buy, Receive or kUSDT's Receive can't hand it out while the swap shows it.
-      nextFreshSpendingIndex: () => (activeAccountMnemonic() ? freshRegularIndex(getSpendingState().maxIndex, [...kusdtListedSpendingIndices(), ...reservedReceiveIndexSet(engine.address, { except: FRESH_SLOT_PURPOSE.swapPayout })]) : null),
+      // The preview starts on the slot revealNextSwapAddress starts from (past reserved ones), then
+      // shows the one checked on chain (audit 2026-11-29 #4). The checked one is held for the swap
+      // (K e0ecf6ec holdFreshRegularIndex(.swapPayout)), so nothing else hands it out meanwhile.
+      nextFreshSpendingIndex: () => (activeAccountMnemonic() ? freshRegularIndex(getSpendingState().maxIndex, [...reservedReceiveIndexSet(engine.address, { except: FRESH_SLOT_PURPOSE.swapPayout })]) : null),
       checkedFreshSpendingIndex: async () => (await verifiedFreshRegularSlot(engine.address, { purpose: FRESH_SLOT_PURPOSE.swapPayout })).index,
       spendingAddressAt: (index) => deriveSpendingAddressAt(index),
       // `expectedAddress`: the payout previewed (K e0ecf6ec: the swap pays exactly the address it
@@ -35797,8 +34851,8 @@ queueMicrotask(async () => {
         if (!activeAccountMnemonic()) { showCopyToast("This account has no 12 or 24 words."); return null; }
         const owner = engine.address;
         const purpose = expectedAddress ? FRESH_SLOT_PURPOSE.swapPayout : null;
-        // never used, checked on chain, and not holding kUSDT (audit 2026-11-27); none that could be
-        // checked: refused, with why (audit 2026-11-29 #4)
+        // never used, checked on chain (audit 2026-11-27); none that could be checked: refused, with
+        // why (audit 2026-11-29 #4)
         const slot = await verifiedFreshRegularSlot(owner, { purpose });
         if (engine.address !== owner) return null;
         if (slot.index == null) throw new Error(slot.message || "K couldn't find a fresh address. Try again.");
@@ -35828,7 +34882,6 @@ queueMicrotask(async () => {
       openSpendingAddresses: () => openSpendingManageScreen(),
     });
   } catch (error) { appendEngineLog(`initSwaps did not start: ${error?.message || error}`); }
-  try { initKusdt(); } catch (error) { appendEngineLog(`kUSDT did not start: ${error?.message || error}`); }
   try {
     initNextcloud({
       accountScopedKey, escapeHtml, appendEngineLog,
@@ -36045,8 +35098,6 @@ queueMicrotask(async () => {
         const { resolution } = await engine.lookUpName(text);
         return resolution?.ownerAddress ? { address: resolution.ownerAddress, name: kachatNameDisplay(resolution.domain) } : null;
       },
-      // kUSDT from Trestly, each coin checked on the node (as the wallet reads it)
-      kusdtUnits: async (address) => (await verifiedKusdtCoins({ engine, address, network: NETWORK_ID })).units,
       drawQr: (canvas, text) => engine.drawQrFor(canvas, text, { dark: "#06110f", light: "#ffffff" }),
       indexerBase: () => getEndpoint("kasiaIndexer"),
     });

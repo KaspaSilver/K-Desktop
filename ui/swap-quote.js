@@ -1,7 +1,7 @@
 // ChangeNOW Swap: the coins, the API client and the quote logic (iOS SwapModels.swift,
 // ChangeNowAPIClient.swift and SwapService's live quote, as they were at f94db5a^ with 4b9da6a and
-// 2eebb70), brought up to K 5.4 (518fdc8c): kUSDT as a coin (Trestly's pool, not ChangeNOW), XRP
-// destination tags, the answer checked against the request, cleaned amounts, status names. No DOM
+// 2eebb70), brought up to K 5.4 (518fdc8c): XRP destination tags, the answer checked against the
+// request, cleaned amounts, status names (kUSDT through Trestly left with Trestly, K cf8b57dd). No DOM
 // here, so tools/test-swap-quote.mjs and tools/test-swap-k54.mjs run it against a mocked ChangeNOW.
 //
 // The client never holds or sends an API key. Every call goes to the same-origin relay
@@ -57,23 +57,13 @@ export const GROUPED_TICKERS = Object.freeze({ usdt: "Tether", usdc: "USD Coin" 
 /** USDC and USDT pinned as the picker's first two rows, in that order. */
 export const PINNED_GROUP_TICKERS = Object.freeze(["usdc", "usdt"]);
 
-/** kUSDT on Kaspa (K 5.4 `SwapCoin.kusdt`): swapped natively through Trestly's pool
- *  (engine/kusdt-trade.js), never through ChangeNOW, which doesn't list it. First in the picker. */
-export const KUSDT_COIN = Object.freeze({ ticker: "kusdt", network: "kaspa-trestly", displayName: "kUSDT (Kaspa)" });
-
 export function sameCoin(a, b) {
   return Boolean(a && b && a.ticker === b.ticker && a.network === b.network);
 }
 
-/** Swapped through Trestly's pool on Kaspa rather than ChangeNOW. */
-export function isTrestlyCoin(coin) {
-  return sameCoin(coin, KUSDT_COIN);
-}
-
-/** Every coin the picker can give back, by "ticker:network" (kUSDT included). */
+/** Every coin the picker can give back, by "ticker:network". */
 export function coinByKey(key) {
   const [ticker, network] = String(key || "").split(":");
-  if (ticker === KUSDT_COIN.ticker && network === KUSDT_COIN.network) return KUSDT_COIN;
   return CURATED_COINS.find((c) => c.ticker === ticker && c.network === network) || null;
 }
 
@@ -110,7 +100,7 @@ export function payoutExtraIdFor(coin, text) {
 // sanitizeAmountInput): "1,5" is 1.5, never 15.
 // ---------------------------------------------------------------------------
 
-/** Digits and one decimal point, "," read as "." and at most `maxDecimals` decimals (8; kUSDT 6). */
+/** Digits and one decimal point, "," read as "." and at most `maxDecimals` decimals (8). */
 export function cleanSwapAmount(text, maxDecimals = 8) {
   return sanitizeAmountInput(text, maxDecimals);
 }
@@ -212,29 +202,10 @@ export function swapStatusName(status) {
   return key.replace(/(^|[\s_-])(\p{L})/gu, (m, sep, ch) => sep + ch.toUpperCase()) || "New";
 }
 
-/** A ticker as people read it: "kUSDT", else upper case ("KAS", "USDC") (K b49a021d). */
+/** A ticker as people read it: "kUSDT" (past Trestly swaps, K b49a021d), else upper case ("KAS", "USDC"). */
 export function displayTicker(ticker) {
   const t = String(ticker || "");
   return t.toLowerCase() === "kusdt" ? "kUSDT" : t.toUpperCase();
-}
-
-/** A kUSDT swap through Trestly's pool, as a Buy/Sell History entry (K b49a021d recordKusdtSwap):
- *  its Kaspa txid is its id, both addresses the one it traded from, the amounts as people type them,
- *  "finished" once the network accepted it, "sending" while it may still land. Null without a txid. */
-export function kusdtSwapHistoryEntry({ txid, bought, confirmed, kasText, kusdtText, address, now = Date.now() }) {
-  if (typeof txid !== "string" || !txid) return null;
-  return {
-    id: txid,
-    fromTicker: bought ? "kas" : "kusdt", fromNetwork: "kaspa",
-    toTicker: bought ? "kusdt" : "kas", toNetwork: "kaspa",
-    fromAmount: bought ? kasText : kusdtText, toAmount: bought ? kusdtText : kasText,
-    payinAddress: address, payoutAddress: address,
-    status: confirmed ? "finished" : "sending",
-    createdAt: now,
-    kasSendTxId: txid,
-    addedToPortfolio: false,
-    provider: "trestly",
-  };
 }
 
 /** Plain decimal text for a quoted amount: up to 8 places, trailing zeros trimmed, never scientific
@@ -522,7 +493,7 @@ export function portfolioPrefill(swap) {
   };
 }
 
-/** Tickers whose amount is a US dollar figure (K e0ecf6ec isDollarTicker): kUSDT, DAI and ChangeNOW's
+/** Tickers whose amount is a US dollar figure (K e0ecf6ec isDollarTicker): kUSDT (past swaps), DAI and ChangeNOW's
  *  USDT / USDC on any network. */
 export function isDollarTicker(ticker) {
   const t = String(ticker || "").toLowerCase();

@@ -7,7 +7,6 @@
 // covenants they touch (`classifyTransaction`, K's ExplorerAPI.classify). Amounts are sompi as
 // Numbers: kaspa.stream's JSON numbers are doubles already, and nothing here is spent.
 
-import { KUSDT_DEPLOYMENTS, KUSDT_DECIMALS, formatKusdt } from "./kusdt.js";
 import { ARENA_CHANNEL } from "./chess-tournament.js";
 import { CHESS_BOTS_CHANNEL } from "./chess-bot.js";
 import { isValidKaspaAddress } from "./network.js";
@@ -103,10 +102,14 @@ export function trimmedPreview(text) {
   return chars.length > 280 ? `${chars.slice(0, 280).join("")}…` : flat;
 }
 
-/** The covenant ids of kUSDT and its pool on `network`. */
+/** The covenant ids of kUSDT and its pool (kusdt-open's deployments), so past kUSDT transactions keep their label after
+ *  kUSDT left K with Trestly (K cf8b57dd, 2026-12-07). */
+const KUSDT_IDS = Object.freeze({
+  mainnet: { pool: "28e7758e6fc0e2054cceb7f87f9da44a53accfa0a1795c8075c80fb99c83aaad", token: "50b3477e7368d0c5bfbd64483b4607350ec411377972f33e40b2d4b6d1513fd3" },
+  testnet: { pool: "99445008e36139d0a57040f562414e298a3022fb739c0e9374b1dbb9f4c42171", token: "a1d9fd1347128011ad0036b077949d63274d5d3b8ac8351776c30c945ef2c2fb" },
+});
 function kusdtIds(network) {
-  const d = KUSDT_DEPLOYMENTS[network === "mainnet" ? "mainnet" : "testnet-10"];
-  return { pool: d.poolId, token: d.covenantId };
+  return network === "mainnet" ? KUSDT_IDS.mainnet : KUSDT_IDS.testnet;
 }
 
 /**
@@ -595,16 +598,18 @@ export function shortKas(sompi, unit = "KAS") {
   return `${text} ${unit}`;
 }
 
-/** kUSDT to the cent ("2.66 kUSDT"), as the app's dollar amounts read; an amount under a cent keeps
- *  its digits rather than reading 0 (K 01f71184 ExplorerFormat.kusdt: "2.659812" before). Half a
- *  cent rounds up. */
+/** kUSDT (6 decimals) to the cent ("2.66 kUSDT"); an amount under a cent keeps its digits rather than reading 0 (K
+ *  01f71184 ExplorerFormat.kusdt: "2.659812" before). Half a cent rounds up. Past kUSDT transactions only (K cf8b57dd). */
 export function explorerKusdt(units) {
   let u;
-  try { u = BigInt(units ?? 0); } catch { return formatKusdt(0n); }
-  if (KUSDT_DECIMALS <= 2) return formatKusdt(u);
-  const step = 10n ** BigInt(KUSDT_DECIMALS - 2);
+  try { u = BigInt(units ?? 0); } catch { u = 0n; }
+  if (u < 0n) u = 0n;
+  const group = (n) => n.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+  const step = 10_000n;
   const cents = u / step + (u % step >= step / 2n ? 1n : 0n);
-  return cents > 0n ? formatKusdt(cents * step) : formatKusdt(u);
+  if (cents > 0n) return `${group(cents / 100n)}.${String(cents % 100n).padStart(2, "0")} kUSDT`;
+  const frac = (u % 1_000_000n).toString().padStart(6, "0").replace(/0+$/, "");
+  return `0${frac ? `.${frac}` : ""} kUSDT`;
 }
 
 /** Sompi in full, up to eight decimals: "1,234.5 KAS" (K KaspaUnit.amount). */

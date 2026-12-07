@@ -1,4 +1,4 @@
-/* Swap: ChangeNOW and kUSDT (ui/swaps.js; K iOS SwapView). Imported by ui/swaps.js, the way
+/* Swap: ChangeNOW (ui/swaps.js; K iOS SwapView). Imported by ui/swaps.js, the way
    ui/kachat-market.css is, so every swap style lives here and nowhere in ui/styles.css. Colours come
    from the app's theme tokens, so light and dark follow the rest of the app. */
 
@@ -239,7 +239,7 @@
 .swap-own-key .primary-button { min-width: 160px; }
 .swap-own-key-change { display: block; margin: 6px auto 0; border: 0; background: none; font: inherit; font-size: 13px; cursor: pointer; }
 
-/* K 5.4: the agreement's third party, kUSDT, the payout tag, the deposit tag, the approval. */
+/* K 5.4: the agreement's third party, the payout tag, the deposit tag. */
 .swap-disclaimer-lead { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.4; }
 .swap-agreement-head { display: flex; align-items: center; gap: 12px; }
 .swap-agreement-head > span:last-child { display: grid; gap: 2px; }
@@ -249,10 +249,7 @@
 .swap-agreement-icon svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
 .swap-terms-link { display: inline-flex; align-items: center; gap: 6px; }
 .swap-terms-link svg { width: 16px; height: 16px; flex: 0 0 auto; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
-.swap-disclaimer-card .swap-agreement-other { justify-self: center; font-size: 13px; }
 .swap-unavailable-actions { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 12px; margin-top: 8px; }
-.swap-coin-icon.kusdt { display: inline-grid; place-items: center; overflow: hidden; border-radius: 50%; }
-.swap-coin-icon.kusdt > * { width: 20px !important; height: 20px !important; }
 .swap-amount-input[readonly] { cursor: default; }
 .swap-payout-tag { display: grid; gap: 6px; }
 .swap-payout-tag small { color: var(--muted); font-size: 12px; line-height: 1.4; }
@@ -277,33 +274,17 @@
 .swap-tag-copy { display: inline-flex; align-items: center; gap: 6px; justify-self: start; font-size: 12px; }
 .swap-tag-copy svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 
-/* The address pickers' check marks (Sell's From, Buy kUSDT's address, the payout address). */
+/* The address pickers' check marks (Sell's From, the payout address). */
 .swap-kusdt-from-mark { width: 22px; height: 22px; flex: 0 0 auto; display: grid; place-items: center; color: var(--muted); }
 .swap-kusdt-from-mark.on { color: var(--kaspa-ink); }
 .swap-kusdt-from-mark svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 
-/* The approval (K TrestlyApprovalSheet): nothing is signed until Approve. */
-.swap-approval { display: flex; flex-direction: column; gap: 14px; }
-.swap-approval-head { display: flex; align-items: center; gap: 10px; }
-.swap-approval-head > span:last-child { display: grid; gap: 2px; }
-.swap-approval-head small { color: var(--muted); font-size: 12px; }
-.swap-approval-head strong { font-size: 19px; font-weight: 700; }
-.swap-approval-card { display: grid; gap: 12px; padding: 16px; border-radius: 18px; }
-.swap-approval-card hr { width: 100%; margin: 0; border: 0; border-top: .5px solid var(--line); }
-.swap-approval-line { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; font-size: 14px; }
-.swap-approval-line > span { color: var(--muted); }
-.swap-approval-line strong { font-weight: 600; text-align: right; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-.swap-approval-line strong.bold { font-weight: 800; }
-.swap-approval-warning { margin: 0; color: var(--ios-orange); font-size: 13px; font-weight: 600; line-height: 1.4; }
-.swap-approval-note { margin: 0; color: var(--muted); font-size: 12.5px; line-height: 1.45; }
-.swap-approval-approve { height: 50px; border-radius: 999px; font-size: 17px; font-weight: 700; }
-.swap-approval-approve[disabled] { opacity: .45; cursor: default; }
 
 /* The Wallet's Swap button (K 5.4: beside Send, Receive and Request): four across while it shows.
    Here rather than ui/styles.css so the rule ships with the button's screen. */
 
-/* Available and Max on a kUSDT swap (K 6b99c6dd): the balance beside "You Send", a Max pill in the
-   field's row, and why Max on a buy is less than the balance. */
+/* Available and Max on a Kaspa sale (K bbb15042): the From address's balance beside "You Send" and a
+   Max pill in the field's row. */
 .swap-card-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin: 0 0 8px; }
 .swap-card-head .profile-card-label { margin: 0; }
 .swap-available { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
@@ -371,8 +352,8 @@
 .swap-finish-button { width: 100%; max-width: 420px; height: 50px; border-radius: 999px; font-size: 16px; }
 .swap-finish-button:disabled { opacity: .5; }
 
-/* Sell's first step and Buy kUSDT's (K 09c9e601 SwapSellFromStep): each address with its KAS (and
-   kUSDT) large on the right; one that can't be picked dimmed, with why at full strength below. */
+/* Sell's first step and the order's From list (K 09c9e601 SwapSellFromStep): each address with its
+   KAS large on the right. */
 .swap-sell-from-row { flex-direction: column; align-items: stretch; gap: 10px; }
 .swap-sell-from-main { display: flex; align-items: center; gap: 12px; min-width: 0; }
 .swap-sell-from-main .swap-address-copy { flex: 1; }
@@ -381,26 +362,14 @@
 .swap-sell-from-balances strong { font-size: 16px; }
 .swap-sell-from-balances strong.empty, .swap-sell-from-balances small { color: var(--muted); }
 .swap-sell-from-balances small { font-size: 13px; }
-.swap-sell-from-row.blocked { cursor: default; }
-.swap-sell-from-row.blocked .swap-sell-from-main { opacity: .55; }
-.swap-sell-from-short { color: var(--ios-red); font-weight: 600; line-height: 1.4; }
-.swap-sell-from-short { font-size: 12.5px; }
-.swap-choice-footnote { margin: -2px 0 4px; }
 /* The coin list's rows with the same 10px between them as every other swap step's rows (owner,
    2026-11-30: they sat edge to edge); a network row under its coin stays a little closer. */
 .swap-choice-list { display: flex; flex-direction: column; gap: 10px; }
 .swap-choice-list > .swap-choice-row.indented { margin-top: -4px; }
 /* the order's red note: the picked address can't cover it (audit 2026-11-28 L5) */
 .swap-max-note.swap-shortfall { color: var(--ios-red); font-size: 13px; font-weight: 600; }
-/* Buying Kaspa with kUSDT and none is held (K 4ada9c85): why Buy Kaspa is off, and Buy kUSDT */
-.swap-no-kusdt { display: grid; gap: 12px; margin: -4px 4px 4px; }
-.swap-no-kusdt .swap-max-note { margin: 0; }
-.swap-no-kusdt-buy { width: 100%; min-height: 46px; }
-/* Choose an Address on the swap steps and Buy Kaspa with Debit Card: the send's address list */
+/* Choose an Address on the swap steps: the send's address list */
 .swap-dest-list { min-height: 0; }
-.swap-card-buy { padding: 0 2px 4px; }
-.swap-card-buy .swap-dest-fresh strong { display: block; margin-bottom: 4px; font-size: 14px; }
-.swap-card-buy .swap-dest-fresh code { margin-bottom: 8px; }
 
 /* Every address chooser (K 09c9e601 OwnAddressList, BlockedAddressNote): a row that can't be
    picked is dimmed, with a lock, and why under it at full strength. */
@@ -411,36 +380,6 @@
 .sk-source-check.locked svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; }
 .sk-blocked-note, .swap-sell-from-row .sk-blocked-note { flex: 1 0 100%; display: flex; align-items: flex-start; gap: 8px; padding: 10px; border-radius: 12px; background: rgba(255,159,10,.14); color: var(--ios-orange); font-size: 12.5px; font-weight: 500; line-height: 1.4; }
 .sk-blocked-note svg { flex: 0 0 auto; width: 15px; height: 15px; margin-top: 1px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-
-/* An approved kUSDT trade on its way to Trestly's pool (K 9e6d97bf SwapSendingOverlay): the send
-   screen's BlockDAG and "Sending…" over the whole of Swap until the pool answers. */
-.swap-sending-overlay {
-  position: absolute; inset: -8px -8px 0; z-index: 6; display: flex; flex-direction: column; align-items: center;
-  gap: 8px; padding: 60px 32px 24px; text-align: center; background: var(--bg, #000); border-radius: 18px;
-  animation: swap-sending-in .2s ease-in-out;
-}
-.swap-sending-dag { width: 100%; max-width: 520px; height: 200px; margin-bottom: 24px; }
-.swap-sending-title { font-size: 34px; font-weight: 700; }
-.swap-sending-summary { font-size: 20px; font-weight: 600; color: var(--accent); }
-.swap-sending-detail { margin: 8px 0 0; max-width: 420px; font-size: 13px; color: var(--muted, rgba(235,235,245,.6)); }
-.swap-sending-spinner { width: 22px; height: 22px; margin-top: 16px; border: 2px solid color-mix(in srgb, var(--muted, #888) 35%, transparent); border-top-color: var(--muted, #888); border-radius: 50%; animation: swap-sending-spin .8s linear infinite; }
-@keyframes swap-sending-in { from { opacity: 0; } to { opacity: 1; } }
-@keyframes swap-sending-spin { to { transform: rotate(360deg); } }
-@media (prefers-reduced-motion: reduce) { .swap-sending-overlay, .swap-sending-spinner { animation: none; } }
-
-/* The Wallet's Swap and Buy (K 5d9bb760 StepChoiceSheet): full height, as Send's "What are you
-   sending?": the title in the step header, the big question, the choices, Cancel at the bottom. */
-.swap-sheet.swap-step-sheet { min-height: min(86vh, 720px); gap: 0; overflow: hidden; }
-.swap-step-sheet-head { padding: 2px 0 10px; text-align: center; }
-.swap-step-sheet-head h2 { margin: 0; font-size: 17px; font-weight: 650; }
-.swap-step-sheet-body { flex: 1; min-height: 0; overflow-y: auto; padding: 8px 0 16px; }
-.swap-step-sheet-question { font-size: 24px; margin-bottom: 14px; }
-.swap-step-sheet-rows { gap: 10px; }
-.swap-step-sheet-icon { min-width: 34px; }
-.swap-step-sheet-icon > img, .swap-step-sheet-icon > .swap-coin-icon { width: 30px; height: 30px; }
-.swap-step-sheet-note { margin-top: 12px; text-align: center; font-size: 14px; }
-.swap-step-sheet-foot { flex: 0 0 auto; padding-top: 8px; border-top: .5px solid var(--line); }
-.swap-step-sheet-cancel { width: 100%; height: 56px; border-radius: 999px; font-size: 17px; font-weight: 650; }
 
 /* Other Cryptos' order (K 5d9bb760): the coin on either side is picked on its card, and the arrows
    between the cards turn the order round. */

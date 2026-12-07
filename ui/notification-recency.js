@@ -3,16 +3,13 @@
 // K, after the tab slept, or on switching accounts) goes to the bell only, dated when it happened.
 // Pure, so tools/test-notification-recency.mjs runs it without the app.
 //
-// - chats, groups, rooms and dollar notices: 3 minutes (iOS InAppBanner.isRecent / maxAgeMs);
+// - chats, groups and rooms: 3 minutes (iOS InAppBanner.isRecent / maxAgeMs);
 // - KaPost activity: 10 minutes (KaPostsNotificationService.bannerMaxAgeSeconds);
 // - Received KAS from the address catch-up: 3 minutes, by block time;
-// - Received kUSDT: 6 minutes, by the coin's block time (TokenWallet.ringWindow: Trestly lists new
-//   coins late, and a coin on the Chatting Address waits for its chat notice);
 // - "Balance increased" (the catch-up couldn't find the transaction): never rings, bell only.
 
 export const BANNER_MAX_AGE_MS = 3 * 60_000;
 export const KAPOST_BANNER_MAX_AGE_MS = 10 * 60_000;
-export const KUSDT_RING_WINDOW_MS = 6 * 60_000;
 
 /** A time in ms from one in seconds or ms (KaPost's API and the REST API differ): anything below
  *  1e11 is seconds (iOS KaPostsNotificationService.milliseconds). 0 when there is none. */

@@ -10,7 +10,6 @@ const here = dirname(fileURLToPath(import.meta.url));
 const read = (...p) => readFileSync(join(here, "..", ...p), "utf8");
 const app = read("ui", "app.js");
 const moderation = read("ui", "kapost-moderation.js");
-const kusdt = read("ui", "kusdt-screens.js");
 const live = read("ui", "kachat-names-live.js");
 const html = read("index.html");
 let passed = 0;
@@ -24,14 +23,6 @@ await test("no Terms to agree to on the website (owner, 2026-11-21); the text st
   }
   assert.match(app, /infoSheet\(\{ title: "Terms of Use", html: kaPostTermsHtml\(\) \}\)/);
   assert.doesNotMatch(read("ui", "kapost-terms.css"), /kapost-terms-cover/);
-});
-
-await test("Manage kUSDT's cards (K 824a30bb): Copy, Send, Receive, Rename (not the Chatting Address); the ⋮ keeps the rest", () => {
-  assert.doesNotMatch(kusdt, /chatting-address-row-chevron kusdt-row-chevron/);
-  assert.match(kusdt, /chatting \? null : \{ id: "rename", title: "Rename" \}/);
-  assert.match(kusdt, /!chatting && h\.units > 0n \? \[\{ id: "send-chatting"/);
-  assert.match(kusdt, /chatting \? \[\] : \[\{ id: "hide"/);
-  assert.match(kusdt, /const hasMore = !chatting \|\| h\.coinCount > 1;/, "the Chatting Address's ⋮ only with Combine Coins");
 });
 
 await test("the new icon set is there and is the tab icon", () => {

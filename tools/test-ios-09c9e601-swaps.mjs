@@ -2,14 +2,11 @@
 // fixes (M5, M6, L2, L5, L6, L7, L12, L14), on Desktop. ChangeNOW, Trestly and the page are mocked:
 // nothing here reaches a network, and no key is real. Covers:
 //   - Sell's "Where are you selling from?": every address holding Kaspa, the Chatting Address and
-//     quantum ones too; then "What do you want for your Kaspa?", kUSDT only from a regular address
-//     the Chatting Address too since K efebfbf2, never a quantum one (else K's note);
+//     quantum ones too; then "What do you want for your Kaspa?" (no kUSDT since Trestly closed, K
+//     cf8b57dd);
 //   - a ChangeNOW sale: red when bigger than the picked address holds (L5), a refundAddress (L6),
 //     Send KAS from K locked to the address sold from (sellSourceBySwapId), cleared with the account;
-//   - Buy kUSDT's "Which address pays for the kUSDT?" (L14): regular addresses holding Kaspa or
-//     kUSDT, hidden ones too, never the Chatting Address, the first that can buy picked, funded
-//     quantum ones listed but locked, the red note with none; no Swap From row on the order;
-//   - M5: Buy Kaspa with kUSDT drops a picked address its list doesn't offer;
+//   (Buy kUSDT's address step and M5's kUSDT list went with Trestly, K cf8b57dd.)
 //   - every address chooser lists every funded address at once (the saved list first), a quantum one
 //     holding Kaspa shown but not pickable where quantum can't be used;
 //   - L7: a locked send acted on by index refuses when the index's address isn't the source's.
@@ -50,74 +47,32 @@ const entries = [
   { index: Q0, address: "kaspa:pq0", label: "Quantum #1", balanceSompi: 3n * KAS, hidden: false },
   { index: Q0 + 1, address: "kaspa:pq1", label: "Quantum #2", balanceSompi: 0n, hidden: false },
 ];
-const units = { "kaspa:qa4": 2_000_000n, "kaspa:qchat": 1_000_000n };
-const unitsOf = (a) => units[a] ?? 0n;
-
 await check("Sell lists every address holding Kaspa: the Chatting Address first, then regular, then quantum", () => {
-  const list = SF.sellFromChoices({ anyCoin: true, chatting, entries, unitsOf, quantumSpent: () => false });
-  assert.deepEqual(list.map((c) => c.target.label), ["Chatting Address", "Address #1", "Address #2", "Address #3", "Address #5", "Quantum #1"]);
+  const list = SF.sellFromChoices({ chatting, entries, quantumSpent: () => false });
+  assert.deepEqual(list.map((c) => c.target.label), ["Chatting Address", "Address #1", "Address #2", "Address #3", "Quantum #1"]);
   assert.equal(list[0].target.spendingIndex, null);
-  assert.equal(list[0].target.units, 1_000_000n, "the Chatting Address's kUSDT");
   assert.ok(list.find((c) => c.target.label === "Address #3"), "a hidden one holding Kaspa is there");
-  assert.ok(list.find((c) => c.target.label === "Address #5"), "a hidden one holding only kUSDT is there");
   assert.ok(!list.find((c) => c.target.label === "Address #4"), "an empty one isn't");
+  assert.ok(!list.find((c) => c.target.label === "Address #5"), "nor an empty hidden one");
   const q = list.find((c) => c.target.label === "Quantum #1");
   assert.equal(q.quantum, "protected");
   assert.equal(q.blocked, false, "Sell can go from a quantum address");
   assert.ok(!list.find((c) => c.target.label === "Quantum #2"), "an empty quantum one isn't listed");
-  const spent = SF.sellFromChoices({ anyCoin: true, chatting, entries, unitsOf, quantumSpent: (a) => a === "kaspa:pq0" });
+  const spent = SF.sellFromChoices({ chatting, entries, quantumSpent: (a) => a === "kaspa:pq0" });
   assert.equal(spent.find((c) => c.target.label === "Quantum #1").quantum, "revealedWithFunds");
-});
-
-await check("Buy kUSDT: the Chatting Address last, pickable, never the default; funded quantum blocked (K efebfbf2)", () => {
-  const list = SF.sellFromChoices({ anyCoin: false, chatting, entries, unitsOf });
-  assert.deepEqual(list.map((c) => c.target.label), ["Address #1", "Address #2", "Address #3", "Address #5", "Chatting Address", "Quantum #1"]);
-  assert.equal(list.find((c) => c.target.label === "Chatting Address").blocked, false);
-  assert.equal(list.find((c) => c.target.label === "Quantum #1").blocked, true);
-  // nothing picked (the Chatting Address is the fallback): listed, but another that can pay is the default
-  const fallback = { label: "Chatting Address", address: chatting.address, spendingIndex: null };
-  assert.equal(SF.hasValidSellPick({ target: fallback, choices: list }), true);
-  // Address #1 holds 0.5 KAS (no more than the 1.8 a buy keeps): Address #2 is picked
-  const pick = SF.defaultSellPick({ anyCoin: false, target: fallback, choices: list });
-  assert.equal(pick.label, "Address #2");
-  // the Chatting Address picked by the person stays
-  assert.equal(SF.defaultSellPick({ anyCoin: false, target: fallback, picked: true, choices: list }), null);
-  // a valid pick stays
-  assert.equal(SF.defaultSellPick({ anyCoin: false, target: list[0].target, picked: true, choices: list }), null);
-  // a quantum pick (from Sell) isn't valid here: replaced (audit 2026-11-28 M5)
-  const quantum = { label: "Quantum #1", address: "kaspa:pq0", spendingIndex: Q0 };
-  assert.equal(SF.hasValidSellPick({ target: quantum, choices: list }), false);
-  assert.equal(SF.defaultSellPick({ anyCoin: false, target: quantum, choices: list }).label, "Address #2");
-  // no other address can pay: the Chatting Address is the default
-  const none = SF.sellFromChoices({ anyCoin: false, chatting, entries: [entries[5]] });
-  assert.equal(SF.defaultSellPick({ anyCoin: false, target: fallback, choices: none }).label, "Chatting Address");
-  // the only other address holds too little: the funded Chatting Address can pay, so it's picked
-  const little = SF.sellFromChoices({ anyCoin: false, chatting, entries: [entries[0]] });
-  assert.equal(SF.defaultSellPick({ anyCoin: false, target: fallback, choices: little }).label, "Chatting Address");
-  // nothing can pay at all: the first one listed, still (its row says why)
-  const broke = SF.sellFromChoices({ anyCoin: false, chatting: { ...chatting, balanceSompi: 0n }, entries: [entries[0]] });
-  assert.equal(SF.defaultSellPick({ anyCoin: false, target: fallback, choices: broke }).label, "Address #1");
+  // nothing picked: the Chatting Address (the first holding Kaspa); a pick no longer listed: the same
+  assert.equal(SF.defaultSellPick({ target: null, choices: list }).label, "Chatting Address");
+  assert.equal(SF.defaultSellPick({ target: list[2].target, choices: list }), null, "a listed pick stays");
+  assert.equal(SF.defaultSellPick({ target: { address: "kaspa:gone" }, choices: list }).label, "Chatting Address");
 });
 
 await check("K's words, exactly", () => {
   assert.equal(SF.SELL_FROM_TEXT.sellQuestion, "Where are you selling from?");
-  assert.equal(SF.SELL_FROM_TEXT.buyKusdtQuestion, "Which address pays for the kUSDT?");
   assert.equal(SF.SELL_FROM_TEXT.sellNote, "Your Kaspa is sent from this address.");
-  assert.equal(SF.SELL_FROM_TEXT.buyKusdtNote, "Your Kaspa is sent from this address, and your kUSDT lands on that same address.");
-  assert.equal(SF.SELL_FROM_TEXT.noneCanBuy, undefined, "the red note is gone (K efebfbf2)");
-  assert.equal(SF.SELL_FROM_TEXT.quantumBlocked, "kUSDT can't be held on a quantum-protected address, so it can't pay for kUSDT.");
-  assert.equal(SF.SELL_FROM_TEXT.noKusdtFootnote, "To sell for kUSDT, pick a regular address: kUSDT can't be held on a quantum-protected one.");
-  assert.equal(SF.SELL_FROM_TEXT.buyKusdtRowSubtitle, "Pay with Kaspa from one of your addresses. The kUSDT lands on that address.");
-  assert.equal(SF.needsMoreToBuyText(), "Needs more than 1.8 KAS to buy kUSDT.");
+  assert.equal(SF.SELL_FROM_TEXT.buyKusdtQuestion, undefined, "Buy kUSDT went with Trestly (K cf8b57dd)");
+  assert.equal(SF.kasAmountLabel(1_234n * KAS + KAS / 2n), "1,234.5 KAS");
   assert.equal(SK.QUANTUM_NOT_USABLE_HERE, "A quantum-protected address can't be used here.");
   assert.equal(SK.LOCKED_SOURCE_NOT_IN_ACCOUNT, "This address isn't part of the account you're signed in to.");
-});
-
-await check("Sell's coins: kUSDT from a regular address, the Chatting Address too (K efebfbf2)", () => {
-  assert.equal(SF.sellOffersKusdt(null), false, "no address at all");
-  assert.equal(SF.sellOffersKusdt({ address: "kaspa:qchat", spendingIndex: null }), true);
-  assert.equal(SF.sellOffersKusdt({ address: "kaspa:pq0", spendingIndex: Q0 }), false);
-  assert.equal(SF.sellOffersKusdt({ address: "kaspa:qa1", spendingIndex: 1 }), true);
 });
 
 await check("L6: a sale's refund address is the regular address sold from, else the Chatting Address", () => {
@@ -127,15 +82,12 @@ await check("L6: a sale's refund address is the regular address sold from, else 
   assert.equal(SF.saleRefundAddress({ fromIsKas: false, target: { address: "kaspa:qa1", spendingIndex: 1 }, chatting: "kaspa:qchat" }), null, "a buy: paid from elsewhere");
 });
 
-await check("L5 and the buy's red note: what the picked address holds against the order", () => {
+await check("L5: what the picked address holds against the order", () => {
   assert.equal(SF.sellShortfallText({ kasSends: true, kasSompi: 3n * KAS, typedSompi: 5n * KAS, label: "Quantum #1" }), "Quantum #1 has 3 KAS, less than this sale.");
   assert.equal(SF.sellShortfallText({ kasSends: true, kasSompi: 3n * KAS, typedSompi: 3n * KAS, label: "Quantum #1" }), null, "all of it is fine");
   assert.equal(SF.sellShortfallText({ kasSends: true, kasSompi: null, typedSompi: 5n * KAS }), null, "not known yet: nothing said");
   assert.equal(SF.sellShortfallText({ kasSends: true, kasSompi: 3n * KAS, typedSompi: null }), null, "nothing typed");
   assert.equal(SF.sellShortfallText({ kasSends: false, kasSompi: 0n, typedSompi: 5n * KAS }), null, "buying Kaspa: not this address");
-  assert.equal(SF.sellShortfallText({ kusdt: true, kasSends: true, kasSompi: KAS / 2n, label: "Address #1" }),
-    "Address #1 has 0.5 KAS. Buying kUSDT needs more than 1.8 KAS on this address, so this purchase can't be done.");
-  assert.equal(SF.sellShortfallText({ kusdt: true, kasSends: true, kasSompi: 2n * KAS, label: "Address #1" }), null);
   assert.equal(SF.sellShortfallText({ kasSends: true, kasSompi: 0n, typedSompi: KAS, label: "" }), "This address has 0 KAS, less than this sale.");
 });
 
@@ -212,13 +164,11 @@ registerHooks({
 let account = "kaspa:qchat";
 const agreed = (kind) => `kachat-account-data-v1:${account}:kachat-swap-agreement-${kind}-v1`;
 store.set(agreed("changenow"), "1");
-store.set(agreed("trestly"), "1");
 let listed = { chatting, spending: entries };
 let liveAsked = 0;
 // the node's list when it differs from the saved one, and a gate holding it back (audit 2026-11-29 #1)
 let liveListed = null;
 let liveGate = null;
-let kusdtRefreshes = 0;
 const sends = [];
 const kasOf = { "kaspa:pq0": 3n * KAS, "kaspa:qa1": 10n * KAS };
 const deps = {
@@ -236,17 +186,9 @@ const deps = {
   addressChoices: {
     saved: () => listed,
     live: async () => { liveAsked += 1; if (liveGate) await liveGate; return liveListed || listed; },
-    kusdtUnitsOf: unitsOf,
-    refreshKusdt: async () => { kusdtRefreshes += 1; },
     quantumSpent: () => false,
   },
-  kusdt: {
-    balancesOf: async (address, { kasOnly = false } = {}) => ({ kasSompi: kasOf[address] ?? 0n, units: kasOnly ? null : (units[address] ?? 0n) }),
-    fromChoices: async () => [
-      { label: "Chatting Address", address: "kaspa:qchat", spendingIndex: null, units: 1_000_000n },
-      { label: "Address #5", address: "kaspa:qa4", spendingIndex: 4, units: 2_000_000n },
-    ],
-  },
+  saleBalance: async (address) => kasOf[address] ?? 0n,
 };
 const swaps = await import("../ui/swaps.js");
 swaps.initSwaps(deps);
@@ -262,7 +204,7 @@ const rowIndex = (label) => {
 };
 const posts = () => calls.filter((c) => c.method === "POST");
 
-await check("Sell: where from first, the Chatting Address picked; a quantum address leaves kUSDT out with K's note", async () => {
+await check("Sell: where from first, the Chatting Address picked; then the coin, never kUSDT", async () => {
   swaps.openSwapFlow("sell");
   await settle();
   const html = root.innerHTML;
@@ -275,15 +217,13 @@ await check("Sell: where from first, the Chatting Address picked; a quantum addr
   assert.doesNotMatch(html, /<strong>Address #4<\/strong>/, "an empty one isn't");
   assert.doesNotMatch(html, /data-swap-sell-continue disabled/);
   assert.ok(liveAsked >= 1, "the node's list replaces the saved one");
-  assert.ok(kusdtRefreshes >= 1, "kUSDT: only the wallet's own stale refresh (M6)");
   await click("data-swap-sell-from", { swapSellFrom: rowIndex("Quantum #1") });
   assert.match(root.innerHTML, /swap-sell-from-row picked"[^>]*>[\s\S]*?<strong>Quantum #1<\/strong>/);
   await click("data-swap-sell-continue");
   const coins = root.innerHTML;
   assert.match(coins, /What do you want for your Kaspa\?/);
-  assert.match(coins, /To sell for kUSDT, pick a regular address: kUSDT can(?:'|&#39;)t be held on a quantum-protected one\./);
-  assert.doesNotMatch(coins, /data-swap-choice="kusdt"/, "no kUSDT from a quantum address");
-  // a kUSDT click there anyway does nothing
+  assert.doesNotMatch(coins, /kUSDT|data-swap-choice="kusdt/, "no kUSDT (K cf8b57dd)");
+  // a kUSDT click from before does nothing
   await click("data-swap-choice", { swapChoice: "kusdt" });
   assert.match(root.innerHTML, /What do you want for your Kaspa\?/);
 });
@@ -306,13 +246,11 @@ await check("a ChangeNOW sale: red when bigger than the address holds (L5), refu
   assert.deepEqual(sends.pop().source, { spendingIndex: Q0, address: "kaspa:pq0", locked: true });
 });
 
-await check("a sale from a regular address offers kUSDT and refunds to it", async () => {
+await check("a sale from a regular address refunds to it", async () => {
   swaps.openSwapFlow("sell");
   await settle();
   await click("data-swap-sell-from", { swapSellFrom: rowIndex("Address #2") });
   await click("data-swap-sell-continue");
-  assert.match(root.innerHTML, /data-swap-choice="kusdt"/);
-  assert.doesNotMatch(root.innerHTML, /To sell for kUSDT/);
   await click("data-swap-choice", { swapChoice: "xrp:xrp" });
   await typeInto("send", "5");
   await settle();
@@ -337,109 +275,16 @@ await check("a purchase sends no refund address (paid from elsewhere)", async ()
   assert.ok(!("refundAddress" in JSON.parse(posts().pop().body)));
 });
 
-await check("Buy kUSDT: which address pays, never the Chatting Address, the first that can buy picked, quantum locked", async () => {
-  swaps.openSwapFlow("buyKusdt");
-  await settle();
-  const html = root.innerHTML;
-  assert.match(html, /<h1 class="kaposts-title">Buy kUSDT<\/h1>/);
-  assert.match(html, /Which address pays for the kUSDT\?/);
-  assert.match(html, /Your Kaspa is sent from this address, and your kUSDT lands on that same address\./);
-  assert.match(html, /<strong>Address #5<\/strong>[\s\S]*?<strong>Chatting Address<\/strong>[\s\S]*?<strong>Quantum #1<\/strong>/, "the Chatting Address after the regular ones");
-  assert.match(html, /swap-sell-from-row picked"[^>]*>[\s\S]*?<strong>Address #2<\/strong>/, "Address #1 holds too little: Address #2");
-  assert.match(html, /<strong>Address #1<\/strong>[\s\S]*?Needs more than 1\.8 KAS to buy kUSDT\./);
-  assert.match(html, /swap-sell-from-row blocked"[^>]*aria-disabled="true">[\s\S]*?<strong>Quantum #1<\/strong>[\s\S]*?kUSDT can(?:'|&#39;)t be held on a quantum-protected address, so it can(?:'|&#39;)t pay for kUSDT\./);
-  assert.match(html, /<strong>Address #5<\/strong>/, "a hidden one holding only kUSDT");
-  assert.match(html, /<strong>Address #3<\/strong>/, "a hidden one holding Kaspa");
-  // a blocked row can't be picked
-  await click("data-swap-sell-from", { swapSellFrom: rowIndex("Quantum #1") });
-  assert.match(root.innerHTML, /swap-sell-from-row picked"[^>]*>[\s\S]*?<strong>Address #2<\/strong>/);
-  await click("data-swap-sell-continue");
-  assert.match(root.innerHTML, /Sell Kaspa for kUSDT/);
-  assert.doesNotMatch(root.innerHTML, /Swap From/, "the order has no Swap From row");
-});
-
-await check("Buy kUSDT with no other address holding Kaspa: the Chatting Address is picked, Continue on (K efebfbf2)", async () => {
-  account = "kaspa:qbob";
-  swaps.resetSwapsForAccount();
-  listed = { chatting: { address: "kaspa:qbob", balanceSompi: 4n * KAS }, spending: [{ index: Q0, address: "kaspa:pqb", label: "Quantum #1", balanceSompi: KAS, hidden: false }] };
-  swaps.openSwapFlow("buyKusdt");
-  await settle();
-  assert.doesNotMatch(root.innerHTML, /swap-sell-from-none|None of your addresses/);
-  assert.match(root.innerHTML, /swap-sell-from-row picked"[^>]*>[\s\S]*?<strong>Chatting Address<\/strong>/);
-  assert.doesNotMatch(root.innerHTML, /data-swap-sell-continue disabled/);
-  await click("data-swap-sell-continue");
-  assert.match(root.innerHTML, /Sell Kaspa for kUSDT/);
-});
-
-await check("audit 2026-11-29 #1: Buy kUSDT's default isn't the person's pick: the node's list moves it to an address that can pay", async () => {
-  account = "kaspa:qcara";
-  swaps.resetSwapsForAccount();
-  const cara = { address: "kaspa:qcara", balanceSompi: 4n * KAS };
-  // saved: Address #2 empty, so only the Chatting Address can pay and is the default
-  listed = { chatting: cara, spending: [{ index: 1, address: "kaspa:qc1", label: "Address #2", balanceSompi: 0n, hidden: false }] };
-  let release;
-  liveGate = new Promise((resolve) => { release = resolve; });
-  liveListed = { chatting: cara, spending: [{ index: 1, address: "kaspa:qc1", label: "Address #2", balanceSompi: 10n * KAS, hidden: false }] };
-  swaps.openSwapFlow("buyKusdt");
-  await settle();
-  assert.match(root.innerHTML, /swap-sell-from-row picked"[^>]*>[\s\S]*?<strong>Chatting Address<\/strong>/, "the saved list's default");
-  release();
-  await settle();
-  liveGate = null;
-  assert.match(root.innerHTML, /swap-sell-from-row picked"[^>]*>[\s\S]*?<strong>Address #2<\/strong>/, "the live list's Address #2, not the stuck default");
-  // the person's own tap on the Chatting Address does stick
-  await click("data-swap-sell-from", { swapSellFrom: rowIndex("Chatting Address") });
-  assert.match(root.innerHTML, /swap-sell-from-row picked"[^>]*>[\s\S]*?<strong>Chatting Address<\/strong>/);
-  await click("data-swap-sell-continue");
-  assert.match(root.innerHTML, /Sell Kaspa for kUSDT/);
-  liveListed = null;
-});
-
-await check("audit 2026-11-29 #1: Sell's pick doesn't carry into Buy kUSDT", async () => {
-  account = "kaspa:qchat";
-  swaps.resetSwapsForAccount();
-  listed = { chatting, spending: entries };
-  swaps.openSwapFlow("sell");
-  await settle();
-  await click("data-swap-sell-from", { swapSellFrom: rowIndex("Chatting Address") });
-  assert.match(root.innerHTML, /swap-sell-from-row picked"[^>]*>[\s\S]*?<strong>Chatting Address<\/strong>/);
-  swaps.openSwapFlow("buyKusdt");
-  await settle();
-  assert.match(root.innerHTML, /swap-sell-from-row picked"[^>]*>[\s\S]*?<strong>Address #2<\/strong>/, "Buy kUSDT's own default: Address #2");
-  const src = read("ui", "swaps.js");
-  assert.match(src, /picked: kusdtFromPickedByPerson, choices/);
-  assert.match(src, /setKusdtFrom\(c\.target\);\n\s+kusdtFromPickedByPerson = true;/, "set only on a row tap");
-});
-
-await check("M5: Buy Kaspa with kUSDT drops an address picked on another step that its list doesn't offer", async () => {
-  account = "kaspa:qchat";
-  swaps.resetSwapsForAccount();
-  listed = { chatting, spending: entries };
-  swaps.openSwapFlow("sell");
-  await settle();
-  await click("data-swap-sell-from", { swapSellFrom: rowIndex("Quantum #1") });
-  swaps.openSwapFlow("buy");
-  await click("data-swap-choice", { swapChoice: "kusdt" });
-  await settle();
-  assert.match(root.innerHTML, /swap-dest-row picked"[^>]*>[\s\S]*?<strong>Chatting Address<\/strong>/, "back to the Chatting Address");
-  assert.doesNotMatch(root.innerHTML, /Quantum #1/);
-});
-
-await check("the wiring: the deposit's send, the account switch, the Buy sheet, no Swap From picker", () => {
+await check("the wiring: the deposit's send, the account switch, no Swap From picker", () => {
   const src = read("ui", "swaps.js");
   assert.match(src, /if \(soldFrom\?\.address\) sellSourceBySwapId\.set\(transaction\.id, \{ \.\.\.soldFrom \}\);/);
   assert.match(src, /sellSourceBySwapId\.clear\(\);\n\s+sellFromState = null;/, "cleared with the account (L7)");
   assert.match(src, /const response = await client\.create\(from, to, amountStr, payoutAddress, extraId, refundAddress\);/);
   assert.doesNotMatch(src, /KusdtSwapFromPicker \(K|openKusdtFromPicker|data-swap-kusdt-from|Swap From \(kUSDT Lands Here\)/);
-  assert.match(src, /if \(isTrestlyCoin\(coin\)\) \{ openSwapFlow\("buyKusdt"\); return; \}/, "Send kUSDT's swap opens Buy kUSDT");
-  assert.match(src, /deps\.kusdt\.balancesOf\(target\.address, \{ kasOnly \}\)/, "a Kaspa sale reads the address's KAS only");
-  assert.match(src, /const keep = kusdtBalances\.key === key \? kusdtBalances : \{ kasSompi: null, units: null \};/, "L2: another address never shows the last one's KAS");
+  assert.match(src, /Promise\.resolve\(\)\.then\(\(\) => deps\.saleBalance\(target\.address\)\)/, "a Kaspa sale reads the address's KAS");
+  assert.match(src, /const keep = saleBalances\.key === key \? saleBalances : \{ kasSompi: null, maxSompi: null \};/, "L2: another address never shows the last one's KAS");
   const app = read("ui", "app.js");
-  // the Wallet's Buy is the card purchases and its Swap Kaspa with kUSDT (K 5d9bb760,
-  // tools/test-ios-5d9bb760-swap.mjs): no Buy kUSDT row on the funding cards' sheet
-  assert.doesNotMatch(app, /openBuyKaspa\(\{ offersKusdt: true \}\)|choice === "kusdt"/);
   assert.match(app, /\.\.\.\(locked \? \{ spendingIndex: source\.spendingIndex, lockSource: true, sourceAddress: source\.address \} : \{\}\),/);
-  assert.match(app, /refreshKusdt: \(\) => kusdtWallet\?\.refreshIfStale\(\),/, "M6: never every revealed address");
   const quote = read("ui", "swap-quote.js");
   assert.match(quote, /\.\.\.\(refundAddress \? \{ refundAddress: String\(refundAddress\) \} : \{\}\), flow: "standard",/);
 });

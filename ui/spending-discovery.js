@@ -175,33 +175,34 @@ export async function probeFreshQuantumSlot({ account, deriveAt, readQMaxIndex, 
   return { index, address };
 }
 
-/// The Receive QR's fresh address (iOS freshReceiveAddress) for `owner`, the account active when it
-/// was asked (iOS fb2323e, IOS-109): an answer that comes back after a switch belongs to the other
-/// account and is dropped - null, nothing remembered or revealed. A REGULAR address since KaPay
-/// 3d126db / KaChat 5b7c772c (owner's call, 2026-11-19): it takes kUSDT as well as Kaspa, and a
-/// quantum-safe one can't trade it; quantum-safe addresses are made on purpose (Address Actions).
-///   1. the pointer from last time (`rememberedIndex`), while it is still `untouched(address)` and
-///      on the regular chain;
-///   2. `lowestUnusedIndex()` (a hidden unused regular slot, else one past the chain's end; null
-///      when no slot can be derived, which falls back like an underivable one).
-/// `deriveAt(index)`, `fallbackAddress()` (no derivable slot: the primary), `remember(index)` (the
-/// pointer for next time) and `reveal(index)` (onto the Manage Addresses list) are the caller's.
-export async function chooseReceiveAddress({ owner, activeAddress, rememberedIndex, deriveAt, untouched, lowestUnusedIndex, fallbackAddress, remember, reveal }) {
+/** The Receive QR's address (K cf8b57dd freshReceiveAddress; owner 2026-12-07: quantum-protected, the key hidden until
+ *  the address spends), for `owner`, the account active when it was asked (iOS fb2323e, IOS-109): an answer that comes
+ *  back after a switch belongs to the other account and is dropped - null, nothing revealed. 1: the pointer from last time, while it's a quantum slot still untouched (`untouched(index,
+ *  address)`: not used on chain, not a send's change, its key never revealed). 2: a fresh quantum slot past everything
+ *  handed out, from `freshIndex()`, which remembers it as the pointer in the same step. A regular pointer from before is
+ *  `retire`d first, so a regular address once shown is never given out again. Null after a switch, and while the pointer's
+ *  address can't be worked out yet; `fallbackAddress()` when no slot can be had. */
+export async function chooseReceiveAddress({ owner, activeAddress, rememberedIndex, deriveAt, untouched, freshIndex, fallbackAddress, retire, reveal }) {
   const switched = () => String(activeAddress() || "") !== String(owner || "") || !owner;
   if (switched()) return null;
-  if (Number.isInteger(rememberedIndex) && rememberedIndex >= 0 && !isQuantumIndex(rememberedIndex)) {
-    const address = deriveAt(rememberedIndex);
-    if (await untouched(address)) {
+  const remembered = Number.isInteger(rememberedIndex) && rememberedIndex >= 0 ? rememberedIndex : null;
+  if (remembered != null && isQuantumIndex(remembered)) {
+    const address = deriveAt(remembered);
+    // its address can't be worked out yet (Kaspa's code still loading as K opens): nothing is decided now, and it's asked
+    // again - never a new slot on a guess, which moved the QR on at every start
+    if (!address) return null;
+    if (await untouched(remembered, address)) {
       if (switched()) return null;
-      reveal(rememberedIndex);
+      reveal(remembered);
       return address;
     }
   }
-  const index = await lowestUnusedIndex();
+  if (remembered != null && !isQuantumIndex(remembered)) retire(remembered);
+  let index = null;
+  try { index = await freshIndex(); } catch { index = null; }
   if (switched()) return null;
   const address = Number.isInteger(index) ? deriveAt(index) : null;
   if (!address) return fallbackAddress();
-  remember(index);
   reveal(index);
   return address;
 }

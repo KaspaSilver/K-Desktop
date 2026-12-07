@@ -442,70 +442,68 @@ test("Fresh slot: removing the account mid-probe writes nothing and ends the pro
 
 // The Receive QR (iOS fb2323e freshReceiveAddress, IOS-109; ui/spending-discovery.js
 // chooseReceiveAddress): an answer that comes back after a switch is dropped, nothing written.
-// Regular slots since KaPay 3d126db / KaChat 5b7c772c.
-function receiveWorld({ switchDuring = null, remembered = 4, rememberedUntouched = true } = {}) {
+// Quantum-protected slots since K cf8b57dd (regular before, KaPay 3d126db).
+function receiveWorld({ switchDuring = null, remembered = QBASE + 4, rememberedUntouched = true, fresh = QBASE + 7 } = {}) {
   let active = A;
-  const remembers = [];
+  const retired = [];
   const reveals = [];
   return {
-    remembers, reveals,
+    retired, reveals,
     run: () => chooseReceiveAddress({
       owner: A,
       activeAddress: () => active,
       rememberedIndex: remembered,
       deriveAt: (index) => `${A}-${index}`,
       untouched: async () => { if (switchDuring === "untouched") active = B; return rememberedUntouched; },
-      lowestUnusedIndex: async () => { if (switchDuring === "lowest") active = B; return 7; },
+      freshIndex: async () => { if (switchDuring === "fresh") active = B; return fresh; },
       fallbackAddress: () => `${A}-primary`,
-      remember: (index) => remembers.push(index),
+      retire: (index) => retired.push(index),
       reveal: (index) => reveals.push(index),
     }),
   };
 }
 
-test("Receive QR: no switch, the remembered untouched slot is shown and revealed", async () => {
+test("Receive QR: no switch, the remembered untouched quantum slot is shown and revealed", async () => {
   const world = receiveWorld();
-  assert.equal(await world.run(), `${A}-4`);
-  assert.deepEqual(world.reveals, [4]);
+  assert.equal(await world.run(), `${A}-${QBASE + 4}`);
+  assert.deepEqual(world.reveals, [QBASE + 4]);
 });
 
-test("Receive QR: a remembered quantum slot is not handed out again (regular since KaPay 3d126db)", async () => {
-  const world = receiveWorld({ remembered: QBASE + 4 });
-  assert.equal(await world.run(), `${A}-7`);
-  assert.deepEqual(world.remembers, [7]);
+test("Receive QR: a remembered regular slot is retired, never handed out again (quantum since K cf8b57dd)", async () => {
+  const world = receiveWorld({ remembered: 4 });
+  assert.equal(await world.run(), `${A}-${QBASE + 7}`);
+  assert.deepEqual(world.retired, [4]);
+  assert.deepEqual(world.reveals, [QBASE + 7]);
 });
 
-test("Receive QR: no switch, a fresh slot is remembered and revealed", async () => {
+test("Receive QR: no switch, a fresh quantum slot is revealed", async () => {
   const world = receiveWorld({ rememberedUntouched: false });
-  assert.equal(await world.run(), `${A}-7`);
-  assert.deepEqual(world.remembers, [7]);
-  assert.deepEqual(world.reveals, [7]);
+  assert.equal(await world.run(), `${A}-${QBASE + 7}`);
+  assert.deepEqual(world.reveals, [QBASE + 7]);
+  assert.deepEqual(world.retired, []);
 });
 
 test("Receive QR: a switch while the remembered slot is checked drops the answer", async () => {
   const world = receiveWorld({ switchDuring: "untouched" });
   assert.equal(await world.run(), null);
   assert.deepEqual(world.reveals, []);
-  assert.deepEqual(world.remembers, []);
 });
 
-test("Receive QR: no derivable slot falls back without remembering anything", async () => {
+test("Receive QR: no derivable slot falls back without revealing anything", async () => {
   const reveals = [];
-  const remembers = [];
   const address = await chooseReceiveAddress({
     owner: A, activeAddress: () => A, rememberedIndex: null, deriveAt: () => { throw new Error("must not derive"); },
-    untouched: async () => true, lowestUnusedIndex: async () => null, fallbackAddress: () => "primary",
-    remember: (i) => remembers.push(i), reveal: (i) => reveals.push(i),
+    untouched: async () => true, freshIndex: async () => null, fallbackAddress: () => "primary",
+    retire: () => { throw new Error("nothing to retire"); }, reveal: (i) => reveals.push(i),
   });
   assert.equal(address, "primary");
-  assert.deepEqual([reveals, remembers], [[], []]);
+  assert.deepEqual(reveals, []);
 });
 
 test("Receive QR: a switch while the fresh slot is found drops the answer", async () => {
-  const world = receiveWorld({ switchDuring: "lowest", rememberedUntouched: false });
+  const world = receiveWorld({ switchDuring: "fresh", rememberedUntouched: false });
   assert.equal(await world.run(), null);
   assert.deepEqual(world.reveals, [], "nothing revealed on either account");
-  assert.deepEqual(world.remembers, [], "no pointer remembered");
 });
 
 // Writes after a send (iOS ca09dd0 revealSpendingAddress(at:owner:) / setActiveSpendingAddress(_:owner:)

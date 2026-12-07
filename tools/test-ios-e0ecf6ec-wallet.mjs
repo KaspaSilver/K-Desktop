@@ -1,12 +1,11 @@
 // node tools/test-ios-e0ecf6ec-wallet.mjs - K iOS e0ecf6ec (audit 2026-11-29 on iPhone), the wallet,
 // swap and Portfolio parts K Desktop didn't have yet:
-//  1. Fresh addresses: in-memory holds (card buy, Receive kUSDT, a swap's payout) and every receive
+//  1. Fresh addresses: in-memory holds (a swap's payout; the card buy and Receive kUSDT until K cf8b57dd) and every receive
 //     address ever handed out are skipped by every other hand-out (isFreshRegularIndexTaken /
 //     holdFreshRegularIndex), and a probe that awaited looks again.
 //  2. A swap pays out to exactly the address it previewed, and refuses if they differ.
 //  3. A failed balance read is never kept as 0 (Address Visibility's session cache).
-//  4. Card buy refuses an address that isn't this account's; a sale's refund falls back to the
-//     Chatting Address.
+//  4. A sale's refund falls back to the Chatting Address (the card buy's own-address check left with it, K cf8b57dd).
 //  5. Swap entries in Portfolio: a dollar stablecoin's amount in US dollars, any other coin unpriced
 //     and priced by its date.
 //  9. Zero-decimal currencies are K's (yen, won, rupiah); no "-0" / "+$0.00" in Portfolio.
@@ -24,7 +23,6 @@ import { portfolioPrefill, isDollarTicker } from "../ui/swap-quote.js";
 import { saleRefundAddress } from "../ui/swap-sell-from.js";
 import { ZERO_DECIMAL_CURRENCIES, fiatDecimalsFor } from "../ui/wallet-balance.js";
 import { portfolioCsvText, importPortfolioCsv, parsePortfolioCsvRecords } from "../ui/portfolio-sync.js";
-import { createKusdtWallet } from "../ui/kusdt-wallet.js";
 
 const repo = join(dirname(fileURLToPath(import.meta.url)), "..");
 const read = (path) => readFileSync(join(repo, path), "utf8");
@@ -32,7 +30,6 @@ const app = read("ui/app.js");
 const swaps = read("ui/swaps.js");
 const portfolio = read("ui/portfolio.js");
 const coldstorage = read("ui/coldstorage.js");
-const kusdtScreens = read("ui/kusdt-screens.js");
 
 /** One function's source: from its declaration to the brace closing its body. */
 function fnOf(src, name) {
@@ -57,21 +54,22 @@ const check = async (name, f) => {
 
 await check("1: holds are per account and purpose; a screen's own hold is not in its way", () => {
   const holds = createFreshSlotHolds();
-  holds.hold("kaspa:a", FRESH_SLOT_PURPOSE.cardBuy, 5);
+  // any purpose name works; Desktop's only one left is the swap's payout (K cf8b57dd)
+  holds.hold("kaspa:a", "other", 5);
   holds.hold("kaspa:a", FRESH_SLOT_PURPOSE.swapPayout, 6);
-  holds.hold("kaspa:b", FRESH_SLOT_PURPOSE.cardBuy, 9);
+  holds.hold("kaspa:b", "other", 9);
   assert.deepEqual([...holds.indices("kaspa:a")].sort(), [5, 6]);
   assert.deepEqual([...holds.indices("kaspa:a", { except: FRESH_SLOT_PURPOSE.swapPayout })], [5], "the swap's own slot aside");
   assert.deepEqual([...holds.indices("kaspa:b")], [9], "another account's holds are its own");
-  assert.equal(holds.held("kaspa:a", FRESH_SLOT_PURPOSE.cardBuy), 5);
-  holds.hold("kaspa:a", FRESH_SLOT_PURPOSE.cardBuy, 7); // one per purpose: moved
+  assert.equal(holds.held("kaspa:a", "other"), 5);
+  holds.hold("kaspa:a", "other", 7); // one per purpose: moved
   assert.deepEqual([...holds.indices("kaspa:a")].sort(), [6, 7]);
-  holds.release("kaspa:a", FRESH_SLOT_PURPOSE.cardBuy);
-  assert.equal(holds.held("kaspa:a", FRESH_SLOT_PURPOSE.cardBuy), null);
-  holds.hold("kaspa:a", FRESH_SLOT_PURPOSE.kusdtReceive, -1);
-  holds.hold("", FRESH_SLOT_PURPOSE.kusdtReceive, 3);
+  holds.release("kaspa:a", "other");
+  assert.equal(holds.held("kaspa:a", "other"), null);
+  holds.hold("kaspa:a", FRESH_SLOT_PURPOSE.swapPayout, -1);
+  holds.hold("", FRESH_SLOT_PURPOSE.swapPayout, 3);
   assert.deepEqual([...holds.indices("kaspa:a")], [6], "junk never held");
-  assert.deepEqual(Object.keys(FRESH_SLOT_PURPOSE).sort(), ["cardBuy", "kusdtReceive", "swapPayout"], "no Trestly sheet on Desktop");
+  assert.deepEqual(Object.keys(FRESH_SLOT_PURPOSE), ["swapPayout"], "the card buy's and Receive kUSDT's went with kUSDT");
 });
 
 await check("1: the reserved set takes the handed-out receive addresses and the holds too", () => {
@@ -81,60 +79,20 @@ await check("1: the reserved set takes the handed-out receive addresses and the 
   const set = fnOf(app, "reservedReceiveIndexSet");
   assert.match(set, /\[\.\.\.handedOutReceiveIndices\(owner\), \.\.\.freshSlotHolds\(\)\.indices\(owner, \{ except \}\)\]/);
   // handed out = noted whenever one starts waiting, and kept after (Hide All, a hide by hand)
-  assert.match(fnOf(app, "revealWaitingReceiveAddress"), /setWaitingReceiveIndices\(set, owner\);\n[^\n]*\n\s+if \(!isQuantumIndex\(index\)\) noteHandedOutReceive\(index, owner\);/);
+  assert.match(fnOf(app, "revealWaitingReceiveAddress"), /setWaitingReceiveIndices\(set, owner\);\n(?:[^\n]*\n){1,2}\s+noteHandedOutReceive\(index, owner\);/);
   assert.match(fnOf(app, "noteHandedOutReceive"), /accountScopedKey\(RECEIVE_HANDED_OUT_KEY, owner\)/, "account-scoped: removed with the account");
   assert.doesNotMatch(fnOf(app, "forgetWaitingReceive"), /RECEIVE_HANDED_OUT_KEY/, "a hide by hand forgets the waiting, not the handed-out");
 });
 
-await check("1: the card buy holds its fresh slot while the sheet is up, and lets it go", () => {
-  const card = fnOf(app, "openDebitCardBuy");
-  assert.match(card, /const purpose = FRESH_SLOT_PURPOSE\.cardBuy;/);
-  assert.match(card, /if \(freshIndex != null\) freshSlotHolds\(\)\.hold\(owner, purpose, freshIndex\);\n\s+try \{/);
-  assert.match(card, /\} finally \{\n\s+\/\/[^\n]*\n\s+freshSlotHolds\(\)\.release\(owner, purpose\);/);
+await check("1: a fresh regular slot is checked and held for its purpose", () => {
   const slot = fnOf(app, "verifiedFreshRegularSlot");
   assert.match(slot, /async function verifiedFreshRegularSlot\(owner = engine\.address, \{ purpose = null \} = \{\}\)/);
   assert.match(slot, /if \(found\.index <= getSpendingState\(owner\)\.maxIndex \|\| reservedReceiveIndexSet\(owner, \{ except: purpose \}\)\.has\(found\.index\)\) continue;/, "taken while the check was out: looked again");
   assert.match(slot, /if \(purpose\) freshSlotHolds\(\)\.hold\(owner, purpose, found\.index\);/);
-  // a slot a reveal passed over (hidden there) waits once it's handed out
-  assert.match(fnOf(app, "kusdtRevealSpendingSlot"), /const passedOver = !newly && getSpendingState\(owner\)\.hidden\.map\(Number\)\.includes\(index\);/);
 });
 
-await check("1: Receive and Generate look again after their probes", () => {
-  assert.match(fnOf(app, "lowestUnusedRegularIndex"), /=== false && !reservedReceiveIndexSet\(\)\.has\(i\)\) return i;/);
+await check("1: Generate looks again after its probes (Receive takes quantum slots since K cf8b57dd)", () => {
   assert.match(fnOf(app, "revealNextSpendingAddress"), /if \(reservedReceiveIndexSet\(owner\)\.has\(i\)\) continue;/);
-});
-
-await check("1: Receive kUSDT holds its fresh address: the same one while free, skipped by Generate", () => {
-  const storage = new Map();
-  const store = { getItem: (k) => (storage.has(k) ? storage.get(k) : null), setItem: (k, v) => storage.set(k, String(v)), removeItem: (k) => storage.delete(k) };
-  const holds = createFreshSlotHolds();
-  const owner = "kaspa:qowner";
-  let max = 3;
-  const wallet = createKusdtWallet({
-    account: () => owner,
-    network: "mainnet",
-    storage: store,
-    apiBase: () => "https://example.invalid",
-    fetchImpl: async () => { throw new Error("offline"); },
-    maxSpendingIndex: () => max,
-    spendingAddressAt: (i) => `kaspa:qa${i}`,
-    reservedSpendingIndices: ({ exceptReceiveHold = false } = {}) => [...reservedReceiveIndices([], null, [...holds.indices(owner, { except: exceptReceiveHold ? "kusdtReceive" : null })])],
-    heldFreshReceiveIndex: () => holds.held(owner, "kusdtReceive"),
-    holdFreshReceiveIndex: (i) => holds.hold(owner, "kusdtReceive", i),
-    releaseFreshReceiveIndex: () => holds.release(owner, "kusdtReceive"),
-  });
-  holds.hold(owner, "cardBuy", 4); // the card buy's sheet shows #5
-  const shown = wallet.freshReceive({ hold: true });
-  assert.deepEqual(shown, { index: 5, address: "kaspa:qa5" }, "past the card buy's slot");
-  assert.deepEqual(wallet.freshReceive({ hold: true }), shown, "opened again: the same one");
-  assert.equal(wallet.freshReceive().index, 6, "Generate New Address skips the one Receive kUSDT shows");
-  max = 5; // revealed elsewhere meanwhile: a new one
-  assert.equal(wallet.freshReceive({ hold: true }).index, 6);
-  wallet.releaseFreshReceive();
-  assert.equal(holds.held(owner, "kusdtReceive"), null);
-  assert.match(kusdtScreens, /wallet\.freshReceive\(\{ hold: true \}\)/);
-  assert.match(kusdtScreens, /receiveEl\.hidden = true; releaseReceiveHold\(\);/, "Done lets it go");
-  assert.match(fnOf(kusdtScreens, "closeKusdtForAccountSwitch"), /deps\.releaseFreshReceiveFor\?\.\(R\.owner\)/, "and an account switch, for the old account");
 });
 
 // MARK: 2 the swap pays the address it previewed
@@ -177,16 +135,6 @@ await check("4: a sale's refund is the address sold from only when it's this acc
   assert.equal(saleRefundAddress({ fromIsKas: true, target: { address: "kaspa:qother", spendingIndex: 1 }, chatting, addressAt }), chatting, "another account's pick: the Chatting Address");
   assert.equal(saleRefundAddress({ fromIsKas: true, target: { address: "kaspa:qa1", spendingIndex: 1 }, chatting, addressAt: () => null }), chatting, "none derived: the Chatting Address");
   assert.match(swaps, /saleRefundAddress\(\{ fromIsKas: from\.ticker === "kas", target: soldFrom, chatting: startedOn, addressAt: \(index\) => deps\.spendingAddressAt\(index\) \}\)/);
-});
-
-await check("4: the card buy refuses an address that isn't this account's", () => {
-  const own = fnOf(app, "isOwnRegularAddress");
-  assert.match(own, /if \(spendingIndex === null \|\| spendingIndex === undefined\) return owner\.toLowerCase\(\) === wanted;/);
-  assert.match(own, /return String\(deriveSpendingAddressAt\(spendingIndex\) \|\| ""\)\.toLowerCase\(\) === wanted;/);
-  const card = fnOf(app, "openDebitCardBuy");
-  const refuse = card.indexOf("if (!isOwnRegularAddress(address, pickedIndex, owner)) {");
-  assert.ok(refuse > 0 && refuse < card.indexOf("copyTextToClipboard(address)"), "before anything is copied or opened");
-  assert.match(app, /const CARD_BUY_NOT_OWN_MESSAGE = "This address isn't one of this account's addresses, so K won't buy to it\. Pick another address\.";/);
 });
 
 // MARK: 5 swaps in Portfolio

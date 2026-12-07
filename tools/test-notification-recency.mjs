@@ -1,28 +1,22 @@
 // node tools/test-notification-recency.mjs - only something that just happened rings (K 961fc05a,
 // owner 2026-11-25). Every banner or notification K posts itself checks the age of what it
-// announces: chats, groups, rooms and dollar notices 3 minutes (InAppBanner.isRecent); KaPost 10
-// minutes; Received KAS from the catch-up 3 minutes by block time; Received kUSDT 6 minutes by the
-// coin's block time (TokenWallet.ringWindow). Anything older goes to the bell only, dated when it
+// announces: chats, groups and rooms 3 minutes (InAppBanner.isRecent); KaPost 10 minutes; Received
+// KAS from the catch-up 3 minutes by block time (Received kUSDT's 6 left with kUSDT, K cf8b57dd).
+// Anything older goes to the bell only, dated when it
 // happened; "Balance increased" is always bell only. Also the catch-up's unaccepted block rewards
 // (audit 2026-11-25 C1). app.js can't be loaded in node, so its wiring is read from the source.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { schnorr } from "@noble/curves/secp256k1.js";
 import {
-  BANNER_MAX_AGE_MS, KAPOST_BANNER_MAX_AGE_MS, KUSDT_RING_WINDOW_MS, isRecentForBanner, bellTimestamp, timeMs,
+  BANNER_MAX_AGE_MS, KAPOST_BANNER_MAX_AGE_MS, isRecentForBanner, bellTimestamp, timeMs,
 } from "../ui/notification-recency.js";
 import { catchUpCandidates, UNACCEPTED_HOLD_MS } from "../ui/address-activity.js";
 import { transactionBelongsInHistory } from "../engine/sync.js";
 
-const K = await import("../engine/kusdt.js");
-const B = await import("../engine/kusdt-balances.js");
-const S = await import("../engine/kusdt-store.js");
-const C = await import("../engine/kachat-names/codec.js");
 
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
 const app = read("ui/app.js");
 const kaposts = read("ui/kaposts.js");
-const wallet = read("ui/kusdt-wallet.js");
 const between = (source, start, end) => {
   const from = source.indexOf(start);
   assert.ok(from >= 0, `missing ${start}`);
@@ -39,10 +33,9 @@ async function test(name, fn) {
 const NOW = Date.parse("2026-11-25T12:00:00Z");
 const minutes = (n) => n * 60_000;
 
-await test("the windows: 3 minutes for chats, groups, rooms, dollars and Received KAS; 10 for KaPost; 6 for kUSDT", () => {
+await test("the windows: 3 minutes for chats, groups, rooms and Received KAS; 10 for KaPost", () => {
   assert.equal(BANNER_MAX_AGE_MS, minutes(3));
   assert.equal(KAPOST_BANNER_MAX_AGE_MS, minutes(10));
-  assert.equal(KUSDT_RING_WINDOW_MS, minutes(6));
   assert.equal(isRecentForBanner(NOW - minutes(3), { now: NOW }), true, "three minutes is still news");
   assert.equal(isRecentForBanner(NOW - minutes(3) - 1, { now: NOW }), false, "older is the bell's");
   assert.equal(isRecentForBanner(NOW - minutes(9), { now: NOW, maxAgeMs: KAPOST_BANNER_MAX_AGE_MS }), true);
@@ -124,39 +117,6 @@ await test("the catch-up skips block rewards the network didn't accept, and its 
   assert.equal(catchUpCandidates([reward(floor - 5, false)], floor, opts).nextFloor, floor);
   // without the predicate every transaction counts, as before
   assert.equal(catchUpCandidates([reward(NOW - minutes(2), false)], floor, { now: NOW }).candidates.length, 1);
-});
-
-await test("Received kUSDT rings when a coin came within six minutes by its block time; else the bell, dated then", async () => {
-  assert.deepEqual(B.receivedRing([{ at: NOW - minutes(5) }], { windowMs: KUSDT_RING_WINDOW_MS, now: NOW }), { ring: true, happenedAtMs: NOW - minutes(5) });
-  assert.deepEqual(B.receivedRing([{ at: NOW - minutes(7) }, { at: NOW - minutes(60) }], { windowMs: KUSDT_RING_WINDOW_MS, now: NOW }), { ring: false, happenedAtMs: NOW - minutes(7) }, "the bell, dated when the newest came");
-  assert.deepEqual(B.receivedRing([{ at: null }], { windowMs: KUSDT_RING_WINDOW_MS, now: NOW }), { ring: true, happenedAtMs: null }, "unknown: now");
-  // findReceived carries each coin's block time and dates its history row by it
-  const net = "testnet-10";
-  const key = schnorr.getPublicKey(C.unhex("01".repeat(32)));
-  const addr = K.addressOfOwner(key, net);
-  const txid = (n) => n.toString(16).padStart(2, "0").repeat(32);
-  const coinOf = (n, units) => ({ transactionId: txid(n), index: 0, state: K.plainState(key, units), kasSompi: 150_000_000n, blockDaaScore: 1n });
-  const m = new Map();
-  const store = S.createKusdtStore({ storage: { getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => { m.set(k, String(v)); }, removeItem: (k) => { m.delete(k); } }, account: "kaspa:acct" });
-  await B.findReceived({ store, current: [{ holdingId: "chatting", coins: [coinOf(1, 5n)] }] });
-  const came = NOW - minutes(45);
-  const found = await B.findReceived({
-    store, now: NOW, current: [{ holdingId: "chatting", coins: [coinOf(1, 5n), coinOf(2, 7n)] }], previous: [coinOf(1, 5n)],
-    fetchTransactionInputs: async () => ({ inputs: [{ hash: txid(50), index: 0, address: "kaspatest:someoneelse" }], blockTimeMs: came }),
-    ownAddresses: [addr],
-  });
-  assert.deepEqual(found.received.map((r) => [r.units, r.at]), [[7n, came]]);
-  assert.equal(store.activity()[0].date, came, "the history row is dated when it came, not when it was found");
-  assert.deepEqual(B.transactionLookup([{ hash: "a" }]), { inputs: [{ hash: "a" }], at: null }, "a plain inputs list still reads");
-  // the wallet hands ring and the date to the app, which rings only then and dates the bell
-  // (since K 46bde0ad N6 the ring comes from the holdings whose addresses ring, the date from all)
-  assert.match(wallet, /const windowMs = deps\.ringWindowMs \?\? KUSDT_RING_WINDOW_MS;/);
-  assert.match(wallet, /const \{ happenedAtMs \} = receivedRing\(announced, \{ windowMs, now: now\(\) \}\);/);
-  assert.match(wallet, /const \{ ring \} = ringable\.length \? receivedRing\(ringable, \{ windowMs, now: now\(\) \}\) : \{ ring: false \};/);
-  const notify = between(app, "notify: ({ title, body, ring = true, happenedAtMs = null, outpoints = null }) => {", "ringWindowMs: KUSDT_RING_WINDOW_MS,");
-  assert.match(notify, /if \(ring\) postDesktopNotification\(\{/);
-  assert.match(notify, /timestamp: bellTimestamp\(happenedAtMs, stamp\)/);
-  assert.match(between(app, "async function kusdtTransactionInputs(txid) {", "\n}\n"), /const blockTimeMs = txBlockTimeMs\(tx\) \|\| null;/);
 });
 
 console.log(`notification recency: ${passed} passed`);

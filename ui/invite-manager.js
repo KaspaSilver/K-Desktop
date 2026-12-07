@@ -43,7 +43,8 @@ const countOf = (coins) => coins.reduce((total, coin) => { const n = BigInt(coin
  * takeInvites({ name, coin, pot, count, keeper }): the username's invite transaction, sent, -> txid; ownsAny(): a username
  * on any of the account's addresses, as last known; isOwnerAnywhere(): asked now, true / false / null; mark / setMark: the
  * invite this browser opened, `{ link, opener, at, isSure }`; onOpened({ kind, txId, opener, sompi, at }) for one someone else opened;
- * onOpenedHere({ kind: "invite", link, inviter }) for one this browser opened; onActivity(); log(text).
+ * onOpenedHere({ kind: "invite", link, inviter }) for one this browser opened; noteTakenBack(txId): one sent back to the pot
+ * here (cancelled, or gone back), whose push says nothing; onActivity(); log(text).
  */
 export function createInviteManager(deps, { storage = globalThis.localStorage, now = () => Date.now(), wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms)) } = {}) {
   const c = INVITES;
@@ -490,6 +491,9 @@ export function createInviteManager(deps, { storage = globalThis.localStorage, n
       const spend = c.open({ coins: held.slice(0, 10), linkKey: found.claimKey, to: kind === "returned" ? c.potAddress : owner });
       // known before the network says so: never "Received Kaspa" of its own
       deps.markOwn?.(spend.txId);
+      // cancelled back to the shared pot here: its push (gift_opened) is no news, never "opened" (K cf8b57dd, owner
+      // 2026-12-07)
+      if (kind === "returned") deps.noteTakenBack?.(spend.txId);
       try { await deps.submit(spend, kind === "returned" ? "Cancelling an invite" : "Opening an invite"); } catch (error) {
         if (error?.code === "SEND_OUTCOME_UNKNOWN") throw error;
         // someone was faster to it, or the network won't have it: what's there says which
@@ -555,7 +559,10 @@ export function createInviteManager(deps, { storage = globalThis.localStorage, n
     const old = coins.find((coin) => BigInt(coin.amountSompi) >= INVITE_GIVEN_SOMPI && BigInt(coin.blockDaaScore) + c.linkBack < daa);
     if (!old) return;
     try {
-      await deps.submit(c.linkGoesBack({ coin: old, key: found.key }), "An invite going back");
+      const back = c.linkGoesBack({ coin: old, key: found.key });
+      // gone back to the pot on its own: no "opened" for it (K cf8b57dd)
+      deps.noteTakenBack?.(back.txId);
+      await deps.submit(back, "An invite going back");
       spent.set(idOf(old), now());
       const next = { kind: "returned", sompi: BigInt(old.amountSompi) };
       justSent.set(found.address, { state: next, at: now() });

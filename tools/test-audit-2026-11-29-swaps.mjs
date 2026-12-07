@@ -4,7 +4,7 @@
 //   #2 a swap's deposit sent from K is recorded the moment the node takes it, and one the network
 //      never answered (SEND_OUTCOME_UNKNOWN) is kept as pending, its status to check, never the
 //      "Send KAS from K" button again;
-//   #3 "Swap kUSDT instead" goes to kUSDT's own address step, never the order switched in place;
+//   #3 (no "Swap kUSDT instead" since Trestly closed, K cf8b57dd): ChangeNOW's agreement offers none;
 //   #4 a fresh payout slot is checked on chain, every candidate (the last too), a failed lookup
 //      asked once more and then refused, and the preview shows the checked slot;
 //   #5 the deposit asks for ChangeNOW's own fromAmount, shown and sent by Send KAS from K;
@@ -46,7 +46,7 @@ async function check(name, fn) {
 
 // --- Pure rules -------------------------------------------------------------------------------------
 const Q = await import("../ui/swap-quote.js");
-const W = await import("../ui/kusdt-wallet.js");
+const W = await import("../ui/receive-waiting.js"); // the fresh-slot helpers (ui/kusdt-wallet.js until K cf8b57dd)
 const PN = await import("../engine/payment-notice.js");
 const KP = await import("../engine/kasia-protocol.js");
 
@@ -91,7 +91,7 @@ await check("#4 the app: the payout refuses with why; the preview starts where t
   assert.doesNotMatch(fnSource(app, "verifiedFreshRegularIndex"), /used !== true/, "a failed lookup isn't fresh");
   assert.match(app, /if \(slot\.index == null\) throw new Error\(slot\.message \|\| "K couldn't find a fresh address\. Try again\."\);/);
   // the swap's own hold aside, and the checked slot held for it (K e0ecf6ec holdFreshRegularIndex(.swapPayout))
-  assert.match(app, /nextFreshSpendingIndex: \(\) => \(activeAccountMnemonic\(\) \? freshRegularIndex\(getSpendingState\(\)\.maxIndex, \[\.\.\.kusdtListedSpendingIndices\(\), \.\.\.reservedReceiveIndexSet\(engine\.address, \{ except: FRESH_SLOT_PURPOSE\.swapPayout \}\)\]\) : null\),/);
+  assert.match(app, /nextFreshSpendingIndex: \(\) => \(activeAccountMnemonic\(\) \? freshRegularIndex\(getSpendingState\(\)\.maxIndex, \[\.\.\.reservedReceiveIndexSet\(engine\.address, \{ except: FRESH_SLOT_PURPOSE\.swapPayout \}\)\]\) : null\),/);
   assert.match(app, /checkedFreshSpendingIndex: async \(\) => \(await verifiedFreshRegularSlot\(engine\.address, \{ purpose: FRESH_SLOT_PURPOSE\.swapPayout \}\)\)\.index,/);
 });
 
@@ -213,7 +213,7 @@ registerHooks({
 const KAS = 100_000_000n;
 const account = "kaspa:qchat";
 const agreed = (kind) => `kachat-account-data-v1:${account}:kachat-swap-agreement-${kind}-v1`;
-store.set(agreed("trestly"), "1"); // ChangeNOW's is asked first (#3)
+// ChangeNOW's agreement is asked first (#3)
 const entries = [
   { index: 0, address: "kaspa:qa0", label: "Address #1", balanceSompi: KAS / 2n, hidden: false },
   { index: 1, address: "kaspa:qa1", label: "Address #2", balanceSompi: 10n * KAS, hidden: false },
@@ -239,17 +239,9 @@ const deps = {
   addressChoices: {
     saved: () => listed,
     live: async () => listed,
-    kusdtUnitsOf: () => 0n,
-    refreshKusdt: async () => {},
     quantumSpent: () => false,
   },
-  kusdt: {
-    balancesOf: async (address) => ({ kasSompi: address === "kaspa:qa1" ? 10n * KAS : KAS, units: 0n }),
-    fromChoices: async () => [
-      { label: "Chatting Address", address: account, spendingIndex: null, units: 1_000_000n },
-      { label: "Address #5", address: "kaspa:qa4", spendingIndex: 4, units: 2_000_000n },
-    ],
-  },
+  saleBalance: async (address) => (address === "kaspa:qa1" ? 10n * KAS : KAS),
 };
 const swaps = await import("../ui/swaps.js");
 swaps.initSwaps(deps);
@@ -263,33 +255,15 @@ const rowIndex = (label) => {
   return rows.find((m) => m[2] === label)?.[1] ?? null;
 };
 
-await check("#3 selling: Swap kUSDT instead goes to Buy kUSDT's address step, the address tapped kept", async () => {
+await check("#3 ChangeNOW's agreement offers no kUSDT instead (K cf8b57dd)", async () => {
   swaps.openSwapFlow("sell");
   await settle();
   await click("data-swap-sell-from", { swapSellFrom: rowIndex("Address #2") });
   await click("data-swap-sell-continue");
   await click("data-swap-choice", { swapChoice: "xrp:xrp" });
-  assert.match(root.innerHTML, /data-swap-agreement="changenow"/, "ChangeNOW's agreement over the order");
-  await click("data-swap-pick-kusdt");
   const html = root.innerHTML;
-  assert.match(html, /<h1 class="kaposts-title">Buy kUSDT<\/h1>/);
-  assert.match(html, /Which address pays for the kUSDT\?/, "the address step, not the order");
-  assert.doesNotMatch(html, /Sell Kaspa for kUSDT/);
-  assert.match(html, /swap-sell-from-row picked"[^>]*>[\s\S]*?<strong>Address #2<\/strong>/);
-});
-
-await check("#3 buying: Swap kUSDT instead goes to kUSDT's where-from step", async () => {
-  swaps.openSwapFlow("buy");
-  await click("data-swap-choice", { swapChoice: "xrp:xrp" });
-  await click("data-swap-continue");
-  assert.match(root.innerHTML, /data-swap-agreement="changenow"/);
-  await click("data-swap-pick-kusdt");
-  await settle();
-  const html = root.innerHTML;
-  assert.match(html, /<h1 class="kaposts-title">Buy Kaspa<\/h1>/);
-  assert.match(html, /kUSDT is paid from one address, and your Kaspa lands on that same address\./);
-  assert.match(html, /data-swap-dest-kusdt="0"/);
-  assert.doesNotMatch(html, /Buy Kaspa with kUSDT/, "not the order yet");
+  assert.match(html, /data-swap-agreement="changenow"/, "ChangeNOW's agreement over the order");
+  assert.doesNotMatch(html, /data-swap-pick-kusdt|Swap kUSDT|Trestly/);
 });
 
 store.set(agreed("changenow"), "1");

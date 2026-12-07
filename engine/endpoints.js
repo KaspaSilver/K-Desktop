@@ -9,11 +9,8 @@
 //   kachatNamesIndexer — where .kachat names and profiles are read (iOS 7abc06e8 kachatNamesIndexerURL,
 //                  Connection Settings > Domains): its own field, apart from the message indexer, so
 //                  anyone can run the names indexer themselves
-//   trestlyApi   — Trestly's kUSDT API (iOS AppSettings.trestlyAPIURL, KaPay 3d126db): which kUSDT
-//                  coins an address has. Asked DIRECTLY, never through the /nc-proxy relay (a capped
-//                  Cloudflare function; api.trestly.io sends CORS *), so it is deliberately absent
-//                  from INDEXER_PROXY_HOST_RE below. Defaults to engine/kusdt.js KUSDT_DEPLOYMENTS
-//                  apiBase (tools/test-kusdt-ui.mjs holds the two equal).
+//   trestlyApi   — retired with kUSDT (Trestly closed, K cf8b57dd): kept, blank, so an older stored
+//                  value isn't an unknown key.
 //   trustedNode  — wRPC node endpoint ("" = auto-discover via the resolver)
 import { IS_TESTNET } from "./network.js";
 import { indexerKey, watchIndexerFetch } from "./indexer-health.js";
@@ -37,7 +34,7 @@ const MAINNET_ENDPOINT_DEFAULTS = Object.freeze({
   broadcastIndexer: DEFAULT_MAINNET_INDEXER,
   pushIndexer: DEFAULT_MAINNET_INDEXER,
   kachatNamesIndexer: DEFAULT_MAINNET_INDEXER,
-  trestlyApi: "https://api.trestly.io/api/v1",
+  trestlyApi: "",
   translationService: DEFAULT_MAINNET_INDEXER,
   trustedNode: "",
   // Retired: the hosted mode is always the public-node scan with KaChat's node as fallback. The
@@ -57,7 +54,7 @@ const TESTNET_ENDPOINT_DEFAULTS = Object.freeze({
   broadcastIndexer: DEFAULT_TESTNET_INDEXER,
   pushIndexer: DEFAULT_TESTNET_INDEXER,
   kachatNamesIndexer: DEFAULT_TESTNET_INDEXER,
-  trestlyApi: "https://testnet.trestly.io/api/v1",
+  trestlyApi: "",
   // Not read: translation follows the message indexer, so it's off on testnet (KaChat iOS 148a5331,
   // getEndpoint's FOLLOWS_MESSAGE_INDEXER). Kept so an older stored value isn't an unknown key.
   translationService: DEFAULT_MAINNET_INDEXER,

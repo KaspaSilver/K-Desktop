@@ -7,7 +7,7 @@
 
 import { guessLanguage, OTHER_LANGUAGE } from "./language-guess.js";
 import { userFacingError, ACTION_TILE_ICONS, confirmDialog, DIALOG_PANEL_ICONS as PANEL } from "./dialogs.js";
-import { receiveNotesHtml } from "./kusdt-screens.js";
+import { receiveNotesHtml } from "./receive-notes.js";
 import { attachRowSwipes } from "./row-swipe.js";
 import {
   loadKaPostBellRemoval, isKaPostNotificationRemoved, oldestNotificationTime, reachedClearedThrough,
@@ -4683,8 +4683,8 @@ function isOthersProfilePanel(panel) {
 }
 
 // Someone's Chatting Address from their Posts profile (K 46bde0ad posterAddressQRSheet, owner
-// 2026-12-01): their name and picture, the QR, the full address (tap anywhere to copy), the Kaspa and
-// kUSDT note, View in Explorer, Done. User Info's Show QR and Profile's Share Profile are the same
+// 2026-12-01): their name and picture, the QR, the full address (tap anywhere to copy), the Kaspa
+// note, View in Explorer, Done. User Info's Show QR and Profile's Share Profile are the same
 // screen (K 709ab132, owner 2026-12-02: one look for QR screens); Share Profile has Copy Share Link
 // at the bottom. The card is the app's receive card (styles.css .chatting-address-card), built here once.
 let posterQrEl = null;
@@ -4763,7 +4763,7 @@ async function openPosterAddressQr(address, { explorer: showsExplorer = true, sh
   el.querySelector("[data-kaposts-poster-qr-title]").textContent = posterName(address);
   el.querySelector("[data-kaposts-poster-qr-label]").innerHTML = `${posterAvatarHtml(address)}<span>Chatting Address</span>`;
   el.querySelector("[data-kaposts-poster-qr-address]").textContent = address;
-  // A Chatting Address takes Kaspa and kUSDT (K ReceiveNotes.kaspaAndKusdt).
+  // Kaspa only (K cf8b57dd ReceiveNotes.kaspaOnly).
   el.querySelector("[data-kaposts-poster-qr-notes]").innerHTML = receiveNotesHtml("spending").notesHtml;
   const explorer = el.querySelector("[data-kaposts-poster-qr-explorer]");
   const url = deps.explorerAddressUrl?.(address);
@@ -4951,7 +4951,7 @@ function renderPanel() {
   }
 
   if (panel.type === "notifications") {
-    // One list, newest first: KaPost activity and the wallet's (Kaspa and kUSDT received, news about
+    // One list, newest first: KaPost activity and the wallet's (Kaspa received, news about
     // your .kachat names), KaChat iOS 148a5331 KaPostsNotificationsView(allInOne: true).
     const walletRows = (deps.walletNotifications?.() || []).map((row) => ({ ...row, wallet: true }));
     const items = [...(postsFeatureOn() ? panel.items || [] : []), ...walletRows]
@@ -4962,7 +4962,7 @@ function renderPanel() {
       panel.loading && items.length === 0
       ? `<div class="kaposts-feed-status">Loading…</div>`
       : items.length === 0
-        ? panelEmptyHtml("bell", "Nothing yet", "Likes, replies and shares of your posts, the Kaspa and kUSDT you receive, and mentions of you in chats show up here.")
+        ? panelEmptyHtml("bell", "Nothing yet", "Likes, replies and shares of your posts, the Kaspa you receive, and mentions of you in chats show up here.")
         : items.map((item) => item.wallet ? walletNotificationRowHtml(item) : `
             <div class="kaposts-notification-row openable" data-kaposts-notification="${deps.escapeHtml(item.id)}" data-kaposts-notif-swipe="k:${deps.escapeHtml(item.id)}">
               <span class="kaposts-notification-avatar">

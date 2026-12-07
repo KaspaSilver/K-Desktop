@@ -8,7 +8,7 @@ import { KAS_UNIT } from "../engine/network.js";
 import { userFacingError } from "./dialogs.js";
 import { askInPanel } from "./action-menu.js";
 import { scanQrCode } from "./qr-scan.js";
-import { kaspaCoinIconHtml } from "./kusdt-icons.js";
+import { kaspaCoinIconHtml } from "./send-choice.js";
 
 const icon = (paths) => `<svg viewBox="0 0 24 24" aria-hidden="true">${paths}</svg>`;
 export const GIFT_ICON = icon('<path d="M4 11.5h16V20a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1zM3 7.5h18v4H3zM12 7.5V21"/><path d="M12 7.5C9 7.5 7 6.2 7 4.7A2 2 0 0 1 9 2.8c2 0 3 2.2 3 4.7Zm0 0c3 0 5-1.3 5-2.8a2 2 0 0 0-2-1.9c-2 0-3 2.2-3 4.7Z"/>');

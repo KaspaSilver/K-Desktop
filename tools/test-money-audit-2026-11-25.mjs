@@ -1,13 +1,13 @@
 // Money fixes from the 2026-11-25 audit (findings 1, 31, 32). Offline only: fake coins, an
-// in-memory RPC that records what would be submitted, a fake Trestly; nothing leaves the machine.
+// in-memory RPC that records what would be submitted; nothing leaves the machine.
 //
 //   #1  A send too big for one transaction is a chain whose earlier transactions pay the change
 //       address. With change going anywhere but the source (a fresh quantum-safe slot), the last
 //       one can't be signed - after the earlier ones went out. Refused before anything is signed
 //       (SEND_NEEDS_COMPOUND); a failure after part of a chain went out carries submittedTxids, and
 //       the app reveals the fresh change slot for it.
-//   #31 Trestly's swap picks its own coins: a swap from an address whose coins a scheduled KaPost
-//       or a send of K's own still needs is refused, and the trade runs in the address's send queue.
+//   #31 Coins a scheduled KaPost or a send of K's own still needs are "in use" (coinsInUseReason; Trestly's swap,
+//       which checked them, left with kUSDT in K cf8b57dd).
 //   #32 The KaPost tip sheet holds the tip to the fee the card showed (SEND_FEE_CHANGED), as the
 //       chat's payment sheet does.
 //
@@ -18,16 +18,13 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
-import { schnorr } from "@noble/curves/secp256k1.js";
 
 import * as Q from "../engine/quantum.js";
 import { deriveSpendingWallet } from "../engine/wallet.js";
 import {
   sendKaspa, SEND_NEEDS_COMPOUND, SEND_NEEDS_COMPOUND_MESSAGE, coinsInUseReason, setReservedOutpoints,
-  noteSpentOutpoints, clearJustSpentOutpoints, enqueueSend,
+  noteSpentOutpoints, clearJustSpentOutpoints,
 } from "../engine/transactions.js";
-import * as TR from "../engine/kusdt-trade.js";
-import * as K from "../engine/kusdt.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repo = join(here, "..");
@@ -154,99 +151,7 @@ async function main() {
   r.eq(coinsInUseReason([b], 2_000), null, "#31 a held coin no longer listed doesn't count");
   clearJustSpentOutpoints();
 
-  const sk = "01".repeat(32);
-  const address = K.addressOfOwner(schnorr.getPublicKey(Buffer.from(sk, "hex")), "mainnet");
-  const target = { label: "Chatting Address", address, spendingIndex: null };
-  const present = [`${"c3".repeat(32)}:0`, `${"c3".repeat(32)}:1`];
-  const params = { side: "buy", amountIn: "1000000000", minOut: "257400" };
-  function makeTrade(extra = {}) {
-    const log = [];
-    const holds = new Map();
-    const trade = TR.createTrestlyTrade({
-      walletCall: async (fn) => {
-        log.push(fn);
-        if (fn === "prepare") return { kind: "swap", side: "buy", amountIn: params.amountIn, minOut: params.minOut, quote: "260000", feeAbout: "3000", feerate: 1, acceptedFee: null, paused: false, breaker: null, belowMinimum: false, feeShare: false, blocked: false };
-        return { result: { txid: "d".repeat(64), amountOut: "260000", confirmed: true }, fee: "2000", steps: [], inputs: [present[0]] };
-      },
-      network: () => "mainnet",
-      apiUrl: () => "https://api.trestly.io/api/v1",
-      storage: { getItem: (k) => holds.get(k) ?? null, setItem: (k, v) => holds.set(k, v), removeItem: (k) => holds.delete(k) },
-      outpointsOf: async () => [...present],
-      secretFor: () => { log.push("key"); return sk; },
-      noteSpentOutpoints: (keys) => log.push(`spent:${keys.length}`),
-      ...extra,
-    });
-    return { trade, log };
-  }
-
-  setReservedOutpoints([present[1]]);
-  {
-    const { trade, log } = makeTrade();
-    await r.throws(() => trade.run({ method: "kusdt_swap", params, target, ask: async () => true }),
-      (e) => e.message === TR.TRADE_MESSAGES.coinsReserved, "#31 a swap from an address with a scheduled post's coin is refused");
-    r.eq(log.join(","), "", "#31 refused before Trestly's prepare, no key");
-  }
-  {
-    // K 5d9bb760 M3: coins that can't be read while a scheduled post holds coins - refused too
-    const { trade, log } = makeTrade({ outpointsOf: async () => { throw new Error("node down"); } });
-    await r.throws(() => trade.run({ method: "kusdt_swap", params, target, ask: async () => true }),
-      (e) => e.message === TR.TRADE_MESSAGES.coinsUnreadable, "M3 unreadable coins with a post scheduled are refused");
-    r.eq(log.join(","), "", "M3 refused before Trestly's prepare, no key");
-  }
-  setReservedOutpoints([]);
-  {
-    // nothing scheduled: an unreadable list goes on as before
-    const { trade, log } = makeTrade({ outpointsOf: async () => { throw new Error("node down"); } });
-    try { await trade.run({ method: "kusdt_swap", params, target, ask: async () => false }); } catch { /* declined */ }
-    r.eq(log.includes("prepare"), true, "M3 unreadable coins with nothing scheduled still reach prepare");
-  }
-  noteSpentOutpoints([present[0]]);
-  {
-    const { trade, log } = makeTrade();
-    await r.throws(() => trade.run({ method: "kusdt_swap", params, target, ask: async () => true }),
-      (e) => e.message === TR.TRADE_MESSAGES.coinsHeld, "#31 a swap while a send's coin is in flight is refused");
-    r.eq(log.join(","), "", "#31 held: nothing prepared or signed");
-  }
-  clearJustSpentOutpoints();
-  {
-    // A post scheduled while the approval sheet was up: refused at Approve, before the key.
-    const { trade, log } = makeTrade();
-    await r.throws(() => trade.run({ method: "kusdt_swap", params, target, ask: async () => { setReservedOutpoints([present[0]]); return true; } }),
-      (e) => e.message === TR.TRADE_MESSAGES.coinsReserved, "#31 coins reserved during the sheet: refused at Approve");
-    r.check(!log.includes("key") && !log.includes("execute"), "#31 refused at Approve before any key");
-    setReservedOutpoints([]);
-  }
-  {
-    // The trade waits for a send already running from that address (the real send queue).
-    const { trade, log } = makeTrade();
-    let finishSend = () => {};
-    const send = enqueueSend(address, () => new Promise((resolve) => { finishSend = resolve; }));
-    const running = trade.run({ method: "kusdt_swap", params, target, ask: async () => true });
-    await new Promise((resolve) => setTimeout(resolve, 30));
-    r.check(!log.includes("execute"), "#31 the trade waits in the address's send queue");
-    finishSend();
-    await send;
-    const done = await running;
-    r.eq(done?.result?.txid, "d".repeat(64), "#31 after the send, the trade goes");
-    r.check(log.indexOf("spent:1") > log.indexOf("execute"), "#31 the trade's coins are held");
-    // and a send queued behind the trade starts only after it
-    const order = [];
-    const { trade: t2 } = makeTrade({ walletCall: async (fn) => {
-      if (fn === "prepare") return { kind: "swap", side: "buy", amountIn: params.amountIn, minOut: params.minOut, quote: "260000", feerate: 1, acceptedFee: null };
-      await new Promise((resolve) => setTimeout(resolve, 20));
-      order.push("trade");
-      return { result: { txid: "e".repeat(64), amountOut: "260000" }, steps: [], inputs: [] };
-    } });
-    const tradeRun = t2.run({ method: "kusdt_swap", params, target, ask: async () => {
-      // the send is queued after the trade has been approved
-      setTimeout(() => { enqueueSend(address, async () => { order.push("send"); }); }, 5);
-      return true;
-    } });
-    await tradeRun;
-    await new Promise((resolve) => setTimeout(resolve, 30));
-    r.eq(order.join(","), "trade,send", "#31 a send queued during the trade waits for it");
-  }
-  r.check(/coinsInUseReason/.test(read("engine", "kusdt-trade.js")) && /enqueueSend/.test(read("engine", "kusdt-trade.js")), "#31 the trade defaults to K's checks and queue");
+  // (Trestly's swap, which picked its own coins with this check, left with kUSDT: K cf8b57dd)
 
   // MARK: #32 The tip sheet holds the fee its card showed
   const tipStart = app.indexOf("async function sendTipNow(");

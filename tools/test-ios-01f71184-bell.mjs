@@ -13,7 +13,6 @@ import { checkedSompiSum, MAX_U64 } from "../engine/amounts.js";
 import { createOwedSpendingNotices, OWED_NOTICE_KEEP_MS } from "../ui/owed-spending-notices.js";
 import { sompiPaidToAddress } from "../engine/payment-notice.js";
 import { restPaymentSompiTo } from "../engine/sync.js";
-import * as W from "../ui/kusdt-wallet.js";
 
 const read = (file) => readFileSync(new URL(`../${file}`, import.meta.url), "utf8");
 const app = read("ui/app.js");
@@ -139,21 +138,6 @@ await test("R6: a REST sum past u64, or a negative amount, skips the transaction
   assert.equal(outputsSompiTo(huge, "kaspa:me", { readAddress: (o) => o.script_public_key_address, readAmount: (o) => o.amount }), null);
   const writes = await activityRun({ rings: true, txs: [tx("big", 5000, { outputs: [{ address: "kaspa:spend", amount: MAX_U64.toString() }, { address: "kaspa:spend", amount: "9" }] })] });
   assert.equal(writes.some((w) => w[0] === "bell" && w[1] === "wallet-big"), false, "the overflowing transaction isn't filed");
-});
-
-await test("Received kUSDT: the bell always, the ping with Address Activity; the poll every 5 minutes when it's off", () => {
-  assert.equal(W.shouldPoll({ visible: true, account: "kaspa:me", usesTokens: true }), true, "Address Activity off still polls");
-  assert.equal(W.pollMaxAgeMs(false), 290_000);
-  assert.equal(W.pollMaxAgeMs(true), W.KUSDT_POLL_MAX_AGE_MS);
-  const src = read("ui/kusdt-wallet.js");
-  assert.doesNotMatch(src, /if \(!deps\.notificationsEnabled\?\.\(\)\) return;/, "notifications off no longer skips the bell");
-  // (since K 46bde0ad with the coins' outpoints, for a stable bell id)
-  assert.match(src, /deps\.notify\?\.\(\{ \.\.\.note, ring: ring && ringing, happenedAtMs(?:, outpoints)? \}\)/);
-  // app.js: a ring posts the notification; the bell row is recorded either way
-  const notify = between("notify: ({ title, body, ring = true, happenedAtMs = null, outpoints = null }) => {", "ringWindowMs: KUSDT_RING_WINDOW_MS,");
-  assert.match(notify, /if \(ring\) postDesktopNotification\(/);
-  // a stable id from the coins when they're given (K 46bde0ad N3), the time otherwise
-  assert.match(notify, /recordGlobalNotification\(\{ id: `kusdt-\$\{stable \|\| stamp\}`/);
 });
 
 await test("R4: a kept notice whose contact isn't loaded stays; only the sent ones leave, the list re-read", () => {

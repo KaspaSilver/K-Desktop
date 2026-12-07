@@ -1,60 +1,17 @@
-// The Wallet's Swap and Buy (K 5d9bb760, owner 2026-12-01; they replaced Buy and Sell): each opens
-// first as a full-height step sheet like Send's "What are you sending?" (K StepChoiceSheet: the
-// title in the step header, the big question, the choices, Cancel at the bottom).
-// - Swap asks "What do you want to swap?": Kaspa with kUSDT (an address of yours, then KAS ⇄ kUSDT
-//   on it through Trestly, with a flip) or Kaspa with Other Cryptos (ChangeNOW: a coin on either
-//   side, Kaspa always one of them, then where the Kaspa lands or is sold from).
-// - Buy asks "What do you want to buy?": only the card purchases, Buy Kaspa with Debit Card and Buy
-//   kUSDT with Debit Card; on testnet it says card buying is mainnet only.
-// Pure, so tools/test-ios-5d9bb760-swap.mjs runs it in plain node; ui/swaps.js draws the sheets and
-// ui/app.js opens what was picked. On Desktop a pick closes the sheet and its screen opens on the
-// Wallet's Buy/Sell screen, as Send's chooser closes into Send (K slides it in within the sheet).
+// The Wallet's Swap and Buy (K 5d9bb760, owner 2026-12-01; they replaced Buy and Sell). Since Trestly
+// closed (K cf8b57dd, 2026-12-07) there is nothing to choose between: Swap opens ChangeNOW's swap (a coin
+// on either side, Kaspa always one of them, then where the Kaspa lands or is sold from) and Buy opens
+// Buy Kaspa with Crypto. Before, each asked first in a step sheet (Kaspa with kUSDT or Other Cryptos;
+// the debit card purchases).
+// Pure, so tools/test-ios-5d9bb760-swap.mjs runs it in plain node; ui/swaps.js draws the screens.
 
 /** K's words, as K has them. */
 export const WALLET_SWAP_TEXT = Object.freeze({
   title: "Swap",
-  question: "What do you want to swap?",
-  kusdtTitle: "Kaspa with kUSDT",
-  kusdtSubtitle: "Swap between Kaspa and kUSDT, right on one of your addresses.",
-  otherTitle: "Kaspa with Other Cryptos",
-  otherSubtitle: "Swap between Kaspa and Bitcoin, Ethereum, USDT and more.",
 });
 
-export const WALLET_BUY_TEXT = Object.freeze({
-  title: "Buy",
-  question: "What do you want to buy?",
-  kaspaCardTitle: "Buy Kaspa with Debit Card",
-  kaspaCardSubtitle: "Pay by card. It lands as kUSDT, then you buy Kaspa with it.",
-  kusdtCardTitle: "Buy kUSDT with Debit Card",
-  kusdtCardSubtitle: "Pay by card. The kUSDT lands on one of your addresses.",
-  mainnetOnly: "Buying with a debit card is only available on mainnet.",
-});
-
-/** What the Wallet's Swap opens (K SwapView.Start .swapKusdt / .swapOther). */
-export const WALLET_SWAP_STARTS = Object.freeze({ kusdt: "swapKusdt", other: "swapOther" });
-
-/** Swap's choices: `{ id, title, subtitle, icon }`, `icon` "kusdt" or "kaspa" (K customIcon). */
-export function walletSwapChoices() {
-  return [
-    { id: "kusdt", title: WALLET_SWAP_TEXT.kusdtTitle, subtitle: WALLET_SWAP_TEXT.kusdtSubtitle, icon: "kusdt" },
-    { id: "other", title: WALLET_SWAP_TEXT.otherTitle, subtitle: WALLET_SWAP_TEXT.otherSubtitle, icon: "kaspa" },
-  ];
-}
-
-/** Buy's choices where the card is offered (mainnet, K DebitCardBuy.isOffered); none elsewhere,
- *  where the sheet says why (`walletBuyNote`). */
-export function walletBuyChoices(cardOffered) {
-  if (!cardOffered) return [];
-  return [
-    { id: "kaspaCard", title: WALLET_BUY_TEXT.kaspaCardTitle, subtitle: WALLET_BUY_TEXT.kaspaCardSubtitle, icon: "kaspa" },
-    { id: "kusdtCard", title: WALLET_BUY_TEXT.kusdtCardTitle, subtitle: WALLET_BUY_TEXT.kusdtCardSubtitle, icon: "kusdt" },
-  ];
-}
-
-/** The line under Buy's (empty) list on testnet (K BuyKaspaSheet offersNothing). */
-export function walletBuyNote(cardOffered) {
-  return cardOffered ? "" : WALLET_BUY_TEXT.mainnetOnly;
-}
+/** What the Wallet's Swap and Buy open (K SwapView.Start .swap / .buy). */
+export const WALLET_SWAP_STARTS = Object.freeze({ other: "swapOther", buy: "buy" });
 
 /** A coin picked for one side of Other Cryptos (K 5d9bb760 SwapView.pickCoin). Kaspa is always one
  *  side: picking it moves it to that side, and picking another coin there moves Kaspa to the

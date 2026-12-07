@@ -11,7 +11,6 @@ import vm from "node:vm";
 import { feeControlsHtml } from "../ui/send-kaspa-components.js";
 import { tipPostIdFromPayloadHex, createTipResolver, tipNeedsLookup } from "../ui/kapost-tip-ledger.js";
 import { clampRowSwipe, settleRowSwipe, isFullRowSwipe } from "../ui/row-swipe.js";
-import { findReceived, receivedNotification } from "../engine/kusdt-balances.js";
 import { normalizeMessage } from "../engine/conversations.js";
 import { KaspaEngine } from "../engine/index.js";
 
@@ -104,7 +103,8 @@ await test("the chat: Sent tip / Received tip, the post on click, one notice, th
   assert.match(app, /return amount \? `Received a tip: \$\{amount\} \$\{KAS_UNIT\}` : "Received a tip";/);
   assert.match(app, /tip\.tip && !tip\.fundingAddress && \/\^\[0-9a-f\]\{64\}\$\/i\.test\(String\(tip\.tip\.postId\)\) \? \{ tipPostId:/);
   assert.match(read("ui", "kaposts.js"), /if \(n\.contentType === "tip"\) continue;/);
-  assert.match(app, /if \(poolEnvelope\?\.kind === "tokenNotice"\) body = "Sent you kUSDT";/);
+  // a kUSDT notice is silent since K cf8b57dd
+  assert.doesNotMatch(app, /Sent you kUSDT/);
 });
 
 await test("the worker turns a KaPost key into the address it pays", () => {
@@ -154,20 +154,6 @@ await test("every push is noted half an hour by txid; the second of a tip's push
   assert.match(read("ui", "broadcasts.js"), /key: row\.txId,/);
   assert.match(read("ui", "kaposts.js"), /key: n\.id,/);
   assert.match(app, /kapostsNames,/);
-});
-
-await test("kUSDT on the Chatting Address waits up to two minutes for its chat notice; amount only", async () => {
-  const seen = new Set(["old:0"]);
-  const store = { seenOutpoints: () => seen, rememberSeen: (keys) => { for (const k of keys) seen.add(k); }, ownTxids: () => new Set(), record: () => {} };
-  const coin = { transactionId: "f".repeat(64), index: 0, state: { amount: 2_000_000n } };
-  const current = [{ holdingId: "chatting", coins: [coin] }];
-  let hold = true;
-  const args = { store, current, fetchTransactionInputs: async () => [{ hash: "x", index: 0, address: "kaspa:someone" }], ownAddresses: [ME], holdForNotice: () => hold };
-  assert.equal((await findReceived(args)).received.length, 0);
-  assert.equal(seen.has(`${"f".repeat(64)}:0`), false, "held: still new next time");
-  hold = false;
-  assert.equal((await findReceived(args)).received.length, 1);
-  assert.deepEqual(receivedNotification([{ units: 2_000_000n }], ["Chatting Address"], (u) => `${Number(u) / 1e6} kUSDT`), { title: "Received 2 kUSDT", body: "" });
 });
 
 await test("held payment notices are tried every 20 s for 15 minutes, not only on a balance change", () => {

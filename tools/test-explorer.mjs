@@ -9,7 +9,11 @@ import assert from "node:assert/strict";
 import { readFileSync, existsSync } from "node:fs";
 import * as X from "../engine/explorer.js";
 import { RAIL_ORDER, PHONE_BAR, dockLayoutFor, currentTabId } from "../ui/dock-arrangement.js";
-import { KUSDT_DEPLOYMENTS } from "../engine/kusdt.js";
+// kUSDT's and its pool's ids, kept in engine/explorer.js so past kUSDT transactions keep their label (K cf8b57dd)
+const KUSDT_DEPLOYMENTS = {
+  mainnet: { poolId: "28e7758e6fc0e2054cceb7f87f9da44a53accfa0a1795c8075c80fb99c83aaad", covenantId: "50b3477e7368d0c5bfbd64483b4607350ec411377972f33e40b2d4b6d1513fd3" },
+  "testnet-10": { poolId: "99445008e36139d0a57040f562414e298a3022fb739c0e9374b1dbb9f4c42171", covenantId: "a1d9fd1347128011ad0036b077949d63274d5d3b8ac8351776c30c945ef2c2fb" },
+};
 
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
 const app = read("ui/app.js");
@@ -437,10 +441,10 @@ await test("Not Accepted rows are dimmed and struck through; the home's tiles, s
   assert.match(ui, /Circulating Supply/);
   assert.match(ui, /const HOME_PAGES = \[\["blocks", "Blocks"\], \["transactions", "Transactions"\], \["kActivity", "K Activity"\]\];/);
   assert.match(ui, /Live blocks from K's node · data from kaspa\.stream/);
-  // an address page cycles History and Assets, Kaspa and kUSDT (kUSDT at 0 too)
+  // an address page cycles History and Assets, Kaspa only (kUSDT's row left with Trestly, K cf8b57dd)
   assert.match(ui, /options: \[\["history", "History"\], \["assets", "Assets"\]\]/);
-  assert.match(ui, /const units = info\.kusdtUnits \?\? 0n;/);
-  assert.match(app, /kusdtUnits: async \(address\) => \(await verifiedKusdtCoins\(\{ engine, address, network: NETWORK_ID \}\)\)\.units/);
+  assert.doesNotMatch(ui, /kusdtUnits/);
+  assert.doesNotMatch(app, /kusdtUnits:/);
 });
 
 await test("kaspa.stream is asked directly (it sends CORS headers); api-tn10 on testnet", () => {

@@ -49,9 +49,9 @@ export function reservedReceiveIndices(waiting = [], pointer = null, extra = [])
   return set;
 }
 
-/** Who holds a fresh slot it shows but hasn't revealed yet (K e0ecf6ec FreshSlotPurpose; Desktop
- *  has no in-app Trestly sheet, so no `trestlyOpen`). */
-export const FRESH_SLOT_PURPOSE = Object.freeze({ cardBuy: "cardBuy", kusdtReceive: "kusdtReceive", swapPayout: "swapPayout" });
+/** Who holds a fresh slot it shows but hasn't revealed yet (K e0ecf6ec FreshSlotPurpose): a swap's payout alone since
+ *  the card buy and Receive kUSDT left with kUSDT (K cf8b57dd). */
+export const FRESH_SLOT_PURPOSE = Object.freeze({ swapPayout: "swapPayout" });
 
 /**
  * The fresh regular slots shown on a screen and not yet revealed (K e0ecf6ec holdFreshRegularIndex /
@@ -181,3 +181,34 @@ export const FUND_RECEIVE_OPTION = Object.freeze({
   id: "receive", title: "Receive Kaspa", subtitle: "Show your Chatting Address's QR code to be paid, or copy the address.",
 });
 export const FUND_BUTTON_TEXT = "Tap To Fund Your Chatting Address";
+
+/** The next fresh regular slot (Manage Addresses' Generate, a swap's payout): past every revealed regular slot, skipping
+ *  the ones `takenIndices` names. Moved from ui/kusdt-wallet.js when kUSDT left K (K cf8b57dd). */
+export function freshRegularIndex(maxIndex, takenIndices = []) {
+  const taken = new Set(takenIndices.map(Number));
+  let index = Math.max(-1, Number(maxIndex)) + 1;
+  while (taken.has(index)) index += 1;
+  return index;
+}
+
+/** Why no fresh slot was handed out (audit 2026-11-29 #4). */
+export const FRESH_SLOT_UNCHECKED_MESSAGE = "K couldn't check that a fresh address was never used. Check your connection and try again.";
+export const FRESH_SLOT_ALL_USED_MESSAGE = "K couldn't find a fresh address: the next ones have all been used. Choose an address instead.";
+
+/** The first slot from `start` the network says was never used (audit 2026-11-29 #4), every candidate checked, the last
+ *  one too: `usedState(index)` answers true (used), false (never used) or null (couldn't tell), and a null is asked once
+ *  more before the search stops - a slot that can't be checked is never taken as fresh. `next(index)` is the candidate
+ *  after `index`. Resolves { index } or { index: null, reason: "unchecked" | "allUsed" | "noAddress" } (`usedState`
+ *  answering undefined: there's no address there). */
+export async function firstVerifiedFreshIndex({ start, next = (i) => i + 1, usedState, tries = 20 } = {}) {
+  let index = start;
+  for (let n = 0; n < tries; n += 1) {
+    let used = await usedState(index);
+    if (used === undefined) return { index: null, reason: "noAddress" };
+    if (typeof used !== "boolean") used = await usedState(index);
+    if (typeof used !== "boolean") return { index: null, reason: "unchecked" };
+    if (used === false) return { index };
+    index = next(index);
+  }
+  return { index: null, reason: "allUsed" };
+}

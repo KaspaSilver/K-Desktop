@@ -215,7 +215,6 @@
 .kx-balance { gap: 6px; }
 .kx-caps { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .03em; }
 .kx-balance-amount { font-size: 28px; font-weight: 800; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.kx-balance-token { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; }
 .kx-history-foot { display: flex; flex-direction: column; align-items: center; gap: 10px; padding-top: 10px; }
 .kx-load-more { width: 100%; padding: 12px; border: 0; border-radius: 14px; background: var(--surface-1); color: var(--kaspa-ink); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; display: grid; place-items: center; }
 .kx-load-more:disabled { cursor: default; }

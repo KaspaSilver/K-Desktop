@@ -15,7 +15,7 @@ import {
 } from "../ui/who-can-message.js";
 import { parseRoomPins, toggleRoomPin, dropRoomPin, pinnedRoomsInOrder, ROOM_PINS_KEY } from "../ui/room-pins.js";
 import {
-  instantTipPlan, INSTANT_TIP_LIMIT_SOMPI, INSTANT_TIP_LIMIT_NOTICE, TIP_IN_ASK, TIP_IN_KASPA, TIP_IN_KUSDT,
+  instantTipPlan, INSTANT_TIP_LIMIT_SOMPI, INSTANT_TIP_LIMIT_NOTICE,
 } from "../ui/kaposts-tip-in.js";
 import { KAPOSTS_TIP_MIN_SOMPI } from "../ui/kaposts-format.js";
 import { configureAddressBook, saveAddressBookEntry, addressBookPhoto, forgetAddressBookCache } from "../ui/address-book-store.js";
@@ -206,17 +206,18 @@ await test("the default tip: up to 10 KAS goes, over it opens the tip screen, un
 const plusItems = (over = {}) => {
   const ctx = {
     state: { conversations: [{ id: "c" }] }, activeConversationId: "c", contactForConversation: () => ({ address: "kaspa:q" }), isSelfConversation: () => false, isKachatBot: () => false,
-    kusdtWallet: {}, isNextcloudConnected: () => false, inboxSupportKnown: () => true, isPrivateChat: () => false, handshakeButtonLabel: () => "Send Handshake",
+    isNextcloudConnected: () => false, inboxSupportKnown: () => true, isPrivateChat: () => false, handshakeButtonLabel: () => "Send Handshake",
     COMPOSER_PLUS_ICONS: {}, ACTION_TILE_ICONS: {}, KASPA_LOGO_PICTURE: "<img>", composerDollarItems: () => [], mediaRouteItems: () => [], startComposerMedia() {}, pickComposerGif() {}, CHESS_ICON_HTML: "", composerChessItems: () => [], ...over,
   };
   return [...vm.runInNewContext(`${fnSource(app, "composerPlusItems")}; composerPlusItems()`, ctx)].map((item) => item.title);
 };
 await test("the 1:1 +'s panel (K 1de489f0 plusItems): its order, and what each chat leaves out", () => {
-  const all = ["Send Kaspa", "Send Dollars", "Camera", "Photo", "GIF", "Voice Message", "Play Chess"];
+  // Send Dollars left with kUSDT (K cf8b57dd)
+  const all = ["Send Kaspa", "Camera", "Photo", "GIF", "Voice Message", "Play Chess"];
   assert.deepEqual(plusItems(), all);
   assert.deepEqual(plusItems({ isSelfConversation: () => true }), all);
   assert.deepEqual(plusItems({ isKachatBot: () => true }), ["Send Kaspa"], "a bot only takes text and Kaspa");
-  assert.deepEqual(plusItems({ isNextcloudConnected: () => true })[6], "File");
+  assert.deepEqual(plusItems({ isNextcloudConnected: () => true })[5], "File");
   assert.equal(plusItems({ inboxSupportKnown: () => false }).at(-1), "Send Handshake");
   assert.deepEqual(plusItems({ inboxSupportKnown: () => false, isPrivateChat: () => true }), all);
   // no Tip and no Request Payment in a chat (K bbb15042, owner 2026-12-04)
@@ -228,7 +229,9 @@ await test("Tipping is in Settings > Chats & Posts, beside the cool down", () =>
   assert.match(html, /What Tip sends, on a post and a profile\./);
   assert.match(app, /addEventListener\("click", \(\) => openTippingSettings\(\)\)/);
   const settings = fnSource(app, "openTippingSettings");
-  assert.match(settings, /data-kaposts-tip-in[\s\S]*data-kaposts-open-tips-from/);
+  // Tip In left with kUSDT (K cf8b57dd): a tip is always Kaspa
+  assert.doesNotMatch(settings, /data-kaposts-tip-in/);
+  assert.match(settings, /data-kaposts-instant-tip-group[\s\S]*data-kaposts-open-tips-from/);
   assert.doesNotMatch(settings, /data-kaposts-cooldown|data-kaposts-open-notifications/, "only tipping: the rest is on Settings' own pages");
   assert.match(settings, /\$\{INSTANT_TIP_LIMIT_FOOTER\}/);
 });

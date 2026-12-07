@@ -1,13 +1,10 @@
 // K iOS 46bde0ad (third 2026-12-01 audit fixes), the Swap, Buy, kUSDT and wallet-token part, on
 // Desktop, with K 5213b7a2's first step of Add to Portfolio when there's no portfolio. Pure logic from
-// ui/swap-quote.js, ui/swap-portfolio.js, ui/swap-sell-from.js, ui/kusdt-wallet.js and
-// engine/kusdt-store.js; the flow in ui/swaps.js run against stubs (nothing reaches a network, no
+// ui/swap-quote.js, ui/swap-portfolio.js and ui/swap-sell-from.js (kUSDT's parts left with Trestly, K cf8b57dd); the flow in ui/swaps.js run against stubs (nothing reaches a network, no
 // exchange is made); wiring read as text. Covers:
 //   - W1: a ChangeNOW create still in flight when Buy/Sell closes only files its exchange into Buy/Sell
 //     History; the screen now open keeps its own state (changeNowSession);
 //   - W5: a finished swap stores ChangeNOW's actual amounts (amountFrom / amountTo);
-//   - W4 / M3 (2026-12-01-2): a maybe-sent kUSDT trade goes in the bell of the account it started on
-//     (deps.kusdt.noteMaybeSentSwap, ui/app.js recordGlobalNotificationFor);
 //   - M1 (2026-12-01-2): a failure is said in red on the step that made it, cleared once something
 //     changes or the step shows again; a sale for another coin needs its payout address before Swap;
 //   - L4, L5, L6, L8 (2026-12-01-2): the "where" step shows the address being paid; a payout address
@@ -20,7 +17,6 @@
 //     on screen are probed (L10);
 //   - N3: seen kUSDT coins kept as outpoint -> last seen for 4 days, at most 2000; a send's outputs
 //     marked only after the first look.
-// The bell and ping rules for Received kUSDT (S5/N6, stable ids) are in tools/test-kusdt-chat-tips.mjs.
 // Run from the repo root:
 //
 //   node tools/test-ios-46bde0ad-swap.mjs
@@ -45,8 +41,6 @@ async function check(name, fn) {
 const Q = await import("../ui/swap-quote.js");
 const P = await import("../ui/swap-portfolio.js");
 const SF = await import("../ui/swap-sell-from.js");
-const KW = await import("../ui/kusdt-wallet.js");
-const KS = await import("../engine/kusdt-store.js");
 
 await check("L39: swap amounts trimmed and grouped, never eight places of zeros; the rate too", () => {
   assert.equal(Q.swapAmountText("12.50000000"), "12.5");
@@ -89,81 +83,6 @@ await check("L6, since K bbb15042 on the order: what the From address can send, 
   assert.equal(SF.saleIsShort({ typedSompi: 5n * KAS1, maxSompi: null, heldSompi: 9n * KAS1 }), false);
   assert.equal(SF.saleIsShort({ typedSompi: 5n * KAS1 }), false, "nothing known, nothing said");
   assert.equal(SF.saleMostText("Address #2", 2n * KAS1), "The most Address #2 can send is 2 KAS, after the network fee.");
-});
-
-await check("kUSDT Address Visibility: kUSDT when held, else Used / Unused; no KAS (owner 2026-12-01)", () => {
-  assert.deepEqual(KW.visibilityBalanceTags({ units: 2_000_000n, used: true }), [{ kind: "kusdt", units: 2_000_000n }]);
-  assert.deepEqual(KW.visibilityBalanceTags({ units: 0n, used: true }), [{ kind: "used" }]);
-  assert.deepEqual(KW.visibilityBalanceTags({ units: null, used: false }), [{ kind: "unused" }]);
-  assert.deepEqual(KW.visibilityBalanceTags({ used: null }), [{ kind: "checking" }]);
-  const screens = read("ui", "kusdt-screens.js");
-  assert.doesNotMatch(screens, /kusdt-vis-kas/, "no KAS tag");
-  assert.doesNotMatch(screens, /chattingKasSompi\?\.\(\)/);
-  // L10: only the rows on screen ask, five at a time, never one already read
-  assert.match(screens, /new IntersectionObserver\(/);
-  assert.match(screens, /while \(running < 5 && queue\.length && token === visToken\)/);
-  assert.match(screens, /states\.get\(h\.spendingIndex\)\.used == null && !visProbed\.has\(h\.address\)/);
-});
-
-await check("L39: a kUSDT history fee exactly, trailing zeros trimmed", () => {
-  assert.equal(KW.kusdtFeeText(2_345_678n), "0.02345678 KAS");
-  assert.equal(KW.kusdtFeeText(20_000n), "0.0002 KAS");
-});
-
-await check("N3: seen coins kept 4 days after last seen, 2000 at most; old lists read; outputs after the first look", () => {
-  const map = new Map();
-  const storage = { getItem: (k) => (map.has(k) ? map.get(k) : null), setItem: (k, v) => map.set(k, String(v)), removeItem: (k) => map.delete(k) };
-  let clock = 1_000_000_000;
-  const store = KS.createKusdtStore({ storage, account: "kaspa:acct", now: () => clock });
-  store.markOutputsSeen(TX(3), 2);
-  assert.equal(store.seenOutpoints(), null, "before the first look nothing is made (it would announce everything)");
-  store.rememberSeen(["a:0", "b:0"]);
-  clock += 60_000;
-  store.rememberSeen(["b:0"]);
-  assert.deepEqual([...store.seenOutpoints()].sort(), ["a:0", "b:0"], "a coin missing from one look stays known");
-  clock += KS.SEEN_TTL_MS - 30_000;
-  store.rememberSeen(["b:0"]);
-  assert.deepEqual([...store.seenOutpoints()], ["b:0"], "gone 4 days: forgotten");
-  store.markOutputsSeen(TX(3), 2);
-  assert.ok(store.seenOutpoints().has(`${TX(3)}:1`));
-  // an older build's plain list reads as seen now
-  map.set(KS.kusdtStorageKeys("kaspa:old").seen, JSON.stringify(["x:0"]));
-  const old = KS.createKusdtStore({ storage, account: "kaspa:old", now: () => clock });
-  assert.deepEqual([...old.seenOutpoints()], ["x:0"]);
-  old.rememberSeen(Array.from({ length: KS.SEEN_CAP + 5 }, (_, i) => `c${i}:0`));
-  assert.equal(old.seenOutpoints().size, KS.SEEN_CAP, "capped");
-});
-
-await check("Open Trestly: a pill beside \"Bridged by Trestly\" on the Total Balance card, Trestly's site in a new tab", () => {
-  const screens = read("ui", "kusdt-screens.js");
-  const summary = screens.slice(screens.indexOf("function summaryHtml()"), screens.indexOf("function summaryHtml()") + 1400);
-  assert.match(summary, /<div class="kusdt-balance-pills">\s*<button type="button" class="sk-pill sk-pill-button kusdt-bridged-pill" data-kusdt-about>[\s\S]*?\$\{openTrestlyPillHtml\(\)\}\s*<\/div>/);
-  const pill = screens.slice(screens.indexOf("function openTrestlyPillHtml()"), screens.indexOf("function summaryHtml()"));
-  assert.match(pill, /href="\$\{esc\(site\)\}" target="_blank" rel="noopener noreferrer">\$\{KUSDT_ICONS\.safari\}<span>Open Trestly<\/span><\/a>/);
-  assert.match(pill, /if \(!\/\^https:\\\/\\\/\/\.test\(site\)\) site = "https:\/\/trestly\.io";/, "only an https site; else Trestly's own");
-  const app = read("ui", "app.js");
-  assert.match(app, /trestlySiteUrl: \(\) => String\(kusdtDeployment\(NETWORK_ID\)\?\.siteUrl \|\| "https:\/\/trestly\.io"\),/, "the site the card buy opens");
-  assert.match(read("ui", "styles.css"), /\.kusdt-balance-pills \{ display: flex; flex-wrap: wrap;/);
-});
-
-await check("Send kUSDT's Review: To and From with picture, name and full address, as every send's", () => {
-  const screens = read("ui", "kusdt-screens.js");
-  const paint = screens.slice(screens.indexOf("function paintReview()"), screens.indexOf("async function prepareSend()"));
-  assert.match(paint, /reviewParty\(\{ label: "To", address: S\.recipient, name: S\.recipientName \|\| null, isRecipient: true \}\)/);
-  assert.match(paint, /from \? reviewParty\(\{ label: "From", address: from\.address, fallbackName: holdingLabel\(from\) \}\) : reviewRowHtml\("From", "<strong>--<\/strong>"\)/);
-  assert.ok(paint.indexOf('label: "To"') < paint.indexOf('label: "From"') && paint.indexOf('label: "From"') < paint.indexOf('"Goes With It"'), "To, From, then Goes With It");
-  assert.doesNotMatch(paint, /data-kusdt-review-card|deps\.addressCardHtml/, "the old To card is gone");
-  assert.match(screens, /if \(deps\.reviewPartyHtml\) return deps\.reviewPartyHtml\(\{ label, address, name, fallbackName, isRecipient \}\);/);
-  assert.match(read("ui", "app.js"), /reviewPartyHtml: \(opts\) => sendReviewPartyHtml\(opts\),/);
-});
-
-await check("W4: a maybe-sent kUSDT trade goes in the started account's bell, from Swap", () => {
-  const swaps = read("ui", "swaps.js");
-  assert.match(swaps, /const summary = kusdtExecutingSummary;/);
-  assert.match(swaps, /if \(error\?\.maybeSent === true\) \{\n\s+try \{ deps\.kusdt\?\.noteMaybeSentSwap\?\.\(\{ owner: startedOn, summary, message: String\(error\?\.message \|\| ""\) \}\); \}/);
-  const app = read("ui", "app.js");
-  assert.match(app, /noteMaybeSentSwap: \(\{ owner, summary = "", message = "" \}\) => \{/);
-  assert.match(app, /title: "Swap Outcome Unknown"/);
 });
 
 // --- The flow (ui/swaps.js) against stubs -----------------------------------------------------------
@@ -239,7 +158,7 @@ registerHooks({
 
 const KAS = 100_000_000n;
 let account = "kaspa:qchat";
-for (const kind of ["changenow", "trestly"]) store.set(`kachat-account-data-v1:${account}:kachat-swap-agreement-${kind}-v1`, "1");
+store.set(`kachat-account-data-v1:${account}:kachat-swap-agreement-changenow-v1`, "1");
 const historyKey = () => `kachat-account-data-v1:${account}:kachat-swap-history-v1`;
 const historyOf = () => JSON.parse(store.get(historyKey()) || "[]");
 const finished = { id: "cn1", fromTicker: "usdttrc20", fromNetwork: "trx", toTicker: "kas", toNetwork: "kas", fromAmount: "25.00000000", toAmount: "250", payinAddress: "TXdeposit", payoutAddress: "kaspa:qa5", status: "exchanging", createdAt: 3, provider: "changenow" };
@@ -265,13 +184,8 @@ const deps = {
   leaveSwap: () => {},
   sectionSwitchedOff: () => false,
   sendKasTo: () => {},
-  cardBuyOffered: () => true,
-  addressChoices: { saved: () => listed, live: async () => listed, kusdtUnitsOf: () => 0n, refreshKusdt: async () => {}, quantumSpent: () => false },
-  kusdt: {
-    balancesOf: async () => ({ kasSompi: 10n * KAS, units: 0n }),
-    fromChoices: async () => [{ label: "Chatting Address", address: "kaspa:qchat", spendingIndex: null, units: 0n }],
-    holdingsState: () => ({ known: true, failed: false }),
-  },
+  addressChoices: { saved: () => listed, live: async () => listed, quantumSpent: () => false },
+  saleBalance: async () => 10n * KAS,
 };
 const swaps = await import("../ui/swaps.js");
 swaps.initSwaps(deps);

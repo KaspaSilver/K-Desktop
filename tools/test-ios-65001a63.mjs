@@ -207,7 +207,7 @@ await test("an empty pot is read every half hour, not every two minutes", () => 
 
 await test("gift_opened: only this account's own links; returned only when the largest output went home", () => {
   assert.match(sw, /const isOwnLink = Object\.prototype\.hasOwnProperty\.call\(m\.giftLinks \|\| \{\}, address\);/);
-  assert.match(sw, /if \(forAnotherAccount \|\| !isOwnLink \|\|/);
+  assert.match(sw, /if \(sentBack \|\| forAnotherAccount \|\| !isOwnLink \|\|/);
   assert.match(sw, /const cameHome = Boolean\(account && largest && largest\.address === account\);/);
 });
 
@@ -215,7 +215,7 @@ await test("gift_opened: only this account's own links; returned only when the l
 
 const { linkSafeBroadcastChannel } = await import("../engine/broadcasts.js");
 const rooms = read("ui/broadcasts.js"), cold = read("ui/coldstorage.js"), waits = read("ui/waiting-period-manager.js");
-const push = read("ui/web-push.js"), portfolio = read("ui/portfolio.js"), kusdt = read("engine/kusdt-transfer.js");
+const push = read("ui/web-push.js"), portfolio = read("ui/portfolio.js");
 
 await test("M10: a room is created as its link names it", () => {
   assert.equal(linkSafeBroadcastChannel("#Foo"), "foo", "the # goes, as the Share link has it");
@@ -268,9 +268,8 @@ await test("recovery rewinds skip Message Requests and stop at 3 per contact a s
   assert.match(fnSource(app, "scheduleIncompletePartsRefetch"), /if \(!mayRewindForRecovery\(conversationEntry\)\) return false;/);
 });
 
-await test("Portfolio Value in a pair falls back to the chart's newest point; kUSDT spends only this address's coins", () => {
+await test("Portfolio Value in a pair falls back to the chart's newest point", () => {
   assert.match(fnSource(portfolio, "valueViewHtml"), /pairSeries\?\.latest \?\? inPairNow\[inPairNow\.length - 1\]\[1\]/);
-  assert.match(kusdt, /if \(!picked\.every\(\(coin\) => isPlainStateOf\(coin\.state, senderKey\)\)\) throw fail\("otherAccount"\);/);
 });
 
 await test("Delete Account keeps the gift request rows, their failures, the split time and the take-backs", () => {

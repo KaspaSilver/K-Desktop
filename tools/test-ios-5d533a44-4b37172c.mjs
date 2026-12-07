@@ -36,8 +36,8 @@ test("the funding banner: under the header in 1:1, groups and rooms, Show QR and
   assert.match(app, /closest\?\.\("\[data-funding-show-qr\]"\)[\s\S]{0,120}openChattingAddressScreen\(\);/);
   assert.match(css, /\.conversation-view:has\(> \.chat-funding-banner:not\(\[hidden\]\)\) \.message-area/);
 });
-test("the + panel's next steps: which dollars, and on chain or Nextcloud, in the same panel", () => {
-  assert.match(app, /next: composerDollarItems\(\), nextNote: "Which stablecoin are you sending\?"/);
+test("the + panel's next steps: on chain or Nextcloud, in the same panel (Send Dollars left with kUSDT, K cf8b57dd)", () => {
+  assert.doesNotMatch(app, /composerDollarItems|Send Dollars", hint/);
   assert.match(app, /isNextcloudConnected\(\) \? \{ next: mediaRouteItems\(kind, "oneToOne"/);
   assert.match(app, /isNextcloudConnected\(\) \? \{ next: mediaRouteItems\(kind, "group"/);
   assert.doesNotMatch(html, /data-composer-dollars-menu|data-composer-media-route-menu/);

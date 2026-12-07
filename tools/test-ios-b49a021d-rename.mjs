@@ -9,7 +9,6 @@ import { fileURLToPath } from "node:url";
 const repo = join(dirname(fileURLToPath(import.meta.url)), "..");
 const read = (p) => readFileSync(join(repo, p), "utf8");
 const app = read("ui/app.js");
-const kusdt = read("ui/kusdt-screens.js");
 const inline = read("ui/inline-rename.js");
 const css = read("ui/styles.css");
 
@@ -35,11 +34,5 @@ test("Manage Addresses: in place, no prompt; an empty name is Address #n again",
   assert.doesNotMatch(app, /title: "Rename Address", label: "Label"/);
   assert.match(app, /if \(trimmed\) labels\[index\] = trimmed; else \{ delete labels\[index\]; delete labels\[String\(index\)\]; \}/);
   assert.match(app, /async function renderSpendingList\(\) \{\n\s+if \(!spendingListEl\) return;\n[^\n]*\n\s+if \(inlineRenameActive\(\)\) return;/);
-});
-test("Manage kUSDT: the same, under the address's Kaspa name", () => {
-  assert.match(kusdt, /\$\{b\.id === "rename" \? " data-rename-button" : ""\}/);
-  assert.match(kusdt, /key: `kusdt:\$\{id\}`,\n\s+current: deps\.customLabel\?\.\(index\) \|\| "",\n\s+placeholder: `Address #\$\{addressNumber\(index\)\}`,/);
-  assert.doesNotMatch(kusdt, /promptDialog/);
-  assert.match(kusdt, /function renderManage\(\) \{\n\s+if \(!manageEl \|\| manageEl\.hidden\) return;\n[^\n]*\n\s+if \(inlineRenameActive\(\)\) return;/);
 });
 console.log(`ios b49a021d rename: ${passed} passed`);

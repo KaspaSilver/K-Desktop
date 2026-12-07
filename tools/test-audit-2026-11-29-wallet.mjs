@@ -30,7 +30,6 @@ const read = (path) => readFileSync(join(repo, path), "utf8");
 const app = read("ui/app.js");
 const portfolio = read("ui/portfolio.js");
 const swaps = read("ui/swaps.js");
-const kusdt = read("ui/kusdt-wallet.js");
 const coldstorage = read("ui/coldstorage.js");
 
 /** One function's source: from its declaration to the brace closing its body. */
@@ -66,19 +65,14 @@ test("1: the waiting addresses and Receive's pointer are reserved", () => {
 });
 
 test("1: every place that picks a fresh regular slot skips them", () => {
-  const lowest = fnOf(app, "lowestUnusedRegularIndex");
-  assert.match(lowest, /const reserved = reservedReceiveIndexSet\(\);/);
-  assert.match(lowest, /\|\| reserved\.has\(i\)\) continue;/);
-  assert.match(lowest, /return freshRegularIndex\(getSpendingState\(\)\.maxIndex, \[\.\.\.reservedReceiveIndexSet\(\)\]\);/, "read again after the probes (K e0ecf6ec)");
+  // Receive hands out quantum slots since K cf8b57dd: no regular recycling left (lowestUnusedRegularIndex went)
+  assert.ok(!app.includes("function lowestUnusedRegularIndex("));
   const generate = fnOf(app, "revealNextSpendingAddress");
   assert.match(generate, /const reserved = reservedReceiveIndexSet\(owner\);/);
   assert.match(generate, /if \(reserved\.has\(i\)\) continue;/);
   assert.match(generate, /readyIndex = freshRegularIndex\(current\.maxIndex, \[\.\.\.skip\]\);/, "past an unrevealed pointer");
   assert.match(generate, /for \(let n = current\.maxIndex \+ 1; n < readyIndex; n \+= 1\) fresh\.add\(n\);/, "the slot skipped stays hidden");
-  assert.match(fnOf(app, "verifiedFreshRegularSlot"), /const taken = \[\.\.\.kusdtListedSpendingIndices\(\), \.\.\.reservedReceiveIndexSet\(owner, \{ except: purpose \}\)\];/);
-  assert.match(fnOf(app, "openDebitCardBuy"), /\[\.\.\.kusdtListedSpendingIndices\(\), \.\.\.reservedReceiveIndexSet\(owner, \{ except: purpose \}\)\]/);
-  assert.match(app, /reservedSpendingIndices: \(\{ exceptReceiveHold = false \} = \{\}\) => \[\.\.\.reservedReceiveIndexSet\(engine\.address, \{ except: exceptReceiveHold \? FRESH_SLOT_PURPOSE\.kusdtReceive : null \}\)\],/);
-  assert.match(kusdt, /\.\.\.\(deps\.reservedSpendingIndices\?\.\(\{ exceptReceiveHold: hold \}\) \|\| \[\]\)\];/, "Receive kUSDT's fresh one");
+  assert.match(fnOf(app, "verifiedFreshRegularSlot"), /const taken = \[\.\.\.reservedReceiveIndexSet\(owner, \{ except: purpose \}\)\];/);
 });
 
 // MARK: 2
@@ -133,29 +127,16 @@ test("4: Receive without words goes straight to the Chatting Address", () => {
 
 // MARK: 5
 
-test("5: the debit card sheet copies the address it shows, checked first", () => {
-  const choose = fnOf(swaps, "chooseCardBuyAddress");
-  assert.match(choose, /freshChecking: Boolean\(freshAddress\) && typeof verifyFresh === "function",/);
-  assert.match(choose, /st\.freshAddress = verified\.address;/);
-  assert.match(choose, /st\.freshAddress = null;/, "none could be checked: no unchecked address offered");
-  const render = fnOf(swaps, "renderCardBuyAddress");
-  assert.match(render, /const canContinue = st\.useFresh \? Boolean\(st\.freshAddress\) && !st\.freshChecking : Boolean\(st\.picked\);/);
-  assert.match(swaps, /if \(st\.useFresh && st\.freshChecking\) return;\n\s+const answer = st\.useFresh \? \(st\.freshAddress \? \{ kind: "fresh", address: st\.freshAddress, index: st\.freshIndex \} : null\) : st\.picked;/);
-  const card = fnOf(app, "openDebitCardBuy");
-  assert.match(card, /verifyFresh,\n/);
-  assert.match(card, /freshAddress = picked\.address;/);
-  assert.doesNotMatch(card, /const verified = await verifiedFreshRegularIndex\(owner\);/, "no second check after Continue");
+test("5: the debit card sheet is gone with Trestly (K cf8b57dd)", () => {
+  assert.doesNotMatch(swaps, /function chooseCardBuyAddress|function renderCardBuyAddress|data-swap-card-continue/);
 });
 
 // MARK: 6
 
-test("6: Hide All refuses while the kUSDT holdings aren't known", () => {
+test("6: Hide All hides every revealed address (no kUSDT ones kept since K cf8b57dd)", () => {
   const hideAll = app.slice(app.indexOf('spendingVisHideAllBtn?.addEventListener("click"'), app.indexOf("spendingVisibilityDoneBtn?.addEventListener"));
-  const refresh = hideAll.indexOf("await kusdtWallet.refreshIfStale()");
-  const refuse = hideAll.indexOf("if (kusdtWallet.heldHoldings() == null) { showCopyToast(");
-  assert.ok(refresh > 0 && refuse > refresh, "looked up first, refused if still unknown");
-  assert.ok(refuse < hideAll.indexOf("kusdtWallet?.clearShownEmpty?.()"), "before anything is cleared or hidden");
-  assert.match(fnOf(kusdt, "clearShownEmpty"), /if \(!owner \|\| holdings == null\) return false;/);
+  assert.match(hideAll, /saveSpendingState\(\{ hidden: spendingRevealedIndices\(\) \}\);/);
+  assert.doesNotMatch(hideAll, /kusdt/i);
 });
 
 // MARK: 7
