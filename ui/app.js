@@ -5670,6 +5670,9 @@ function startGiftRequests() {
     onAsked: (owner, account, message) => { postAskedGiftRequestRow(owner, message, account); markGiftAskRowFailed(giftAskRowId(account, owner, message), null, account); },
     // one waiting since K closed that can't go any more: its row says why, never "Sent" (K bf7867f7 M6)
     onDropped: (owner, message, account, why) => markGiftAskRowFailed(giftAskRowId(account, owner, message), why, account),
+    // a gift from any device is found on the network: the card says Gifted here too, and the chat moves to Chats
+    ownAddresses: () => ownWalletAddressSet(),
+    onGifted: (request) => { acceptChat(request.address); renderChats(); rerenderGiftRequestRows(request.address); },
   });
   initGiftRequestScreens({
     manager: giftRequestManager, account: () => engine.address || null,
@@ -16604,10 +16607,10 @@ document.querySelector("[data-help-kusdt]")?.addEventListener("click", () => { o
 const APP_VERSION = "5.5";
 // The build shown: "5.5 (1)". Bumped by one on every push, so About says exactly which build is
 // running; it started over at 1 for the Beta-5.5 test site (after 5.5 (390) on desktop.kachat.app).
-const APP_DISPLAY_BUILD = 55;
+const APP_DISPLAY_BUILD = 56;
 // Never shown, never reset: bumped by one on every push too, so an open K compares builds in order
 // (ui/app-update.js reads version.json's build) - a reset count would leave everyone on 390 behind.
-const APP_BUILD = 445;
+const APP_BUILD = 446;
 // "5.2.2 (194)", as iOS AppVersion.display writes it.
 const APP_VERSION_LABEL = `${APP_VERSION} (${APP_DISPLAY_BUILD})`;
 // Stay on the newest build without a manual reload (ui/app-update.js): never while a message of

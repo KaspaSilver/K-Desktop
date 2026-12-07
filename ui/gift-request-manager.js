@@ -46,7 +46,9 @@ const sum = (coins) => coins.reduce((total, coin) => total + BigInt(coin.amountS
  * onRequest(request): one that just came in (bell, banner); onPotUsed(): the pot held Kaspa (push registration);
  * acceptedTxId(error): the txid when an error says it was in already; onAsked(owner, account, message): a request of
  * this account's went out (it's a message in the owner's chat); onWaiting(requests): those still waiting after a read
- * (each a message in its asker's chat, K cbf88b2d); onDropped(owner, message, account, why): a waiting request of this
+ * (each a message in its asker's chat, K cbf88b2d); ownAddresses(): this account's addresses, lowercased (a payment from
+ * one to an asker after they asked is their gift, from any device); onGifted(request): one found Gifted that way;
+ * onDropped(owner, message, account, why): a waiting request of this
  * account's that can't go any more (its row says why, K bf7867f7 M6); log(text).
  */
 export function createGiftRequestManager(deps, { storage = globalThis.localStorage, now = () => Date.now(), wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms)) } = {}) {
@@ -152,6 +154,7 @@ export function createGiftRequestManager(deps, { storage = globalThis.localStora
       // each one waiting is a message in its asker's chat, which rings like one; no bell row (K cbf88b2d)
       try { deps.onWaiting?.(requests.filter((r) => r.answer?.kind === "waiting")); } catch (error) { deps.log?.(`Gift requests not filed in chats: ${error?.message || error}`); }
       await lookUpFacts(owner);
+      await findGifts(owner);
     } catch (error) {
       deps.log?.(`Gift requests not read: ${error?.message || error}`);
     } finally {
@@ -241,6 +244,46 @@ export function createGiftRequestManager(deps, { storage = globalThis.localStora
       any = true;
     }
     if (any) { save(); changed(); }
+  }
+
+  /** A gift sent from any device: a payment from one of this account's addresses to the asker after they asked marks
+   *  their newest request before it Gifted, here too (owner, 2026-12-07: "cross sync … whether or not you have given a
+   *  gift"). Each payment answers one request. The asker's history is read, newest 20, for requests under 30 days old,
+   *  at most 10 people a read. */
+  async function findGifts(owner) {
+    const own = deps.ownAddresses?.();
+    if (!own?.size) return;
+    const used = new Set(requests.map((r) => (r.answer?.kind === "gifted" ? String(r.answer.txId || "").toLowerCase() : "")).filter(Boolean));
+    const people = [...new Set(requests.filter((r) => r.answer?.kind === "waiting" && now() - r.at < 30 * 86_400_000).map((r) => r.address))].slice(0, 10);
+    const gifted = [];
+    for (const asker of people) {
+      const address = String(asker || "").toLowerCase();
+      let history;
+      try { history = await deps.history(address, { maxTransactions: 20 }); } catch { continue; }
+      if (owner !== account) return;
+      // oldest first, so each payment answers the request it came after
+      const payments = (history?.transactions || []).filter((tx) => tx.is_accepted !== false
+        && (tx.inputs || []).some((input) => own.has(String(input.previous_outpoint_address || "").toLowerCase())))
+        .map((tx) => ({
+          txId: String(tx.transaction_id || "").toLowerCase(),
+          at: Number(tx.block_time) || 0,
+          sompi: (tx.outputs || []).filter((o) => String(o.script_public_key_address || "").toLowerCase() === address)
+            .reduce((total, o) => total + BigInt(o.amount || 0), 0n),
+        }))
+        .filter((p) => p.txId && p.at && p.sompi > 0n && !used.has(p.txId))
+        .sort((a, b) => a.at - b.at);
+      for (const payment of payments) {
+        const request = requests.filter((r) => String(r.address).toLowerCase() === address && r.answer?.kind === "waiting" && r.at <= payment.at)
+          .sort((a, b) => b.at - a.at)[0];
+        if (!request) continue;
+        request.answer = { kind: "gifted", sompi: String(payment.sompi), txId: payment.txId };
+        used.add(payment.txId);
+        gifted.push(request);
+      }
+    }
+    if (!gifted.length || owner !== account) return;
+    save(); changed();
+    for (const request of gifted) { try { deps.onGifted?.(request); } catch { /* marked anyway */ } }
   }
 
   /** A gift sent through Send Kaspa is known by its transaction: how much it gave, once the network has it. */
