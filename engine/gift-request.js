@@ -69,7 +69,42 @@ export class GiftRequestPot {
       outputs: (fee) => (all > fee ? [{ value: all - fee, script: target }] : null),
     });
   }
+  /** The owner's coins back into the pot as `count` coins of one size, with the owner's key: how K keeps the pot as
+   *  several coins, each with its own 10-minute clock (K cbf88b2d). Throws when the network's limit on small outputs
+   *  (KIP-9 storage mass) won't take that many. */
+  rebuild({ coins, count, key }) {
+    const script = this.lockingScript;
+    const all = coins.reduce((sum, coin) => sum + BigInt(coin.amountSompi), 0n);
+    const parts = BigInt(Math.max(1, Math.floor(Number(count) || 1)));
+    return buildContractSpend({
+      coins, redeem: this.redeem, lockingScript: script, tag: unhex(GIFT_REQUEST_TAGS.takeOut), sigOps: 1, key,
+      outputs: (fee) => {
+        if (all <= fee) return null;
+        const each = (all - fee) / parts, last = (all - fee) - each * (parts - 1n);
+        return Array.from({ length: Number(parts) }, (_, i) => ({ value: i === Number(parts) - 1 ? last : each, script }));
+      },
+    });
+  }
 }
+
+/** Up to five requests back to back, then one about every two minutes: each coin takes one every ten (K cbf88b2d; one
+ *  coin and one every ten minutes before). Spam burns at most about 1.8 KAS a day. */
+export const GIFT_REQUEST_MOST_COINS = 5;
+/** How many coins a pot of `total` sompi is kept as: up to five, each big enough for many requests, and few enough that
+ *  splitting it fits the network's limit on small outputs (KIP-9: about (k²−1)·0.1 KAS). */
+export function giftRequestCoinCount(total) {
+  const all = BigInt(total);
+  for (let count = GIFT_REQUEST_MOST_COINS; count > 1; count -= 1) {
+    const massFloor = BigInt(count * count - 1) * 12_000_000n;
+    if (all >= massFloor && all / BigInt(count) >= GIFT_REQUEST_LEAST * 3n / 2n) return count;
+  }
+  return 1;
+}
+
+/** The asker's own row for a request in the owner's chat: made when it's asked, before its transaction is known, the same
+ *  for one resumed later (K cbf88b2d GiftRequestChat.askId). */
+export const giftAskRowId = (account, owner, message) =>
+  hex(sha256(new TextEncoder().encode(`kachat-giftask-row:${String(account).toLowerCase()}:${String(owner).toLowerCase()}:${message}`)));
 
 /** A coin a request can use: ordinary, and able to pay one. */
 export const takesGiftRequests = (coin) => !coin.covenantId && BigInt(coin.amountSompi) >= GIFT_REQUEST_LEAST + GIFT_REQUEST_MAX_FEE;

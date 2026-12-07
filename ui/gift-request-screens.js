@@ -6,8 +6,8 @@ import { formatSompiPlain } from "./send-kaspa-components.js";
 import { KAS_UNIT } from "../engine/network.js";
 import { userFacingError } from "./dialogs.js";
 import { askInPanel, noticeInPanel } from "./action-menu.js";
-import { qrHtml, paintGiftQr, copier, GIFT_ICON } from "./gift-screens.js";
-import { giftAskUrl, cutGiftRequestMessage, GIFT_REQUEST_MESSAGE_LIMIT, GIFT_REQUEST_USUAL_FEE } from "../engine/gift-request.js";
+import { qrHtml, paintGiftQr, copier, givenGiftsSectionHtml, followGivenGifts, openGift, GIFT_ICON } from "./gift-screens.js";
+import { giftAskUrl, giftAskRowId, cutGiftRequestMessage, GIFT_REQUEST_MESSAGE_LIMIT, GIFT_REQUEST_USUAL_FEE } from "../engine/gift-request.js";
 
 const icon = (paths) => `<svg viewBox="0 0 24 24" aria-hidden="true">${paths}</svg>`;
 export const HAND_ICON = icon('<path d="M8 13V5.5a1.5 1.5 0 0 1 3 0V11"/><path d="M11 10V4a1.5 1.5 0 0 1 3 0v6"/><path d="M14 10V5.5a1.5 1.5 0 0 1 3 0V13"/><path d="M17 11.5a1.5 1.5 0 0 1 3 0V15a6 6 0 0 1-6 6h-1.5a6 6 0 0 1-4.8-2.4L4.3 14a1.5 1.5 0 0 1 2.3-1.9L8 13.5"/>');
@@ -50,41 +50,43 @@ let deps = {}, manager = null;
  *  avatarHtml(address, name); log(text). */
 export function initGiftRequestScreens(dependencies) { deps = dependencies; manager = deps.manager; }
 
-const PAGES = {
-  waiting: { name: "Waiting", icon: ICONS.hourglass, empty: "No requests waiting. Share your link to get some.", emptyIcon: ICONS.tray },
-  gifted: { name: "Gifted", icon: ICONS.gift, empty: "Nobody gifted yet. Who you gift shows here.", emptyIcon: ICONS.gift },
-  ignored: { name: "Ignored", icon: ICONS.handSlash, empty: "Nothing ignored. Requests you ignore show here, and you can still gift them.", emptyIcon: ICONS.handSlash },
-};
 
 // MARK: - The owner's side: Kaspa Gifts > Gift Requests
 
-/** Your gift request link, the pot that pays for requests, and a square for each kind of request with its count. */
+/** The Referral Link (K cbf88b2d: Profile's button under the banner): your link, the pot that pays for requests, then
+ *  the gifts you've given. Who asked is in Chats now, a message each, so there are no Waiting / Gifted / Ignored squares:
+ *  delete the chat to drop a request. */
 export function openGiftRequests() {
   if (!deps.account()) return;
   const link = () => giftAskUrl(deps.account());
   const copy = copier(() => screen, link);
   const pill = (step, label, iconHtml, filled, disabled = false) => `<button type="button" class="gr-pill${filled ? " filled" : ""}" data-step="${step}"${disabled ? " disabled" : ""}>${iconHtml}<span>${esc(label)}</span></button>`;
-  const tile = (kind, count) => `<button type="button" class="gr-tile" data-step="page" data-page="${kind}"><span class="gr-tile-icon">${PAGES[kind].icon}</span><strong>${esc(PAGES[kind].name)}</strong><span class="gr-tile-count${kind === "waiting" && count > 0 ? " lit" : ""}">${count}</span></button>`;
+  // when the pot takes its next request: a coin just added (or just used) waits 10 minutes first (K cbf88b2d)
+  let potTurnAt = null;
+  const turnClock = () => { const left = Math.max(0, Math.ceil((potTurnAt - Date.now()) / 1000)); return `${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`; };
+  const turnText = () => `Your link takes its next request in ${turnClock()}.`;
   const screen = presentStep("gift-requests", {
-    label: "Gift Requests", page: true,
+    label: "Referral Link", page: true,
     html() {
       const pot = manager.potSompi(), taking = manager.isTaking(), out = manager.isTakingOut();
       const about = pot != null && taking ? pot / GIFT_REQUEST_USUAL_FEE : null;
       return stepScreenHtml({
-        title: "Gift Requests", back: "close", cancelTitle: null, className: "gift-requests-page",
+        title: "Referral Link", back: "close", cancelTitle: null, className: "gift-requests-page",
         headRight: `<button type="button" class="gr-help" data-step="help" aria-label="How Gift Requests Work" title="How Gift Requests Work">${ICONS.question}</button>`,
         body: `
           <section class="sk-card gr-card">
-            <div class="gr-card-head"><span class="gr-card-icon">${ICONS.link}</span><span><strong>Your Gift Request Link</strong><small>For your bio. You decide who gets a gift.</small></span></div>
+            <div class="gr-card-head"><span class="gr-card-icon">${ICONS.link}</span><span><strong>Your Referral Link</strong><small>For your bio. You decide who gets a gift.</small></span></div>
             <div class="gr-pills">${pill("copy", copy.copied ? "Copied" : "Copy Link", copy.copied ? ICONS.check : ICONS.copy, true)}${pill("qr", "QR Code", ICONS.qr, false)}</div>
             ${pot != null && !taking ? `<p class="gr-warn">${ICONS.warn}<span>Your pot is empty, so your link isn't accepting requests. Add Kaspa to open it again.</span></p>` : ""}
+            ${taking && potTurnAt && potTurnAt > Date.now() ? `<p class="gr-warn gr-turn-note">${ICONS.hourglass}<span>${esc(turnText())}</span></p>` : ""}
           </section>
           <section class="sk-card gr-card">
             <div class="gr-pot"><span><small>Request Pot</small><strong>${esc(pot == null ? "–" : kas(pot))}</strong></span>${about != null ? `<span class="gr-about">About ${esc(Number(about).toLocaleString())} requests</span>` : ""}</div>
             <p class="gr-line">Pays each request's fee. The rest only ever comes back to you.</p>
             <div class="gr-pills">${pill("add", "Add Kaspa", ICONS.plus, false)}${pill("take-out", out ? "Taking Out…" : "Take Out", ICONS.back, false, out || !(pot > 0n))}</div>
           </section>
-          <div class="gr-tiles">${tile("waiting", manager.waiting().length)}${tile("gifted", manager.gifted().length)}${tile("ignored", manager.ignored().length)}</div>`,
+          <h3 class="ss-question gifts-given-head">Gifts You've Given</h3>
+          ${givenGiftsSectionHtml()}`,
         bar: "",
       });
     },
@@ -92,7 +94,7 @@ export function openGiftRequests() {
       copy: () => copy.run(),
       qr: () => openLinkQr(link()),
       help: () => openGiftRequestsHelp(),
-      page: (button) => openRequestList(button.dataset.page),
+      gift: (button) => openGift(button.dataset.address),
       add: () => {
         const address = manager.pot()?.address;
         if (address) deps.openSend({ prefillAddress: address, prefillName: "Gift Request Pot", giftRequestPot: true, onSubmitted: () => manager.addedToPot() });
@@ -106,10 +108,30 @@ export function openGiftRequests() {
         try { await manager.takeOut(); } catch (error) { noticeInPanel("Couldn't Do That", userFacingError(error)); }
       },
     },
-    onClosed: () => { window.clearInterval(timer); unsubscribe(); },
+    onClosed: () => { window.clearInterval(timer); window.clearInterval(ticker); unsubscribe(); stopGifts(); },
   });
-  const unsubscribe = manager.subscribe(() => screen.update());
+  // the pot's next turn, read again when its Kaspa changes and every few seconds while one is coming
+  let lastPot = undefined, nextLook = 0;
+  const lookTurn = async () => {
+    const owner = deps.account();
+    if (!owner || !screen.open) return;
+    try { potTurnAt = (await manager.status(owner)).readyAt; } catch { potTurnAt = null; }
+    nextLook = Date.now() + (potTurnAt ? Math.min(Math.max(potTurnAt - Date.now() + 2_000, 5_000), 60_000) : 60_000);
+    if (screen.open) screen.update();
+  };
+  const unsubscribe = manager.subscribe(() => {
+    if (manager.potSompi() !== lastPot) { lastPot = manager.potSompi(); void lookTurn(); }
+    screen.update();
+  });
+  const stopGifts = followGivenGifts(() => screen.update());
   const timer = window.setInterval(() => { if (!document.hidden) manager.refresh({ force: true }); }, 20_000);
+  // the note counts down a second at a time; nothing else redraws
+  const ticker = window.setInterval(() => {
+    if (Date.now() >= nextLook) void lookTurn();
+    const note = screen.el?.querySelector(".gr-turn-note span");
+    if (note && potTurnAt && potTurnAt > Date.now()) note.textContent = turnText();
+    else if (note) screen.update();
+  }, 1_000);
   manager.refresh({ force: true });
   return screen;
 }
@@ -117,10 +139,10 @@ export function openGiftRequests() {
 function openLinkQr(url) {
   const copy = copier(() => screen, () => url);
   const screen = presentStep("gift-request-qr", {
-    label: "Gift Request Link",
+    label: "Referral Link",
     html: () => stepScreenHtml({
-      title: "Gift Request Link", cancelTitle: null, className: "gift-detail",
-      body: qrHtml({ url }, copy.copied, { label: "Gift Request Link", note: "Put it in your bio, or show it. Someone new scans it, makes a K account and asks you for a gift." }),
+      title: "Referral Link", cancelTitle: null, className: "gift-detail",
+      body: qrHtml({ url }, copy.copied, { label: "Referral Link", note: "Put it in your bio, or show it. Someone new scans it, makes a K account and asks you for a gift." }),
       bar: '<button type="button" class="ss-continue" data-step="close">Done</button>',
     }),
     onPaint: paintGiftQr,
@@ -128,78 +150,6 @@ function openLinkQr(url) {
   });
 }
 
-/** Waiting, Gifted or Ignored: each request with what K knows about whoever asked. */
-function openRequestList(kind) {
-  const page = PAGES[kind];
-  if (!page) return;
-  const list = () => (kind === "waiting" ? manager.waiting() : kind === "gifted" ? manager.gifted() : manager.ignored());
-  const chip = (label, iconHtml, tone) => `<span class="gr-chip ${tone}">${iconHtml}<span>${esc(label)}</span></span>`;
-  const card = (r) => {
-    const who = r.username ? `@${r.username}` : shortAsk(r.address);
-    const facts = [
-      r.isNewAccount === true ? chip("New Account", ICONS.sparkles, "good") : r.isNewAccount === false ? chip("Has History", ICONS.clock, "warn") : chip("Checking…", "", "quiet"),
-      r.username ? chip("Username", ICONS.at, "accent") : "",
-      r.askedBefore ? chip("Asked Before", ICONS.warn, "warn") : "",
-    ].join("");
-    const answer = r.answer?.kind;
-    const gifted = answer === "gifted" ? (BigInt(r.answer.sompi || "0") > 0n ? `Gifted ${kas(BigInt(r.answer.sompi))}` : "Gifted") : "";
-    const actions = answer === "waiting"
-      ? `<div class="gr-pills"><button type="button" class="gr-pill filled" data-step="gift" data-id="${esc(r.id)}">${ICONS.gift}<span>Gift</span></button><button type="button" class="gr-pill" data-step="ignore" data-id="${esc(r.id)}">${ICONS.handSlash}<span>Ignore</span></button></div>`
-      : answer === "gifted"
-        ? `<div class="gr-answer"><span class="gr-done">${ICONS.check}<span>${esc(gifted)}</span></span><button type="button" class="gr-link" data-step="profile" data-id="${esc(r.id)}">View Profile</button></div>`
-        : `<div class="gr-answer"><span class="gr-ignored">${ICONS.handSlash}<span>Ignored</span></span><button type="button" class="gr-link" data-step="gift" data-id="${esc(r.id)}">Gift Anyway</button><button type="button" class="gr-delete" data-step="delete" data-id="${esc(r.id)}" aria-label="Delete" title="Delete">${ICONS.trash}</button></div>`;
-    return `<article class="sk-card gr-request">
-      <div class="gr-request-head">${deps.avatarHtml?.(r.address, r.username) || ""}<span><strong>${esc(who)}</strong><small>${esc(ago(r.at))}</small></span></div>
-      ${r.message ? `<p class="gr-message">${esc(r.message)}</p>` : ""}
-      <div class="gr-chips">${facts}</div>
-      ${actions}
-    </article>`;
-  };
-  const screen = presentStep(`gift-requests-${kind}`, {
-    label: page.name, page: true,
-    html() {
-      const rows = list();
-      return stepScreenHtml({
-        title: page.name, back: "close", cancelTitle: null, className: "gift-requests-page",
-        headRight: kind === "ignored" && rows.length ? '<button type="button" class="gr-clear" data-step="clear-all">Clear All</button>' : "",
-        body: rows.length ? rows.map(card).join("") : `<div class="gift-empty">${page.emptyIcon}<p>${esc(page.empty)}</p></div>`,
-        bar: "",
-      });
-    },
-    on: {
-      gift: (button) => {
-        const r = list().find((x) => x.id === button.dataset.id);
-        if (!r) return;
-        deps.openSend({
-          prefillAddress: r.address, prefillName: r.username ? `@${r.username}` : "Someone New", title: "Gift Kaspa",
-          onSubmitted: (txId) => {
-            manager.answer(r.id, { kind: "gifted", sompi: "0", txId: String(txId).toLowerCase() });
-            window.setTimeout(() => manager.refresh({ force: true }), 4_000);
-          },
-        });
-      },
-      ignore: async (button) => {
-        const id = button.dataset.id;
-        const answer = await askInPanel({
-          title: "Ignore This Request?", note: "They aren't told. It moves to Ignored, where you can still gift them.",
-          choices: [{ id: "yes", title: "Ignore", icon: ICONS.handSlash, destructive: true }, { id: "no", title: "Cancel", icon: ICONS.close }],
-        });
-        if (answer === "yes") manager.answer(id, { kind: "ignored" });
-      },
-      delete: (button) => manager.delete(button.dataset.id),
-      profile: (button) => { const r = list().find((x) => x.id === button.dataset.id); if (r) deps.openProfile(r.address); },
-      "clear-all": async () => {
-        const answer = await askInPanel({
-          title: "Delete All Ignored Requests?", note: "They leave this list for good. Someone who asks again shows up as a new request.",
-          choices: [{ id: "yes", title: "Delete All", icon: ICONS.trash, destructive: true }, { id: "no", title: "Cancel", icon: ICONS.close }],
-        });
-        if (answer === "yes") manager.clearIgnored();
-      },
-    },
-    onClosed: () => unsubscribe(),
-  });
-  const unsubscribe = manager.subscribe(() => screen.update());
-}
 
 const HELP = [
   [ICONS.link, "What It Is", "A link that never runs out, for your bio or anywhere you post. Someone new to K taps it, makes an account and asks you for a gift. You see each request and decide who gets Kaspa. Nothing is paid until you say so."],
@@ -207,8 +157,8 @@ const HELP = [
   [ICONS.sparkles, "Only Brand-New Accounts", "An account that has already received or sent anything can't ask. It's for welcoming people to K, not for anyone who wants free Kaspa."],
   [ICONS.list, "What You See", "Each request shows their new address, their username if they have one, their message and when they asked. Each is signed by the address it names, so nobody can ask in someone else's name. Tags help you decide: New Account or Has History, Username, and Asked Before when the same person or phone asked earlier."],
   [ICONS.gift, "Gifting", "Pick Gift on a request, choose which of your addresses it comes from and how much, then swipe up to send. It goes straight to their Chatting Address, with no link to open, and they get a notification. Or Ignore it: they aren't told, and you can still gift them later."],
-  [ICONS.drop, "The Request Pot", "Someone new has no Kaspa, and every request needs a small network fee. Your pot pays it, about 0.001 to 0.002 KAS a request, one request every 10 minutes. K keeps your pot as one coin. Its rules are kept by Kaspa's network itself: whatever isn't spent on fees can only ever come back to you, so nobody can take it, not even with your link. Add Kaspa to it whenever you like, or take it out. While it holds Kaspa your link accepts requests; once it's empty, your link says it isn't accepting requests right now."],
-  [ICONS.shield, "If Someone Abuses It", "A program can send fake requests, but it can never take Kaspa: you decide every gift. The worst it can do is fill your list and use up some of your pot in fees, about 0.36 KAS a day at most, since the pot pays for one request every 10 minutes at 0.0025 KAS at most. Keep the pot small and top it up. Take your Kaspa out of the pot at any time and your link stops accepting requests."],
+  [ICONS.drop, "The Request Pot", "Someone new has no Kaspa, and every request needs a small network fee. Your pot pays it, about 0.001 to 0.002 KAS a request. It takes up to 5 requests back to back, then about one every 2 minutes. K keeps your pot as up to 5 coins. Its rules are kept by Kaspa's network itself: whatever isn't spent on fees can only ever come back to you, so nobody can take it, not even with your link. Add Kaspa to it whenever you like, or take it out. While it holds Kaspa your link accepts requests; once it's empty, your link says it isn't accepting requests right now."],
+  [ICONS.shield, "If Someone Abuses It", "A program can send fake requests, but it can never take Kaspa: you decide every gift. The worst it can do is fill your list and use up some of your pot in fees, about 1.8 KAS a day at most. Keep the pot small and top it up. If your link is being spammed, tap Take Out: your link stops accepting requests until you add Kaspa again."],
   [ICONS.lock, "Privacy", "A request's message and address are sealed so only you can read them. Anyone can see on the network that your pot paid for a request, but not who asked or what they said."],
   [ICONS.server, "No Server", "Requests travel on Kaspa's network, not through a K server. K reads your pot from the network and its history from Kaspa's public explorer API, which anyone can run. With K closed, K's push service tells you a request came in: it watches your pot's address and nothing more."],
 ];
@@ -225,64 +175,35 @@ function openGiftRequestsHelp() {
 
 const failureAnotherWaiting = () => Object.assign(new Error("Your other gift request is still waiting for its turn. Try again once it's sent."), { code: "anotherWaiting" });
 
-// MARK: - A request waiting for its turn, counted down over every screen
+// MARK: - A request waiting for its turn, counted down in the chat
 
-/** A gift request waiting for the pot's next turn (one request every 10 minutes), sent by itself when it comes: a toast
- *  just above the dock on every screen, the Setup Guide's too, says when (K 1e8a5e22). It takes no clicks: everything
- *  under it works as if it weren't there. */
-let countdownEl = null, countdownPhase = null, countdownTicker = 0, countdownHide = 0;
-const countdownIcon = (kind) => ({ waiting: ICONS.hourglass, sent: ICONS.check, later: ICONS.clock, failed: ICONS.alert })[kind] || "";
-function countdownText(phase) {
-  if (phase.kind === "waiting") {
-    if (!phase.at || phase.at <= Date.now()) return "Sending your gift request…";
-    const left = Math.max(0, Math.ceil((phase.at - Date.now()) / 1000));
-    return `Request your gift in ${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`;
-  }
-  if (phase.kind === "sent") return "Gift request sent";
-  if (phase.kind === "later") return "Your gift request goes out the next time you open K.";
-  return phase.why || "Your gift request couldn't go out.";
-}
-function paintCountdown() {
-  if (!countdownPhase) return;
-  if (!countdownEl) {
-    countdownEl = document.createElement("div");
-    countdownEl.className = "gr-countdown";
-    countdownEl.setAttribute("role", "status");
-    countdownEl.setAttribute("aria-live", "polite");
-    document.body.append(countdownEl);
-  }
-  countdownEl.dataset.kind = countdownPhase.kind;
-  countdownEl.innerHTML = `<span class="gr-countdown-icon">${countdownIcon(countdownPhase.kind)}</span><span class="gr-countdown-text">${esc(countdownText(countdownPhase))}</span>`;
-  countdownEl.classList.remove("leaving");
-}
-function hideCountdownAfter(ms) {
-  window.clearTimeout(countdownHide);
-  countdownHide = window.setTimeout(() => {
-    window.clearInterval(countdownTicker); countdownTicker = 0;
-    countdownPhase = null;
-    countdownEl?.classList.add("leaving");
-    const el = countdownEl; countdownEl = null;
-    window.setTimeout(() => el?.remove(), 300);
-  }, ms);
-}
-/** A prepared request on its way, counted down: false when one is already going (the toast is then left as it is). */
+/** A gift request waiting for the pot's next turn (each of its coins takes one every 10 minutes), sent by itself when it
+ *  comes. It's a message in the link owner's chat from the moment it's asked, and that message counts down (K cbf88b2d;
+ *  a toast over every screen before). This holds the state the row reads: whose request, its row, and its phase. */
+let countdown = null;
+/** `{ account, rowId, phase: { kind: "waiting", at } | { kind: "sent" } | { kind: "later" } | { kind: "failed", why } }`. */
+export const giftRequestCountdownState = () => countdown;
+/** A prepared request on its way, counted down on its row: false when one is already going. */
 export function startGiftRequestCountdown(request, turnAt = null) {
-  const sending = manager.start(request, { onWait: (next) => { countdownPhase = { kind: "waiting", at: next }; paintCountdown(); } });
+  const rowId = giftAskRowId(request.account, request.owner, request.message);
+  const sending = manager.start(request, { onWait: (next) => { if (countdown?.rowId === rowId) { countdown.phase = { kind: "waiting", at: next }; deps.onCountdown?.(); } } });
   if (!sending) return false;
-  window.clearTimeout(countdownHide);
-  countdownPhase = { kind: "waiting", at: turnAt };
-  paintCountdown();
-  window.clearInterval(countdownTicker);
-  countdownTicker = window.setInterval(() => { if (countdownPhase?.kind === "waiting") paintCountdown(); }, 1_000);
+  countdown = { account: request.account, rowId, phase: { kind: "waiting", at: turnAt } };
+  // the owner's chat, with the request in it, at once: the countdown is there
+  deps.postAskRow?.(request.owner, request.message, request.account);
+  deps.onCountdown?.();
   sending.then(() => {
-    countdownPhase = { kind: "sent" };
-    paintCountdown();
-    hideCountdownAfter(4_000);
+    if (countdown?.rowId === rowId) countdown.phase = { kind: "sent" };
+    deps.onCountdown?.();
   }, (error) => {
-    // kept for the next time K opens, or why it can't go: the screen has closed, so it's said here (K audit 2026-12-06 M2)
-    countdownPhase = manager.pending() ? { kind: "later" } : { kind: "failed", why: userFacingError(error) };
-    paintCountdown();
-    hideCountdownAfter(6_000);
+    // kept for the next time K opens, or why it can't go: said on its message, or nobody hears it (K audit 2026-12-06 M2)
+    if (manager.pending()) { if (countdown?.rowId === rowId) countdown.phase = { kind: "later" }; }
+    else {
+      const why = userFacingError(error);
+      if (countdown?.rowId === rowId) countdown.phase = { kind: "failed", why };
+      deps.markAskFailed?.(rowId, why);
+    }
+    deps.onCountdown?.();
   });
   return true;
 }
@@ -321,7 +242,7 @@ export function openGiftAsk(ownerAddress, { onDone = null, brandNew = false } = 
     const turn = turnAt && turnAt > Date.now()
       ? `<p class="gr-turn">${ICONS.hourglass}<span>${esc(phase === "sending"
         ? `Your request goes out in ${clock()}, when the pot's next turn comes. Keep K open, or it goes the next time you open K.`
-        : `This link takes one request every 10 minutes. The next turn is in ${clock()}: ask now and it goes out then.`)}</span></p>` : "";
+        : `This link is busy right now. The next turn is in ${clock()}: ask now and it goes out then.`)}</span></p>` : "";
     return `${line(`${who()} gives Kaspa to people new to K. Ask, and they decide.`)}
       <textarea class="field-input gr-say" data-gr-message rows="3" maxlength="${GIFT_REQUEST_MESSAGE_LIMIT * 2}" placeholder="Say hi (optional)"${phase === "sending" ? " disabled" : ""}>${esc(message)}</textarea>
       <div class="gr-say-foot"><span>${esc(`Only ${who()} can read it, with your new address.`)}</span><span data-gr-count>${[...message].length}/${GIFT_REQUEST_MESSAGE_LIMIT}</span></div>
@@ -413,7 +334,7 @@ export function openGiftAsk(ownerAddress, { onDone = null, brandNew = false } = 
     const note = screen.el.querySelector(".gr-turn span");
     if (note) note.textContent = phase === "sending"
       ? `Your request goes out in ${clock()}, when the pot's next turn comes. Keep K open, or it goes the next time you open K.`
-      : `This link takes one request every 10 minutes. The next turn is in ${clock()}: ask now and it goes out then.`;
+      : `This link is busy right now. The next turn is in ${clock()}: ask now and it goes out then.`;
     else screen.update();
   }, 1_000);
   /** Whose link it is, whether its pot is open (and when its next turn is), and whether this account is brand new:

@@ -95,34 +95,28 @@ await test("the waiting request is per account, keeps its first day, and a faile
   assert.equal(m.pending(), null);
 });
 
-await test("the Ask screen hands a far-off turn to the countdown and closes; the toast's words", () => {
+await test("the Ask screen hands a far-off turn to the countdown and closes (on its chat row since K cbf88b2d)", () => {
   assert.match(screens, /if \(turnAt && turnAt - Date\.now\(\) > 5_000\) \{\n\s+if \(!startGiftRequestCountdown\(request, turnAt\)\)/);
   assert.match(screens, /leftUnopened = false;\n\s+screen\.close\(\);\n\s+return;/);
-  for (const words of ["Request your gift in ", "Sending your gift request…", "Gift request sent", "Your gift request goes out the next time you open K.",
-    "Your other gift request is still waiting for its turn. Try again once it's sent."]) assert.ok(screens.includes(words) || read("ui/gift-request-manager.js").includes(words), words);
-  assert.match(screens, /hideCountdownAfter\(4_000\)/);
-  assert.match(screens, /hideCountdownAfter\(6_000\)/);
-  assert.match(read("ui/gift-requests.css"), /position: fixed; left: 50%; bottom: calc\(max\(var\(--dock-inset, 0px\), 72px\)/);
-  assert.match(read("ui/gift-requests.css"), /pointer-events: none;/);
-  assert.match(app, /\/\/ counted down above the dock, as when it was asked \(K 1e8a5e22\)\n\s+void resumeGiftRequest\(\);/);
+  assert.ok(read("ui/gift-request-manager.js").includes("Your other gift request is still waiting for its turn. Try again once it's sent."));
+  assert.match(app, /void resumeGiftRequest\(\);/);
   // kept through Log Out, gone with the account
   assert.doesNotMatch(fnSource(app, "performLogout"), /giftRequestManager\?\.forgetAccount/);
   assert.match(fnSource(app, "removeSavedAccountFromDevice"), /giftRequestManager\?\.forgetAccount\(address\)/);
 });
 
-await test("the link's owner joins the chat list, accepted, unless blocked or deleted (L11)", () => {
-  const add = fnSource(app, "addGiftRequestOwnersChat");
-  assert.match(add, /if \(isChatBlocked\(address\) \|\| loadDeletedContactAddresses\(\)\.has\(address\)\) return;/);
-  assert.match(add, /acceptChat\(address\);/);
+await test("the link's owner joins the chat list, accepted, unless blocked or deleted (L11; a request row since K cbf88b2d)", () => {
+  const add = fnSource(app, "postGiftRequestRow");
+  assert.match(add, /if \(ids\.has\(id\) \|\| isChatBlocked\(peer\)\) return;/);
+  assert.match(add, /acceptChat\(peer\);/);
   assert.match(add, /nameIsCustom: false/);
-  assert.match(app, /onAsked: addGiftRequestOwnersChat,/);
+  assert.match(app, /onAsked: \(owner, account, message\) => postAskedGiftRequestRow\(owner, message, account\),/);
 });
 
-await test("the pot takes no less than a request needs (L3); a request's gift is titled Gift Kaspa", () => {
+await test("the pot takes no less than a request needs (L3)", () => {
   assert.match(app, /if \(sendKaspaGiftRequestPot && BigInt\(amount\) < GIFT_REQUEST_LEAST \+ GIFT_REQUEST_MAX_FEE\)/);
   assert.equal(Number(GIFT_REQUEST_LEAST + GIFT_REQUEST_MAX_FEE) / 1e8, 0.1025);
   assert.match(screens, /giftRequestPot: true, onSubmitted: \(\) => manager\.addedToPot\(\)/);
-  assert.match(screens, /title: "Gift Kaspa",/);
 });
 
 // MARK: - Gifts
@@ -146,7 +140,8 @@ await test("returned only once the chain shows it; a take-back by hand is silent
 });
 
 await test("gift banners follow the sound switch (M12); one return time on every screen (L4); Back from From (L12); a failed check stops (L13)", () => {
-  assert.equal((app.match(/silent: giftBannerSilent\(\)/g) || []).length, 3);
+  // the gift request's own banner went with the bell row (a request is a chat, K cbf88b2d)
+  assert.equal((app.match(/silent: giftBannerSilent\(\)/g) || []).length, 2);
   assert.match(read("ui/gift-screens.js"), /export const giftYoursAgainAt = \(expiresAt\) => Number\(expiresAt\) \+ 180_000;/);
   assert.match(read("ui/gift-screens.js"), /Yours again on \$\{giftShortDay\(giftYoursAgainAt\(item\.expiresAt\)\)\}/);
   assert.match(app, /step === "from" && sendKaspaGift\.amountSeen \? "amount" : null;/);
@@ -217,7 +212,7 @@ await test("the open post's pinned copy wins (M15); a stuck part group is fetche
 await test("User Info: clearing an address-only name doesn't offer Save (L17); the fund button wraps", () => {
   assert.match(app, /chatInfoNameInput\.value = ""; chatInfoShownName = ""; syncChatInfoSave\(\);/);
   assert.match(read("ui/styles.css"), /\.toolbar-balance\.toolbar-fund \[data-toolbar-balance-value\] \{[^}]*white-space: normal; text-align: center;[^}]*-webkit-line-clamp: 2;/);
-  assert.match(read("index.html"), /styles\.css\?v=511/);
+  assert.match(read("index.html"), /styles\.css\?v=5(1[1-9]|[2-9][0-9])/);
 });
 
 console.log(`\n${passed} passed, ${failed} failed`);

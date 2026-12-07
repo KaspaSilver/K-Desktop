@@ -167,8 +167,9 @@ await test("the owner: reads each request, flags who asked before, sets aside th
     { ...askTx("dd".repeat(32), now - 10_000, "6b636861743a"), inputs: [{ previous_outpoint_address: potAddress, signature_script: "00" }] },
   ]);
   net.coins.set(potAddress, [coin(100_000_000, 1n, 0), coin(50_000_000, 1n, 1), coin(500_000, 1n, 2)]);
-  const rung = [];
-  const m = createGiftRequestManager(net.deps(owner, ownerKey, { isBlocked: (a) => a === blockedAddress, onRequest: (r) => rung.push(r.id) }), { storage: memoryStorage(), wait: async () => {} });
+  let rung = [];
+  // each waiting request is a message in its asker's chat since K cbf88b2d (onWaiting), no bell row
+  const m = createGiftRequestManager(net.deps(owner, ownerKey, { isBlocked: (a) => a === blockedAddress, onWaiting: (list) => { rung = list.map((r) => r.id); } }), { storage: memoryStorage(), wait: async () => {} });
   await m.refresh({ force: true });
   assert.equal(m.requests().length, 3, "the one that isn't a request is left out");
   assert.equal(m.potSompi(), 150_500_000n);
@@ -180,11 +181,8 @@ await test("the owner: reads each request, flags who asked before, sets aside th
   assert.equal(byId["cc".repeat(32)].answer.kind, "ignored", "someone blocked is set aside");
   assert.deepEqual(rung.sort(), ["aa".repeat(32), "bb".repeat(32)].sort(), "the blocked one never rings");
   assert.equal(byId["aa".repeat(32)].isNewAccount, true);
-  // two coins worth their fee: one transaction makes them one, back to the pot
-  assert.equal(net.sent.length, 1);
-  assert.equal(giftRequestEntry(hex(net.sent[0].scripts[0])), "takeOut");
-  assert.equal(hex(net.sent[0].model.outputs[0].script), hex(pot.lockingScript));
-  assert.equal(net.sent[0].model.inputs.length, 2, "the speck isn't worth its fee");
+  // two coins that can each take a request, for a pot kept as up to three (K cbf88b2d): left alone
+  assert.equal(net.sent.length, 0);
   // answers, and deleting one keeps it out for good
   m.answer("aa".repeat(32), { kind: "gifted", sompi: "0", txId: "ee".repeat(32) });
   assert.equal(m.gifted().length, 1);
@@ -218,7 +216,7 @@ await test("a pending request goes out later, and goes with its account", async 
 
 await test("Kaspa Gifts opens on its choices, Gift Requests among them; links, the guide, pushes and the bell know requests", () => {
   const app = read("ui/app.js"), gifts = read("ui/gift-screens.js"), sw = read("public/sw-push.js"), push = read("ui/web-push-core.js");
-  assert.match(gifts, /row\("requests", HAND, "Create or View Your Gift Request Link"/);
+  assert.match(gifts, /row\("requests", HAND, "Share Your Referral Link"/);
   assert.match(gifts, /"Gifts You've Given"/);
   assert.match(app, /if \(link\.kind === "giftAsk"\) \{ closeOpenSheets\(\); openGiftAsk\(link\.address\); return; \}/);
   assert.match(app, /<small>New to K\? Ask them for a gift\.<\/small>/);
@@ -229,7 +227,8 @@ await test("Kaspa Gifts opens on its choices, Gift Requests among them; links, t
   assert.match(push, /gift_request_pots: cappedUnique\(/);
   assert.match(sw, /if \(type === "gift_request"\) \{/);
   assert.match(sw, /out\.options\.data\.route = \{ kind: "giftRequests" \};/);
-  assert.match(app, /recordGlobalNotification\(\{ id: `giftask-\$\{request\.id\}`, source: "wallet", title, body, timestamp: request\.at, targetKind: "giftRequests" \}\);/);
+  // no bell row for a request since K cbf88b2d: it's a chat; the rows older builds filed go
+  assert.match(app, /String\(n\.id \|\| ""\)\.startsWith\("giftask-"\)/);
   assert.match(app, /else if \(notif\.targetKind === "gifts" \|\| notif\.targetKind === "giftRequests"\) \{|\} else if \(notif\.targetKind === "gifts" \|\| notif\.targetKind === "giftRequests"\) \{/);
   assert.match(read("engine/explorer.js"), /giftRequest: \{ title: "Gift Request"/);
 });

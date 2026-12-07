@@ -13557,6 +13557,11 @@ button.kusdt-activity-row:hover { background: var(--surface-1, rgba(255,255,255,
 .add-room-info li { display: flex; align-items: flex-start; gap: 12px; font-size: 14px; line-height: 1.45; color: var(--muted); }
 .add-room-point-icon { flex: 0 0 28px; display: grid; place-items: center; color: var(--kaspa-ink); font-size: 20px; font-weight: 700; line-height: 1; }
 .add-room-point-icon svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+/* "Want a new room in the default list everyone can join? Ask @kaspasilver." (K cbf88b2d): the name opens his chat. */
+.add-room-ask { display: flex; align-items: flex-start; gap: 12px; width: 100%; margin-top: 14px; padding: 0; border: 0; background: none; color: var(--muted); font: inherit; font-size: 14px; line-height: 1.45; text-align: left; cursor: pointer; }
+.add-room-ask b { color: var(--kaspa-ink); font-weight: 600; }
+.add-room-ask:hover b { text-decoration: underline; }
+.add-room-ask:focus-visible { outline: 2px solid var(--kaspa-ink); outline-offset: 3px; border-radius: 8px; }
 .add-room-continue { width: 100%; padding: 14px; border-radius: 999px; font-size: 16px; }
 
 /* The empty Public Chats page (K 824a30bb): what goes here, and Add Public Chat. */

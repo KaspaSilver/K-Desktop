@@ -48,6 +48,8 @@ export function createInviteManager(deps, { storage = globalThis.localStorage, n
   const c = INVITES;
   let account = null, made = [], over = {}, openedHere = new Set(), tried = new Set(), states = new Map(), spent = new Map(), justSent = new Map();
   let potSompi = null, earners = [], savedCount = 0, isLoaded = false, isMaking = false, working = new Set();
+  /** When everything was last read in full, for this account (reset clears it). */
+  let refreshedAt = 0;
   let running = null, loading = null, names = null, savedLookedAt = 0, expectedSaved = null, ownsUsername = false, isOwner = null, ownerCheck = null;
   const listeners = new Set();
   const changed = () => { for (const listener of [...listeners]) { try { listener(); } catch { /* a screen gone */ } } };
@@ -68,7 +70,7 @@ export function createInviteManager(deps, { storage = globalThis.localStorage, n
 
   function reset() {
     account = null; made = []; over = {}; dropped = new Set(); openedHere = new Set(); tried = new Set(); states = new Map(); spent = new Map(); justSent = new Map();
-    potSompi = null; earners = []; savedCount = 0; isLoaded = false; isMaking = false; working = new Set();
+    potSompi = null; earners = []; savedCount = 0; isLoaded = false; isMaking = false; working = new Set(); refreshedAt = 0;
     names = null; savedLookedAt = 0; expectedSaved = null; ownsUsername = false; isOwner = null; ownerCheck = null;
   }
   /** Another account is open, or none. */
@@ -128,9 +130,16 @@ export function createInviteManager(deps, { storage = globalThis.localStorage, n
         else { expectedSaved = null; savedCount = count; }
       }
       if (found) earners = found;
-      if (pot && book && found) isLoaded = true;
+      if (pot && book && found) { isLoaded = true; refreshedAt = now(); }
       changed();
     } finally { if (loading === owner) loading = null; }
+  }
+  /** Read ahead, from Chats' Invite button: the usernames and their ages take a while, so Invites opens ready instead of
+   *  on "…" (K cbf88b2d). At most every two minutes; the screen itself still reads on opening. */
+  async function refreshIfStale() {
+    load();
+    if (refreshedAt && now() - refreshedAt < 120_000) return;
+    await refresh();
   }
   /** This account's usernames, and how old each one's coin is, from a node: looked up by the username's own script. */
   async function readEarners({ isFresh = false } = {}) {
@@ -580,6 +589,7 @@ export function createInviteManager(deps, { storage = globalThis.localStorage, n
   }
 
   return {
+    refreshIfStale,
     load, refresh, make, keep, run, open, cancel, checkIsNew, isOwn, link, state, refreshLink,
     reset() { reset(); changed(); },
     /** Saved in another tab. */

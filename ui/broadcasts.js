@@ -940,9 +940,9 @@ function roomIndexerBase(channel) {
 function roomShareLink(channel) {
   return `https://${LINK_HOST}/broadcast/${encodeURIComponent(normalizeBroadcastChannel(channel))}`;
 }
+/** What sharing a room copies: its link alone, whose preview already says "Join #room on K" (K cbf88b2d). */
 function roomShareText(channel) {
-  const name = normalizeBroadcastChannel(channel);
-  return `Join #${name} on K.\n\n${roomShareLink(name)}`;
+  return roomShareLink(normalizeBroadcastChannel(channel));
 }
 
 // ---------------------------------------------------------------------------

@@ -106,7 +106,7 @@ export function openGifts() {
         body: `<h3 class="ss-question">What do you want to do?</h3>
           ${row("give", ICONS.gift, "Send a Kaspa Gift", "A link or QR code with Kaspa in it. The first to open it gets it.")}
           ${row("receive", SCAN, "Receive a Kaspa Gift", "Scan or paste a gift someone gave you.")}
-          ${deps.openGiftRequests ? row("requests", HAND, "Create or View Your Gift Request Link", waiting ? `A permanent link for others to request a gift from you. ${waiting} waiting for you.` : "A permanent link for others to request a gift from you.") : ""}
+          ${deps.openGiftRequests ? row("requests", HAND, "Share Your Referral Link", waiting ? `A permanent link for others to request a gift from you. ${waiting} waiting for you.` : "A permanent link for others to request a gift from you.") : ""}
           <h3 class="ss-question gifts-given-head">Gifts You've Given</h3>
           ${row("given", TRAY, given ? `${given} Given` : "None Yet", locked > 0n ? `${kas(locked)} waiting to be opened` : "Each gift shows here until it's opened, or yours again.")}`,
         bar: "",
@@ -121,9 +121,10 @@ export function openGifts() {
   return screen;
 }
 
-/** Every gift given, and how much is still out there (Gifts You've Given). */
-export function openGiftsGiven() {
-  if (!deps.account()) return;
+/** Every gift given, with what's still waiting to be opened: on Gifts You've Given and on the Referral Link screen (K
+ *  cbf88b2d GivenGiftsSection). Each row is `data-step="gift"` with its address: openGift() shows it. */
+export function givenGiftsSectionHtml() {
+  const gifts = manager.sent();
   const rowHtml = (item) => {
     const state = manager.state(item.address), over = isGiftOver(state);
     return `<button type="button" class="gift-row${over ? " over" : ""}" data-step="gift" data-address="${esc(item.address)}">
@@ -131,14 +132,26 @@ export function openGiftsGiven() {
       <span class="gift-row-copy"><strong>${esc(kas(state.sompi ?? item.amountSompi))}</strong><small>${esc(giftLine(item, state))}</small></span>
       <span class="gift-row-date">${esc(dated(item.createdAt, { month: "short", day: "numeric" }))}</span>${ICONS.chevron}</button>`;
   };
+  return gifts.length ? `<div class="sk-card gift-total"><span>Waiting to Be Opened</span><strong>${esc(kas(manager.lockedSompi()))}</strong></div>${gifts.map(rowHtml).join("")}`
+    : `<div class="gift-empty">${ICONS.gift}<strong>No Gifts Yet</strong><p>Give one with Send. It shows here until it's opened, or yours again.</p></div>`;
+}
+/** The gifts kept current while a screen shows them: their changes, and a read every 20 seconds. Returns the stop. */
+export function followGivenGifts(onChange) {
+  const unsubscribe = manager.subscribe(onChange);
+  const timer = window.setInterval(() => { if (!document.hidden) manager.run(); }, 20_000);
+  manager.run();
+  return () => { window.clearInterval(timer); unsubscribe(); };
+}
+
+/** Every gift given, and how much is still out there (Gifts You've Given). */
+export function openGiftsGiven() {
+  if (!deps.account()) return;
   const screen = presentStep("gifts", {
     label: "Gifts You've Given", page: true,
     html() {
-      const gifts = manager.sent();
       return stepScreenHtml({
         title: "Gifts You've Given", back: "close", cancelTitle: null, className: "gifts-page",
-        body: gifts.length ? `<div class="sk-card gift-total"><span>Waiting to Be Opened</span><strong>${esc(kas(manager.lockedSompi()))}</strong></div>${gifts.map(rowHtml).join("")}`
-          : `<div class="gift-empty">${ICONS.gift}<strong>No Gifts Yet</strong><p>Give one with Send. It shows here until it's opened, or yours again.</p></div>`,
+        body: givenGiftsSectionHtml(),
         bar: `<button type="button" class="ss-continue gift-bar" data-step="send">${ICONS.up}<span>Send</span></button><button type="button" class="ss-continue gift-bar quiet" data-step="receive">${ICONS.down}<span>Receive</span></button>`,
       });
     },

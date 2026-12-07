@@ -56,7 +56,7 @@ await test("the sign-in screen's card: solid, titled, for gifts, invites and gif
 });
 
 await test("already so on Desktop: Ignore keeps its request's id; a request opened from Message Requests is a chat in Chats", () => {
-  assert.match(screens, /if \(answer === "yes"\) manager\.answer\(id, \{ kind: "ignored" \}\);/);
+  // (Ignore went with the request lists in K cbf88b2d: a request is a chat, deleted to drop it)
   assert.match(app, /el\.hidden = true;\n    setActiveAppTab\("chats"\);\n    openConversation\(row\.dataset\.requestConversationId\);/);
 });
 

@@ -4,7 +4,7 @@
 // owner's key. engine/gift-request.js has the contract and the note.
 import {
   GiftRequestPot, GiftRequestError, takesGiftRequests, giftRequestEntry, makeGiftRequestNote, sealGiftRequestNote, openGiftRequestNote,
-  GIFT_REQUEST_GAP,
+  GIFT_REQUEST_GAP, GIFT_REQUEST_LEAST, GIFT_REQUEST_MOST_COINS, giftRequestCoinCount,
 } from "../engine/gift-request.js";
 import { hex, unhex } from "../engine/kachat-names/codec.js";
 
@@ -39,8 +39,9 @@ const sum = (coins) => coins.reduce((total, coin) => total + BigInt(coin.amountS
  * index, amountSompi, blockDaaScore, covenantId }]`; virtualDaa(); history(address, { maxTransactions }): `{ transactions,
  * complete }` (REST); submit(spend, label): its txid; markOwn(txId); verifiedUsername(address); isBlocked(address);
  * onRequest(request): one that just came in (bell, banner); onPotUsed(): the pot held Kaspa (push registration);
- * acceptedTxId(error): the txid when an error says it was in already; onAsked(owner, account): a request of this
- * account's went out (the link's owner joins its chat list); log(text).
+ * acceptedTxId(error): the txid when an error says it was in already; onAsked(owner, account, message): a request of
+ * this account's went out (it's a message in the owner's chat); onWaiting(requests): those still waiting after a read
+ * (each a message in its asker's chat, K cbf88b2d); log(text).
  */
 export function createGiftRequestManager(deps, { storage = globalThis.localStorage, now = () => Date.now(), wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms)) } = {}) {
   let account = null, requests = [], deleted = [], deletedSet = new Set(), potSompi = null, isTaking = false;
@@ -89,10 +90,13 @@ export function createGiftRequestManager(deps, { storage = globalThis.localStora
           try { storage.setItem(deps.scopedKey(GIFT_REQUEST_POT_KEY), address); } catch { /* push only */ }
           deps.onPotUsed?.();
         }
-        // one coin: each takes a request every ten minutes and can lose MAX_FEE to spam each time, so more coins would
-        // multiply both (audit 2026-12-05-2 H1). Specks someone sends aren't worth their fee.
+        // Kept as up to five coins (GIFT_REQUEST_MOST_COINS): each takes a request every ten minutes and can lose MAX_FEE
+        // to spam each time, so five cap spam at about 1.8 KAS a day (K cbf88b2d; one coin before, audit 2026-12-05-2
+        // H1). Specks someone sends aren't worth their fee.
         const worth = ordinary.filter((coin) => BigInt(coin.amountSompi) >= 1_000_000n);
-        if (worth.length >= 2) await merge(worth, owner, p, address);
+        let daa = null;
+        try { daa = BigInt(await deps.virtualDaa()); } catch { daa = null; }
+        if (daa != null && owner === account) await keepCoins(worth, daa, owner, p);
         changed();
       }
       const history = await deps.history(address, { maxTransactions: requests.length ? 200 : 1_000 });
@@ -122,12 +126,13 @@ export function createGiftRequestManager(deps, { storage = globalThis.localStora
           // someone you blocked: set aside, and nothing rings (audit 2026-12-05-2 L12)
           if (deps.isBlocked?.(request.address)) { request.answer = { kind: "ignored" }; requests.push(request); continue; }
           requests.push(request);
-          if (now() - request.at < 86_400_000) deps.onRequest?.(request);
         }
         requests.sort((a, b) => b.at - a.at);
         save();
         changed();
       }
+      // each one waiting is a message in its asker's chat, which rings like one; no bell row (K cbf88b2d)
+      try { deps.onWaiting?.(requests.filter((r) => r.answer?.kind === "waiting")); } catch (error) { deps.log?.(`Gift requests not filed in chats: ${error?.message || error}`); }
       await lookUpFacts(owner);
     } catch (error) {
       deps.log?.(`Gift requests not read: ${error?.message || error}`);
@@ -137,16 +142,49 @@ export function createGiftRequestManager(deps, { storage = globalThis.localStora
   }
 
   /** The pot's coins into one, back to the pot, with the owner's key (`takeOut` to its own address). */
-  async function merge(coins, owner, p, address) {
+  /** The pot as giftRequestCoinCount coins, touching as few that are ready as it can: Kaspa just added (or anything too
+   *  small to take a request) is folded in, so the coins already ready keep their clocks and the link doesn't stop to
+   *  wait. A pot already that many coins is left alone, so a split never splits again (K cbf88b2d keepCoins). */
+  async function keepCoins(coins, daa, owner, p) {
+    if (isMerging || !coins.length) return;
+    const total = sum(coins);
+    const target = giftRequestCoinCount(total);
+    const usable = coins.filter(takesGiftRequests);
+    // left alone unless a coin can't take a request, there are too many, or clearly too few for its size: a split's own
+    // fee can't set off another split
+    if (!(usable.length < coins.length || coins.length > GIFT_REQUEST_MOST_COINS || coins.length < target - 1)) return;
+    const isReady = (coin) => daa >= BigInt(coin.blockDaaScore || 0) + GIFT_REQUEST_GAP + 1n;
+    const bigFirst = (a, b) => (BigInt(b.amountSompi) > BigInt(a.amountSompi) ? 1 : BigInt(b.amountSompi) < BigInt(a.amountSompi) ? -1 : 0);
+    // kept as they are: ready coins that can take a request, the largest first
+    let keep = usable.filter(isReady).sort(bigFirst);
+    const kept = new Set(keep.map(idOf));
+    let redo = coins.filter((coin) => !kept.has(idOf(coin)));
+    if (!redo.length) {
+      // every coin ready but too few of them (a pot from before, as one coin): split once, a 10-minute wait once
+      if (keep.length >= target) return;
+      redo = keep;
+      keep = [];
+    }
+    // too many kept: the smallest join the ones being redone
+    while (keep.length > target - 1 && keep.length) redo.push(keep.pop());
+    let parts = Math.max(1, target - keep.length);
+    // one coin made into one coin changes nothing
+    if (redo.length === 1 && parts === 1) return;
+    const redoTotal = sum(redo);
+    while (parts > 1 && redoTotal / BigInt(parts) < GIFT_REQUEST_LEAST * 3n / 2n) parts -= 1;
     const key = deps.privateKey();
-    if (isMerging || !key) return;
+    if (!key) return;
     isMerging = true;
     try {
-      const spend = p.takeOut({ coins: [...coins].sort((a, b) => (BigInt(b.amountSompi) > BigInt(a.amountSompi) ? 1 : -1)).slice(0, 40), to: address, key });
-      if (owner !== account) return;
+      // fewer parts if the network's limit on small outputs won't take this many
+      let spend = null;
+      for (; !spend && parts >= 1; parts -= 1) {
+        try { spend = p.rebuild({ coins: redo.slice(0, 40), count: parts, key }); } catch { spend = null; }
+      }
+      if (!spend || owner !== account) return;
       deps.markOwn?.(spend.txId);
-      await deps.submit(spend, "Gift request pot merge");
-    } catch (error) { deps.log?.(`Gift request pot not merged: ${error?.message || error}`); } finally { isMerging = false; }
+      await deps.submit(spend, "Gift request pot coins");
+    } catch (error) { deps.log?.(`Gift request pot not rearranged: ${error?.message || error}`); } finally { isMerging = false; }
   }
 
   /** Who asked: a username confirmed on chain, and whether the address had anything before asking. Once per request. */
@@ -386,7 +424,7 @@ export function createGiftRequestManager(deps, { storage = globalThis.localStora
       }
       noteAsked(potAddress);
       setPending(me, null);
-      try { deps.onAsked?.(owner, me); } catch { /* the request went anyway */ }
+      try { deps.onAsked?.(owner, me, message); } catch { /* the request went anyway */ }
       return spend.txId;
     }
     throw failure.busy();

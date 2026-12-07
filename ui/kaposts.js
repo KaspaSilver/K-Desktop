@@ -4387,6 +4387,8 @@ function removePostEverywhere(post) {
 
 // person.text.rectangle and rectangle.portrait.and.arrow.right:
 // the Profile tab's header buttons (KaChat iOS 148a5331 profileHeaderButtonLabel).
+// link: Profile's Referral Link button (K 74b32282)
+const REFERRAL_LINK_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 13.5a4 4 0 0 0 6 .4l3-3a4 4 0 0 0-5.7-5.7l-1.7 1.7"/><path d="M14 10.5a4 4 0 0 0-6-.4l-3 3a4 4 0 0 0 5.7 5.7l1.7-1.7"/></svg>';
 const LOGOUT_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 4H5.75A1.75 1.75 0 0 0 4 5.75v12.5C4 19.22 4.78 20 5.75 20H10"/><path d="M14 8l4 4-4 4"/><path d="M18 12H9"/></svg>';
 /** Edit Profile and Log Out under your name on the Profile tab (Log Out lived on the old Profile
  *  screen). Share Profile sits beside the Profile title (K 804cbcb7, index.html). */
@@ -4849,6 +4851,9 @@ function renderPanel() {
              squeezes them. */ ""}
         <div class="kaposts-profile-row${isMine && !isRootProfilePanel(panel) ? "" : " other"}">
           ${avatarHtml}
+          ${/* Your referral link, its pot and the gifts you've given: at the right under the banner (K cbf88b2d, 74b32282;
+               a Wallet square before). */ ""}
+          ${isMine && isRootProfilePanel(panel) && deps.referralLinkOffered?.() ? `<span class="kaposts-profile-actions kaposts-referral-actions"><button class="kaposts-edit-kns kaposts-referral" type="button" data-kaposts-referral>${REFERRAL_LINK_SVG}Referral Link</button></span>` : ""}
           <div class="kaposts-profile-meta">
             ${/* iOS myProfileSheet / posterProfileSheet order: name, counts, bio, then (own
                  profile only) the Edit KaChat Profile capsule. Counts read 0 until they load. */ ""}
@@ -8888,6 +8893,7 @@ export function initKaPosts(dependencies) {
     if (event.target.closest("[data-kaposts-share-profile]")) { deps.shareProfile?.(); return; }
     if (event.target.closest("[data-kaposts-log-out]")) { deps.logOut?.(); return; }
     if (event.target.closest("[data-kaposts-wallet]")) { deps.openChattingWallet?.(); return; }
+    if (event.target.closest("[data-kaposts-referral]")) { deps.openReferralLink?.(); return; }
     if (event.target.closest("[data-kaposts-request]")) { deps.openRequestPayment?.(); return; }
     if (event.target.closest("[data-kaposts-bio-more]") && activePanel?.type === "profile") {
       const bio = posterProfilePieces(activePanel.address).bio || "";

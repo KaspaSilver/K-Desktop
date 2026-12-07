@@ -137,8 +137,8 @@ import { covenantRoot, submitContractSpend } from "../engine/contract-spend.js";
 import { runCovenantWork } from "../engine/covenant-work.js";
 import { createGiftManager } from "./gift-manager.js";
 import { createGiftRequestManager, GIFT_REQUESTS_THREAD, GIFT_REQUESTS_BELL_TARGET } from "./gift-request-manager.js";
-import { initGiftRequestScreens, openGiftRequests, openGiftAsk, resumeGiftRequest, shortAsk as shortGiftAskAddress, HAND_ICON } from "./gift-request-screens.js";
-import { parseGiftAskLink, giftAskUrl, GIFT_REQUEST_LEAST, GIFT_REQUEST_MAX_FEE } from "../engine/gift-request.js";
+import { initGiftRequestScreens, openGiftRequests, openGiftAsk, resumeGiftRequest, giftRequestCountdownState, shortAsk as shortGiftAskAddress, HAND_ICON } from "./gift-request-screens.js";
+import { parseGiftAskLink, giftAskUrl, giftAskRowId, GIFT_REQUEST_LEAST, GIFT_REQUEST_MAX_FEE } from "../engine/gift-request.js";
 import { createInviteManager } from "./invite-manager.js";
 import { initInviteScreens, openInvites, openInviteLink, inviteKeepNoteHtml, keepInvites, inviteCardHtml, INVITE_ICON } from "./invite-screens.js";
 import { INVITES, parseInviteLink, INVITE_LEAST_ADDED_SOMPI } from "../engine/invites.js";
@@ -146,7 +146,7 @@ import { convert as nameServiceUtxo } from "../engine/kachat-names/service.js";
 import { templateScript as nameTemplateScript } from "../engine/kachat-names/manifest.js";
 import { nameState as nameStateOf, nameFieldsName as nameOfFields, hex as hexOfBytes, normalize as normalizeKachatName, isValid as isValidKachatName } from "../engine/kachat-names/codec.js";
 import { p2shAddress as p2shAddressOf } from "../engine/kachat-names/registry-state.js";
-import { initGiftScreens, openGifts, openGift, openGiftLink, receiveGift, giftCardHtml, giftSetupHtml, pickGiftDay, earliestGiftDay, pickedGiftDay, giftReturnsText, giftsSquareText, GIFT_ICON } from "./gift-screens.js";
+import { initGiftScreens, openGifts, openGift, openGiftLink, receiveGift, giftCardHtml, giftSetupHtml, pickGiftDay, earliestGiftDay, pickedGiftDay, giftReturnsText, GIFT_ICON } from "./gift-screens.js";
 import { setOwnCovenants } from "../engine/covenant-reader.js";
 import { createWaitingPeriodManager } from "./waiting-period-manager.js";
 import { WAIT_MINIMUM_DEPOSIT_SOMPI } from "../engine/waiting-period.js";
@@ -5581,14 +5581,6 @@ function openGiftsRoute(kind) {
 }
 // --- Gift Requests (K b4ca4a7b): someone new asks for a gift through a link; the owner's pot pays the fee -----------
 let giftRequestManager = null;
-/** "Gift Request" in the bell (a day back at most) and as a banner (within 3 minutes, once; a push that put it up already
- *  is the same key). Someone you blocked never rings (the manager sets theirs aside). */
-function announceGiftRequest(request) {
-  const title = "Gift Request";
-  const body = request.message ? `\u201C${request.message}\u201D` : "Someone new asked you for a gift.";
-  recordGlobalNotification({ id: `giftask-${request.id}`, source: "wallet", title, body, timestamp: request.at, targetKind: "giftRequests" });
-  if (Date.now() - request.at < 3 * 60_000) void showAppNotification({ title, body, tag: `kachat-gift-request-${request.id}`, key: request.id, route: { kind: "giftRequests" }, silent: giftBannerSilent() });
-}
 function startGiftRequests() {
   giftRequestManager = createGiftRequestManager({
     account: () => engine.address || null, scopedKey: (key) => accountScopedKey(key),
@@ -5598,16 +5590,19 @@ function startGiftRequests() {
     submit: (spend, label) => submitContractSpend(engine, spend, { label }), markOwn: (txId) => markOwnTransaction(txId),
     verifiedUsername: async (address) => { try { const label = await verifyKachatLabel(address); return label ? String(label).replace(/^@/, "") : null; } catch { return null; } },
     isBlocked: (address) => isChatBlocked(address),
-    onRequest: announceGiftRequest, onPotUsed: () => scheduleWebPushSync(),
+    // a request is a chat (K cbf88b2d): the asker's, with their message, rings like a message; no bell row
+    onWaiting: postWaitingGiftRequests, onPotUsed: () => scheduleWebPushSync(),
     // submitContractSpend already counts a transaction the network had as sent
     acceptedTxId: () => null, log: appendEngineLog,
-    onAsked: addGiftRequestOwnersChat,
+    onAsked: (owner, account, message) => postAskedGiftRequestRow(owner, message, account),
   });
   initGiftRequestScreens({
     manager: giftRequestManager, account: () => engine.address || null,
     openSend: (options) => openSendKaspaModal(options), openProfile: (address) => openProfileLink(address),
     verifiedUsername: async (address) => { try { const label = await verifyKachatLabel(address); return label ? String(label).replace(/^@/, "") : null; } catch { return null; } },
     avatarHtml: giftAskAvatarHtml, log: appendEngineLog,
+    // the asker's request is a message in the owner's chat, counting down there (K cbf88b2d)
+    postAskRow: postAskedGiftRequestRow, markAskFailed: markGiftAskRowFailed, onCountdown: rerenderGiftRequestRows,
   });
   // a request that was waiting its turn when K closed goes out now; the owner's list reads new requests
   const look = () => {
@@ -5619,29 +5614,183 @@ function startGiftRequests() {
   document.addEventListener("visibilitychange", look);
   window.setInterval(look, 10 * 60_000);
   window.setTimeout(look, 25_000);
+  // With K open, every two minutes or so, while this account's link has ever held Kaspa: new requests come into Chats
+  // without the Referral Link open (K cbf88b2d checkWhileOpen; the push asks at once when it comes).
+  window.setInterval(() => {
+    if (document.hidden || !giftsOpen() || !engine.privateKeyHex || !state.conversations || !giftRequestManager.registeredPot()) return;
+    giftRequestManager.refresh();
+  }, 115_000);
 }
-/** A gift request went out: whoever's link it was joins the chat list, accepted, as New Chat adds someone, so the asker
- *  can write to them at once and what they send isn't held as a stranger's (K 1e8a5e22 addOwnersChat). Someone blocked,
- *  or a chat deleted, stays that way (K audit 2026-12-06 L11). */
-function addGiftRequestOwnersChat(owner, account) {
-  const address = String(owner || "").trim().toLowerCase();
-  if (!address || String(engine.address || "").toLowerCase() !== account || address === String(engine.address).toLowerCase()) return;
-  if (isChatBlocked(address) || loadDeletedContactAddresses().has(address)) return;
-  let contact = state.contacts.find((entry) => String(entry.address).toLowerCase() === address);
+// --- A gift request is a chat (K cbf88b2d, owner 2026-12-06: "it is them chatting with you already") -----------------
+// On the owner's side the asker joins Chats, accepted, with their message as a card and Send a Gift (the chat's own Send
+// KAS, any From address), then Gifted. On the asker's side the owner's chat holds what they asked, counting down to its
+// turn there. Nothing is sent for it: the row's txid is the request's (the asker's own, before it goes, an id made from
+// it), and only this browser knows the row is one (per account, kachat-gift-request-rows-v1).
+const GIFT_REQUEST_ROWS_KEY = "kachat-gift-request-rows-v1";
+const GIFT_REQUEST_ROWS_FAILED_KEY = "kachat-gift-request-rows-failed-v1";
+const GIFT_REQUEST_BARE = { incoming: "Asked you for a gift.", outgoing: "You asked for a gift." };
+function giftRequestRowIds() {
+  try { const list = JSON.parse(localStorage.getItem(accountScopedKey(GIFT_REQUEST_ROWS_KEY)) || "[]"); return new Set(Array.isArray(list) ? list : []); } catch { return new Set(); }
+}
+function giftRequestRowFailures() {
+  try { return JSON.parse(localStorage.getItem(accountScopedKey(GIFT_REQUEST_ROWS_FAILED_KEY)) || "{}") || {}; } catch { return {}; }
+}
+/** An asked request that can't go: its row says why from now on. */
+function markGiftAskRowFailed(rowId, why) {
+  const failed = giftRequestRowFailures();
+  failed[String(rowId).toLowerCase()] = String(why || "");
+  try { localStorage.setItem(accountScopedKey(GIFT_REQUEST_ROWS_FAILED_KEY), JSON.stringify(failed)); } catch { /* the row says Asked */ }
+  rerenderGiftRequestRows();
+}
+/** The request in `address`'s chat, once: accepted, as New Chat adds someone. Someone blocked, or a chat deleted after
+ *  the request, stays that way. */
+function postGiftRequestRow({ txId, address, message, at, incoming }) {
+  const id = String(txId || "").toLowerCase();
+  const peer = String(address || "").trim().toLowerCase();
+  const me = String(engine.address || "").toLowerCase();
+  if (!id || !peer || !me || peer === me || !state.conversations) return;
+  const ids = giftRequestRowIds();
+  if (ids.has(id) || isChatBlocked(peer)) return;
+  const tomb = loadDeletedContactMap()[peer] || Object.entries(loadDeletedContactMap()).find(([k]) => k.toLowerCase() === peer)?.[1];
+  if (tomb && !tomb.reopened && (Number(tomb.at) >= Number(at) || tomb.txIds?.includes(id))) return;
+  ids.add(id);
+  try { localStorage.setItem(accountScopedKey(GIFT_REQUEST_ROWS_KEY), JSON.stringify([...ids].slice(-2_000))); } catch { /* shown this time */ }
+  let contact = state.contacts.find((entry) => String(entry.address).toLowerCase() === peer);
   if (!contact) {
     const createdAt = Date.now();
     // no name of yours: their .kachat name names them
-    contact = { id: nowId(), name: shortAddress(address), nameIsCustom: false, address, avatar: initialsFor(address), createdAt, updatedAt: createdAt, relationshipState: "legacy-manual", handshakeTxid: "" };
+    contact = { id: nowId(), name: shortAddress(peer), nameIsCustom: false, address: peer, avatar: initialsFor(peer), createdAt, updatedAt: createdAt, relationshipState: "legacy-manual", handshakeTxid: "" };
     state.contacts.push(contact);
   }
-  if (!state.conversations.some((entry) => entry.contactId === contact.id)) {
-    state.conversations.push(createConversation({ contactId: contact.id, createdAt: Date.now() }));
+  let conversationEntry = state.conversations.find((entry) => entry.contactId === contact.id);
+  if (!conversationEntry) {
+    conversationEntry = createConversation({ contactId: contact.id, createdAt: Date.now() });
+    state.conversations.push(conversationEntry);
     refreshSubscriptionAddresses({ restart: true });
   }
-  acceptChat(address);
-  persistState();
+  acceptChat(peer);
+  const text = String(message || "").trim() || (incoming ? GIFT_REQUEST_BARE.incoming : GIFT_REQUEST_BARE.outgoing);
+  const row = createMessage({
+    conversationId: conversationEntry.id, contactId: contact.id, direction: incoming ? "incoming" : "outgoing", text,
+    sender: incoming ? peer : engine.address, receiver: incoming ? engine.address : peer,
+    status: MESSAGE_STATUSES.CONFIRMED, transport: "kaspa-gift-request", createdAt: Number(at) || Date.now(),
+  });
+  applyMessagePatch(row, { txid: id, blockTime: Number(at) || Date.now(), messageType: "giftRequest" });
+  addMessageToConversation(conversationEntry, row);
+  // it rings and counts like a message
+  if (incoming && isLiveMessageTime(row.createdAt)) {
+    if (!chatOnScreen(conversationEntry.id)) conversationEntry.unreadCount = Number(conversationEntry.unreadCount || 0) + 1;
+    maybeNotifyIncoming(conversationEntry, contact, row);
+  }
+  schedulePersistState();
+  if (activeConversationId === conversationEntry.id) renderMessages(conversationEntry);
   renderChats();
 }
+/** The owner's side: each request still waiting, from the last 30 days, is a message in its asker's chat. Rows older
+ *  builds filed in Profile's bell go (a request is a chat, not a notification). */
+function postWaitingGiftRequests(waiting) {
+  const bell = globalNotifications.filter((n) => String(n.id || "").startsWith("giftask-")).map((n) => n.id);
+  if (bell.length) {
+    rememberRemovedNotifications(bell);
+    globalNotifications = globalNotifications.filter((n) => !String(n.id || "").startsWith("giftask-"));
+    persistNotifCenter();
+    updateNotifBadge();
+  }
+  for (const request of [...(waiting || [])].reverse()) {
+    if (Date.now() - Number(request.at || 0) < 30 * 86_400_000) postGiftRequestRow({ txId: request.id, address: request.address, message: request.message, at: request.at, incoming: true });
+  }
+}
+/** The asker's side: what they asked, in the owner's chat, from the moment it's asked. */
+function postAskedGiftRequestRow(owner, message, account = engine.address) {
+  if (!account || String(account).toLowerCase() !== String(engine.address || "").toLowerCase()) return;
+  postGiftRequestRow({ txId: giftAskRowId(account, owner, message), address: owner, message, at: Date.now(), incoming: false });
+}
+/** What a row shows: null for any other message. */
+function giftRequestCardFor(message) {
+  const id = String(message?.txid || "").toLowerCase();
+  if (!id || !giftRequestRowIds().has(id)) return null;
+  if (message.direction !== "incoming") {
+    const countdown = giftRequestCountdownState();
+    if (countdown && countdown.rowId === id && countdown.account === String(engine.address || "").toLowerCase() && countdown.phase) {
+      const { phase } = countdown;
+      if (phase.kind === "waiting") return { kind: "sending", at: phase.at || null };
+      if (phase.kind === "later" || phase.kind === "failed") return { kind: phase.kind, why: phase.why || "" };
+      return { kind: "asked" };
+    }
+    const why = giftRequestRowFailures()[id];
+    return why ? { kind: "failed", why } : { kind: "asked" };
+  }
+  const answer = giftRequestManager?.requests().find((r) => r.id === id)?.answer;
+  if (answer?.kind === "gifted") return { kind: "gifted", sompi: answer.sompi || "0" };
+  if (answer?.kind === "ignored") return { kind: "ignored" };
+  return { kind: "waiting" };
+}
+const GIFT_REQUEST_CARD_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11.5h16V20a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1zM3 7.5h18v4H3zM12 7.5V21"/><path d="M12 7.5C9 7.5 7 6.2 7 4.7A2 2 0 0 1 9 2.8c2 0 3 2.2 3 4.7Zm0 0c3 0 5-1.3 5-2.8a2 2 0 0 0-2-1.9c-2 0-3 2.2-3 4.7Z"/></svg>';
+/** "Request your gift in 1:42", then "Sending your gift request…" once its turn has come. */
+function giftRequestSendingText(at) {
+  if (!at || at <= Date.now()) return "Sending your gift request…";
+  const left = Math.max(0, Math.ceil((at - Date.now()) / 1000));
+  return `Request your gift in ${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`;
+}
+/** A gift request (K MessageBubbleView.giftRequestBubble): who asked, their message, and Send a Gift while it waits,
+ *  which opens this chat's Send KAS. */
+function buildGiftRequestCard(card, message) {
+  const outgoing = message.direction !== "incoming";
+  const el = document.createElement("div");
+  el.className = "gift-request-card";
+  const bare = message.text === (outgoing ? GIFT_REQUEST_BARE.outgoing : GIFT_REQUEST_BARE.incoming);
+  let foot = "";
+  if (card.kind === "sending") foot = `<p class="gift-request-card-line" data-gr-row-at="${Number(card.at) || 0}">${GIFT_REQUEST_LINE_ICONS.hourglass}<span>${escapeHtml(giftRequestSendingText(card.at))}</span></p>`;
+  else if (card.kind === "later") foot = `<p class="gift-request-card-line quiet">${GIFT_REQUEST_LINE_ICONS.clock}<span>Your gift request goes out the next time you open K.</span></p>`;
+  else if (card.kind === "failed") foot = `<p class="gift-request-card-line quiet">${GIFT_REQUEST_LINE_ICONS.alert}<span>${escapeHtml(card.why)}</span></p>`;
+  else if (card.kind === "waiting") foot = `<button type="button" class="gift-request-card-send" data-gift-request-send="${escapeHtml(String(message.txid || "").toLowerCase())}">${GIFT_REQUEST_LINE_ICONS.send}<span>Send a Gift</span></button>`;
+  else if (card.kind === "gifted") {
+    const sompi = (() => { try { return BigInt(card.sompi || 0); } catch { return 0n; } })();
+    foot = `<p class="gift-request-card-line done">${GIFT_REQUEST_LINE_ICONS.check}<span>${escapeHtml(sompi > 0n ? `Gifted ${formatSompiPlain(sompi)} ${KAS_UNIT}` : "Gifted")}</span></p>`;
+  } else if (card.kind === "ignored") foot = '<p class="gift-request-card-line quiet"><span>Ignored</span></p>';
+  el.innerHTML = `<p class="gift-request-card-head">${GIFT_REQUEST_CARD_ICON}<span>${outgoing ? "You asked for a gift" : "Asked you for a gift"}</span></p>
+    ${bare ? "" : `<p class="gift-request-card-text">${escapeHtml(message.text)}</p>`}${foot}`;
+  el.querySelector("[data-gift-request-send]")?.addEventListener("click", (event) => {
+    event.stopPropagation();
+    giftingRequestId = event.currentTarget.dataset.giftRequestSend;
+    openPaymentSheet();
+  });
+  return el;
+}
+const GIFT_REQUEST_LINE_ICONS = {
+  hourglass: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3.5h10M7 20.5h10M8 3.5v3a4 4 0 0 0 1.5 3.1L12 12l-2.5 2.4A4 4 0 0 0 8 17.5v3M16 3.5v3a4 4 0 0 1-1.5 3.1L12 12l2.5 2.4a4 4 0 0 1 1.5 3.1v3"/></svg>',
+  clock: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>',
+  alert: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5v5.5M12 16.5v.1"/></svg>',
+  check: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="m8.5 12.2 2.4 2.4 4.6-4.8"/></svg>',
+  send: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 3 10 14M21 3l-7 18-4-7-7-4z"/></svg>',
+};
+/** The request a Send a Gift opened the chat's Send KAS for: Gifted once that payment goes out. */
+let giftingRequestId = null;
+/** A payment in a chat went out: the request it was for, or any request of theirs still waiting, reads Gifted. */
+function markGiftRequestGifted(conversationId, txId, amountSompi) {
+  if (!giftRequestManager) { giftingRequestId = null; return; }
+  const contact = contactForConversation(state.conversations.find((entry) => entry.id === conversationId));
+  const waiting = giftRequestManager.waiting();
+  const request = (giftingRequestId && waiting.find((r) => r.id === giftingRequestId))
+    || waiting.filter((r) => contact && String(r.address).toLowerCase() === String(contact.address).toLowerCase()).sort((a, b) => b.at - a.at)[0];
+  giftingRequestId = null;
+  if (!request) return;
+  giftRequestManager.answer(request.id, { kind: "gifted", sompi: String(amountSompi ?? 0), txId: String(txId || "").toLowerCase() });
+  rerenderGiftRequestRows();
+}
+/** The open chat again, when a request card's state changed. */
+function rerenderGiftRequestRows() {
+  const entry = activeConversationId && state.conversations?.find((e) => e.id === activeConversationId);
+  if (entry) renderMessages(entry);
+}
+// the asker's countdown, a second at a time, on its card in the chat
+window.setInterval(() => {
+  for (const line of document.querySelectorAll("[data-gr-row-at]")) {
+    const span = line.querySelector("span");
+    const text = giftRequestSendingText(Number(line.dataset.grRowAt) || 0);
+    if (span && span.textContent !== text) span.textContent = text;
+  }
+}, 1_000);
 /** A round picture for whoever asked or whose link it is: their K picture, else their first letter. */
 function giftAskAvatarHtml(address, username, size = 44) {
   const url = kachatCachedAvatarUrl(address);
@@ -5747,7 +5896,11 @@ function initInvites() {
 /** Chats' Invite, beside search, for whoever owns a username (K InviteChatsButton: the only way to Invites). */
 function renderChatsInviteButton() {
   const button = document.querySelector("[data-chats-invite]");
-  if (button) button.hidden = !(invitesOpen() && ownsAnyUsername());
+  if (!button) return;
+  const shown = invitesOpen() && ownsAnyUsername();
+  button.hidden = !shown;
+  // read ahead, so Invites opens with its numbers (K cbf88b2d)
+  if (shown && !document.hidden) void inviteManager?.refreshIfStale?.().catch(() => {});
 }
 
 // --- Covenants (K 7d1617b9): what ui/waiting-period-manager.js and covenant-screens.js need of the wallet ---------
@@ -12829,11 +12982,12 @@ function renderWalletSquares() {
 function walletSend() {
   if (kusdtWallet) openWalletSend(); else openSendKaspaModal();
 }
-/** Kaspa Gifts' and Covenants' squares, once offered (ui/offered.js). Six squares go three across. */
+/** Covenants' square, once offered (ui/offered.js), three across. Kaspa Gifts' left Wallet for Profile's Referral Link
+ *  (K cbf88b2d). */
 function renderCovenantSquares() {
   // Covenants' square is everyone's, as K's (MoneyRulesText): it says Coming soon even without words
   const covenantsSquare = isOffered("covenants") && Boolean(engine.address) && Boolean(waitingPeriods);
-  const squares = [["[data-wallet-gifts]", giftsOpen(), giftsSquareText], ["[data-wallet-covenants]", covenantsSquare, covenantsSquareText]];
+  const squares = [["[data-wallet-covenants]", covenantsSquare, covenantsSquareText]];
   for (const [selector, isOpen, text] of squares) {
     const square = document.querySelector(selector);
     if (!square) continue;
@@ -12872,7 +13026,6 @@ document.querySelector("[data-receive-switcher-pills]")?.addEventListener("click
 document.querySelector("[data-receive-switcher-done]")?.addEventListener("click", () => closeChattingAddressScreen());
 // Receive Kaspa Gift (K 7d1617b9): the camera on the gift's QR code, or its link pasted.
 document.querySelector("[data-receive-gift]")?.addEventListener("click", () => { closeChattingAddressScreen(); receiveGift(); });
-document.querySelector("[data-wallet-gifts]")?.addEventListener("click", () => openGifts());
 document.querySelector("[data-wallet-covenants]")?.addEventListener("click", () => openCovenants());
 // Swap and Buy (K 5d9bb760, owner 2026-12-01; they replaced Buy and Sell), and the Buy/Sell History
 // square: the Buy/Sell steps (ui/swaps.js). Each asks first in a full-height step sheet, as Send's
@@ -16235,10 +16388,10 @@ document.querySelector("[data-help-kusdt]")?.addEventListener("click", () => { o
 const APP_VERSION = "5.5";
 // The build shown: "5.5 (1)". Bumped by one on every push, so About says exactly which build is
 // running; it started over at 1 for the Beta-5.5 test site (after 5.5 (390) on desktop.kachat.app).
-const APP_DISPLAY_BUILD = 50;
+const APP_DISPLAY_BUILD = 51;
 // Never shown, never reset: bumped by one on every push too, so an open K compares builds in order
 // (ui/app-update.js reads version.json's build) - a reset count would leave everyone on 390 behind.
-const APP_BUILD = 440;
+const APP_BUILD = 441;
 // "5.2.2 (194)", as iOS AppVersion.display writes it.
 const APP_VERSION_LABEL = `${APP_VERSION} (${APP_DISPLAY_BUILD})`;
 // Stay on the newest build without a manual reload (ui/app-update.js): never while a message of
@@ -16776,8 +16929,7 @@ let sendKaspaDeposit = null;
 let sendKaspaInvitePot = false;
 // Adding to the Gift Request Pot: it takes requests only from what pays for one (K audit 2026-12-06 L3)
 let sendKaspaGiftRequestPot = false;
-// A gift sent to someone who asked for one is titled so (K 1e8a5e22)
-let sendKaspaTitleOverride = null;
+
 const INVITE_POT_NOTE = "It becomes invites for new people. Nobody can take it out again, and that goes for you too.";
 let sendKaspaHold = null; // the send a rule just put on hold: what the last screen says about it
 const sendKaspaGiftExpiry = () => (sendKaspaGift.lifetime ? Date.now() + sendKaspaGift.lifetime : pickedGiftDay(sendKaspaGift.day));
@@ -17861,7 +18013,7 @@ function applySendKaspaCompoundUi() {
   // "Send Kaspa" - which address pays is the From section's to say (iOS 6333dd3). An address's own
   // Send is "Send Kaspa from Address #N" (iOS 59593af SpendingAddressWithdrawView).
   // In steps (KaPay 05db583) the steps carry that title and the swipe-up screen is the Review.
-  sendKaspaSteps?.setTitle(sendKaspaTitleOverride || sendKaspaGift ? (sendKaspaTitleOverride || "Gift Kaspa") : sendKaspaDeposit ? "Add Kaspa" : sendKaspaInvitePot ? "Add to the Pot" : sendKaspaCompound ? "Compound UTXOs" : (sendKaspaPaymentRequest && !sendKaspaSwapDeposit ? "Payment Request" : "Send Kaspa"));
+  sendKaspaSteps?.setTitle(sendKaspaGift ? "Gift Kaspa" : sendKaspaDeposit ? "Add Kaspa" : sendKaspaInvitePot ? "Add to the Pot" : sendKaspaCompound ? "Compound UTXOs" : (sendKaspaPaymentRequest && !sendKaspaSwapDeposit ? "Payment Request" : "Send Kaspa"));
   sendKaspaSwipe.setScreenTitle(sendKaspaCompound ? "Compound UTXOs" : "Review");
   // From on every send but Compound UTXOs, whose balance shows in the Available pill instead.
   const from = sendKaspaModal?.querySelector("[data-send-kaspa-from]");
@@ -18085,7 +18237,6 @@ function openSendKaspaModal(options = {}) {
   sendKaspaDeposit = options?.deposit || null;
   sendKaspaInvitePot = Boolean(options?.invitePot);
   sendKaspaGiftRequestPot = Boolean(options?.giftRequestPot);
-  sendKaspaTitleOverride = options?.title || null;
   sendKaspaHold = null;
   sendKaspaGift = options?.gift ? { lifetime: GIFT_USUAL_LIFETIME, day: earliestGiftDay(), draft: null } : null;
   sendKaspaChoosingFrom = false;
@@ -21296,7 +21447,10 @@ function renderMessages(conversationEntry) {
     // The row from the last render, when nothing it was drawn from has changed. A chess row reads
     // the whole game and a failed one of yours its retry, so those are always drawn afresh.
     const rowCluster = partsInfo.clusters.get(message.id);
+    // a gift request's card follows its answer and its countdown (K cbf88b2d)
+    const giftCard = giftRequestCardFor(message);
     const rowExtras = JSON.stringify([
+      giftCard,
       selectedMessageIds.has(message.id),
       conversationEntry.reactionsByTxId?.[message.txid || message.id] || null,
       localReactionStatusFor(`dm|${message.txid || message.id}|`) || null,
@@ -21361,6 +21515,9 @@ function renderMessages(conversationEntry) {
           <button type="button" class="primary-button" data-accept-handshake>Accept</button>
           <button type="button" class="secondary-button" data-decline-handshake>Decline</button>
         </div>`;
+    } else if (giftCard) {
+      bubble.classList.add("gift-request-bubble");
+      bubble.append(buildGiftRequestCard(giftCard, message));
     } else if (chessEnv) {
       // iOS chessBubble: an invite is always its invite bubble; of the rest, the game's latest
       // message is the live board and earlier ones a one-line log entry.
@@ -21611,6 +21768,8 @@ function renderMessages(conversationEntry) {
       ? createDeliveryStatusIcon({ ...message, status: oneToOneClusterStatus(statusCluster) }, {
         onRetry: message.direction === "outgoing" && statusCluster.status === "failed" ? () => retryOneToOneParts(conversationEntry.id, statusCluster) : null,
       })
+      // a gift request says Sent only once it has gone out: its card counts down, or says why not, until then
+      : giftCard && giftCard.kind !== "asked" ? null
       : createDeliveryStatusIcon(message, { onRetry: retryable ? () => runEngineSendPipeline(conversationEntry.id, message.id) : null });
     const typeCapsule = isPendingHandshakeRequest ? null : messageTypeCapsule(message, { hasPaymentCard: bubble.classList.contains("has-payment-card") });
     const stack = document.createElement("div");
@@ -27299,6 +27458,8 @@ async function submitPaymentSheet() {
           explorerUrl: txid ? explorerTxUrl(txid) : null,
         });
         resetPaymentSheetFields();
+        // a gift for the request it was opened from, or any request of theirs still waiting (K cbf88b2d)
+        markGiftRequestGifted(conversationId, txid, amountSompi);
       },
     });
   } catch (error) {
@@ -34956,6 +35117,9 @@ queueMicrotask(async () => {
       openChattingWallet: () => openManageAddressScreen(),
       // Request beside it (KaPost 9653c04).
       openRequestPayment: () => openCreatePaymentRequest(),
+      // Profile's Referral Link button under the banner (K cbf88b2d): the link, its pot, the gifts you've given
+      referralLinkOffered: () => isOffered("gifts"),
+      openReferralLink: () => { if (giftsOpen() && giftRequestManager) openGiftRequests(); },
       // A link to KaChat's own site draws its preview card under the post (KaPost f81c467).
       buildLinkPreviewCard,
       resolveLinkPreview,
@@ -38946,6 +39110,10 @@ function addRoomRowHtml(room, subtitle = "") {
       <button type="button" class="add-room-join${room.joined ? " is-open" : ""}" data-add-room-${room.joined ? "open" : "join"}="${escapeHtml(room.name)}">${room.joined ? "Open" : "Join"}</button>
     </div>`;
 }
+const ROOM_INFO_SERVER_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="6" rx="1.5"/><rect x="3" y="14" width="18" height="6" rx="1.5"/><path d="M7 7h.01M7 17h.01"/></svg>';
+const ROOM_ASK_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 0 1-11.8 7L4 20l1-4.2A8 8 0 1 1 20 12z"/><path d="M12 8.5v7M8.5 12h7"/></svg>';
+/** Whoever decides the default rooms (K cbf88b2d: @kaspasilver), by his Chatting Address, never looked up by name. */
+const DEFAULT_ROOMS_CONTACT = "kaspa:qzkwy29a6gh0969ae59d96ya80zevjtetdftcxd4veczp6p8fczfsadq6w977";
 function addRoomNavHtml(title, { back = false, create = false } = {}) {
   return `<header class="add-room-nav">
       ${back ? `<button class="new-chat-sheet-back add-room-back" type="button" data-add-room-back aria-label="Back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5 8 12l7 7"/></svg></button>` : `<button class="add-room-text-button" type="button" data-add-room-close>Done</button>`}
@@ -38966,10 +39134,13 @@ function addRoomPageHtml(page) {
         <h3>How a Room You Create Works</h3>
         <ul>
           ${point("#", "Anyone who types the same name joins the same room. It has no owner and no invite.")}
-          ${point(newChatSheetIcon("request"), "No indexer keeps its history. K reads it from the Kaspa network while the room is open, and keeps it on this device.")}
-          ${point(ACTION_TILE_ICONS.bellSlash, "No notifications while K is closed. With its bell on, K notifies you only while it's open.")}
+          ${/* what a room nobody indexes can't do, said plainly (K cbf88b2d) */ ""}
+          ${point(GIFT_REQUEST_LINE_ICONS.clock, "Messages aren't saved. People only see what's said while they have the room open at the same time.")}
+          ${point(ROOM_INFO_SERVER_ICON, "To keep its history, a room needs an indexer. Set one in Room Info, and everyone using the same one sees the same history.")}
+          ${point(ACTION_TILE_ICONS.bellSlash, "No notifications while K is closed.")}
           ${point(SETUP_ICONS.eye, "Everything said there is public: anyone can read it on the Kaspa network.")}
         </ul>
+        <button type="button" class="add-room-ask" data-add-room-ask><span class="add-room-point-icon" aria-hidden="true">${ROOM_ASK_ICON}</span><span>Want a new room in the default list everyone can join? Ask <b>@kaspasilver</b>.</span></button>
       </div>
       <button class="primary-button add-room-continue" type="button" data-add-room-continue>Continue</button>`;
   }
@@ -39047,6 +39218,8 @@ function openAddRoomSheet() {
     if (target.closest("[data-add-room-languages]")) { go("languages"); return; }
     if (target.closest("[data-add-room-create]")) { go("createInfo"); return; }
     if (target.closest("[data-add-room-continue]")) { go("createName"); return; }
+    // a chat with him, on Chats, once this sheet has gone
+    if (target.closest("[data-add-room-ask]")) { closeNewChatSheet(); void openChatWithAddress({ address: DEFAULT_ROOMS_CONTACT }); return; }
     if (target.closest("[data-new-chat-room-join]")) { create(); return; }
     const open = target.closest("[data-add-room-open]")?.dataset.addRoomOpen;
     if (open) { openRoomNamed(open); return; }

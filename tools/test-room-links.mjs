@@ -59,7 +59,8 @@ assert.equal(find("nothing here"), null);
 
 // what Desktop shares is a link Desktop (and K) reads back
 vm.runInContext(`var LINK_HOST = "share.kdigitalfreedom.app"; function normalizeBroadcastChannel(n) { return String(n || "").trim().toLowerCase(); }\n${fn(rooms, "roomShareLink")}\n${fn(rooms, "roomShareText")}`, context);
-assert.equal(context.roomShareText("Kaspa"), "Join #kaspa on K.\n\nhttps://share.kdigitalfreedom.app/broadcast/kaspa");
+// the link alone since K cbf88b2d: its preview says "Join #kaspa on K"
+assert.equal(context.roomShareText("Kaspa"), "https://share.kdigitalfreedom.app/broadcast/kaspa");
 for (const name of ["kaspa", "report-bugs", "kaspa-中文", "日本", "c++", "a&b"]) assert.equal(find(context.roomShareText(name))?.channel, name, name);
 
 // #broadcast/<room>
