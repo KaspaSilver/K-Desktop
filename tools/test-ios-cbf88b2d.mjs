@@ -103,12 +103,12 @@ await test("each waiting request goes to its asker's chat after a read; the aske
 
 const app = read("ui/app.js"), screens = read("ui/gift-request-screens.js"), css = read("ui/gift-requests.css");
 
-await test("the owner's side: the asker joins Chats, accepted, with a card and Send a Gift, then Gifted; no bell row", () => {
+await test("the owner's side: the asker's chat, with a card and Send a Gift, then Gifted; no bell row (Message Requests first since K 65001a63)", () => {
   const post = fnSource(app, "postGiftRequestRow");
-  assert.match(post, /acceptChat\(peer\);/);
+  assert.match(post, /if \(!incoming\) acceptChat\(peer\);/);
   assert.match(post, /applyMessagePatch\(row, \{ txid: id, blockTime: Number\(at\) \|\| Date\.now\(\), messageType: "giftRequest" \}\);/);
   assert.match(post, /if \(incoming && isLiveMessageTime\(row\.createdAt\)\) \{/, "it rings and counts like a message");
-  assert.match(post, /if \(tomb && !tomb\.reopened && \(Number\(tomb\.at\) >= Number\(at\) \|\| tomb\.txIds\?\.includes\(id\)\)\) return;/, "a chat deleted after the request stays deleted");
+  assert.match(post, /if \(tomb && !tomb\.reopened\) return;/, "a deleted chat stays deleted (K 65001a63)");
   assert.match(fnSource(app, "postWaitingGiftRequests"), /Date\.now\(\) - Number\(request\.at \|\| 0\) < 30 \* 86_400_000/);
   assert.match(app, /onWaiting: postWaitingGiftRequests,/);
   assert.ok(!app.includes("function announceGiftRequest("), "no bell row, no banner of its own");
@@ -131,7 +131,7 @@ await test("the asker's side: the owner's chat holds what they asked, counting d
 });
 
 await test("K reads the pot every two minutes or so while open, once the link has held Kaspa", () => {
-  assert.match(app, /if \(document\.hidden \|\| !giftsOpen\(\) \|\| !engine\.privateKeyHex \|\| !state\.conversations \|\| !giftRequestManager\.registeredPot\(\)\) return;\n\s+giftRequestManager\.refresh\(\);\n\s+\}, 115_000\);/);
+  assert.match(app, /if \(document\.hidden \|\| !giftsOpen\(\) \|\| !engine\.privateKeyHex \|\| !state\.conversations \|\| !giftRequestManager\.registeredPot\(\)\) return;\n[^]*?giftRequestManager\.refresh\(\);\n\s+\}, 115_000\);/);
 });
 
 // MARK: - Referral Link

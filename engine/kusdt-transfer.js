@@ -27,7 +27,7 @@
 
 import { schnorr } from "@noble/curves/secp256k1.js";
 import {
-  kusdtDeployment, kusdtTemplate, schnorrOwner, isOnCurveXOnly, plainState, stateToJson, stateJsonMatches,
+  kusdtDeployment, kusdtTemplate, schnorrOwner, isOnCurveXOnly, plainState, isPlainStateOf, stateToJson, stateJsonMatches,
   lockingScript, spkHex, outpointKey, jsonU64,
 } from "./kusdt.js";
 import { runCore as defaultRunCore, KusdtCoreError } from "./kusdt-core.js";
@@ -69,6 +69,7 @@ export const TRANSFER_MESSAGES = Object.freeze({
   notEnoughKasForChangeCoin: "This address needs a little KAS: the network fee, plus 1.5 KAS for your change coin (the kUSDT you keep). That 1.5 KAS stays yours.",
   notEnoughKas: "This address needs a little KAS for the network fee.",
   noKey: "This address's key isn't available on this device.",
+  otherAccount: "This address doesn't belong to the account that's open now. Nothing was sent.",
   feeTooHigh: "The network fee is above K's safety limit. Nothing was sent.",
   checkFailed: "The built transaction didn't match what you approved, so nothing was sent.",
   templateMissing: "K's kUSDT template is missing, so kUSDT can't be checked.",
@@ -371,6 +372,9 @@ export async function prepareTransfer({
 
   // 1. the coins, at most 3
   const { picked, sum } = pickTokenCoins({ coins, amount: want, isHeld, unconfirmed: unknown });
+  // every coin a plain coin of this address: coins kept from another account would pair with this one's key (K 65001a63,
+  // audit 2026-12-07 L19)
+  if (!picked.every((coin) => isPlainStateOf(coin.state, senderKey))) throw fail("otherAccount");
 
   // 2. the outputs
   const outputs = [{ state: plainState(recipientKey, want), value: deployment.tokenValue }];

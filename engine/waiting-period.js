@@ -19,7 +19,7 @@ export const WAIT_CHOICES = Object.freeze([600, 3600, 43_200, 86_400, 259_200, 6
 export const WAIT_CHAIN_LENGTH = 1_000;
 /** As many coins as one spend can use, and the most it can pay the network, as the contracts have them. */
 export const WAIT_MAX_COINS = 8;
-const MAX_FEE_SOMPI = 10_000_000n;
+export const MAX_FEE_SOMPI = 10_000_000n;
 /** The least that can be sent, or left behind: a smaller coin costs too much to keep on the network. */
 export const WAIT_MINIMUM_SOMPI = 20_000_000n;
 /** The least put under one: enough to send some and leave some. */

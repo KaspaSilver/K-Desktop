@@ -23,7 +23,7 @@ import { accountGuard, accountScopedValue, accountStillSaved } from "./account-g
 import { NETWORK, IS_TESTNET, ADDRESS_PREFIX, KAS_UNIT, kasLabel, preferredNetwork, setPreferredNetwork, isNetworkAddress, isOnActiveNetwork, toActiveNetworkAddress, canonicalAccountAddress, reencodeAddress } from "../engine/network.js";
 import { otherNetworkReason, isValidKaspaAddress as isWellFormedKaspaAddress, lowercasedKaspaAddress } from "../engine/network.js";
 import { addressFromPrivateKey, passphraseFormForRecord, passphraseIsNfkd, normalizePassphraseForm, WALLET_SOURCE_FAMILIES, sourceFamilyDisplayName, sourceFamilyImportSearchDepth, sourceFamilySupportsIndexScan } from "../engine/wallet.js";
-import { QUANTUM_INDEX_BASE, QUANTUM_SCAN_FLOOR, QUANTUM_SCAN_LIMIT, QUANTUM_CHANGE_UNAVAILABLE, KIP22_SIGNATURE_SCRIPT_SIZE, isQuantumIndex, chainLocalIndex, addressNumber, spendingIndexTitle, visibilityPagerRange, spendingChainSummaries, spendingStateFromRecord, spendingRecordFromState, revealedSpendingIndices, spendingChangeIndex, freshChangeRequired, quantumSpentFromHistory } from "../engine/quantum.js";
+import { QUANTUM_INDEX_BASE, QUANTUM_SCAN_FLOOR, QUANTUM_SCAN_LIMIT, QUANTUM_CHANGE_UNAVAILABLE, KIP22_SIGNATURE_SCRIPT_SIZE, isQuantumIndex, chainLocalIndex, addressNumber, spendingIndexTitle, visibilityPagerRange, spendingChainSummaries, spendingStateFromRecord, spendingRecordFromState, revealedSpendingIndices, spendingChangeIndex, freshChangeRequired, quantumSpentFromHistory, quantumRedeemScript, quantumAddressForRedeem } from "../engine/quantum.js";
 import { createGroupManager, setGroupBulkStorage, GROUP_BULK_STORE_KEYS } from "../engine/group-store.js";
 import { sompiFromUserText, kasTextFromSompi, kasToSompi, fiatTextFloorFromSompi, checkedUtxoAnswer, kasExact8Text } from "../engine/amounts.js";
 import { makePaymentRequest, signPaymentRequest, parsePaymentRequestLink, paymentRequestAmountText, paymentRequestUniversalLink, clampMemoText, memoCharacters, PAYMENT_REQUEST_MEMO_LIMIT } from "../engine/payment-request.js";
@@ -67,7 +67,7 @@ import { pushPollGate } from "./push-poll-gate.js";
 import { jumpToLatest } from "./jump-to-latest.js";
 import { onDayChange } from "./day-change.js";
 import { authorKeyFromAddress, compressedPubkeyHex, PUSH_LIMITS } from "./web-push-core.js";
-import { deriveBlindedGroupId as pushBlindedGroupId, bytesToHex as pushBytesToHex, hexToBytes as pushHexToBytes } from "../engine/group.js";
+import { deriveBlindedGroupId as pushBlindedGroupId, bytesToHex as pushBytesToHex, hexToBytes as pushHexToBytes, xOnlyPublicKey as xOnlyPublicKeyOf } from "../engine/group.js";
 import { broadcastPushWatch, activeBroadcastChannelName } from "./broadcasts.js";
 // The Chats dock tab's unread count (iOS 64d63846 / eec2e30) and the Select bar's room Mute.
 import { chatListUnreadCount, chatsTabUnreadCount, debouncedCountPublisher, coalescedRunner } from "./chat-unread.js";
@@ -145,7 +145,7 @@ import { INVITES, parseInviteLink, INVITE_LEAST_ADDED_SOMPI } from "../engine/in
 import { convert as nameServiceUtxo } from "../engine/kachat-names/service.js";
 import { templateScript as nameTemplateScript } from "../engine/kachat-names/manifest.js";
 import { nameState as nameStateOf, nameFieldsName as nameOfFields, hex as hexOfBytes, normalize as normalizeKachatName, isValid as isValidKachatName } from "../engine/kachat-names/codec.js";
-import { p2shAddress as p2shAddressOf } from "../engine/kachat-names/registry-state.js";
+import { p2shAddress as p2shAddressOf, addressOf as p2pkAddressOf } from "../engine/kachat-names/registry-state.js";
 import { initGiftScreens, openGifts, openGift, openGiftLink, receiveGift, giftCardHtml, giftSetupHtml, pickGiftDay, earliestGiftDay, pickedGiftDay, giftReturnsText, GIFT_ICON } from "./gift-screens.js";
 import { setOwnCovenants } from "../engine/covenant-reader.js";
 import { createWaitingPeriodManager } from "./waiting-period-manager.js";
@@ -2063,6 +2063,15 @@ function removeUtxoLabelsForAddresses(addresses) {
   } catch { /* leave a store we cannot read */ }
 }
 
+/** What Delete Account leaves under the account's prefix. The unfinished KNS reveals: the only copy of the payload that
+ *  rebuilds the redeem script holding committed coins (audit 2026-11-25 #4). Which chat rows are gift requests, why an
+ *  asked one didn't go, and when its pot was last split: a restore finds its requests again (K bf7867f7 M4). The gifts
+ *  taken back by hand, only transaction ids, the newest 100: a restore doesn't read "Nobody opened your gift" for them
+ *  (K 65001a63). */
+const ACCOUNT_KEYS_KEPT_ON_DELETE = Object.freeze([
+  "kachat-kns-pending-reveals-v1", "kachat-gift-request-rows-v1", "kachat-gift-request-rows-failed-v1",
+  "kachat-gift-request-pot-split-at", "kachat-gift-taken-back-v1",
+]);
 function removeAccountScopedLocalData(address, { spendingAddresses = [], keepCoinLabels = false } = {}) {
   const cleanAddress = String(address || "").trim();
   if (!cleanAddress) return;
@@ -2133,7 +2142,7 @@ function removeAccountScopedLocalData(address, { spendingAddresses = [], keepCoi
       const key = localStorage.key(index);
       // Except the unfinished KNS reveals filed under this prefix: the only copy of the payload
       // that rebuilds the redeem script holding committed coins (audit 2026-11-25 #4).
-      if (key?.startsWith(prefix) && !key.endsWith(":kachat-kns-pending-reveals-v1")) localStorage.removeItem(key);
+      if (key?.startsWith(prefix) && !ACCOUNT_KEYS_KEPT_ON_DELETE.some((kept) => key.endsWith(`:${kept}`))) localStorage.removeItem(key);
     }
     if (encoded !== cleanAddress) {
       for (const baseKey of [STORAGE_KEY, MESSAGE_HISTORY_KEY, STATE_BACKUP_KEY, DELETED_GROUP_MESSAGES_KEY]) {
@@ -2607,7 +2616,8 @@ function openKaChatInternalLink(link) {
   if (link.kind === "invite") { openInviteLink(link.invite); return; }
   if (link.kind === "giftAsk") { closeOpenSheets(); openGiftAsk(link.address); return; }
   if (link.kind === "kapost" && !postsFeatureOn()) showHubSectionOffToast("kaposts"); // K 09c9e601 M2
-  else if (link.kind === "kapost") { setActiveAppTab("kaposts"); try { openKaPostFromNotification(link.txId); } catch {} }
+  // the sheets go first, as for a room or a gift request link (K bf7867f7 L16)
+  else if (link.kind === "kapost") { closeOpenSheets(); setActiveAppTab("kaposts"); try { openKaPostFromNotification(link.txId); } catch {} }
   else if (link.kind === "broadcast") { closeOpenSheets(); openPublicChatsTab(); try { openBroadcastRoomFromLink(link.channel); } catch {} }
   else if (link.kind === "profile") openProfileLink(link.address);
   else if (link.kind === "pay") openPaymentRequest(link.request);
@@ -5658,6 +5668,8 @@ function startGiftRequests() {
     acceptedTxId: () => null, log: appendEngineLog,
     // it went: its row, and no failure left on it from an earlier try (audit 2026-12-07 L6)
     onAsked: (owner, account, message) => { postAskedGiftRequestRow(owner, message, account); markGiftAskRowFailed(giftAskRowId(account, owner, message), null, account); },
+    // one waiting since K closed that can't go any more: its row says why, never "Sent" (K bf7867f7 M6)
+    onDropped: (owner, message, account, why) => markGiftAskRowFailed(giftAskRowId(account, owner, message), why, account),
   });
   initGiftRequestScreens({
     manager: giftRequestManager, account: () => engine.address || null,
@@ -5679,8 +5691,12 @@ function startGiftRequests() {
   window.setTimeout(look, 25_000);
   // With K open, every two minutes or so, while this account's link has ever held Kaspa: new requests come into Chats
   // without the Referral Link open (K cbf88b2d checkWhileOpen; the push asks at once when it comes).
+  // An empty pot is read every half hour, not every two minutes: nothing can come in until it's topped up (K bf7867f7).
+  let lastOpenCheck = 0;
   window.setInterval(() => {
     if (document.hidden || !giftsOpen() || !engine.privateKeyHex || !state.conversations || !giftRequestManager.registeredPot()) return;
+    if (giftRequestManager.potSompi() === 0n && Date.now() - lastOpenCheck < 30 * 60_000) return;
+    lastOpenCheck = Date.now();
     giftRequestManager.refresh();
   }, 115_000);
 }
@@ -5723,8 +5739,8 @@ function markGiftAskRowFailed(rowId, why, account = engine.address) {
   giftRequestRowCache.failedKey = null;
   rerenderGiftRequestRows();
 }
-/** The request in `address`'s chat, once: accepted, as New Chat adds someone. Someone blocked, or a chat deleted after
- *  the request, stays that way. */
+/** The request in `address`'s chat, once. The owner's side lands in Message Requests (K 65001a63): Send a Gift, a reply
+ *  or Accept moves it to Chats; the asker's own is accepted. Someone blocked, or a chat deleted, stays that way. */
 function postGiftRequestRow({ txId, address, message, at, incoming }) {
   const id = String(txId || "").toLowerCase();
   const peer = String(address || "").trim().toLowerCase();
@@ -5732,19 +5748,16 @@ function postGiftRequestRow({ txId, address, message, at, incoming }) {
   if (!id || !peer || !me || peer === me || !state.conversations) return;
   const ids = giftRequestRowIds();
   if (ids.has(id) || isChatBlocked(peer)) return;
+  // A chat deleted, ever, never comes back for a request (K 65001a63, audit 2026-12-07 M1): a request costs the asker
+  // nothing, so it can't undo a deletion.
   const tomb = loadDeletedContactMap()[peer] || Object.entries(loadDeletedContactMap()).find(([k]) => k.toLowerCase() === peer)?.[1];
-  if (tomb && !tomb.reopened && (Number(tomb.at) >= Number(at) || tomb.txIds?.includes(id))) return;
-  // a chat deleted before the request comes back with it, as every other way in reopens one: left as it was, the next
-  // load dropped the chat again and the request was gone for good (audit 2026-12-07 M8)
-  const tombKey = Object.keys(loadDeletedContactMap()).find((k) => k.toLowerCase() === peer);
-  if (tombKey) reopenDeletedContactAddress(tombKey);
-  ids.add(id);
-  try { localStorage.setItem(accountScopedKey(GIFT_REQUEST_ROWS_KEY), JSON.stringify([...ids].slice(-2_000))); } catch { /* shown this time */ }
+  if (tomb && !tomb.reopened) return;
   let contact = state.contacts.find((entry) => String(entry.address).toLowerCase() === peer);
   if (!contact) {
     const createdAt = Date.now();
-    // no name of yours: their .kachat name names them
-    contact = { id: nowId(), name: shortAddress(peer), nameIsCustom: false, address: peer, avatar: initialsFor(peer), createdAt, updatedAt: createdAt, relationshipState: "legacy-manual", handshakeTxid: "" };
+    // no name of yours: their .kachat name names them. The owner's side is someone new writing first: a Message Request
+    // until Send a Gift, a reply or Accept (K 65001a63, owner 2026-12-07); the asker's is the chat they chose to ask in.
+    contact = { id: nowId(), name: shortAddress(peer), nameIsCustom: false, address: peer, avatar: initialsFor(peer), createdAt, updatedAt: createdAt, relationshipState: incoming ? "incoming-request" : "legacy-manual", handshakeTxid: "" };
     state.contacts.push(contact);
   }
   let conversationEntry = state.conversations.find((entry) => entry.contactId === contact.id);
@@ -5753,7 +5766,8 @@ function postGiftRequestRow({ txId, address, message, at, incoming }) {
     state.conversations.push(conversationEntry);
     refreshSubscriptionAddresses({ restart: true });
   }
-  acceptChat(peer);
+  // never accepted for the owner: a stranger to the push list and Who Can Message until they answer (K 65001a63)
+  if (!incoming) acceptChat(peer);
   const text = String(message || "").trim() || (incoming ? GIFT_REQUEST_BARE.incoming : GIFT_REQUEST_BARE.outgoing);
   const row = createMessage({
     conversationId: conversationEntry.id, contactId: contact.id, direction: incoming ? "incoming" : "outgoing", text,
@@ -5762,6 +5776,11 @@ function postGiftRequestRow({ txId, address, message, at, incoming }) {
   });
   applyMessagePatch(row, { txid: id, blockTime: Number(at) || Date.now(), messageType: "giftRequest" });
   addMessageToConversation(conversationEntry, row);
+  // recorded once the row is in its chat: a row that didn't land is tried again on the next read (K 65001a63, M4); the
+  // newest 2,000 kept, in the order they came
+  if (!(conversationEntry.messages || []).some((m) => String(m.txid || "").toLowerCase() === id)) return;
+  ids.add(id);
+  try { localStorage.setItem(accountScopedKey(GIFT_REQUEST_ROWS_KEY), JSON.stringify([...ids].slice(-2_000))); } catch { /* shown this time */ }
   // it rings and counts like a message
   if (incoming && isLiveMessageTime(row.createdAt)) {
     if (!chatOnScreen(conversationEntry.id)) conversationEntry.unreadCount = Number(conversationEntry.unreadCount || 0) + 1;
@@ -5815,12 +5834,18 @@ function giftRequestCardFor(message) {
       return { kind: "asked" };
     }
     const why = giftRequestRowFailures()[id];
-    return why ? { kind: "failed", why } : { kind: "asked" };
+    if (why) return { kind: "failed", why };
+    // kept for the next time K opens, from the saved request: never "Sent" before it went (K bf7867f7, M6)
+    const waiting = giftRequestManager?.pending?.();
+    if (waiting && giftAskRowId(waiting.account, waiting.owner, waiting.message) === id) return { kind: "later" };
+    return { kind: "asked" };
   }
-  const answer = giftRequestManager?.requests().find((r) => r.id === id)?.answer;
+  const request = giftRequestManager?.requests().find((r) => r.id === id);
+  const answer = request?.answer;
   if (answer?.kind === "gifted") return { kind: "gifted", sompi: answer.sompi || "0" };
   if (answer?.kind === "ignored") return { kind: "ignored" };
-  return { kind: "waiting" };
+  // who asked, as K knows it (K bf7867f7, M5): New Account · @name · Asked Before
+  return { kind: "waiting", username: request?.username || null, isNewAccount: request?.isNewAccount ?? null, askedBefore: Boolean(request?.askedBefore) };
 }
 const GIFT_REQUEST_CARD_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11.5h16V20a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1zM3 7.5h18v4H3zM12 7.5V21"/><path d="M12 7.5C9 7.5 7 6.2 7 4.7A2 2 0 0 1 9 2.8c2 0 3 2.2 3 4.7Zm0 0c3 0 5-1.3 5-2.8a2 2 0 0 0-2-1.9c-2 0-3 2.2-3 4.7Z"/></svg>';
 /** "Request your gift in 1:42", then "Sending your gift request…" once its turn has come. */
@@ -5840,13 +5865,24 @@ function buildGiftRequestCard(card, message) {
   if (card.kind === "sending") foot = `<p class="gift-request-card-line" data-gr-row-at="${Number(card.at) || 0}">${GIFT_REQUEST_LINE_ICONS.hourglass}<span>${escapeHtml(giftRequestSendingText(card.at))}</span></p>`;
   else if (card.kind === "later") foot = `<p class="gift-request-card-line quiet">${GIFT_REQUEST_LINE_ICONS.clock}<span>Your gift request goes out the next time you open K.</span></p>`;
   else if (card.kind === "failed") foot = `<p class="gift-request-card-line quiet">${GIFT_REQUEST_LINE_ICONS.alert}<span>${escapeHtml(card.why)}</span></p>`;
-  else if (card.kind === "waiting") foot = `<button type="button" class="gift-request-card-send" data-gift-request-send="${escapeHtml(String(message.txid || "").toLowerCase())}">${GIFT_REQUEST_LINE_ICONS.send}<span>Send a Gift</span></button>`;
+  else if (card.kind === "waiting") {
+    const rowId = escapeHtml(String(message.txid || "").toLowerCase());
+    const facts = [card.isNewAccount === true ? "New Account" : card.isNewAccount === false ? "Has History" : null, card.username ? `@${card.username}` : null, card.askedBefore ? "Asked Before" : null].filter(Boolean);
+    foot = `${facts.length ? `<p class="gift-request-card-facts">${escapeHtml(facts.join(" · "))}</p>` : ""}
+      <span class="gift-request-card-actions"><button type="button" class="gift-request-card-send" data-gift-request-send="${rowId}">${GIFT_REQUEST_LINE_ICONS.send}<span>Send a Gift</span></button><button type="button" class="gift-request-card-ignore" data-gift-request-ignore="${rowId}">Ignore</button></span>`;
+  }
   else if (card.kind === "gifted") {
     const sompi = (() => { try { return BigInt(card.sompi || 0); } catch { return 0n; } })();
     foot = `<p class="gift-request-card-line done">${GIFT_REQUEST_LINE_ICONS.check}<span>${escapeHtml(sompi > 0n ? `Gifted ${formatSompiPlain(sompi)} ${KAS_UNIT}` : "Gifted")}</span></p>`;
   } else if (card.kind === "ignored") foot = '<p class="gift-request-card-line quiet"><span>Ignored</span></p>';
   el.innerHTML = `<p class="gift-request-card-head">${GIFT_REQUEST_CARD_ICON}<span>${outgoing ? "You asked for a gift" : "Asked you for a gift"}</span></p>
     ${bare ? "" : `<p class="gift-request-card-text">${escapeHtml(message.text)}</p>`}${foot}`;
+  // Ignore: they aren't told, and the card says Ignored (K bf7867f7, M5)
+  el.querySelector("[data-gift-request-ignore]")?.addEventListener("click", (event) => {
+    event.stopPropagation();
+    giftRequestManager?.answer(event.currentTarget.dataset.giftRequestIgnore, { kind: "ignored" });
+    rerenderGiftRequestRows();
+  });
   el.querySelector("[data-gift-request-send]")?.addEventListener("click", (event) => {
     event.stopPropagation();
     const id = event.currentTarget.dataset.giftRequestSend;
@@ -5870,13 +5906,16 @@ function markGiftRequestGifted(conversationId, txId, amountSompi) {
   if (!giftRequestManager) { giftingRequestId = null; return; }
   const contact = contactForConversation(state.conversations.find((entry) => entry.id === conversationId));
   const waiting = giftRequestManager.waiting();
-  // only a request of this chat's contact: a Send a Gift opened and cancelled elsewhere never marks another (audit
-  // 2026-12-07 M1)
+  // Only the request Send a Gift opened the sheet for, for this chat's person, and only with a transaction: any other
+  // payment to them marks nothing (K bf7867f7, audit 2026-12-07 M8; ours M1)
   const theirs = waiting.filter((r) => contact && String(r.address).toLowerCase() === String(contact.address).toLowerCase());
-  const request = (giftingRequestId && theirs.find((r) => r.id === giftingRequestId)) || theirs.sort((a, b) => b.at - a.at)[0];
+  const request = giftingRequestId ? theirs.find((r) => r.id === giftingRequestId) : null;
   giftingRequestId = null;
-  if (!request) return;
+  if (!request || !txId) return;
   giftRequestManager.answer(request.id, { kind: "gifted", sompi: String(amountSompi ?? 0), txId: String(txId || "").toLowerCase() });
+  // a gift answers the request: the chat moves from Message Requests to Chats (K 65001a63)
+  acceptChat(contact.address);
+  renderChats();
   rerenderGiftRequestRows();
 }
 /** The open chat again, when a request card's state changed; with `owner`, only if it's that link owner's chat (audit
@@ -6795,6 +6834,10 @@ const HIDDEN_REQUESTS_KEY = "kachat-hidden-requests-v1";
 function isHiddenMessageRequest(conversationEntry) {
   const setting = whoCanMessage();
   if (setting !== WHO_CAN_MESSAGE_USERNAMES) return false;
+  // Someone asking through your Referral Link is new, with no username yet: the link invites exactly them, so their
+  // request shows whatever this says (K 65001a63, owner 2026-12-07).
+  const rows = giftRequestRowIds();
+  if (rows.size && (conversationEntry?.messages || []).some((m) => rows.has(String(m.txid || "").toLowerCase()))) return false;
   const address = contactForConversation(conversationEntry)?.address;
   if (!address) return false;
   let label = null;
@@ -9166,6 +9209,20 @@ const REFETCH_REACH_MS = 7 * 86_400_000;
 /** A photo or voice note from them whose parts are still incomplete a minute after the first came: the parts the cursor
  *  passed are read again, once per note a session ("Receiving… 10 of 12" for good, K audit 2026-12-06 L20). */
 const incompletePartsAttempted = new Set();
+/** Recovery rewinds a contact has had this session: three and it waits for the next session (K 65001a63). A tap on a
+ *  quote still asks. */
+const recoveryRewinds = new Map();
+/** Whether this chat may rewind for a recovery now: never for a Message Request, whose stranger could make up reply ids
+ *  or part tags to set one off each time, and at most 3 per contact a session (K 65001a63). Counts the one it allows. */
+function mayRewindForRecovery(conversationEntry, force = false) {
+  if (isMessageRequest(conversationEntry)) return false;
+  if (force) return true;
+  const key = String(contactForConversation(conversationEntry)?.address || conversationEntry.id || "").toLowerCase();
+  const done = recoveryRewinds.get(key) || 0;
+  if (done >= 3) return false;
+  recoveryRewinds.set(key, done + 1);
+  return true;
+}
 function scheduleIncompletePartsRefetch(conversationEntry) {
   if (!conversationEntry) return false;
   // a chat with no note in parts asks nothing: grouping the whole chat on every quiet sweep cost the most for the least
@@ -9186,6 +9243,7 @@ function scheduleIncompletePartsRefetch(conversationEntry) {
   const rewindTo = Math.max(0, floor - 24 * 60 * 60 * 1000);
   const current = Number(conversationEntry.sync?.cursor || 0);
   if (current && current <= rewindTo) return false;
+  if (!mayRewindForRecovery(conversationEntry)) return false;
   rewindConversationCursor(conversationEntry, rewindTo);
   persistState();
   appendEngineLog(`A note in parts is still missing some; refetching from ${new Date(rewindTo).toISOString()}.`);
@@ -9218,6 +9276,7 @@ function scheduleReplyGapRefetch(conversationEntry, { force = false, onlyTxid = 
   const rewindTo = Math.max(0, floor - 24 * 60 * 60 * 1000);
   const current = Number(conversationEntry.sync?.cursor || 0);
   if (current && current <= rewindTo) return false;
+  if (!mayRewindForRecovery(conversationEntry, force)) return false;
   rewindConversationCursor(conversationEntry, rewindTo);
   persistState();
   appendEngineLog(`Reply points at a message this device never received; refetching from ${new Date(rewindTo).toISOString()}.`);
@@ -11486,6 +11545,28 @@ function deriveSpendingAddressFor(account, index) {
 
 /// The active account's spending address at `index`. Work that awaits between deriving and writing
 /// captures the account first and derives through deriveSpendingAddressFor instead.
+/** Whether `text` is a private key of this account's: the Chatting Address's, or one of its spending addresses' as a
+ *  plain or a quantum-safe (KIP-22) address (K bf7867f7, audit 2026-12-07 M11). */
+function ownAddressSecretHex(text) {
+  const hex = String(text || "").trim().toLowerCase();
+  if (!/^[0-9a-f]{64}$/.test(hex)) return false;
+  if (engine.privateKeyHex && hex === String(engine.privateKeyHex).toLowerCase()) return true;
+  let xonly;
+  try { xonly = xOnlyPublicKeyOf(hex); } catch { return false; }
+  const own = new Set([String(engine.address || "").toLowerCase()]);
+  if (activeAccountMnemonic()) {
+    const spending = getSpendingState();
+    for (const index of revealedSpendingIndices(spending)) {
+      const address = deriveSpendingAddressAt(index);
+      if (address) own.add(String(address).toLowerCase());
+    }
+  }
+  const candidates = [];
+  try { candidates.push(p2pkAddressOf(xonly)); } catch { /* not a key */ }
+  try { candidates.push(quantumAddressForRedeem(quantumRedeemScript(xonly))); } catch { /* not a key */ }
+  return candidates.some((address) => address && own.has(String(address).toLowerCase()));
+}
+
 function deriveSpendingAddressAt(index) {
   return deriveSpendingAddressFor(captureActiveSpendingAccount(), index);
 }
@@ -16523,10 +16604,10 @@ document.querySelector("[data-help-kusdt]")?.addEventListener("click", () => { o
 const APP_VERSION = "5.5";
 // The build shown: "5.5 (1)". Bumped by one on every push, so About says exactly which build is
 // running; it started over at 1 for the Beta-5.5 test site (after 5.5 (390) on desktop.kachat.app).
-const APP_DISPLAY_BUILD = 53;
+const APP_DISPLAY_BUILD = 54;
 // Never shown, never reset: bumped by one on every push too, so an open K compares builds in order
 // (ui/app-update.js reads version.json's build) - a reset count would leave everyone on 390 behind.
-const APP_BUILD = 443;
+const APP_BUILD = 444;
 // "5.2.2 (194)", as iOS AppVersion.display writes it.
 const APP_VERSION_LABEL = `${APP_VERSION} (${APP_DISPLAY_BUILD})`;
 // Stay on the newest build without a manual reload (ui/app-update.js): never while a message of
@@ -35849,11 +35930,9 @@ queueMicrotask(async () => {
     // The Explorer (K 961fc05a): kaspa.stream, live blocks from K's node while its home shows,
     // K Activity from K's indexer, fees from Kaspalytics. It replaced KaChat Stats.
     initExplorer({
-      // this account's own key, which the Explorer refuses to look up (K d88891ea L5)
-      isOwnSecretHex: (text) => {
-        const hex = String(text || "").trim().toLowerCase();
-        return Boolean(engine.privateKeyHex) && hex === String(engine.privateKeyHex).toLowerCase();
-      },
+      // this account's own keys, which the Explorer refuses to look up (K d88891ea L5): the Chatting Address's, and
+      // every spending address's, quantum-safe ones too (Manage Addresses shows each one's key; K bf7867f7 M11)
+      isOwnSecretHex: (text) => ownAddressSecretHex(text),
       escapeHtml,
       showToast: showCopyToast,
       copyText: copyTextToClipboard,
@@ -39359,7 +39438,7 @@ function addRoomPageHtml(page) {
           ${point(ACTION_TILE_ICONS.bellSlash, "No notifications while K is closed.")}
           ${point(SETUP_ICONS.eye, "Everything said there is public: anyone can read it on the Kaspa network.")}
         </ul>
-        <button type="button" class="add-room-ask" data-add-room-ask><span class="add-room-point-icon" aria-hidden="true">${ROOM_ASK_ICON}</span><span>Want a new room in the default list everyone can join? Ask <b>@kaspasilver</b>.</span></button>
+        ${IS_TESTNET ? "" : `<button type="button" class="add-room-ask" data-add-room-ask><span class="add-room-point-icon" aria-hidden="true">${ROOM_ASK_ICON}</span><span>Want a new room in the default list everyone can join? Ask <b>@kaspasilver</b>.</span></button>`}
       </div>
       <button class="primary-button add-room-continue" type="button" data-add-room-continue>Continue</button>`;
   }
@@ -39437,7 +39516,7 @@ function openAddRoomSheet() {
     if (target.closest("[data-add-room-languages]")) { go("languages"); return; }
     if (target.closest("[data-add-room-create]")) { go("createInfo"); return; }
     if (target.closest("[data-add-room-continue]")) { go("createName"); return; }
-    // a chat with him, on Chats, once this sheet has gone
+    // a chat with him, on Chats, once this sheet has gone; mainnet only, as his address is a mainnet one (K bf7867f7 L1)
     if (target.closest("[data-add-room-ask]")) { closeNewChatSheet(); void openChatWithAddress({ address: DEFAULT_ROOMS_CONTACT }); return; }
     if (target.closest("[data-new-chat-room-join]")) { create(); return; }
     const open = target.closest("[data-add-room-open]")?.dataset.addRoomOpen;

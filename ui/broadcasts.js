@@ -38,6 +38,7 @@ import {
   broadcastPayloadBytes,
   RETIRED_BROADCAST_CHANNELS,
   replacementBroadcastChannel,
+  linkSafeBroadcastChannel,
   curatedBroadcastChannels,
   indexerDefaultBroadcastChannels,
   DROPPED_ROOM_GRACE_MS,
@@ -382,8 +383,9 @@ export function addRoomChoices() {
 /** Add Public Chat's Join: the room joins the list (bell on) without opening; false if it can't. */
 export function joinBroadcastRoom(rawName) {
   if (!deps) return false;
-  const name = replacementBroadcastChannel(rawName);
-  if (broadcastJoinProblem(name)) return false;
+  // named as its link names it (K bf7867f7, audit 2026-12-07 M10)
+  const name = linkSafeBroadcastChannel(rawName);
+  if (!name || broadcastJoinProblem(name)) return false;
   const isNew = !joinedChannels.includes(name);
   addJoinedChannel(name);
   renderChannelList();
@@ -3450,8 +3452,9 @@ function closeRoom() {
  *  the Chats New sheet, which shows the message in place (iOS joinRoomFromCreateSheet). */
 // The only rule is the name's (iOS joinRoomFromCreateSheet): a service room such as #chess-arena
 // joins like any other and simply stays out of the lists.
+const BROADCAST_NAME_RULE = "Channel names must be 1-36 characters with no spaces or colons.";
 function broadcastJoinProblem(name) {
-  if (!isValidBroadcastChannel(name)) return { title: "Couldn't Join Channel", message: "Channel names must be 1-36 characters with no spaces or colons." };
+  if (!isValidBroadcastChannel(name)) return { title: "Couldn't Join Channel", message: BROADCAST_NAME_RULE };
   return null;
 }
 
@@ -3460,15 +3463,17 @@ function broadcastJoinProblem(name) {
  *  first, then calls joinBroadcastChannelFromSheet, which opens the room there. */
 export function broadcastJoinError(rawName) {
   if (!deps) return "Something went wrong joining that channel.";
-  return broadcastJoinProblem(normalizeBroadcastChannel(rawName))?.message || "";
+  // the links' own rule (K bf7867f7, audit 2026-12-07 M10): "#foo" is "foo", and a name a link can't carry is refused
+  const name = linkSafeBroadcastChannel(rawName);
+  return name ? broadcastJoinProblem(name)?.message || "" : BROADCAST_NAME_RULE;
 }
 
 /** Joins (or reopens) the room and opens it, as the join card does. */
 export function joinBroadcastChannelFromSheet(rawName) {
   if (!deps) return false;
-  // a retired room's name opens the room that replaced it (K 961fc05a)
-  const name = replacementBroadcastChannel(rawName);
-  if (broadcastJoinProblem(name)) return false;
+  // a retired room's name opens the room that replaced it (K 961fc05a); named as its link names it (K bf7867f7)
+  const name = linkSafeBroadcastChannel(rawName);
+  if (!name || broadcastJoinProblem(name)) return false;
   joinChannel(name);
   return true;
 }
@@ -3768,6 +3773,10 @@ function renderRoomInfoPanel() {
       ${times.length ? row("Latest", fmt(Math.max(...times))) : ""}
       ${times.length ? row("Oldest held", fmt(Math.min(...times))) : ""}
       ${row("Kept for", "Forever")}
+      ${isIndexerTrackedBroadcastChannel(channel) || indexerOverrideFor(channel)
+        ? ""
+        // Create's "Messages aren't saved" means no indexer keeps them: say this computer does (K bf7867f7 L2)
+        : `<p class="broadcast-info-footer">No indexer keeps its history. K reads it from the Kaspa network while the room is open, and keeps it on this computer.</p>`}
     </section>
     <section class="broadcast-info-section">
       <button type="button" class="broadcast-info-action" data-broadcast-share-room>

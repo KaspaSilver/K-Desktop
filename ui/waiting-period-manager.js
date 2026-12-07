@@ -2,7 +2,7 @@
 // hold. Each is a chain of addresses, one for every spend, and its Kaspa moves along it (engine/waiting-period.js).
 // Everything comes back from the words: the addresses are worked out from them, and a send's own transaction says who
 // it's for. K lets a send through once its wait is over, when it's open; nothing else has a part in it.
-import { WaitingRule, WAIT_CHOICES, WAIT_CHAIN_LENGTH, WAIT_MINIMUM_SOMPI, WAIT_SPECK_SOMPI, holdRecipientOf } from "../engine/waiting-period.js";
+import { WaitingRule, WAIT_CHOICES, WAIT_CHAIN_LENGTH, WAIT_MINIMUM_SOMPI, WAIT_SPECK_SOMPI, MAX_FEE_SOMPI, holdRecipientOf } from "../engine/waiting-period.js";
 import { checkFeeAgainstReview, SEND_OUTCOME_UNKNOWN } from "../engine/transactions.js";
 
 const DATA_KEY = "kachat-waiting-periods-v1", LOOKED_KEY = "kachat-waiting-looked-v1";
@@ -328,14 +328,19 @@ export function createWaitingPeriodManager(deps, { storage = globalThis.localSto
   /** Kaspa on an address whose key has been shown (more coins than one send could take, a cancelled send that came back
    *  after another had gone, something added late) goes along to the next, with no wait. */
   async function moveOn(rule, coins) {
-    const owner = account, root = deps.root(), free = coins.filter((coin) => coin.spendable);
-    // not for less than it costs to keep
-    if (!root || rule.isLast || sumOf(free) < 2n * WAIT_MINIMUM_SOMPI) return;
+    // never a coin another refresh or a send is already spending from here (K bf7867f7, audit 2026-12-07 L20)
+    const owner = account, root = deps.root(), free = coins.filter((coin) => coin.spendable && !isSpentHere(coinName(coin)));
+    // Down to the least a cancelled send comes back as (a hold is at least the minimum, its cancel leaves at most the
+    // most fee to the miners): twice the minimum left cancelled holds under 0.4 KAS behind a shown key. `move` itself
+    // refuses when the coins can't pay its fee (K bf7867f7 L21).
+    if (!root || rule.isLast || sumOf(free) < WAIT_MINIMUM_SOMPI - MAX_FEE_SOMPI) return;
+    // a failure takes back only the marks this call added: an overlapping move of the same coins failed as a double
+    // spend and cleared the one that went out (L20)
     let names = [];
     try {
       const spend = rule.move(free, root);
-      names = spend.coins.map(coinName);
-      for (const name of names) { spentHere.add(name); movedAt.set(name, now()); }
+      names = spend.coins.map(coinName).filter((name) => !spentHere.has(name));
+      for (const name of spend.coins.map(coinName)) { spentHere.add(name); movedAt.set(name, now()); }
       deps.markOwn?.(spend.txId);
       await deps.submit(spend, "Moved to the next address");
     } catch (error) {

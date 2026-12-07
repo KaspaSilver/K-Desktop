@@ -51,7 +51,8 @@ test("M5/L19: expired names on every address of the wallet, one read at a time",
 test("L5: a 64-hex id is looked up only on Search, and never this account's key", () => {
   assert.match(explorer, /if \(queryKind\(text\)\.kind === "id"\) \{ home\.typed = \{ type: "idOnSearch" \}; paintSearch\(\); return; \}/);
   assert.match(explorer, /ownSecret = Boolean\(deps\.isOwnSecretHex\?\.\(trimmed\)\);/);
-  assert.match(app, /return Boolean\(engine\.privateKeyHex\) && hex === String\(engine\.privateKeyHex\)\.toLowerCase\(\);/);
+  assert.match(app, /if \(engine\.privateKeyHex && hex === String\(engine\.privateKeyHex\)\.toLowerCase\(\)\) return true;/);
+  assert.match(app, /isOwnSecretHex: \(text\) => ownAddressSecretHex\(text\),/);
 });
 test("L9: name reminders follow Web Push turning on or off", () => {
   assert.match(app, /onStatus: \(\) => \{ renderWebPushStatus\(\); try \{ kachatNamesNotificationSettingsChanged\(\); \}/);

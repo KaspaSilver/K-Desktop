@@ -449,9 +449,14 @@
       // an invite gone back to the shared pot: nothing to say
       const pot = lower(m.invitePot);
       const isInvite = ((m.giftLinks || {})[address]) === "invite";
-      const cameHome = Boolean(account && outputs.some((o) => o.address === account));
+      // only a link this account gave: another account's registration (an unregister that timed out after a switch) says
+      // nothing under this one (K bf7867f7, audit 2026-12-07 L13)
+      const isOwnLink = Object.prototype.hasOwnProperty.call(m.giftLinks || {}, address);
+      // the largest output going home, never any: the opener picks the outputs (audit 2026-12-07 L8, K 65001a63)
+      const largest = outputs.reduce((top, o) => (!top || big(o.amount) > big(top.amount) ? o : top), null);
+      const cameHome = Boolean(account && largest && largest.address === account);
       // back on your own address: a gift whose time ran out (K e15d1503) says so; an invite never comes back there
-      if (forAnotherAccount || otherNetwork(address) || (cameHome && isInvite) || outputs.some((o) => pot && o.address === pot)) out.suppress = true;
+      if (forAnotherAccount || !isOwnLink || otherNetwork(address) || (cameHome && isInvite) || outputs.some((o) => pot && o.address === pot)) out.suppress = true;
       const opener = outputs.filter((o) => o.address !== address).sort((a, b) => (big(b.amount) > big(a.amount) ? 1 : -1))[0];
       const name = opener ? String(((m.names || {})[opener.address]) || BOT_NAMES[opener.address] || "").trim() : "";
       // with no amount known, it says none (audit 2026-12-05-2 L13: never "0 KAS")

@@ -51,6 +51,9 @@ let syncRunning = false;
 let syncAgain = false;
 let forceNext = false;
 let retryDelayMs = 0;
+/** Not before this after a failure (ms; 0 for none): every other ask waits for it, so becoming visible, the tick and a
+ *  settings save don't send a refused registration again within seconds (K 65001a63, Android's audit 2026-12-07 16). */
+let retryAt = 0;
 let lastFocusKey = null;
 let lastBadge = null;
 let lastMirrorJson = "";
@@ -502,6 +505,7 @@ async function runSync() {
   try {
     await syncOnce(force);
     retryDelayMs = 0;
+    retryAt = 0;
     deps.onSynced?.();
   } catch (error) {
     if (error?.notReady) {
@@ -514,6 +518,7 @@ async function runSync() {
     log(message);
     setStatus("error", message.length > 80 ? `${message.slice(0, 80)}...` : message);
     retryDelayMs = Math.min(retryDelayMs ? retryDelayMs * 3 : 60_000, 30 * 60_000);
+    retryAt = Date.now() + retryDelayMs;
     scheduleWebPushSync({ delayMs: retryDelayMs });
   } finally {
     syncRunning = false;
@@ -525,6 +530,9 @@ async function runSync() {
 export function scheduleWebPushSync({ force = false, delayMs = 2500 } = {}) {
   if (!deps) return;
   if (force) forceNext = true;
+  // after a failure, the backoff holds for every ask but one the person made (notifications switched on, a new
+  // subscription), which goes as asked
+  else if (!forceNext) delayMs = Math.max(delayMs, retryAt - Date.now());
   if (syncTimer) clearTimeout(syncTimer);
   syncTimer = setTimeout(() => { syncTimer = 0; runSync(); }, Math.max(0, delayMs));
 }

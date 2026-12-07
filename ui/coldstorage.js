@@ -1917,7 +1917,12 @@ function sendDefaultFee() {
 }
 
 function sendExtraFee() {
-  if (send.customExtraFeeSompi !== null) return send.customExtraFeeSompi;
+  // a custom fee is a per-gram rate (K bf7867f7, audit 2026-12-07 H1): what was typed for the coins shown, and the same
+  // rate for however many coins the send ends up spending
+  if (send.customFeeRate !== null) {
+    const fee = calculateFee(sendReferenceMass(), send.customFeeRate), base = sendDefaultFee();
+    return fee > base ? fee - base : 0n;
+  }
   return sendDefaultFee() * (TIER_MULTIPLIER[send.feeTier] - 1n);
 }
 
@@ -1931,7 +1936,8 @@ function sendEffectiveFee() {
 /** Always an explicit rate (never null) so the fee shown and the fee built with are the
  *  same number — iOS feeRateOverride. */
 function sendFeeRateOverride() {
-  if (send.feeTier === "normal" && send.customExtraFeeSompi === null) return sendBaseFeeRate();
+  if (send.customFeeRate !== null) return send.customFeeRate > sendBaseFeeRate() ? send.customFeeRate : sendBaseFeeRate();
+  if (send.feeTier === "normal") return sendBaseFeeRate();
   const mass = sendReferenceMass();
   const fee = sendDefaultFee() + sendExtraFee();
   return (fee + mass - 1n) / mass; // ceil division
@@ -2019,7 +2025,7 @@ async function openSendFlow({ compound = false, index = activeAddressIndex, mult
     maxMode: false,
     maxAgain: false,
     feeTier: "normal",
-    customExtraFeeSompi: null,
+    customFeeRate: null,
     feeDraft: "",      // the fee editor's typed fee
     liveFeeRate: null,
     preview: null,
@@ -2320,8 +2326,14 @@ function confirmSendFee() {
   if (!send) return;
   const typed = sendFeeDraftSompi();
   if (typed === null) return;
-  const base = sendDefaultFee();
-  send.customExtraFeeSompi = typed > base ? typed - base : 0n;
+  // As a per-gram rate over the mass the shown fee was priced at: the automatic preview's own (its fee at the rate it was
+  // built with), else the reference. The typed total over a one-coin mass was charged once per coin, and every Confirm
+  // made it bigger (K bf7867f7, audit 2026-12-07 H1).
+  const rate = sendFeeRateOverride();
+  const previewMass = !send.manualUtxoKeys && send.preview && rate > 0n ? send.preview.feeSompi / rate : 0n;
+  const mass = previewMass > 0n ? previewMass : sendReferenceMass();
+  const asked = (typed + mass - 1n) / mass;
+  send.customFeeRate = asked > sendBaseFeeRate() ? asked : sendBaseFeeRate();
   send.step = "review";
   afterSendFeeChange();
   renderSendFlow();
@@ -2911,7 +2923,7 @@ function sendStepHtml() {
             ${feeControlsHtml({
               prefix: "cold-send",
               feeText: `~${formatSompiPlain(fee)} ${KAS_UNIT}`,
-              tier: send.customExtraFeeSompi !== null ? null : send.feeTier,
+              tier: send.customFeeRate !== null ? null : send.feeTier,
               // Compound manages its own input set (the largest KasSigner can sign at once). A
               // quantum source spends every coin (none may stay behind its revealed key), so there
               // is nothing to pick there either (K 961fc05a).
@@ -3523,7 +3535,7 @@ function buildModals() {
     if (tier) {
       if (send.building) return;
       send.feeTier = tier.dataset.coldSendFee;
-      send.customExtraFeeSompi = null;
+      send.customFeeRate = null;
       afterSendFeeChange();
       renderSendFlow();
       return;

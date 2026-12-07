@@ -1785,8 +1785,11 @@ function valueViewHtml(summary) {
     const inPair = pairHistory();
     valuePoints = inPair && scoped.length ? cutValueToFirstTransaction(computeValueHistory(scoped, inPair), scoped) : [];
   }
+  // in a pair, the chart's newest point when the live price failed, as the price screen's big number (K bf7867f7)
+  const inPairNow = flipped ? pairHistory() : null;
+  const perKas = flipped && inPairNow?.length ? (pairSeries?.latest ?? inPairNow[inPairNow.length - 1][1]) : null;
   const latest = flipped
-    ? (pairSeries?.latest != null && pairHistory() ? summary.holdingsKas * pairSeries.latest : null)
+    ? (perKas != null ? summary.holdingsKas * perKas : null)
     : price ? summary.currentValue : null;
   // The move across the SELECTED range: the amount and the percent (only the percent with the
   // eye on).

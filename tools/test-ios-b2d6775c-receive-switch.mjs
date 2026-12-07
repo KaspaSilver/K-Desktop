@@ -60,7 +60,7 @@ test("the switch is account-scoped storage, and pushes the registration on chang
   assert.match(set, /scheduleWebPushSync\(\)/);
   assert.match(between("function receiveNotifyMutedSet(", "\n}\n"), /accountScopedKey\(RECEIVE_NOTIFY_MUTED_KEY\)/);
   // removed with the account: every key under its prefix goes
-  assert.match(app, /if \(key\?\.startsWith\(prefix\) && !key\.endsWith\(":kachat-kns-pending-reveals-v1"\)\) localStorage\.removeItem\(key\);/);
+  assert.match(app, /if \(key\?\.startsWith\(prefix\) && !ACCOUNT_KEYS_KEPT_ON_DELETE\.some\(\(kept\) => key\.endsWith\(`:\$\{kept\}`\)\)\) localStorage\.removeItem\(key\);/);
 });
 
 test("a silenced address stays quiet but still reaches the bell, and leaves the push watch-only set", () => {

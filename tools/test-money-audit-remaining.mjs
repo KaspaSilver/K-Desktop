@@ -54,7 +54,7 @@ test("no key loaded: nothing is done and nothing is dropped", async () => {
 });
 test("records are kept per account, under the account prefix (account removal leaves them: audit 2026-11-25 #4)", () => {
   assert.match(KEY, /^kachat-account-data-v1:/);
-  assert.match(app, /!key\.endsWith\(":kachat-kns-pending-reveals-v1"\)/);
+  assert.match(app, /const ACCOUNT_KEYS_KEPT_ON_DELETE = Object\.freeze\(\[\n\s+"kachat-kns-pending-reveals-v1",/);
   assert.deepEqual(pendingKnsReveals("kaspa:qother"), []);
 });
 

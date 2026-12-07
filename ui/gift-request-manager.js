@@ -31,6 +31,11 @@ const failure = {
   phoneRecords: () => new GiftRequestError("phoneRecords", "K couldn't read this browser's records. Try again."),
   anotherWaiting: () => new GiftRequestError("anotherWaiting", "Your other gift request is still waiting for its turn. Try again once it's sent."),
 };
+/** The requests kept (K bf7867f7, M5). */
+const MOST_KEPT = 500;
+/** A pot is split into its coins at most this often: an older K merges it into one and this one splits it again, and
+ *  each round costs two fees and resets every coin's clock (K bf7867f7, M3). */
+const SPLIT_GAP_MS = 6 * 3_600_000;
 const idOf = (coin) => `${String(coin.transactionId).toLowerCase()}:${coin.index}`;
 const sum = (coins) => coins.reduce((total, coin) => total + BigInt(coin.amountSompi), 0n);
 
@@ -41,7 +46,8 @@ const sum = (coins) => coins.reduce((total, coin) => total + BigInt(coin.amountS
  * onRequest(request): one that just came in (bell, banner); onPotUsed(): the pot held Kaspa (push registration);
  * acceptedTxId(error): the txid when an error says it was in already; onAsked(owner, account, message): a request of
  * this account's went out (it's a message in the owner's chat); onWaiting(requests): those still waiting after a read
- * (each a message in its asker's chat, K cbf88b2d); log(text).
+ * (each a message in its asker's chat, K cbf88b2d); onDropped(owner, message, account, why): a waiting request of this
+ * account's that can't go any more (its row says why, K bf7867f7 M6); log(text).
  */
 export function createGiftRequestManager(deps, { storage = globalThis.localStorage, now = () => Date.now(), wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms)) } = {}) {
   let account = null, requests = [], deleted = [], deletedSet = new Set(), potSompi = null, isTaking = false;
@@ -68,6 +74,11 @@ export function createGiftRequestManager(deps, { storage = globalThis.localStora
   }
   function save() {
     if (!account || deps.account()?.toLowerCase() !== account) return;
+    // the newest 500, the waiting ones first: spam can't grow the record without end (K bf7867f7, M5)
+    if (requests.length > MOST_KEPT) {
+      const waiting = requests.filter((r) => r.answer?.kind === "waiting"), rest = requests.filter((r) => r.answer?.kind !== "waiting");
+      requests = [...waiting, ...rest].slice(0, MOST_KEPT).sort((a, b) => b.at - a.at);
+    }
     writeJson(deps.scopedKey(GIFT_REQUESTS_KEY), { requests, deleted: deleted.slice(-2_000) });
   }
   const pot = () => { const address = deps.account(); return address ? GiftRequestPot.forAddress(address) : null; };
@@ -175,11 +186,26 @@ export function createGiftRequestManager(deps, { storage = globalThis.localStora
     }
     // too many kept: the smallest join the ones being redone
     while (keep.length > target - 1 && keep.length) redo.push(keep.pop());
-    let parts = Math.max(1, target - keep.length);
-    // one coin made into one coin changes nothing
-    if (redo.length === 1 && parts === 1) return;
-    const redoTotal = sum(redo);
-    while (parts > 1 && redoTotal / BigInt(parts) < GIFT_REQUEST_LEAST * 3n / 2n) parts -= 1;
+    let parts = 1;
+    const plan = () => {
+      parts = Math.max(1, target - keep.length);
+      const redoTotal = sum(redo);
+      while (parts > 1 && redoTotal / BigInt(parts) < GIFT_REQUEST_LEAST * 3n / 2n) parts -= 1;
+    };
+    plan();
+    // One coin made into one coin changes nothing, and re-spent on every check it burned itself away and never let the
+    // big coin split: a lone small coin joins the largest kept one, and they split together (K bf7867f7, M2).
+    if (redo.length === 1 && parts === 1) {
+      if (!keep.length) return;
+      redo.push(keep.shift());
+      plan();
+    }
+    // a split at most once in six hours per pot (M3); merging what's there still goes
+    const splitKey = deps.scopedKey(`kachat-gift-request-pot-split-at`);
+    if (parts > 1 && now() - (Number(storage.getItem(splitKey)) || 0) < SPLIT_GAP_MS) {
+      if (redo.length <= 1) return;
+      parts = 1;
+    }
     const key = deps.privateKey();
     if (!key) return;
     isMerging = true;
@@ -189,16 +215,19 @@ export function createGiftRequestManager(deps, { storage = globalThis.localStora
       for (; !spend && parts >= 1; parts -= 1) {
         try { spend = p.rebuild({ coins: redo.slice(0, 40), count: parts, key }); } catch { spend = null; }
       }
-      if (!spend || owner !== account) return;
+      // and never a lone coin into one coin, whatever the steps down above left (M2)
+      if (!spend || owner !== account || (redo.length === 1 && parts < 1)) return;
       deps.markOwn?.(spend.txId);
       await deps.submit(spend, "Gift request pot coins");
+      if (spend.model?.outputs?.length > 1) { try { storage.setItem(splitKey, String(now())); } catch { /* the next check may split again */ } }
     } catch (error) { deps.log?.(`Gift request pot not rearranged: ${error?.message || error}`); } finally { isMerging = false; }
   }
 
   /** Who asked: a username confirmed on chain, and whether the address had anything before asking. Once per request. */
   async function lookUpFacts(owner) {
     let any = false;
-    for (const request of requests.filter((r) => r.answer?.kind === "waiting" && r.factsChecked !== true)) {
+    // a week at most: one whose facts never settle isn't read again every few minutes for good (K bf7867f7, L8)
+    for (const request of requests.filter((r) => r.answer?.kind === "waiting" && r.factsChecked !== true && now() - r.at < 7 * 86_400_000)) {
       let name = null, history = null;
       try { name = await deps.verifiedUsername?.(request.address); } catch { name = null; }
       try { history = await deps.history(request.address, { maxTransactions: 20 }); } catch { history = null; }
@@ -258,10 +287,13 @@ export function createGiftRequestManager(deps, { storage = globalThis.localStora
     load();
     const owner = account, p = pot(), address = p?.address, key = deps.privateKey();
     if (!owner || !address || !key) throw failure.signedOut();
+    // one at a time: a second tap does nothing (K 65001a63)
+    if (isTakingOut) return;
     isTakingOut = true; changed();
     try {
-      // a rearrangement already on its way finishes first (audit 2026-12-07 L5)
-      for (let i = 0; isMerging && i < 40; i += 1) await wait(250);
+      // a rearrangement already on its way finishes first, up to 30 s (audit 2026-12-07 L5, K 65001a63)
+      for (let i = 0; isMerging && i < 120; i += 1) await wait(250);
+      if (isMerging || owner !== account) throw failure.busy();
       const spent = new Set();
       for (let round = 0; round < 5; round += 1) {
         const coins = (await deps.utxos([address])).filter((coin) => !coin.covenantId && !spent.has(idOf(coin)))
@@ -397,8 +429,35 @@ export function createGiftRequestManager(deps, { storage = globalThis.localStora
     const { pot: p, potAddress, owner, account: me, message, payload } = request;
     // the first time it was asked stays: a resume doesn't start its day over (K audit 2026-12-06 L10)
     const before = pendingFor(me);
-    setPending(me, { account: me, owner, message, since: before?.owner === owner ? Number(before.since) || now() : now() });
+    const earlier = before?.owner === owner ? before : null;
+    const since = Number(earlier?.since) || now();
+    setPending(me, { account: me, owner, message, since, ...(earlier?.sentTxId ? { sentTxId: earlier.sentTxId } : {}) });
+    // what a request that went out does, once
+    const finish = (txId) => {
+      noteAsked(potAddress);
+      setPending(me, null);
+      try { deps.onAsked?.(owner, me, message); } catch { /* the request went anyway */ }
+      return txId;
+    };
+    // submitted before K closed: on the pot already, or in its history, it's done; unreadable, it waits for the next
+    // time, never sent again (K 65001a63, Android's audit 2026-12-07 M5)
+    const sent = String(earlier?.sentTxId || "").toLowerCase();
+    if (sent) {
+      let coinsNow;
+      try { coinsNow = await deps.utxos([potAddress]); } catch { throw failure.busy(); }
+      if (coinsNow.some((c) => String(c.transactionId).toLowerCase() === sent)) return finish(sent);
+      let history;
+      try { history = await deps.history(potAddress, { maxTransactions: 200 }); } catch { throw failure.busy(); }
+      if ((history?.transactions || []).some((t) => String(t.transaction_id || "").toLowerCase() === sent && t.is_accepted !== false)) return finish(sent);
+      if (!history?.complete) throw failure.busy();
+    }
     const lost = new Set();
+    // each transaction the node refused, how many times: three and it waits for the next time K opens, rather than every
+    // few seconds for twelve minutes (K 65001a63, Android's L15)
+    const refusals = new Map();
+    // the coin tried last: tried again first, so a retry after a lost answer can't pick an equal coin and send a second
+    // request (audit 2026-12-07 L5)
+    let lastCoin = null;
     const deadline = now() + 12 * 60_000;
     while (now() < deadline) {
       if (deps.account()?.toLowerCase() !== me) throw failure.signedOut();
@@ -417,7 +476,7 @@ export function createGiftRequestManager(deps, { storage = globalThis.localStora
       // lost answer tries the coin it sent on, not another, which would be a second request (audit 2026-12-07 L5)
       const ready = fresh.filter((coin) => daa >= BigInt(coin.blockDaaScore || 0) + GIFT_REQUEST_GAP + 1n)
         .sort((a, b) => (BigInt(b.amountSompi) > BigInt(a.amountSompi) ? 1 : BigInt(b.amountSompi) < BigInt(a.amountSompi) ? -1 : idOf(a) < idOf(b) ? -1 : idOf(a) > idOf(b) ? 1 : 0));
-      const coin = ready[0];
+      const coin = ready.find((c) => idOf(c) === lastCoin) || ready[0];
       if (!coin) {
         const next = readyAt(fresh.length ? fresh : coins, daa);
         onWait(next);
@@ -429,6 +488,9 @@ export function createGiftRequestManager(deps, { storage = globalThis.localStora
       // asked meanwhile (another tab, or a resume that won): nothing more to send (audit 2026-12-07 M6)
       if (hasAsked(potAddress)) { setPending(me, null); throw failure.alreadyAsked(); }
       const spend = p.ask({ coin, payload });
+      lastCoin = idOf(coin);
+      // saved before it goes: a resume after K closed looks for this on the pot before asking again
+      setPending(me, { account: me, owner, message, since, sentTxId: spend.txId });
       try {
         await deps.submit(spend, "Gift request");
       } catch (error) {
@@ -440,16 +502,17 @@ export function createGiftRequestManager(deps, { storage = globalThis.localStora
           try { after = await deps.utxos([potAddress]); } catch { await wait(3_000); continue; }
           if (!after.some((c) => String(c.transactionId).toLowerCase() === spend.txId)) {
             // the coin is still there: try it again; gone to someone else: the next one
-            if (!after.some((c) => idOf(c) === idOf(coin))) lost.add(idOf(coin));
+            if (!after.some((c) => idOf(c) === idOf(coin))) { lost.add(idOf(coin)); lastCoin = null; } else {
+              const times = (refusals.get(spend.txId) || 0) + 1;
+              refusals.set(spend.txId, times);
+              if (times >= 3) throw failure.busy();
+            }
             await wait(3_000);
             continue;
           }
         }
       }
-      noteAsked(potAddress);
-      setPending(me, null);
-      try { deps.onAsked?.(owner, me, message); } catch { /* the request went anyway */ }
-      return spend.txId;
+      return finish(spend.txId);
     }
     throw failure.busy();
   }
@@ -468,10 +531,12 @@ export function createGiftRequestManager(deps, { storage = globalThis.localStora
     const me = deps.account()?.toLowerCase();
     const saved = me ? pendingFor(me) : null;
     if (!saved || asking) return null;
-    if (now() - Number(saved.since || 0) >= 86_400_000) { setPending(me, null); return null; }
+    // the asker's row in the owner's chat says it didn't go, never "Sent" (K bf7867f7 M6)
+    const drop = (why) => { setPending(me, null); try { deps.onDropped?.(saved.owner, saved.message, me, why); } catch { /* dropped anyway */ } };
+    if (now() - Number(saved.since || 0) >= 86_400_000) { drop("This request couldn't go out. Ask again from the link."); return null; }
     try { return await prepare(saved.owner, saved.message); } catch (error) {
       // signed out, another going, or this browser's records unreadable: the next time; anything else has nothing to send
-      if (!["signedOut", "anotherWaiting", "phoneRecords"].includes(error?.code)) setPending(me, null);
+      if (!["signedOut", "anotherWaiting", "phoneRecords"].includes(error?.code)) drop(error?.message || "This request couldn't go out. Ask again from the link.");
       return null;
     }
   }
@@ -493,7 +558,7 @@ export function createGiftRequestManager(deps, { storage = globalThis.localStora
     /** An account deleted from this browser: its waiting request goes (it's kept through Log Out, K audit 2026-12-06 L8). */
     forgetAccount: (address) => { if (address) setPending(address, null); },
     // isRefreshing too: the old account's read skips its own cleanup, and the spinner stayed (audit 2026-12-07 L14)
-    reset: () => { account = null; requests = []; deleted = []; deletedSet = new Set(); potSompi = null; isTaking = false; refreshingFor = null; isRefreshing = false; changed(); },
+    reset: () => { account = null; requests = []; deleted = []; deletedSet = new Set(); potSompi = null; isTaking = false; refreshingFor = null; isRefreshing = false; isTakingOut = false; isMerging = false; changed(); },
     subscribe: (listener) => { listeners.add(listener); return () => listeners.delete(listener); },
   };
 }

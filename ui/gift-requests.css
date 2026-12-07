@@ -125,3 +125,12 @@
 }
 .gift-request-card-send:hover { filter: brightness(1.06); }
 .gift-request-card-send:focus-visible { outline: 2px solid var(--kaspa-ink, #70c7ba); outline-offset: 2px; }
+/* Who asked, and Ignore beside Send a Gift (K bf7867f7) */
+.gift-request-card-facts { font-size: 13px; color: var(--muted); }
+.gift-request-card-actions { display: flex; gap: 8px; }
+.gift-request-card-actions .gift-request-card-send { flex: 1 1 auto; }
+.gift-request-card-ignore {
+  flex: none; padding: 10px 14px; border: 0; border-radius: 12px; background: color-mix(in srgb, var(--text, #fff) 10%, transparent);
+  color: var(--text, #fff); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer;
+}
+.gift-request-card-ignore:focus-visible { outline: 2px solid var(--kaspa-ink, #70c7ba); outline-offset: 2px; }

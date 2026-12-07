@@ -114,6 +114,15 @@ export function isValidBroadcastChannel(name) {
   return name.length > 0 && name.length <= 36 && !/[\s:]/.test(name);
 }
 
+/// A room named as its link names it (K bf7867f7, audit 2026-12-07 M10; K normalizeAndValidateChannel): leading "#"s
+/// go, so "#foo" is "foo", as its Share link says; a name a link can't carry (`/ \ ? # % @ " ' < >`, "..", invisible or
+/// direction-changing characters) is null. A retired name comes back as the room that replaced it.
+export function linkSafeBroadcastChannel(rawName) {
+  const name = normalizeBroadcastChannel(String(rawName || "").trim().replace(/^#+/, ""));
+  if (!isValidBroadcastChannel(name) || name.includes("..") || /[/\\?#%@"'<>]/.test(name) || /[\p{Cc}\p{Cf}]/u.test(name)) return null;
+  return replacementBroadcastChannel(name);
+}
+
 /** True for the default rooms: the ones the app ships (featured + curated language rooms) and the
  *  ones added on the indexer (K 961fc05a). */
 export function isCuratedBroadcastChannel(name) {

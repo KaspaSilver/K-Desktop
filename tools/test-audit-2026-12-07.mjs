@@ -77,12 +77,12 @@ await test("M5: the key and words sheets close on every sign-out, lock and accou
   assert.doesNotMatch(app.replace(/function closeKeySheets\(\) \{[^}]*\}/, ""), /^\s*closeAccountBackup\(\);/m);
 });
 
-await test("M6-M8: one tab sends a request; the owner reads back far enough; a deleted chat's request reopens it", () => {
+await test("M6-M8: one tab sends a request; the owner reads back far enough; a deleted chat stays deleted (K 65001a63)", () => {
   const manager = read("ui/gift-request-manager.js");
   assert.match(manager, /locks\.request\(`kachat-giftask-\$\{request\.account\}`, \{ ifAvailable: true \}/);
   assert.match(manager, /if \(hasAsked\(potAddress\)\) \{ setPending\(me, null\); throw failure\.alreadyAsked\(\); \}/);
   assert.match(manager, /if \(requests\.length && history\?\.truncated && oldestRead > newestKnown - 15 \* 60_000\) \{/);
-  assert.match(fnSource(app, "postGiftRequestRow"), /if \(tombKey\) reopenDeletedContactAddress\(tombKey\);/);
+  assert.match(fnSource(app, "postGiftRequestRow"), /if \(tomb && !tomb\.reopened\) return;/);
 });
 
 await test("M9: a request row offers no Edit, Explorer, reactions or Reply", () => {
