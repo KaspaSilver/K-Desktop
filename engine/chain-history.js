@@ -73,7 +73,10 @@ export function createChainHistory({ now = () => Date.now(), sleep = (ms) => new
         if (response.status === 429 || response.status >= 500) blockedUntil = now() + BACK_OFF_MS;
         throw new Error(`The Kaspa REST API answered ${response.status}`);
       }
-      const parsed = parseChainRows(await response.json());
+      const json = await response.json();
+      // an answer that isn't a list is a failed read, never "no history" (K audit 2026-12-06 L26)
+      if (!Array.isArray(json)) throw new Error("The Kaspa REST API's answer couldn't be read");
+      const parsed = parseChainRows(json);
       found.push(...parsed.transactions);
       if (parsed.rows < CHAIN_PAGE_SIZE || (floor > 0 && parsed.transactions.some((tx) => tx.blockTime < floor))) {
         reachedStart = true;

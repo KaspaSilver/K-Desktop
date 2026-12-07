@@ -457,6 +457,13 @@
       // with no amount known, it says none (audit 2026-12-05-2 L13: never "0 KAS")
       const kas = kasFromSompi(p.taken);
       const amount = kas ? `${kas} ${unit}` : "";
+      // taken back by hand, on this device or before its time ran out: no news, and nobody "didn't open" it (K audit
+      // 2026-12-06 M11). The network takes a gift back on its own only from its end on; two minutes' room for clocks.
+      if (cameHome && !isInvite) {
+        const tx = lower(p.tx_id);
+        const ends = Number((m.giftExpiries || {})[address]);
+        if ((tx && (m.giftTakenBack || []).includes(tx)) || (Number.isFinite(ends) && Date.now() < ends - 120_000)) out.suppress = true;
+      }
       if (cameHome && !isInvite) {
         out.title = "Your gift has returned";
         out.options.body = `Nobody opened your gift link, so ${amount || unit} is yours again.`;

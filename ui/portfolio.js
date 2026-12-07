@@ -617,6 +617,8 @@ function computeTodayChange(points, { currentValue = null, now = Date.now() } = 
   }
   // from nothing there is no percentage (K 345a03c3, audit 2026-12-03 L19)
   if (!base || !(base[1] > 0)) return null;
+  // a series that stops well before 24 hours ago (an old saved copy) has no 24h base (K audit 2026-12-06 M1)
+  if (dayAgo - base[0] > 2 * 3_600_000) return null;
   const amount = latestValue - base[1];
   const percent = (amount / base[1]) * 100;
   return { amount, percent };

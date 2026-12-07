@@ -137,16 +137,15 @@ await test("given: saved before it leaves, listed, noted once there's Kaspa for 
   await w.manager.run();
   assert.equal(w.sent[0].model.lockTime, BigInt(draft.expiresAt));
   assert.equal(w.manager.state(draft.address).kind, "returned");
-  // said at once (K e15d1503), keyed by its transaction
-  assert.equal(w.bells.length, 1);
-  assert.equal(w.bells[0].id, `gift-back-${draft.address}`);
-  assert.ok(w.bells[0].txId, "the banner's key");
+  // nothing said at the send: the one it was given to can still open it at that moment (K audit 2026-12-06 M13)
+  assert.equal(w.bells.length, 0);
   // what the chain says of it, filed for good
   w.at += 100_000;
   w.history = [{ is_accepted: true, block_time: w.at, inputs: [{ previous_outpoint_address: draft.address, previous_outpoint_amount: "500000000", signature_script: hex(w.sent[0].scripts[0]) }], outputs: [{ script_public_key_address: w.account }] }];
   await w.manager.run();
-  // the chain's read files the same row (the bell keeps one per id)
-  assert.deepEqual([w.bells.length, w.bells[1].id, w.manager.lockedSompi(), w.make().state(draft.address).kind], [2, w.bells[0].id, 0n, "returned"]);
+  // the chain's read says it, keyed by its transaction for the banner
+  assert.deepEqual([w.bells.length, w.bells[0].id, w.manager.lockedSompi(), w.make().state(draft.address).kind], [1, `gift-back-${draft.address}`, 0n, "returned"]);
+  assert.ok("txId" in w.bells[0], "the banner's key");
 });
 await test("one given for a few minutes comes back with K still open (K ecf192bc wakeForNext)", async () => {
   const realSet = globalThis.setTimeout, realClear = globalThis.clearTimeout, timers = [];

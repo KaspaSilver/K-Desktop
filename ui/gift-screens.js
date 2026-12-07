@@ -36,12 +36,15 @@ export function giftLength(ms) {
     : ms >= 3_600_000 ? [Math.round(ms / 3_600_000), "Hour"] : [Math.round(ms / 60_000), "Minute"];
   return `${count} ${unit}${count === 1 ? "" : "s"}`;
 }
-export const giftReturnsText = (expiresAt) => `Not opened by ${giftDay(expiresAt)}, it's yours again.`;
+/** When it's yours again: its end, and the few minutes the network takes to let it go back (`isExpired`), the same on
+ *  every screen (K audit 2026-12-06 L4). */
+export const giftYoursAgainAt = (expiresAt) => Number(expiresAt) + 180_000;
+export const giftReturnsText = (expiresAt) => `Not opened by ${giftDay(giftYoursAgainAt(expiresAt))}, it's yours again.`;
 /** A gift of one's own, in a line. */
 export function giftLine(item, state) {
   if (state.kind === "unknown") return "Checking…";
   if (state.kind === "empty") return "On its way…";
-  if (state.kind === "waiting") return manager.isExpired(item.expiresAt) ? "Not opened. It's coming back to you." : `Not opened yet. Yours again on ${giftShortDay(item.expiresAt)}.`;
+  if (state.kind === "waiting") return manager.isExpired(item.expiresAt) ? "Not opened. It's coming back to you." : `Not opened yet. Yours again on ${giftShortDay(giftYoursAgainAt(item.expiresAt))}.`;
   return state.kind === "opened" ? "Opened" : "Yours again";
 }
 /** Under Kaspa Gifts on Wallet: what's still waiting, else how many were given. */

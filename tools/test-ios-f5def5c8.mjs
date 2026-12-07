@@ -30,7 +30,8 @@ test("testnet gifts have their own secret; mainnet's never change", () => {
   assert.match(read("engine/covenant-work.js"), /const options = testnet == null \? \{\} : \{ testnet: Boolean\(testnet\) \};/);
 });
 test("no gift goes to an address with history; a speck on an opened gift isn't it waiting", () => {
-  assert.match(app, /for \(let tries = 0; tries < 4 && \(await spendingAddressHasHistory\(sendKaspaGift\.draft\.address/);
+  // a failed read stops the send rather than count as no history (K audit 2026-12-06 L13)
+  assert.match(app, /for \(let tries = 0; await hasHistory\(destination\); tries \+= 1\) \{\n\s+if \(tries === 4\) return Promise\.reject/);
   assert.match(read("ui/gift-manager.js"), /if \(coins\.length && sumOf\(coins\) >= least\) return setState/);
 });
 test("a room push never shows a gift's link", () => {

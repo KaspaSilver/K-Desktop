@@ -20,7 +20,7 @@ const { QUANTUM_INDEX_BASE } = await import("../engine/quantum.js");
 
 await test("Gift Kaspa opens on From; the amount goes back to it; From is the first step", () => {
   assert.match(app, /if \(sendKaspaGift\) \{ makeSendKaspaGift\(\); goSendKaspaStep\("from", \{ instant: true \}\); return opened; \}/);
-  assert.match(app, /if \(sendKaspaGift\) return step === "amount" \? "from" : step === "review" \? "amount" : null;/);
+  assert.match(app, /if \(sendKaspaGift\) return step === "amount" \? "from" : step === "review" \? "amount" : step === "from" && sendKaspaGift\.amountSeen \? "amount" : null;/);
   assert.match(app, /if \(event\.target\.closest\("\[data-gift-from\]"\)\) \{ goSendKaspaStep\("from"\); return; \}/, "the From chip goes back to it");
 });
 
@@ -31,7 +31,7 @@ await test("Wallet's Assets row: \"Tap to Manage Addresses\" under its name", ()
 
 await test("User Info: the name field is empty while you edit; an address-only name is cleared", () => {
   assert.match(app, /chatInfoNamePlaceholder = chatInfoNameInput\.placeholder;\n  chatInfoNameInput\.placeholder = "";/);
-  assert.match(app, /if \(address && chatInfoNameInput\.value\.trim\(\)\.toLowerCase\(\) === address\) \{ chatInfoNameInput\.value = ""; syncChatInfoSave\(\); \}/);
+  assert.match(app, /if \(address && chatInfoNameInput\.value\.trim\(\)\.toLowerCase\(\) === address\) \{ chatInfoNameInput\.value = ""; chatInfoShownName = ""; syncChatInfoSave\(\); \}/);
   assert.match(app, /if \(chatInfoNamePlaceholder != null && !chatInfoNameInput\.placeholder\) chatInfoNameInput\.placeholder = chatInfoNamePlaceholder;/);
 });
 

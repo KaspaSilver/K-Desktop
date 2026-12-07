@@ -70,7 +70,7 @@ test("wiring", () => {
   assert.match(app, /lowestUnusedIndex: lowestUnusedRegularIndex,/);
   assert.match(app, /for \(const earlier of takePreviousChattingAddresses\(address\)\)/);
   assert.match(app, /movePreviousChattingAddresses\(previousAddress, engine\.address\);/);
-  assert.match(app, /const cache = loadSpendingBalCache\(\);\n\s+balances = new Map/);
+  assert.match(app, /const cache = loadSpendingBalCache\(\);\n\s+\/\/ none saved either[^\n]*\n\s+balances = new Map/);
   assert.match(read("index.html"), /data-spending-detail-options/);
 });
 

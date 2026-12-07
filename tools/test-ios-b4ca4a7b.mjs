@@ -201,14 +201,17 @@ await test("a pending request goes out later, and goes with its account", async 
   storage.setItem("kachat-gift-request-pending-v1", JSON.stringify({ account: asker, owner, message: "later", since: Date.now() }));
   net.coins.set(potAddress, [coin(200_000_000, 1n)]);
   const m = createGiftRequestManager(net.deps(asker, askerKey), { storage, wait: async () => {} });
-  let sentId = null;
-  m.resumePending({ onSent: (id) => { sentId = id; } });
-  await new Promise((resolve) => setTimeout(resolve, 20));
+  // resumed through the countdown since K 1e8a5e22: prepared again, then started
+  const request = await m.resumePending();
+  assert.ok(request, "prepared again");
+  const sentId = await m.start(request);
   assert.ok(sentId && net.sent.length === 1);
-  assert.equal(storage.getItem("kachat-gift-request-pending-v1"), null);
-  storage.setItem("kachat-gift-request-pending-v1", JSON.stringify({ account: asker, owner, message: "x", since: Date.now() }));
+  assert.equal(storage.getItem("kachat-gift-request-pending-v1"), null, "the old single key moved");
+  assert.equal(m.pending(), null, "sent: nothing waits");
+  // per account (K audit 2026-12-06 L8); gone when the account is deleted from this browser
+  storage.setItem(`kachat-gift-request-pending-v2:${asker.toLowerCase()}`, JSON.stringify({ account: asker, owner, message: "x", since: Date.now() }));
   m.forgetAccount(asker);
-  assert.equal(storage.getItem("kachat-gift-request-pending-v1"), null);
+  assert.equal(m.pending(), null);
 });
 
 // MARK: - Wired into K

@@ -13,6 +13,8 @@
 //     needs them to settle the send.
 // Pure functions: ui/broadcasts.js does the storage, tools/test-room-cache-budget.mjs the checks.
 
+import { sniffPartTag } from "../engine/voice-parts.js";
+
 export const ROOM_ROW_STORED_CHARS = 4096;
 export const ROOM_STORED_CHARS = 400_000;
 export const ROOM_CACHE_STORED_CHARS = 1_500_000;
@@ -68,6 +70,23 @@ export function roomCacheForStorage(messageCache, {
     if (!freed && room.next >= room.stored.length) { room.size = -1; continue; }
     room.size -= freed;
     sum -= freed;
+  }
+  // A voice note or photo in parts is kept whole or not at all: one cut in two stayed "Receiving…" after a reload (K
+  // audit 2026-12-06 H1). A group with a row that must stay (a send settling) stays whole.
+  for (const room of rooms) {
+    const groups = new Map();
+    room.stored.forEach((row, i) => {
+      const tag = sniffPartTag(row?.content);
+      if (!tag) return;
+      const key = `${String(row?.senderAddress || "").toLowerCase()}|${tag.id}|${tag.count}`;
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(i);
+    });
+    for (const members of groups.values()) {
+      if (members.every((i) => room.keep[i]) || members.every((i) => !room.keep[i])) continue;
+      const whole = members.some((i) => room.stored[i]?.status);
+      for (const i of members) room.keep[i] = whole;
+    }
   }
   const out = {};
   for (const room of rooms) {

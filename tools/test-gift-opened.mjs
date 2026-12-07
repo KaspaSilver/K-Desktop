@@ -67,7 +67,7 @@ test("the app files it in the bell (a day back) and as a banner (3 minutes), nam
   assert.match(announce, /if \(engine\.address !== account\) return;/);
   assert.match(announce, /if \(age < 86_400_000\) recordGlobalNotification\(\{ id: `\$\{kind\}-opened-\$\{txId\}`/);
   // the row and the banner open Kaspa Gifts, and no amount says none (K b4ca4a7b, audit 2026-12-05-2 M2, L8, L13)
-  assert.match(announce, /if \(age < 3 \* 60_000\) void showAppNotification\(\{ title, body, tag: `kachat-gift-opened-\$\{txId\}`, key: txId, route: \{ kind: "gifts" \} \}\);/);
+  assert.match(announce, /if \(age < 3 \* 60_000\) void showAppNotification\(\{ title, body, tag: `kachat-gift-opened-\$\{txId\}`, key: txId, route: \{ kind: "gifts" \}, silent: giftBannerSilent\(\) \}\);/);
   assert.match(announce, /timestamp: when, targetKind: "gifts" \}\)/);
   assert.match(announce, /\(amount \? `Someone opened your gift: \$\{amount\}` : "Someone opened your gift\."\)/);
   const name = fnSource("giftOpenerName");
@@ -81,7 +81,7 @@ test("a new account's gift link is a Setup Guide step after Choose Your Currency
   assert.match(app, /if \(SETUP_STEPS\[setupStepIndex\]\?\.extra === "currency" && \(setupGuideGift \|\| takeSetupGuideGift\(\)\)\) \{\s*showSetupGuideGift\(\(\) => \{ setupStepIndex \+= 1; renderSetupStep\(\); \}\);/);
   assert.match(fnSource("takeSetupGuideGift"), /if \(!setupGuideIsOnboardingRun \|\| setupGuideGift\) return/);
   // another link that came in during the guide keeps its place (K b4ca4a7b, audit 2026-12-05-2 L14)
-  assert.match(app, /const another = waiting != null && waiting !== setupGuideGift\.link;\s*if \(setupGuideGiftLeftUnopened\) \{\s*if \(!another\)[\s\S]{0,200}openPendingGiftLink\(\);\s*\} else \{\s*if \(!another\) dropPendingGiftLink\(\);\s*setClaimGiftOffer\(engine\.address, null\);/);
+  assert.match(app, /const another = waiting != null && waiting !== setupGuideGift\.link;\s*if \(setupGuideGiftLeftUnopened\) \{\s*if \(!another\)[\s\S]{0,260}openPendingGiftLink\(\);\s*\} else \{\s*if \(!another\) dropPendingGiftLink\(\);\s*setClaimGiftOffer\(engine\.address, null\);/);
   assert.match(read("ui/gift-screens.js"), /onClosed: \(\) => \{ stop\(\); onDone\?\.\(!isGiftOver\(manager\.state\(address\)\)\); \},/);
   // Say Hi in the guide too: their chat once the guide is done (K b4ca4a7b, audit 2026-12-05-2 M14)
   assert.match(read("ui/invite-screens.js"), /: isOurs \? `<button type="button" class="ss-bar-cancel invite-say-hi"/);

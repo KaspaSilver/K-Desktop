@@ -26,12 +26,12 @@ const gifts = read("ui/gift-manager.js"), push = read("public/sw-push.js"), invi
 
 await test("a click on a chat's link: its choices, in private, group and public chats", () => {
   assert.match(app, /const host = anchor\.closest\("\.k-link-choices"\);\n      if \(typeof host\?\.kLinkChoices !== "function"\) return;\n      event\.preventDefault\(\);\n      host\.kLinkChoices\(event\);/);
-  assert.match(app, /if \(anchor\.classList\.contains\("message-link"\) && anchor\.closest\("\.k-link-choices"\)\) return;/, "the in-app router waits for Open Link");
+  assert.match(app, /if \(\(anchor\.classList\.contains\("message-link"\) \|\| anchor\.classList\.contains\("message-link-card"\)\) && anchor\.closest\("\.k-link-choices"\)\) return;/, "the in-app router waits for Open Link");
   assert.match(app, /offerLinkChoices\(bubble, \(\) => bubble, \(\) => startReplyTo\(message\.id\)\);/);
   assert.match(app, /offerLinkChoices\(bubble, \(\) => bubble, \(\) => startGroupReply\(message\)\);/);
   assert.match(rooms, /if \(deps\.openLinkActions\?\.\(held\(\), event, linkReply\)\) return;/, "a right-click on a room's link");
   assert.match(rooms, /deps\.offerLinkChoices\?\.\(el, held, linkReply\);/);
-  assert.match(app, /const anchor = event\.target\?\.closest\?\.\("a\.message-link"\);/);
+  assert.match(app, /const anchor = event\.target\?\.closest\?\.\("a\.message-link, a\.message-link-card"\);/);
   for (const words of ['label: "Open Link"', 'label: "Copy Link"', 'label: "Reply", hint: "Reply to this message instead."']) assert.ok(app.includes(words), words);
 });
 
@@ -40,7 +40,9 @@ await test("a gift that came home: \"Your gift has returned\", in the bell and a
   assert.match(app, /recordBack: announceGiftReturned,/);
   assert.match(app, /const title = "Your gift has returned";/);
   assert.match(app, /tag: `kachat-gift-returned-\$\{txId\}`, key: txId, route: \{ kind: "gifts" \}/);
-  assert.match(gifts, /if \(entry === "takeBack" && find\(address\)\) deps\.recordBack\?\.\(\{ id: `gift-back-\$\{address\}`, sompi: next\.sompi, at: now\(\), txId: transaction\.txId \}\);/);
+  // said once the chain shows it, from refresh, never at the take-back's send (K audit 2026-12-06 M13)
+  assert.doesNotMatch(gifts, /sompi: next\.sompi, at: now\(\), txId: transaction\.txId/);
+  assert.match(gifts, /deps\.recordBack\?\.\(\{ id: `gift-back-\$\{address\}`, sompi, at, txId:/);
 });
 
 await test("the push: a gift back on your own address says it has returned; an invite or the pot stays quiet", () => {
@@ -69,15 +71,21 @@ await test("the invite screen says when its check runs long", () => {
 });
 
 await test("the post a thread opens on stays findable through a reload", () => {
-  const ctx = vm.createContext({ localPosts: [], remotePosts: [], myContentPosts: [], activePanel: null, threadChains: new Map() });
+  const ctx = vm.createContext({ localPosts: [], remotePosts: [], myContentPosts: [], activePanel: null, threadChains: new Map(), threadStack: ["p1"] });
   vm.runInContext(`const openedPosts = new Map();\n${fnSource(posts, "pinOpenedPost")}\n${fnSource(posts, "allPostLists")}\n${fnSource(posts, "findPostWhere")}\n${fnSource(posts, "findPost")}`, ctx);
   const post = { id: "p1", comments: [] };
   vm.runInContext("remotePosts = [post]", Object.assign(ctx, { post }));
   vm.runInContext("pinOpenedPost(post)", ctx);
   vm.runInContext("remotePosts = []", ctx); // the feed's reload
   assert.equal(vm.runInContext("findPost('p1')", ctx), post);
-  for (let i = 0; i < 60; i += 1) vm.runInContext(`pinOpenedPost({ id: "x${i}", comments: [] })`, ctx);
-  assert.equal(vm.runInContext("openedPosts.size", ctx), 50, "the 50 latest");
+  // pins go once off the thread stack (K audit 2026-12-06 L22); the open one's pinned copy wins (M15)
+  const reloaded = { id: "p1", comments: [] };
+  vm.runInContext("remotePosts = [reloaded]", Object.assign(ctx, { reloaded }));
+  assert.equal(vm.runInContext("findPost('p1')", ctx), post, "the pinned copy, with its replies, wins while open");
+  vm.runInContext(`pinOpenedPost({ id: "x1", comments: [] })`, ctx);
+  assert.equal(vm.runInContext("openedPosts.has('x1') && openedPosts.has('p1')", ctx), true);
+  vm.runInContext(`threadStack = ["x2"]; pinOpenedPost({ id: "x2", comments: [] })`, ctx);
+  assert.equal(vm.runInContext("[...openedPosts.keys()].join()", ctx), "x2", "the closed ones' pins went");
   assert.match(posts, /pinOpenedPost\(post\);\n  threadStack\.push\(post\.id\);/);
   assert.match(posts, /stashedFeeds\.clear\(\);\n  openedPosts\.clear\(\);/, "emptied on an account switch");
   assert.match(posts, /walk\(\[\.\.\.openedPosts\.values\(\)\]\);/, "kept current");

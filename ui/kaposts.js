@@ -1171,6 +1171,8 @@ function allPostLists() {
 const openedPosts = new Map();
 function pinOpenedPost(post) {
   if (!post?.id) return;
+  // pins go once their post is off every thread stack (K audit 2026-12-06 L22)
+  for (const id of [...openedPosts.keys()]) if (!threadStack.includes(id)) openedPosts.delete(id);
   openedPosts.delete(post.id);
   openedPosts.set(post.id, post);
   while (openedPosts.size > 50) openedPosts.delete(openedPosts.keys().next().value);
@@ -1195,6 +1197,9 @@ function findPostWhere(match) {
 }
 
 function findPost(id) {
+  // the open post's pinned copy wins while it's on the thread stack: it holds the replies fetched for it, and a feed
+  // reload's copy has none (K audit 2026-12-06 M15)
+  if (threadStack.includes(id) && openedPosts.has(id)) return openedPosts.get(id);
   return findPostWhere((post) => post.id === id);
 }
 
@@ -5974,8 +5979,11 @@ export async function resolveKaPostLinkPreview(txId) {
   return promise;
 }
 
+/** A post notification clicked before Posts started: opened once it has (K audit 2026-12-06 L24). */
+let pendingNotificationPost;
 export function openKaPostFromNotification(txId) {
-  if (!deps || !postsFeatureOn()) return;
+  if (!deps) { pendingNotificationPost = txId || null; return; }
+  if (!postsFeatureOn()) return;
   if (txId) resolveAndOpenPost(txId);
   else openNotificationsPanel();
 }
@@ -9109,4 +9117,9 @@ export function initKaPosts(dependencies) {
   });
   // Posts was opened before this ran: load it now.
   if (feedRefreshWanted) refreshKaPostsFeed();
+  if (pendingNotificationPost !== undefined) {
+    const txId = pendingNotificationPost;
+    pendingNotificationPost = undefined;
+    openKaPostFromNotification(txId);
+  }
 }

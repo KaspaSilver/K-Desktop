@@ -172,6 +172,8 @@ export function createGiftManager(deps, { storage = globalThis.localStorage, now
       const transaction = gift.spend(entry, { coins, to: owner, key });
       // known before the network says so: never "Received Kaspa" of its own
       deps.markOwn?.(transaction.txId);
+      // one's own gift taken back by hand: its push isn't news, nor "Nobody opened your gift link" (K audit 2026-12-06 M11)
+      if (entry === "open" && gift.senderAddress === owner) deps.noteTakenBack?.(transaction.txId);
       await deps.submit(transaction, entry === "open" ? "Gift opened" : "Gift taken back");
       if (owner !== account) return;
       const mine = entry === "open" && gift.senderAddress !== owner;
@@ -179,9 +181,6 @@ export function createGiftManager(deps, { storage = globalThis.localStorage, now
       justSent.set(address, { state: next, at: now() });
       if (mine) setOpenedHere(address, true);
       states.set(address, next);
-      // nobody opened it in time, and it's home: said at once, keyed by its transaction, so the later read of the chain
-      // doesn't say it again (K e15d1503)
-      if (entry === "takeBack" && find(address)) deps.recordBack?.({ id: `gift-back-${address}`, sompi: next.sompi, at: now(), txId: transaction.txId });
       deps.onActivity?.();
       // what the chain says of it, once it's there
       wait(95_000).then(() => { if (owner === account) refresh(gift); });

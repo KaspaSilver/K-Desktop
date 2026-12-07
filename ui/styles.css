@@ -13655,10 +13655,11 @@ button.kusdt-activity-row:hover { background: var(--surface-1, rgba(255,255,255,
 /* The top bar's Tap To Fund Your Chatting Address (FundChattingAddressButton): a tinted capsule in
    the accent, the whole of it a button, 40px tall. */
 .toolbar-balance.toolbar-fund {
-  min-height: 40px; box-sizing: border-box; padding: 0 16px; border-radius: 999px;
+  min-height: 40px; box-sizing: border-box; padding: 6px 16px; border-radius: 999px;
   background: color-mix(in srgb, var(--kaspa) 16%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--kaspa) 45%, transparent);
 }
-.toolbar-balance.toolbar-fund [data-toolbar-balance-value] { color: var(--kaspa-ink); font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* two centred lines where it's narrow, never cut short (K 1e8a5e22: the fund button wraps) */
+.toolbar-balance.toolbar-fund [data-toolbar-balance-value] { color: var(--kaspa-ink); font-size: 13px; font-weight: 600; line-height: 1.2; white-space: normal; text-align: center; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 .toolbar-balance.toolbar-fund:focus-visible { outline: 2px solid var(--kaspa-ink); outline-offset: 2px; }
 
 /* Settings > Appearance > Kaspa Hub (K 09c9e601 KaspaHubSettingsView): a row per section - the

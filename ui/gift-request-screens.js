@@ -13,6 +13,7 @@ const icon = (paths) => `<svg viewBox="0 0 24 24" aria-hidden="true">${paths}</s
 export const HAND_ICON = icon('<path d="M8 13V5.5a1.5 1.5 0 0 1 3 0V11"/><path d="M11 10V4a1.5 1.5 0 0 1 3 0v6"/><path d="M14 10V5.5a1.5 1.5 0 0 1 3 0V13"/><path d="M17 11.5a1.5 1.5 0 0 1 3 0V15a6 6 0 0 1-6 6h-1.5a6 6 0 0 1-4.8-2.4L4.3 14a1.5 1.5 0 0 1 2.3-1.9L8 13.5"/>');
 const ICONS = {
   gift: GIFT_ICON, hand: HAND_ICON,
+  alert: icon('<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5v5.5M12 16.5v.1"/>'),
   handSlash: icon('<path d="M8 13V5.5a1.5 1.5 0 0 1 3 0V11M11 10V4a1.5 1.5 0 0 1 3 0v6M14 10V5.5a1.5 1.5 0 0 1 3 0V13"/><path d="M17 11.5a1.5 1.5 0 0 1 3 0V15a6 6 0 0 1-6 6h-1.5a6 6 0 0 1-4.8-2.4L4.3 14a1.5 1.5 0 0 1 2.3-1.9L8 13.5"/><path d="m3 3 18 18"/>'),
   link: icon('<path d="M10 13.5a4 4 0 0 0 6 .4l3-3a4 4 0 0 0-5.7-5.7l-1.7 1.7"/><path d="M14 10.5a4 4 0 0 0-6-.4l-3 3a4 4 0 0 0 5.7 5.7l1.7-1.7"/>'),
   copy: icon('<rect x="8" y="8" width="12" height="12" rx="2.5"/><path d="M16 8V6.5A2.5 2.5 0 0 0 13.5 4h-7A2.5 2.5 0 0 0 4 6.5v7A2.5 2.5 0 0 0 6.5 16H8"/>'),
@@ -94,7 +95,7 @@ export function openGiftRequests() {
       page: (button) => openRequestList(button.dataset.page),
       add: () => {
         const address = manager.pot()?.address;
-        if (address) deps.openSend({ prefillAddress: address, prefillName: "Gift Request Pot", onSubmitted: () => manager.addedToPot() });
+        if (address) deps.openSend({ prefillAddress: address, prefillName: "Gift Request Pot", giftRequestPot: true, onSubmitted: () => manager.addedToPot() });
       },
       "take-out": async () => {
         const answer = await askInPanel({
@@ -170,7 +171,7 @@ function openRequestList(kind) {
         const r = list().find((x) => x.id === button.dataset.id);
         if (!r) return;
         deps.openSend({
-          prefillAddress: r.address, prefillName: r.username ? `@${r.username}` : "Someone New",
+          prefillAddress: r.address, prefillName: r.username ? `@${r.username}` : "Someone New", title: "Gift Kaspa",
           onSubmitted: (txId) => {
             manager.answer(r.id, { kind: "gifted", sompi: "0", txId: String(txId).toLowerCase() });
             window.setTimeout(() => manager.refresh({ force: true }), 4_000);
@@ -220,6 +221,75 @@ function openGiftRequestsHelp() {
       bar: '<button type="button" class="ss-continue" data-step="close">Done</button>',
     }),
   });
+}
+
+const failureAnotherWaiting = () => Object.assign(new Error("Your other gift request is still waiting for its turn. Try again once it's sent."), { code: "anotherWaiting" });
+
+// MARK: - A request waiting for its turn, counted down over every screen
+
+/** A gift request waiting for the pot's next turn (one request every 10 minutes), sent by itself when it comes: a toast
+ *  just above the dock on every screen, the Setup Guide's too, says when (K 1e8a5e22). It takes no clicks: everything
+ *  under it works as if it weren't there. */
+let countdownEl = null, countdownPhase = null, countdownTicker = 0, countdownHide = 0;
+const countdownIcon = (kind) => ({ waiting: ICONS.hourglass, sent: ICONS.check, later: ICONS.clock, failed: ICONS.alert })[kind] || "";
+function countdownText(phase) {
+  if (phase.kind === "waiting") {
+    if (!phase.at || phase.at <= Date.now()) return "Sending your gift request…";
+    const left = Math.max(0, Math.ceil((phase.at - Date.now()) / 1000));
+    return `Request your gift in ${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`;
+  }
+  if (phase.kind === "sent") return "Gift request sent";
+  if (phase.kind === "later") return "Your gift request goes out the next time you open K.";
+  return phase.why || "Your gift request couldn't go out.";
+}
+function paintCountdown() {
+  if (!countdownPhase) return;
+  if (!countdownEl) {
+    countdownEl = document.createElement("div");
+    countdownEl.className = "gr-countdown";
+    countdownEl.setAttribute("role", "status");
+    countdownEl.setAttribute("aria-live", "polite");
+    document.body.append(countdownEl);
+  }
+  countdownEl.dataset.kind = countdownPhase.kind;
+  countdownEl.innerHTML = `<span class="gr-countdown-icon">${countdownIcon(countdownPhase.kind)}</span><span class="gr-countdown-text">${esc(countdownText(countdownPhase))}</span>`;
+  countdownEl.classList.remove("leaving");
+}
+function hideCountdownAfter(ms) {
+  window.clearTimeout(countdownHide);
+  countdownHide = window.setTimeout(() => {
+    window.clearInterval(countdownTicker); countdownTicker = 0;
+    countdownPhase = null;
+    countdownEl?.classList.add("leaving");
+    const el = countdownEl; countdownEl = null;
+    window.setTimeout(() => el?.remove(), 300);
+  }, ms);
+}
+/** A prepared request on its way, counted down: false when one is already going (the toast is then left as it is). */
+export function startGiftRequestCountdown(request, turnAt = null) {
+  const sending = manager.start(request, { onWait: (next) => { countdownPhase = { kind: "waiting", at: next }; paintCountdown(); } });
+  if (!sending) return false;
+  window.clearTimeout(countdownHide);
+  countdownPhase = { kind: "waiting", at: turnAt };
+  paintCountdown();
+  window.clearInterval(countdownTicker);
+  countdownTicker = window.setInterval(() => { if (countdownPhase?.kind === "waiting") paintCountdown(); }, 1_000);
+  sending.then(() => {
+    countdownPhase = { kind: "sent" };
+    paintCountdown();
+    hideCountdownAfter(4_000);
+  }, (error) => {
+    // kept for the next time K opens, or why it can't go: the screen has closed, so it's said here (K audit 2026-12-06 M2)
+    countdownPhase = manager.pending() ? { kind: "later" } : { kind: "failed", why: userFacingError(error) };
+    paintCountdown();
+    hideCountdownAfter(6_000);
+  });
+  return true;
+}
+/** On opening K and coming back to it: a request of this account's that was waiting its turn goes on, counted down. */
+export async function resumeGiftRequest() {
+  const request = await manager.resumePending();
+  if (request) startGiftRequestCountdown(request);
 }
 
 // MARK: - The newcomer's side: a link tapped
@@ -290,9 +360,28 @@ export function openGiftAsk(ownerAddress, { onDone = null, brandNew = false } = 
       leave: () => { leftUnopened = true; screen.close(); },
       done: () => { leftUnopened = false; screen.close(); },
       ask: async () => {
-        problem = ""; phase = "sending"; screen.update();
+        problem = "";
+        // checked and sealed before anything closes, so what's wrong is said here (K audit 2026-12-06 M2, M3)
+        let request;
+        try { request = await manager.prepare(owner, message); } catch (error) {
+          problem = userFacingError(error);
+          if (error?.code === "closed") status = "closed";
+          screen.update();
+          return;
+        }
+        // The pot's turn is a while off: nobody sits on this screen for it (K 1e8a5e22). It waits by itself, counted
+        // down above the dock, and the Setup Guide goes on.
+        if (turnAt && turnAt - Date.now() > 5_000) {
+          if (!startGiftRequestCountdown(request, turnAt)) { problem = userFacingError(failureAnotherWaiting()); screen.update(); return; }
+          leftUnopened = false;
+          screen.close();
+          return;
+        }
+        const sending = manager.start(request, { onWait: (next) => { turnAt = next; screen.update(); } });
+        if (!sending) { problem = userFacingError(failureAnotherWaiting()); screen.update(); return; }
+        phase = "sending"; screen.update();
         try {
-          await manager.ask(owner, message, { onWait: (next) => { turnAt = next; screen.update(); } });
+          await sending;
           turnAt = null; phase = "sent"; leftUnopened = false;
         } catch (error) {
           problem = userFacingError(error);
@@ -302,8 +391,22 @@ export function openGiftAsk(ownerAddress, { onDone = null, brandNew = false } = 
         screen.update();
       },
     },
-    onClosed: () => { window.clearInterval(ticker); onDone?.(leftUnopened); },
+    onClosed: () => { window.clearInterval(ticker); window.clearInterval(following); onDone?.(leftUnopened); },
   });
+  // A request of this account to this link is already waiting (K was closed or left mid-wait): the screen shows it
+  // going out, not the form again, and follows it only while the screen is up (K audit 2026-12-06 M4).
+  let following = 0;
+  const waiting = manager.pending();
+  if (!isOwn && waiting && waiting.owner === owner && waiting.account === me) {
+    phase = "sending";
+    if (!manager.isRunning()) void resumeGiftRequest();
+    following = window.setInterval(() => {
+      if (!screen.open) { window.clearInterval(following); return; }
+      if (!manager.pending()) { window.clearInterval(following); phase = asked() ? "sent" : "ready"; screen.update(); return; }
+      // nothing is sending it (its wait ran out, or the account changed): kept for the next time K opens
+      if (!manager.isRunning()) { window.clearInterval(following); phase = "ready"; problem = "Your gift request goes out the next time you open K."; screen.update(); }
+    }, 2_000);
+  }
   // the countdown, a second at a time, only while there is one (the message field keeps its focus: nothing else redraws)
   const ticker = window.setInterval(() => {
     if (!turnAt || turnAt <= Date.now()) return;

@@ -103,3 +103,22 @@
 .link-waiting-text span { font-size: 15px; line-height: 1.3; opacity: .8; }
 @keyframes link-waiting-breathe { from { transform: scale(1); } to { transform: scale(1.08); } }
 @media (prefers-reduced-motion: reduce) { .link-waiting-icon { animation: none; } }
+
+/* A gift request waiting for the pot's turn, counted down just above the dock on every screen (K 1e8a5e22
+   GiftRequestCountdown): a dark capsule with an accent edge, above sheets and the Setup Guide, taking no clicks. */
+.gr-countdown {
+  /* above the dock where it's at the bottom; with the side rail, clear of the message box */
+  position: fixed; left: 50%; bottom: calc(max(var(--dock-inset, 0px), 72px) + var(--safe-bottom, 0px)); z-index: 6000;
+  display: flex; align-items: center; gap: 8px; box-sizing: border-box; max-width: min(420px, calc(100vw - 40px));
+  padding: 11px 16px; border-radius: 999px; background: #212121; color: var(--text, #fff);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--kaspa, #70c7ba) 35%, transparent), 0 4px 12px rgba(0, 0, 0, .35);
+  font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; line-height: 1.3;
+  pointer-events: none; transform: translateX(-50%); animation: gr-countdown-in .35s cubic-bezier(.2, .9, .3, 1);
+}
+.gr-countdown.leaving { opacity: 0; transform: translate(-50%, 12px); transition: opacity .25s ease, transform .25s ease; }
+.gr-countdown-icon { flex: none; display: grid; place-items: center; color: var(--kaspa-ink, #70c7ba); }
+.gr-countdown[data-kind="failed"] .gr-countdown-icon { color: var(--ios-red, #ff453a); }
+.gr-countdown-icon svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.gr-countdown-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+@keyframes gr-countdown-in { from { opacity: 0; transform: translate(-50%, 16px); } }
+@media (prefers-reduced-motion: reduce) { .gr-countdown { animation: none; } .gr-countdown.leaving { transition: none; } }

@@ -543,7 +543,7 @@ export function ownAddressListRows(loaded, { excludeQuantum = false, quantumSpen
   const funded = (e) => { try { return BigInt(e?.balanceSompi || 0) > 0n; } catch { return false; } };
   const chatting = loaded?.chatting?.address ? [{
     key: "chatting", title: "Chatting Address", address: loaded.chatting.address,
-    balanceSompi: loaded.chatting.balanceSompi || 0, source: { kind: "chatting", address: loaded.chatting.address }, blocked: false,
+    balanceSompi: loaded.chatting.balanceSompi ?? null, source: { kind: "chatting", address: loaded.chatting.address }, blocked: false,
   }] : [];
   const spendingShown = (loaded?.spending || [])
     .filter((e) => !e.hidden || funded(e))
@@ -554,7 +554,7 @@ export function ownAddressListRows(loaded, { excludeQuantum = false, quantumSpen
     if (quantum) { try { spent = Boolean(quantumSpent?.(e.address)); } catch { spent = false; } }
     return {
       key: `spending-${e.index}`, title: e.label || spendingIndexTitle(e.index), address: e.address,
-      balanceSompi: e.balanceSompi || 0, source: { kind: "spending", index: e.index, address: e.address, label: e.label || spendingIndexTitle(e.index) },
+      balanceSompi: e.balanceSompi ?? null, source: { kind: "spending", index: e.index, address: e.address, label: e.label || spendingIndexTitle(e.index) },
       quantum, spent,
       quantumTag: ownAddressQuantumTagHtml({ quantum, spent, funded: funded(e) }),
       blocked: excludeQuantum && quantum,
@@ -609,15 +609,17 @@ export function mountOwnAddressList(list, { selectedAddress = null, loadEntries,
   const quantumTagFor = (r) => (r.quantumTag ? r.quantumTag.replace('<span class="quantum-tag', `<span data-sk-quantum="${esc(r.key)}" class="quantum-tag`) : "");
   const rowHtml = (r) => {
     const funded = BigInt(r.balanceSompi || 0) > 0n;
+    // a balance not known yet is "--" with no tag, never "0 KAS" and Unused (K audit 2026-12-06 L2)
+    const known = r.balanceSompi != null;
     const current = !r.blocked && selected != null && r.address === selected;
     return `
       <button type="button" class="sk-source-row${current ? " current" : ""}${r.blocked ? " blocked" : ""}" role="option" aria-selected="${current ? "true" : "false"}"${r.blocked ? ' aria-disabled="true"' : ""} data-sk-source-key="${esc(r.key)}" data-sk-source-address="${esc(r.address)}">
         <span class="sk-source-copy">
-          <span class="sk-source-name">${esc(r.title)}<span data-sk-used="${esc(r.key)}">${funded ? "" : usedTagHtml(used.get(r.address))}</span></span>
+          <span class="sk-source-name">${esc(r.title)}<span data-sk-used="${esc(r.key)}">${funded || !known ? "" : usedTagHtml(used.get(r.address))}</span></span>
           ${quantumTagFor(r)}
           <code class="sk-source-address">${esc(shortSendAddress(r.address))}</code>
         </span>
-        <span class="sk-source-balance${funded ? "" : " empty"}">${esc(formatSompiPlain(r.balanceSompi || 0))} ${esc(kasUnit)}</span>
+        <span class="sk-source-balance${funded ? "" : " empty"}">${esc(known ? formatSompiPlain(r.balanceSompi) : "--")} ${esc(kasUnit)}</span>
         <span class="sk-source-check${r.blocked ? " locked" : ""}" aria-hidden="true">${current ? SEND_ICONS.check : (r.blocked ? SEND_ICONS.lock : "")}</span>
         ${r.blocked ? blockedAddressNoteHtml(QUANTUM_NOT_USABLE_HERE) : ""}
       </button>`;
@@ -625,7 +627,7 @@ export function mountOwnAddressList(list, { selectedAddress = null, loadEntries,
   // Used / Unused only on an empty address: one holding a balance is plainly used (K 3ec67648)
   const paintUsed = (r) => {
     const slot = list.querySelector(`[data-sk-used="${CSS.escape(r.key)}"]`);
-    if (slot) slot.innerHTML = BigInt(r.balanceSompi || 0) > 0n ? "" : usedTagHtml(used.get(r.address));
+    if (slot) slot.innerHTML = r.balanceSompi == null || BigInt(r.balanceSompi) > 0n ? "" : usedTagHtml(used.get(r.address));
   };
   // the chain's word on each quantum row still read as protected: a spend made on another device or before a restore
   // put its key on chain too (K 5cea3c5d). One at a time; a spend found is kept by the asker for good.
@@ -650,7 +652,8 @@ export function mountOwnAddressList(list, { selectedAddress = null, loadEntries,
     // Used: a balance means used, else the cached answer; the rest are looked up once the live
     // list is in.
     for (const r of rows) {
-      if (BigInt(r.balanceSompi || 0) > 0n) { used.set(r.address, true); continue; }
+      if (r.balanceSompi == null) continue;
+      if (BigInt(r.balanceSompi) > 0n) { used.set(r.address, true); continue; }
       if (used.has(r.address)) continue;
       const cached = cachedUsed?.(r.address);
       if (cached === true || cached === false) used.set(r.address, cached);
@@ -672,7 +675,7 @@ export function mountOwnAddressList(list, { selectedAddress = null, loadEntries,
       if (!alive()) return;
       paint(loaded);
       void checkQuantum();
-      const toProbe = rows.filter((r) => !used.has(r.address));
+      const toProbe = rows.filter((r) => r.balanceSompi != null && !used.has(r.address));
       // A few at a time, like Manage Addresses (a burst gets rate-limited).
       let next = 0;
       const worker = async () => {

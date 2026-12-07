@@ -16,8 +16,11 @@ export const GIFT_REQUESTS_KEY = "kachat-gift-requests-v1";
 export const GIFT_REQUEST_POT_KEY = "kachat-gift-request-pot-v1";
 /** This browser's secret for its mark, and the pots it asked (K keeps these in the phone's Keychain). */
 const PHONE_KEY = "kachat-giftask-phone-v1";
-/** A request waiting its turn, kept so it goes out even if K closes: one at a time. */
+/** A request waiting its turn, kept so it goes out even if K closes: one at a time, per account (K audit 2026-12-06 L8:
+ *  one key for every account before, read once and moved to its account's own). */
 export const GIFT_REQUEST_PENDING_KEY = "kachat-gift-request-pending-v1";
+export const GIFT_REQUEST_PENDING_KEY_V2 = "kachat-gift-request-pending-v2";
+const pendingKeyOf = (account) => `${GIFT_REQUEST_PENDING_KEY_V2}:${String(account || "").toLowerCase()}`;
 
 const failure = {
   closed: () => new GiftRequestError("closed", "This link isn't accepting requests right now."),
@@ -26,6 +29,7 @@ const failure = {
   ownLink: () => new GiftRequestError("ownLink", "This is your own gift request link."),
   alreadyAsked: () => new GiftRequestError("alreadyAsked", "You've already asked for a gift with this link."),
   phoneRecords: () => new GiftRequestError("phoneRecords", "K couldn't read this browser's records. Try again."),
+  anotherWaiting: () => new GiftRequestError("anotherWaiting", "Your other gift request is still waiting for its turn. Try again once it's sent."),
 };
 const idOf = (coin) => `${String(coin.transactionId).toLowerCase()}:${coin.index}`;
 const sum = (coins) => coins.reduce((total, coin) => total + BigInt(coin.amountSompi), 0n);
@@ -35,7 +39,8 @@ const sum = (coins) => coins.reduce((total, coin) => total + BigInt(coin.amountS
  * index, amountSompi, blockDaaScore, covenantId }]`; virtualDaa(); history(address, { maxTransactions }): `{ transactions,
  * complete }` (REST); submit(spend, label): its txid; markOwn(txId); verifiedUsername(address); isBlocked(address);
  * onRequest(request): one that just came in (bell, banner); onPotUsed(): the pot held Kaspa (push registration);
- * acceptedTxId(error): the txid when an error says it was in already; log(text).
+ * acceptedTxId(error): the txid when an error says it was in already; onAsked(owner, account): a request of this
+ * account's went out (the link's owner joins its chat list); log(text).
  */
 export function createGiftRequestManager(deps, { storage = globalThis.localStorage, now = () => Date.now(), wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms)) } = {}) {
   let account = null, requests = [], deleted = [], deletedSet = new Set(), potSompi = null, isTaking = false;
@@ -93,7 +98,8 @@ export function createGiftRequestManager(deps, { storage = globalThis.localStora
       const history = await deps.history(address, { maxTransactions: requests.length ? 200 : 1_000 });
       const key = deps.privateKey();
       if (owner !== account || !key) return;
-      lastRefresh = now();
+      // a read cut short is asked again soon, not in 30 s (K audit 2026-12-06 M5)
+      if (history?.complete) lastRefresh = now();
       const known = new Set(requests.map((r) => r.id));
       const found = [];
       for (const tx of history?.transactions || []) {
@@ -253,7 +259,19 @@ export function createGiftRequestManager(deps, { storage = globalThis.localStora
     if (!p || p.asked.includes(potAddress.toLowerCase())) return;
     writeJson(PHONE_KEY, { secret: p.secret, asked: [...p.asked, potAddress.toLowerCase()].slice(-200) });
   }
-  const readPending = () => { const saved = readJson(GIFT_REQUEST_PENDING_KEY, null); return saved && typeof saved.account === "string" && typeof saved.owner === "string" ? saved : null; };
+  /** An account's waiting request (the old single key moved to its account's own once). */
+  function pendingFor(account) {
+    const me = String(account || "").toLowerCase();
+    if (!me) return null;
+    const old = readJson(GIFT_REQUEST_PENDING_KEY, null);
+    if (old) {
+      storage.removeItem(GIFT_REQUEST_PENDING_KEY);
+      if (typeof old.account === "string" && !readJson(pendingKeyOf(old.account), null)) writeJson(pendingKeyOf(old.account), old);
+    }
+    const saved = readJson(pendingKeyOf(me), null);
+    return saved && typeof saved.account === "string" && typeof saved.owner === "string" ? saved : null;
+  }
+  const setPending = (account, value) => writeJson(pendingKeyOf(account), value);
 
   /** When the first of these coins can be asked with: null for now, else a time in ms. */
   const readyAt = (coins, daa) => {
@@ -286,83 +304,123 @@ export function createGiftRequestManager(deps, { storage = globalThis.localStora
     try { return (await deps.utxos([address])).length === 0; } catch { return null; }
   }
 
-  /** The request, from this account's Chatting Address, waiting for the pot's turn (`onWait` hears when it's expected)
-   *  for up to about twelve minutes; past that it stays pending. The transaction id once sent. */
-  async function ask(ownerAddress, message, { onWait = () => {} } = {}) {
+  /** Everything that can be told before anything waits: whose link, which account, asked before, another waiting, the
+   *  note sealed. The Ask screen closes only once this is made, so what's wrong is said there (K audit 2026-12-06 M2). */
+  async function prepare(ownerAddress, message) {
     const p = GiftRequestPot.forAddress(ownerAddress), potAddress = p?.address;
     if (!potAddress) throw failure.closed();
     const me = deps.account()?.toLowerCase(), key = deps.privateKey();
     if (!me || !key) throw failure.signedOut();
-    if (me === p.ownerAddress.toLowerCase()) throw failure.ownLink();
+    const owner = p.ownerAddress.toLowerCase();
+    if (me === owner) throw failure.ownLink();
     if (hasAsked(potAddress)) throw failure.alreadyAsked();
+    // one at a time: a second one while another waits was dropped, or took its place (K audit 2026-12-06 M3)
+    if (asking) throw failure.anotherWaiting();
+    const waiting = pendingFor(me);
+    if (waiting && waiting.owner !== owner && now() - Number(waiting.since || 0) < 86_400_000) throw failure.anotherWaiting();
     const mark = await markFor(potAddress);
     if (!mark) throw failure.phoneRecords();
     const note = makeGiftRequestNote({ pot: potAddress, address: me, message, mark, key });
     const payload = sealGiftRequestNote(note, { owner: p.owner, senderKey: key });
-    if (asking) throw failure.busy();
-    asking = true;
-    try {
-      writeJson(GIFT_REQUEST_PENDING_KEY, { account: me, owner: p.ownerAddress.toLowerCase(), message, since: now() });
-      const lost = new Set();
-      const deadline = now() + 12 * 60_000;
-      while (now() < deadline) {
-        const coins = (await deps.utxos([potAddress])).filter(takesGiftRequests);
-        if (!coins.length) { writeJson(GIFT_REQUEST_PENDING_KEY, null); throw failure.closed(); }
-        if (deps.account()?.toLowerCase() !== me) throw failure.signedOut();
-        let daa = 0n;
-        try { daa = BigInt(await deps.virtualDaa()); } catch { daa = 0n; }
-        const fresh = coins.filter((coin) => !lost.has(idOf(coin)));
-        // the largest coin old enough for the network: the contract asks GAP, the sequence lock the same
-        const ready = fresh.filter((coin) => daa >= BigInt(coin.blockDaaScore || 0) + GIFT_REQUEST_GAP + 1n)
-          .sort((a, b) => (BigInt(b.amountSompi) > BigInt(a.amountSompi) ? 1 : -1));
-        const coin = ready[0];
-        if (!coin) {
-          const next = readyAt(fresh.length ? fresh : coins, daa);
-          onWait(next);
-          const seconds = Math.min(Math.max(next ? (next - now()) / 1000 : 3, 2), 20);
-          await wait(seconds * 1000);
-          continue;
-        }
-        onWait(null);
-        const spend = p.ask({ coin, payload });
-        try {
-          await deps.submit(spend, "Gift request");
-        } catch (error) {
-          if (!deps.acceptedTxId?.(error)) {
-            // A lost answer isn't a lost race (audit 2026-12-05-2 M5): the pot says whether ours went in.
-            await wait(2_000);
-            const after = await deps.utxos([potAddress]).catch(() => []);
-            if (!after.some((c) => String(c.transactionId).toLowerCase() === spend.txId)) {
-              // the coin is still there: try it again; gone to someone else: the next one
-              if (!after.some((c) => idOf(c) === idOf(coin))) lost.add(idOf(coin));
-              await wait(3_000);
-              continue;
-            }
-          }
-        }
-        noteAsked(potAddress);
-        writeJson(GIFT_REQUEST_PENDING_KEY, null);
-        return spend.txId;
-      }
-      throw failure.busy();
-    } finally { asking = false; }
+    return { pot: p, potAddress, owner, account: me, message, payload };
   }
 
-  /** A request that was waiting its turn when K closed: on with it now (on opening K and coming back to it). Calls
-   *  `onSent(txId)` once it went out. */
-  function resumePending({ onSent } = {}) {
-    const saved = readPending();
-    if (!saved || asking) return;
-    if (now() - Number(saved.since || 0) >= 86_400_000) { writeJson(GIFT_REQUEST_PENDING_KEY, null); return; }
-    if (saved.account !== deps.account()?.toLowerCase()) return;
-    ask(saved.owner, saved.message).then((txId) => onSent?.(txId)).catch((error) => {
-      if (error?.code === "closed" || error?.code === "alreadyAsked" || error?.code === "ownLink") writeJson(GIFT_REQUEST_PENDING_KEY, null);
-    });
+  /** The request goes out, waiting for the pot's turn (`onWait` hears when it's expected): a promise of its txid, or
+   *  null when one is already going. Marked as going before this returns, so two can't both go (K audit 2026-12-06 L5). */
+  function start(request, { onWait = () => {} } = {}) {
+    if (asking) return null;
+    asking = true;
+    return send(request, onWait).finally(() => { asking = false; });
+  }
+
+  /** From this account's Chatting Address, waiting for the pot's turn for up to about twelve minutes; past that it stays
+   *  pending. The transaction id once sent. */
+  async function send(request, onWait) {
+    const { pot: p, potAddress, owner, account: me, message, payload } = request;
+    // the first time it was asked stays: a resume doesn't start its day over (K audit 2026-12-06 L10)
+    const before = pendingFor(me);
+    setPending(me, { account: me, owner, message, since: before?.owner === owner ? Number(before.since) || now() : now() });
+    const lost = new Set();
+    const deadline = now() + 12 * 60_000;
+    while (now() < deadline) {
+      if (deps.account()?.toLowerCase() !== me) throw failure.signedOut();
+      // a failed read waits and asks again: a network blip ended the wait with an error (K 1e8a5e22)
+      let read;
+      try { read = await deps.utxos([potAddress]); } catch { await wait(3_000); continue; }
+      const coins = read.filter(takesGiftRequests);
+      if (!coins.length) { setPending(me, null); throw failure.closed(); }
+      // no DAA score: no countdown worked out from 0, which read a huge number (K audit 2026-12-06 L9)
+      let daa;
+      try { daa = BigInt(await deps.virtualDaa()); } catch { daa = null; }
+      if (daa == null) { onWait(null); await wait(3_000); continue; }
+      const fresh = coins.filter((coin) => !lost.has(idOf(coin)));
+      // the largest coin old enough for the network: the contract asks GAP, the sequence lock the same
+      const ready = fresh.filter((coin) => daa >= BigInt(coin.blockDaaScore || 0) + GIFT_REQUEST_GAP + 1n)
+        .sort((a, b) => (BigInt(b.amountSompi) > BigInt(a.amountSompi) ? 1 : -1));
+      const coin = ready[0];
+      if (!coin) {
+        const next = readyAt(fresh.length ? fresh : coins, daa);
+        onWait(next);
+        const seconds = Math.min(Math.max(next ? (next - now()) / 1000 : 3, 2), 20);
+        await wait(seconds * 1000);
+        continue;
+      }
+      onWait(null);
+      const spend = p.ask({ coin, payload });
+      try {
+        await deps.submit(spend, "Gift request");
+      } catch (error) {
+        if (!deps.acceptedTxId?.(error)) {
+          // A lost answer isn't a lost race (audit 2026-12-05-2 M5): the pot says whether ours went in. Unreadable says
+          // nothing: look again, and never count the coin as someone else's.
+          await wait(2_000);
+          let after;
+          try { after = await deps.utxos([potAddress]); } catch { await wait(3_000); continue; }
+          if (!after.some((c) => String(c.transactionId).toLowerCase() === spend.txId)) {
+            // the coin is still there: try it again; gone to someone else: the next one
+            if (!after.some((c) => idOf(c) === idOf(coin))) lost.add(idOf(coin));
+            await wait(3_000);
+            continue;
+          }
+        }
+      }
+      noteAsked(potAddress);
+      setPending(me, null);
+      try { deps.onAsked?.(owner, me); } catch { /* the request went anyway */ }
+      return spend.txId;
+    }
+    throw failure.busy();
+  }
+
+  /** Prepared and sent in one go (`onWait` hears when it's expected). */
+  async function ask(ownerAddress, message, { onWait = () => {} } = {}) {
+    const request = await prepare(ownerAddress, message);
+    const sending = start(request, { onWait });
+    if (!sending) throw failure.anotherWaiting();
+    return sending;
+  }
+
+  /** A request of this account's that was waiting its turn when K closed: prepared again to go on now (on opening K and
+   *  coming back to it), null when there's none or it waits for the next time. One that can't go any more is dropped. */
+  async function resumePending() {
+    const me = deps.account()?.toLowerCase();
+    const saved = me ? pendingFor(me) : null;
+    if (!saved || asking) return null;
+    if (now() - Number(saved.since || 0) >= 86_400_000) { setPending(me, null); return null; }
+    try { return await prepare(saved.owner, saved.message); } catch (error) {
+      // signed out, another going, or this browser's records unreadable: the next time; anything else has nothing to send
+      if (!["signedOut", "anotherWaiting", "phoneRecords"].includes(error?.code)) setPending(me, null);
+      return null;
+    }
   }
 
   return {
     load, refresh, answer, delete: remove, clearIgnored, takeOut, addedToPot,
-    status, isUnused, ask, resumePending, hasAsked, potFor: (address) => GiftRequestPot.forAddress(address),
+    status, isUnused, prepare, start, ask, resumePending, hasAsked, potFor: (address) => GiftRequestPot.forAddress(address),
+    /** A request is going out from this browser right now. */
+    isRunning: () => asking,
+    /** The signed-in account's waiting request. */
+    pending: () => pendingFor(deps.account()),
     pot, requests: () => { load(); return requests; },
     waiting: () => { load(); return requests.filter((r) => r.answer?.kind === "waiting"); },
     gifted: () => { load(); return requests.filter((r) => r.answer?.kind === "gifted"); },
@@ -370,8 +428,8 @@ export function createGiftRequestManager(deps, { storage = globalThis.localStora
     potSompi: () => potSompi, isTaking: () => isTaking, isRefreshing: () => isRefreshing, isTakingOut: () => isTakingOut,
     /** This account's pot for the push service, once it was used. */
     registeredPot: () => (deps.account() ? storage.getItem(deps.scopedKey(GIFT_REQUEST_POT_KEY)) : null),
-    /** Signing out of an account: its pending request goes. */
-    forgetAccount: (address) => { const saved = readPending(); if (saved && saved.account === String(address || "").toLowerCase()) writeJson(GIFT_REQUEST_PENDING_KEY, null); },
+    /** An account deleted from this browser: its waiting request goes (it's kept through Log Out, K audit 2026-12-06 L8). */
+    forgetAccount: (address) => { if (address) setPending(address, null); },
     reset: () => { account = null; requests = []; deleted = []; deletedSet = new Set(); potSompi = null; isTaking = false; refreshingFor = null; changed(); },
     subscribe: (listener) => { listeners.add(listener); return () => listeners.delete(listener); },
   };

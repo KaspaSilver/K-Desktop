@@ -137,8 +137,8 @@ import { covenantRoot, submitContractSpend } from "../engine/contract-spend.js";
 import { runCovenantWork } from "../engine/covenant-work.js";
 import { createGiftManager } from "./gift-manager.js";
 import { createGiftRequestManager, GIFT_REQUESTS_THREAD, GIFT_REQUESTS_BELL_TARGET } from "./gift-request-manager.js";
-import { initGiftRequestScreens, openGiftRequests, openGiftAsk, shortAsk as shortGiftAskAddress, HAND_ICON } from "./gift-request-screens.js";
-import { parseGiftAskLink, giftAskUrl } from "../engine/gift-request.js";
+import { initGiftRequestScreens, openGiftRequests, openGiftAsk, resumeGiftRequest, shortAsk as shortGiftAskAddress, HAND_ICON } from "./gift-request-screens.js";
+import { parseGiftAskLink, giftAskUrl, GIFT_REQUEST_LEAST, GIFT_REQUEST_MAX_FEE } from "../engine/gift-request.js";
 import { createInviteManager } from "./invite-manager.js";
 import { initInviteScreens, openInvites, openInviteLink, inviteKeepNoteHtml, keepInvites, inviteCardHtml, INVITE_ICON } from "./invite-screens.js";
 import { INVITES, parseInviteLink, INVITE_LEAST_ADDED_SOMPI } from "../engine/invites.js";
@@ -2257,6 +2257,8 @@ function removeSavedAccountFromDevice(account, context = null) {
   } catch { /* storage full: no signal, nothing else depends on it */ }
   // Its closed-app notifications stop with it (the device key removes the registration).
   webPushForgetAccount(address).catch(() => {});
+  // its gift request still waiting its turn goes with it (kept through Log Out, K audit 2026-12-06 L8)
+  try { giftRequestManager?.forgetAccount(address); } catch { /* not started */ }
   removeAccountScopedLocalData(address, { spendingAddresses, keepCoinLabels });
   for (const earlier of takePreviousChattingAddresses(address)) {
     try { removeAccountScopedLocalData(earlier, { keepCoinLabels: true }); } catch { /* the rest still go */ }
@@ -2726,7 +2728,7 @@ function routeLaunchRoomLink() {
     params.delete("room");
     const query = params.toString();
     try { history.replaceState(history.state, "", `${location.pathname}${query ? `?${query}` : ""}${byHash ? "" : location.hash || ""}`); } catch { /* cosmetic */ }
-    if (channel) { try { sessionStorage.setItem(PENDING_ROOM_LINK_KEY, JSON.stringify({ channel, at: Date.now() })); } catch { /* storage blocked */ } }
+    if (channel) { try { sessionStorage.setItem(PENDING_ROOM_LINK_KEY, JSON.stringify({ channel, at: Date.now(), owner: engine.address || null })); } catch { /* storage blocked */ } }
   }
   openPendingRoomLink();
 }
@@ -2788,6 +2790,14 @@ function readPendingGiftLink() {
   } catch { /* nothing kept */ }
   return null;
 }
+/** At Log Out: a room or gift link that came while an account was in (locked, or in its Setup Guide) was that account's,
+ *  and never opens in the next one; one that came at the sign-in screen still waits for whoever signs in (K audit
+ *  2026-12-06 L23). */
+function dropPendingLinksOfAccount() {
+  for (const key of [PENDING_ROOM_LINK_KEY, PENDING_GIFT_LINK_KEY]) {
+    try { if (JSON.parse(sessionStorage.getItem(key) || "null")?.owner) sessionStorage.removeItem(key); } catch { /* nothing kept */ }
+  }
+}
 function dropPendingGiftLink() {
   window.clearTimeout(pendingGiftLinkTimer);
   pendingGiftLinkReadySince = 0;
@@ -2798,7 +2808,7 @@ function routeLaunchGiftLink() {
     const link = giftLinkFromLaunchHash(location.hash);
     try { history.replaceState(history.state, "", `${location.pathname}${location.search || ""}`); } catch { /* cosmetic */ }
     // a launch address with no whole code is kept too ("" ), so it's answered once someone is in
-    try { sessionStorage.setItem(PENDING_GIFT_LINK_KEY, JSON.stringify({ link, at: Date.now() })); } catch { /* storage blocked */ }
+    try { sessionStorage.setItem(PENDING_GIFT_LINK_KEY, JSON.stringify({ link, at: Date.now(), owner: engine.address || null })); } catch { /* storage blocked */ }
     pendingGiftLinkReadySince = 0;
   }
   openPendingGiftLink();
@@ -3715,7 +3725,7 @@ document.addEventListener("click", (event) => {
   const anchor = event.target.closest?.("a.message-link[href], .message-text a[href], .group-message-text a[href]");
   if (!anchor) return;
   // a chat message's link offers its choices first (offerLinkChoices); Open Link takes it in-app
-  if (anchor.classList.contains("message-link") && anchor.closest(".k-link-choices")) return;
+  if ((anchor.classList.contains("message-link") || anchor.classList.contains("message-link-card")) && anchor.closest(".k-link-choices")) return;
   const link = parseKaChatInternalLink(anchor.getAttribute("href"));
   if (!link) return;
   event.preventDefault();
@@ -4021,7 +4031,15 @@ function buildRichLinkCard(url, data, { kapost = false } = {}) {
   const card = document.createElement("a");
   card.className = "message-link-card";
   card.href = url; card.target = "_blank"; card.rel = "noopener noreferrer";
-  card.addEventListener("click", (event) => event.stopPropagation());
+  card.addEventListener("click", (event) => {
+    event.stopPropagation();
+    // in a chat (private, group or public): the link's choices, as a click on its text (K audit 2026-12-06 M9); Posts'
+    // cards still open on a click
+    const host = card.closest(".k-link-choices");
+    if (typeof host?.kLinkChoices !== "function") return;
+    event.preventDefault();
+    host.kLinkChoices(event);
+  });
   const brand = kapost ? socialPreviewBrand(url) : null;
   if (brand && SOCIAL_LOGOS[brand]) {
     // the network's white logo on its colour (KaPost b78fdb0), never its scraped image
@@ -5488,7 +5506,7 @@ function initGifts() {
     scopedKey: (key) => accountScopedKey(key), readCoins: (addresses) => fetchCoinsOf(engine, addresses),
     history: (address) => fetchAddressHistoryResult(address, { baseUrl: getEndpoint("kaspaApi"), maxTransactions: 1_000 }),
     submit: (spend, label) => submitContractSpend(engine, spend, { label }), sendNote: sendSelfNote, markOwn: (txId) => markOwnTransaction(txId),
-    recordBack: announceGiftReturned,
+    recordBack: announceGiftReturned, noteTakenBack: noteGiftTakenBack,
     onOpened: (opened) => { void announceGiftOpened(opened); },
     onActivity: ownAddressActivity, findAddresses: (input) => runCovenantWork("giftAddresses", input), isNew: () => pendingOnboardingRunKind() === "create", log: appendEngineLog,
   });
@@ -5524,6 +5542,9 @@ async function giftOpenerName(address) {
 }
 /** "alice opened your gift: 5 KAS" in the bell (a day back at most) and as a banner (only within 3 minutes, and once:
  *  a push that put it up already is the same key). */
+/** Gift banners follow K's sound switch, as every other notification does (K audit 2026-12-06 M12); Push Notifications
+ *  off silences them in showAppNotification. */
+function giftBannerSilent() { return (accountShellPrefs.notificationSound ?? true) === false; }
 async function announceGiftOpened({ kind, txId, opener, sompi, at }) {
   const account = engine.address;
   if (!account || !txId) return;
@@ -5539,7 +5560,7 @@ async function announceGiftOpened({ kind, txId, opener, sompi, at }) {
   const when = Number(at) || Date.now(), age = Date.now() - when;
   // the bell row and the banner open Kaspa Gifts (audit 2026-12-05-2 M2, L8)
   if (age < 86_400_000) recordGlobalNotification({ id: `${kind}-opened-${txId}`, source: "wallet", title, body, timestamp: when, targetKind: "gifts" });
-  if (age < 3 * 60_000) void showAppNotification({ title, body, tag: `kachat-gift-opened-${txId}`, key: txId, route: { kind: "gifts" } });
+  if (age < 3 * 60_000) void showAppNotification({ title, body, tag: `kachat-gift-opened-${txId}`, key: txId, route: { kind: "gifts" }, silent: giftBannerSilent() });
 }
 /** A gift nobody opened in time is home (K e15d1503): "Your gift has returned" in the bell, and as a banner while it's
  *  news. The bell row is one per gift; the banner is keyed by its transaction, so the chain's later read says it once. */
@@ -5548,7 +5569,7 @@ function announceGiftReturned({ id, sompi, at, txId }) {
   const body = `Nobody opened your gift link, so ${formatSompiPlain(sompi)} ${KAS_UNIT} is yours again.`;
   const when = Number(at) || Date.now();
   recordGlobalNotification({ id, source: "wallet", title, body, timestamp: when, targetKind: "gifts" });
-  if (txId && Date.now() - when < 3 * 60_000) void showAppNotification({ title, body, tag: `kachat-gift-returned-${txId}`, key: txId, route: { kind: "gifts" } });
+  if (txId && Date.now() - when < 3 * 60_000) void showAppNotification({ title, body, tag: `kachat-gift-returned-${txId}`, key: txId, route: { kind: "gifts" }, silent: giftBannerSilent() });
 }
 /** Wallet's Kaspa Gifts, or Gift Requests over it, from a notification or its bell row. */
 function openGiftsRoute(kind) {
@@ -5566,7 +5587,7 @@ function announceGiftRequest(request) {
   const title = "Gift Request";
   const body = request.message ? `\u201C${request.message}\u201D` : "Someone new asked you for a gift.";
   recordGlobalNotification({ id: `giftask-${request.id}`, source: "wallet", title, body, timestamp: request.at, targetKind: "giftRequests" });
-  if (Date.now() - request.at < 3 * 60_000) void showAppNotification({ title, body, tag: `kachat-gift-request-${request.id}`, key: request.id, route: { kind: "giftRequests" } });
+  if (Date.now() - request.at < 3 * 60_000) void showAppNotification({ title, body, tag: `kachat-gift-request-${request.id}`, key: request.id, route: { kind: "giftRequests" }, silent: giftBannerSilent() });
 }
 function startGiftRequests() {
   giftRequestManager = createGiftRequestManager({
@@ -5580,6 +5601,7 @@ function startGiftRequests() {
     onRequest: announceGiftRequest, onPotUsed: () => scheduleWebPushSync(),
     // submitContractSpend already counts a transaction the network had as sent
     acceptedTxId: () => null, log: appendEngineLog,
+    onAsked: addGiftRequestOwnersChat,
   });
   initGiftRequestScreens({
     manager: giftRequestManager, account: () => engine.address || null,
@@ -5590,12 +5612,35 @@ function startGiftRequests() {
   // a request that was waiting its turn when K closed goes out now; the owner's list reads new requests
   const look = () => {
     if (document.hidden || !giftsOpen() || !engine.privateKeyHex || !engine.kaspa || !state.conversations) return;
-    giftRequestManager.resumePending({ onSent: () => void showAppNotification({ title: "Gift Request Sent", body: "Your gift request went out. If they send you Kaspa, you'll get a notification.", tag: "kachat-gift-request-sent" }) });
+    // counted down above the dock, as when it was asked (K 1e8a5e22)
+    void resumeGiftRequest();
     giftRequestManager.refresh();
   };
   document.addEventListener("visibilitychange", look);
   window.setInterval(look, 10 * 60_000);
   window.setTimeout(look, 25_000);
+}
+/** A gift request went out: whoever's link it was joins the chat list, accepted, as New Chat adds someone, so the asker
+ *  can write to them at once and what they send isn't held as a stranger's (K 1e8a5e22 addOwnersChat). Someone blocked,
+ *  or a chat deleted, stays that way (K audit 2026-12-06 L11). */
+function addGiftRequestOwnersChat(owner, account) {
+  const address = String(owner || "").trim().toLowerCase();
+  if (!address || String(engine.address || "").toLowerCase() !== account || address === String(engine.address).toLowerCase()) return;
+  if (isChatBlocked(address) || loadDeletedContactAddresses().has(address)) return;
+  let contact = state.contacts.find((entry) => String(entry.address).toLowerCase() === address);
+  if (!contact) {
+    const createdAt = Date.now();
+    // no name of yours: their .kachat name names them
+    contact = { id: nowId(), name: shortAddress(address), nameIsCustom: false, address, avatar: initialsFor(address), createdAt, updatedAt: createdAt, relationshipState: "legacy-manual", handshakeTxid: "" };
+    state.contacts.push(contact);
+  }
+  if (!state.conversations.some((entry) => entry.contactId === contact.id)) {
+    state.conversations.push(createConversation({ contactId: contact.id, createdAt: Date.now() }));
+    refreshSubscriptionAddresses({ restart: true });
+  }
+  acceptChat(address);
+  persistState();
+  renderChats();
 }
 /** A round picture for whoever asked or whose link it is: their K picture, else their first letter. */
 function giftAskAvatarHtml(address, username, size = 44) {
@@ -8834,6 +8879,8 @@ async function syncOneConversationWork(conversationEntry, { quiet, catchUp, cont
   if ((added || sentAdded || paymentStatusChanged || sendsSettled || statusHealed) && activeConversationId === conversationEntry.id) renderMessages(conversationEntry);
   if (!quiet && added) setStatus(`${added} new message${added === 1 ? "" : "s"}`);
   if (added || sentAdded) scheduleReplyGapRefetch(conversationEntry);
+  // a quiet sync too: a photo or voice note in parts still missing some is fetched again once (K audit 2026-12-06 L20)
+  else scheduleIncompletePartsRefetch(conversationEntry);
   // Returned for the caller's persist and repaint; a read-back was never "new".
   return added + sentAdded;
 }
@@ -8845,6 +8892,30 @@ async function syncOneConversationWork(conversationEntry, { quiet, catchUp, cont
 // again; a day rather than genesis because the paged fetch stops well short on a long thread.
 // Each original is tried once per session unless the reader taps the quote again.
 const replyGapAttempted = new Set();
+/** A photo or voice note from them whose parts are still incomplete a minute after the first came: the parts the cursor
+ *  passed are read again, once per note a session ("Receiving… 10 of 12" for good, K audit 2026-12-06 L20). */
+const incompletePartsAttempted = new Set();
+function scheduleIncompletePartsRefetch(conversationEntry) {
+  if (!conversationEntry) return false;
+  let floor = null;
+  for (const cluster of oneToOnePartsFor(conversationEntry).clusters.values()) {
+    if (cluster.isComplete || incompletePartsAttempted.has(cluster.noteKey)) continue;
+    if (!cluster.members.some((m) => m.direction === "incoming")) continue;
+    const first = Math.min(...cluster.members.map((m) => Number(m.createdAt || 0) || Date.now()));
+    if (Date.now() - first < 60_000) continue;
+    incompletePartsAttempted.add(cluster.noteKey);
+    floor = floor == null ? first : Math.min(floor, first);
+  }
+  if (floor == null) return false;
+  const rewindTo = Math.max(0, floor - 24 * 60 * 60 * 1000);
+  const current = Number(conversationEntry.sync?.cursor || 0);
+  if (current && current <= rewindTo) return false;
+  rewindConversationCursor(conversationEntry, rewindTo);
+  persistState();
+  appendEngineLog(`A note in parts is still missing some; refetching from ${new Date(rewindTo).toISOString()}.`);
+  syncOneConversation(conversationEntry, { quiet: true, catchUp: true }).catch(() => {});
+  return true;
+}
 function scheduleReplyGapRefetch(conversationEntry, { force = false, onlyTxid = null } = {}) {
   if (!conversationEntry) return false;
   const have = new Set((conversationEntry.messages || []).flatMap((m) => [m.txid, m.id].filter(Boolean).map(String)));
@@ -16164,10 +16235,10 @@ document.querySelector("[data-help-kusdt]")?.addEventListener("click", () => { o
 const APP_VERSION = "5.5";
 // The build shown: "5.5 (1)". Bumped by one on every push, so About says exactly which build is
 // running; it started over at 1 for the Beta-5.5 test site (after 5.5 (390) on desktop.kachat.app).
-const APP_DISPLAY_BUILD = 49;
+const APP_DISPLAY_BUILD = 50;
 // Never shown, never reset: bumped by one on every push too, so an open K compares builds in order
 // (ui/app-update.js reads version.json's build) - a reset count would leave everyone on 390 behind.
-const APP_BUILD = 439;
+const APP_BUILD = 440;
 // "5.2.2 (194)", as iOS AppVersion.display writes it.
 const APP_VERSION_LABEL = `${APP_VERSION} (${APP_DISPLAY_BUILD})`;
 // Stay on the newest build without a manual reload (ui/app-update.js): never while a message of
@@ -16703,6 +16774,10 @@ let sendKaspaRule = null;
 let sendKaspaDeposit = null;
 // Kaspa for everyone's invites, to the shared pot, whose address can't be changed (K 7e0a520b InvitePotAddView).
 let sendKaspaInvitePot = false;
+// Adding to the Gift Request Pot: it takes requests only from what pays for one (K audit 2026-12-06 L3)
+let sendKaspaGiftRequestPot = false;
+// A gift sent to someone who asked for one is titled so (K 1e8a5e22)
+let sendKaspaTitleOverride = null;
 const INVITE_POT_NOTE = "It becomes invites for new people. Nobody can take it out again, and that goes for you too.";
 let sendKaspaHold = null; // the send a rule just put on hold: what the last screen says about it
 const sendKaspaGiftExpiry = () => (sendKaspaGift.lifetime ? Date.now() + sendKaspaGift.lifetime : pickedGiftDay(sendKaspaGift.day));
@@ -16724,6 +16799,7 @@ function sendKaspaAmountProblem() {
   if (sendKaspaRule) return sendKaspaFeeError;
   if (sendKaspaDeposit && amount < WAIT_MINIMUM_DEPOSIT_SOMPI) return `Add at least ${atLeast(WAIT_MINIMUM_DEPOSIT_SOMPI)}`;
   if (sendKaspaInvitePot && amount < INVITE_LEAST_ADDED_SOMPI) return `Add at least ${atLeast(INVITE_LEAST_ADDED_SOMPI)}`;
+  if (sendKaspaGiftRequestPot && BigInt(amount) < GIFT_REQUEST_LEAST + GIFT_REQUEST_MAX_FEE) return `Add at least ${atLeast(GIFT_REQUEST_LEAST + GIFT_REQUEST_MAX_FEE)}`;
   return sendKaspaGift && amount < GIFT_MINIMUM_SOMPI ? `A gift needs at least ${atLeast(GIFT_MINIMUM_SOMPI)}` : "";
 }
 
@@ -16731,7 +16807,8 @@ function sendKaspaAfterRecipient() { return sendKaspaSourceLocked || sendKaspaRu
 /** Where Back goes from a step (iOS backStep(from:)); null for the first one. */
 function sendKaspaBackFrom(step) {
   // a gift starts on From, then the amount (K 5cea3c5d); its From chip goes back to it
-  if (sendKaspaGift) return step === "amount" ? "from" : step === "review" ? "amount" : null;
+  // From reached again from the amount goes back to it, so the amount isn't lost to Cancel (K audit 2026-12-06 L12)
+  if (sendKaspaGift) return step === "amount" ? "from" : step === "review" ? "amount" : step === "from" && sendKaspaGift.amountSeen ? "amount" : null;
   if (step === "from") return sendKaspaRequestFromLink || sendKaspaDeposit || sendKaspaInvitePot ? null : "to";
   if (step === "amount") {
     if (!sendKaspaSourceLocked && !sendKaspaRule) return "from";
@@ -16871,7 +16948,7 @@ const sendKaspaAmountBody = sendKaspaSteps.addStep("amount", {
   canContinue: sendKaspaCanReview,
   // a gift's time counts from now, not from when this opened
   onContinue: () => { if (!sendKaspaGift || makeSendKaspaGift()) goSendKaspaStep("review"); },
-  onShow: () => paintSendKaspaAmountStep(),
+  onShow: () => { if (sendKaspaGift) sendKaspaGift.amountSeen = true; paintSendKaspaAmountStep(); },
 });
 sendKaspaAmountBody.innerHTML = `
   <div class="ss-chips" data-send-kaspa-chips></div>
@@ -17784,7 +17861,7 @@ function applySendKaspaCompoundUi() {
   // "Send Kaspa" - which address pays is the From section's to say (iOS 6333dd3). An address's own
   // Send is "Send Kaspa from Address #N" (iOS 59593af SpendingAddressWithdrawView).
   // In steps (KaPay 05db583) the steps carry that title and the swipe-up screen is the Review.
-  sendKaspaSteps?.setTitle(sendKaspaGift ? "Gift Kaspa" : sendKaspaDeposit ? "Add Kaspa" : sendKaspaInvitePot ? "Add to the Pot" : sendKaspaCompound ? "Compound UTXOs" : (sendKaspaPaymentRequest && !sendKaspaSwapDeposit ? "Payment Request" : "Send Kaspa"));
+  sendKaspaSteps?.setTitle(sendKaspaTitleOverride || sendKaspaGift ? (sendKaspaTitleOverride || "Gift Kaspa") : sendKaspaDeposit ? "Add Kaspa" : sendKaspaInvitePot ? "Add to the Pot" : sendKaspaCompound ? "Compound UTXOs" : (sendKaspaPaymentRequest && !sendKaspaSwapDeposit ? "Payment Request" : "Send Kaspa"));
   sendKaspaSwipe.setScreenTitle(sendKaspaCompound ? "Compound UTXOs" : "Review");
   // From on every send but Compound UTXOs, whose balance shows in the Available pill instead.
   const from = sendKaspaModal?.querySelector("[data-send-kaspa-from]");
@@ -17870,15 +17947,22 @@ const sendKaspaController = makeSendController({
         destination = sendKaspaGift.draft.address;
       }
       if (destination !== sendKaspaGift.draft?.address) return Promise.reject(new Error("The gift's address changed. Go back and try again."));
-      // no gift goes to an address with history (K f5def5c8): another slot then, up to 4 tries
+      // no gift goes to an address with history (K f5def5c8): another slot then, up to 4 tries. A read that fails is
+      // asked once more, then stops the send: it never counts as "no history" (K audit 2026-12-06 L13).
+      const hasHistory = async (address) => {
+        let used = await spendingAddressHasHistory(address, { timeoutMs: 8_000 });
+        if (used == null) { await new Promise((resolve) => window.setTimeout(resolve, 1_500)); used = await spendingAddressHasHistory(address, { timeoutMs: 8_000 }); }
+        if (used == null) throw new Error("Couldn't reach the network. Try again in a moment.");
+        return used;
+      };
       const skipped = [];
-      for (let tries = 0; tries < 4 && (await spendingAddressHasHistory(sendKaspaGift.draft.address, { timeoutMs: 8_000 })) === true; tries += 1) {
+      for (let tries = 0; await hasHistory(destination); tries += 1) {
+        if (tries === 4) return Promise.reject(new Error("Couldn't find a fresh address for the gift. Try again."));
         skipped.push(sendKaspaGift.draft.expiresAt);
         const next = giftManager.draft(sendKaspaGiftExpiry(), { excluding: skipped });
         if (!next) return Promise.reject(new Error("Sign in again to do this."));
         sendKaspaGift.draft = next;
         destination = next.address;
-        if (tries === 3 && (await spendingAddressHasHistory(destination, { timeoutMs: 8_000 })) === true) return Promise.reject(new Error("Couldn't find a fresh address for the gift. Try again."));
       }
       giftManager.willSend(sendKaspaGift.draft, sendKaspaMaxMode && sendKaspaMaxPin ? sendKaspaMaxPin.amountSompi : kasToSompi(normalizeKasAmount(amountKas)));
     }
@@ -18000,6 +18084,8 @@ function openSendKaspaModal(options = {}) {
   sendKaspaRule = options?.rule || null;
   sendKaspaDeposit = options?.deposit || null;
   sendKaspaInvitePot = Boolean(options?.invitePot);
+  sendKaspaGiftRequestPot = Boolean(options?.giftRequestPot);
+  sendKaspaTitleOverride = options?.title || null;
   sendKaspaHold = null;
   sendKaspaGift = options?.gift ? { lifetime: GIFT_USUAL_LIFETIME, day: earliestGiftDay(), draft: null } : null;
   sendKaspaChoosingFrom = false;
@@ -18083,7 +18169,8 @@ async function loadSpendingSourceEntriesLive() {
   try { balances = await spendingBalancesBatchSompi(rows.map((r) => r.address)); live = true; }
   catch {
     const cache = loadSpendingBalCache();
-    balances = new Map(rows.map((r) => [r.address, kasTextToSompi(String(cache[r.address]?.kas ?? "0")) || 0]));
+    // none saved either: not known, "--" rather than 0 (K audit 2026-12-06 L2)
+    balances = new Map(rows.map((r) => [r.address, cache[r.address]?.kas == null ? null : (kasTextToSompi(String(cache[r.address].kas)) || 0)]));
   }
   // a waiting receive address that holds Kaspa now is shown again (K 09c9e601), live figures only
   if (live) {
@@ -18095,7 +18182,7 @@ async function loadSpendingSourceEntriesLive() {
   return rows.map((r) => ({
     ...r,
     label: spendingSourceLabel(r.index),
-    balanceSompi: BigInt(Math.round(Number(balances.get(r.address) || 0))),
+    balanceSompi: balances.get(r.address) == null && !live ? null : BigInt(Math.round(Number(balances.get(r.address) || 0))),
     hidden: hidden.has(r.index),
   }));
 }
@@ -18103,9 +18190,9 @@ async function loadSpendingSourceEntriesLive() {
 // Your addresses for Choose an Address (iOS OwnAddressPicker): the chatting address, then every
 // spending address, with balances.
 async function loadOwnAddressEntries() {
-  let chattingSompi = 0n;
+  let chattingSompi = null;
   try { chattingSompi = BigInt((await engine.balance())?.totalSompi ?? 0); }
-  catch { chattingSompi = sompiFromUserText(String(currentBalanceKas ?? "")) ?? 0n; }
+  catch { chattingSompi = sompiFromUserText(String(currentBalanceKas ?? "")) ?? null; }
   return {
     chatting: engine.address ? { address: engine.address, balanceSompi: chattingSompi } : null,
     spending: await loadSpendingSourceEntries(),
@@ -18124,12 +18211,13 @@ function savedOwnAddressEntries() {
       for (const i of spendingRevealedIndices(st)) {
         const address = deriveSpendingAddressAt(i);
         if (!address) continue;
-        const kas = Number(cache[address]?.kas ?? 0);
-        spending.push({ index: i, address, label: spendingSourceLabel(i), balanceSompi: kasTextToSompi(Number.isFinite(kas) && kas > 0 ? kas.toFixed(8) : "0"), hidden: hidden.has(i) });
+        // none saved: not known yet, "--" (K audit 2026-12-06 L2)
+        const kas = cache[address]?.kas == null ? null : Number(cache[address].kas);
+        spending.push({ index: i, address, label: spendingSourceLabel(i), balanceSompi: kas == null || !Number.isFinite(kas) ? null : kasTextToSompi(kas > 0 ? kas.toFixed(8) : "0"), hidden: hidden.has(i) });
       }
     } catch { /* the keys aren't ready yet: the live list fills it in */ }
   }
-  return { chatting: { address: engine.address, balanceSompi: sompiFromUserText(String(currentBalanceKas ?? "")) ?? 0n }, spending };
+  return { chatting: { address: engine.address, balanceSompi: sompiFromUserText(String(currentBalanceKas ?? "")) ?? null }, spending };
 }
 // Used / Unused the way Manage Addresses checks it: the cached answer, else a history lookup
 // (remembered once it says used, which never changes back).
@@ -21473,6 +21561,8 @@ function renderMessages(conversationEntry) {
             if (messageSelectionMode) return;
             openOneToOneMessageMenu(message.id, pressOn(card, event), { kind: "link", url: previewable });
           }, { sinks: true });
+          // and a click on it: the link's choices (K audit 2026-12-06 M9)
+          offerLinkChoices(card, () => card, () => startReplyTo(message.id));
         }
       }
     }
@@ -22075,7 +22165,8 @@ chatInfoNameInput?.addEventListener("focus", () => {
   chatInfoNameInput.placeholder = "";
   // a name that is only their address isn't one to edit around
   const address = String(chatInfoContact()?.address || "").toLowerCase();
-  if (address && chatInfoNameInput.value.trim().toLowerCase() === address) { chatInfoNameInput.value = ""; syncChatInfoSave(); }
+  // and Save stays away until you type (K audit 2026-12-06 L17): nothing changed yet
+  if (address && chatInfoNameInput.value.trim().toLowerCase() === address) { chatInfoNameInput.value = ""; chatInfoShownName = ""; syncChatInfoSave(); }
 });
 chatInfoNameInput?.addEventListener("blur", () => {
   if (chatInfoNamePlaceholder != null && !chatInfoNameInput.placeholder) chatInfoNameInput.placeholder = chatInfoNamePlaceholder;
@@ -32003,7 +32094,7 @@ function takeSetupGuideGift() {
   if (!parsed || !isOffered(invite ? "invites" : "gifts")) return false; // the usual answer, once the guide is done
   // kept for this tab till the guide ends (a reload mid-guide brings the guide and its gift back), its 30 minutes
   // counted from here
-  try { sessionStorage.setItem(PENDING_GIFT_LINK_KEY, JSON.stringify({ link, at: Date.now() })); } catch { /* storage blocked */ }
+  try { sessionStorage.setItem(PENDING_GIFT_LINK_KEY, JSON.stringify({ link, at: Date.now(), owner: engine.address || null })); } catch { /* storage blocked */ }
   setupGuideGift = { link, invite, ask: Boolean(askLink), parsed };
   setupGuideGiftLeftUnopened = true;
   return true;
@@ -32269,7 +32360,7 @@ function closeSetupGuide({ completed = false } = {}) {
     const waiting = readPendingGiftLink();
     const another = waiting != null && waiting !== setupGuideGift.link;
     if (setupGuideGiftLeftUnopened) {
-      if (!another) { try { sessionStorage.setItem(PENDING_GIFT_LINK_KEY, JSON.stringify({ link: setupGuideGift.link, at: Date.now() })); } catch { /* storage blocked */ } }
+      if (!another) { try { sessionStorage.setItem(PENDING_GIFT_LINK_KEY, JSON.stringify({ link: setupGuideGift.link, at: Date.now(), owner: engine.address || null })); } catch { /* storage blocked */ } }
       setupGuideGift = null;
       openPendingGiftLink();
     } else {
@@ -33524,8 +33615,9 @@ async function performLogout({ fromAnotherTab = false } = {}) {
   try {
     closeAccountBackup();
     clearShownNotifications().catch(() => {});
-    // a gift request of this account's still waiting its turn goes with it (K b4ca4a7b WalletManager)
-    try { giftRequestManager?.forgetAccount(engine.address); } catch { /* not started */ }
+    // a gift request of this account's still waiting its turn is kept for it: it goes on when it signs in again (K audit
+    // 2026-12-06 L8); the links it was about to open go (L23)
+    dropPendingLinksOfAccount();
     // Another tab's Delete Account also logs every tab out: an account no longer saved on this
     // device is not written back from here (as the account-deleted listener above).
     const mine = canonicalAccountAddress(String(engine.address || lockedSigningAddress || ""));
@@ -34274,6 +34366,30 @@ function giftLinkKindsForPush() {
   try { localStorage.setItem(accountScopedKey(GIFT_LINK_KINDS_KEY), JSON.stringify(kinds)); } catch { /* best effort */ }
   return kinds;
 }
+/** Gifts this device took back by hand (their spends' txids, the 100 newest), which the push worker leaves silent; and
+ *  when each waiting gift ends, so one back on your address before then was taken back by hand (K audit 2026-12-06 M11). */
+const GIFT_TAKEN_BACK_KEY = "kachat-gift-taken-back-v1";
+function giftTakenBackForPush() {
+  try { const list = JSON.parse(localStorage.getItem(accountScopedKey(GIFT_TAKEN_BACK_KEY)) || "[]"); return Array.isArray(list) ? list : []; } catch { return []; }
+}
+function noteGiftTakenBack(txId) {
+  const id = String(txId || "").toLowerCase();
+  if (!id) return;
+  const list = giftTakenBackForPush();
+  if (list.includes(id)) return;
+  try { localStorage.setItem(accountScopedKey(GIFT_TAKEN_BACK_KEY), JSON.stringify([...list, id].slice(-100))); } catch { /* best effort */ }
+  try { scheduleWebPushSync({ delayMs: 0 }); } catch { /* not started yet */ }
+}
+function giftExpiriesForPush() {
+  const out = {};
+  try {
+    if (giftManager && isOffered("gifts")) for (const address of giftManager.waitingAddresses()) {
+      const ends = Number(giftManager.given(address)?.expiresAt);
+      if (Number.isFinite(ends)) out[address] = ends;
+    }
+  } catch { /* not started */ }
+  return out;
+}
 /** A link given or over: the push registration and the worker's list follow (only when the waiting set changed). */
 let lastWaitingGiftLinks = "";
 function giftLinksMayHaveChanged() {
@@ -34350,6 +34466,8 @@ function webPushMirror() {
     names, quiet, off, loud, blocked, groups: groups.mirror, addressLabels,
     // which of your links a `gift_opened` push is about, a gift or an invite (K d866f750 shared_gift_links_v1)
     giftLinks: giftLinkKindsForPush(),
+    giftTakenBack: giftTakenBackForPush(),
+    giftExpiries: giftExpiriesForPush(),
     // an invite that went back to the pot isn't anyone joining
     invitePot: String(INVITES.potAddress || "").toLowerCase(),
     // this account's gift request pot: a `gift_request` push for another's is quiet (K b4ca4a7b)
@@ -37185,12 +37303,27 @@ function messageMenuRows({ txid, kindInfo, copyText, onReply, onSelect, onRetry,
  *  (K e15d1503). `source()`: what lifts. */
 function offerLinkChoices(host, source, onReply) {
   host.classList.add("k-link-choices");
-  host.kLinkChoices = (event) => { openLinkActionsMenuFor(source(), event, onReply); };
+  host.kLinkChoices = (event) => {
+    // A tap on a phone waits out a double-tap first: a second tap there is the quick reactions, not the choices (K audit
+    // 2026-12-06 L18). A mouse click opens them at once.
+    if (event.pointerType === "touch" || event.sourceCapabilities?.firesTouchEvents) {
+      const tap = { target: event.target, clientX: event.clientX, clientY: event.clientY };
+      let doubled = false;
+      const second = () => { doubled = true; };
+      host.addEventListener("touchstart", second, { once: true, passive: true });
+      window.setTimeout(() => {
+        host.removeEventListener("touchstart", second);
+        if (!doubled && host.isConnected) openLinkActionsMenuFor(source(), tap, onReply);
+      }, 360);
+      return;
+    }
+    openLinkActionsMenuFor(source(), event, onReply);
+  };
 }
 /** Right-click or hold on a link inside a message's text: the message still lifts, to read it, with Open
  *  Link, Copy Link and Reply. True when it handled the press. */
 function openLinkActionsMenuFor(source, event, onReply) {
-  const anchor = event.target?.closest?.("a.message-link");
+  const anchor = event.target?.closest?.("a.message-link, a.message-link-card");
   if (!anchor) return false;
   const url = anchor.getAttribute("href") || anchor.textContent || "";
   if (!url) return false;
@@ -37202,7 +37335,8 @@ function openLinkActionsMenuFor(source, event, onReply) {
         if (internal && internal.raw === url) openKaChatInternalLink(internal);
         else window.open(url, "_blank", "noopener,noreferrer");
       } },
-      { label: "Copy Link", hint: "Copies the address to your clipboard.", icon: MSG_MENU_ICONS.copy, onClick: () => copyTextToClipboard(url).then(() => showCopyToast("Link copied to clipboard.")).catch(() => {}) },
+      // a Nextcloud share link is someone's photo or file, shared in one place: never copied (K audit 2026-12-06 L16)
+      isNextcloudShareLink(url) ? null : { label: "Copy Link", hint: "Copies the address to your clipboard.", icon: MSG_MENU_ICONS.copy, onClick: () => copyTextToClipboard(url).then(() => showCopyToast("Link copied to clipboard.")).catch(() => {}) },
       onReply ? { label: "Reply", hint: "Reply to this message instead.", icon: MSG_MENU_ICONS.reply, onClick: onReply } : null,
     ].filter(Boolean),
   });
@@ -37609,6 +37743,7 @@ function renderGroupMessages() {
             if (groupSelectionMode) return;
             openGroupMessageMenu(message, pressOn(card, event), { kind: "link", url: previewable });
           }, { sinks: true });
+          offerLinkChoices(card, () => card, () => startGroupReply(message));
         }
       }
     }
