@@ -737,11 +737,12 @@
                2026-12-07): the Kaspa logo, everything held and what it's worth. It opens Manage Addresses. -->
           <button class="wallet-assets-row" type="button" data-wallet-assets aria-label="Kaspa balance, open Manage Addresses">
             <span class="wallet-assets-logos" aria-hidden="true"><span data-wallet-assets-kaspa></span></span>
-            <!-- what a click leads to (K 5cea3c5d) -->
-            <span class="wallet-assets-copy"><span class="wallet-assets-name">Kaspa</span><small class="wallet-assets-hint">Tap to Manage Addresses</small></span>
-            <span class="wallet-assets-figures">
+            <!-- the amount on a line of its own, the width of the card: a long balance beside the name cut both short
+                 (K ea45b47c, owner 2026-12-07); what it's worth beside "Kaspa", what a click leads to under it (K 5cea3c5d) -->
+            <span class="wallet-assets-copy">
+              <span class="wallet-assets-top"><span class="wallet-assets-name">Kaspa</span><span class="wallet-assets-worth" data-wallet-fiat hidden></span></span>
               <span class="wallet-assets-amount" data-wallet-total>--</span>
-              <span class="wallet-assets-worth" data-wallet-fiat hidden></span>
+              <small class="wallet-assets-hint">Tap to Manage Addresses</small>
             </span>
             <svg class="wallet-balance-row-chevron" viewBox="0 0 8 13" aria-hidden="true"><path d="M1.5 1.5l5 5-5 5"/></svg>
           </button>

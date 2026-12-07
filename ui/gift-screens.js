@@ -294,7 +294,7 @@ export function pickGiftDay(current) {
     const screen = presentStep("gift-day", {
       label: "Choose a Date",
       html: () => stepScreenHtml({
-        title: "Gift Kaspa", back: "close", continueTitle: "Continue",
+        title: "Kaspa Gift", back: "close", continueTitle: "Continue",
         body: `<h3 class="ss-question">How long do they have to open it?</h3><input type="datetime-local" class="field-input gift-date" data-gift-date aria-label="Choose a Date" step="900" min="${local(earliestGiftDay())}" max="${local(most())}" value="${value}"><p class="ss-note" data-gift-date-note>${esc(ends())}</p>`,
       }),
       onInput: (event) => {

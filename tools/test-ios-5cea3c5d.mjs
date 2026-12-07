@@ -25,7 +25,8 @@ await test("Gift Kaspa opens on From; the amount goes back to it; From is the fi
 });
 
 await test("Wallet's Kaspa row (Assets until K cf8b57dd): \"Tap to Manage Addresses\" under its name", () => {
-  assert.match(html, /<span class="wallet-assets-copy"><span class="wallet-assets-name">Kaspa<\/span><small class="wallet-assets-hint">Tap to Manage Addresses<\/small><\/span>/);
+  // the hint under the amount since K ea45b47c
+  assert.match(html, /<span class="wallet-assets-name">Kaspa<\/span>[\s\S]{0,200}<small class="wallet-assets-hint">Tap to Manage Addresses<\/small>/);
   assert.match(css, /\.wallet-assets-hint \{ font-size: 12px; color: var\(--muted\);/);
 });
 

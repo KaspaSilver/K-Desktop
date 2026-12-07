@@ -13216,6 +13216,7 @@ async function refreshSpendingTotal() {
     // bfe9f022 loadSpendingTotal).
     profileSpendingTotal.clear();
     renderProfileAccountTotal();
+    retrySpendingTotalSoon(account.account);
     return;
   }
   let read = null;
@@ -13227,6 +13228,20 @@ async function refreshSpendingTotal() {
   if (token !== spendingTotalToken || !account.still()) return;
   profileSpendingTotal.set(spendingTotalAfterRead(profileSpendingTotal.get(), read), account.account);
   renderProfileAccountTotal();
+  if (profileSpendingTotal.get() == null) retrySpendingTotalSoon(account.account);
+}
+// K opened on the Wallet tab asks for the total before Kaspa's code is ready, and the row said "--" until Wallet was shown
+// again: a total still unknown is asked again up to 5 times, 4 s apart, for the same account.
+const spendingTotalRetries = { account: "", count: 0, timer: 0 };
+function retrySpendingTotalSoon(account) {
+  if (!account || spendingTotalRetries.timer) return;
+  if (spendingTotalRetries.account !== account) Object.assign(spendingTotalRetries, { account, count: 0 });
+  if (spendingTotalRetries.count >= 5) return;
+  spendingTotalRetries.count += 1;
+  spendingTotalRetries.timer = window.setTimeout(() => {
+    spendingTotalRetries.timer = 0;
+    if (engine.address === account && profileSpendingTotal.get() == null) refreshSpendingSummary().catch(() => {});
+  }, 4_000);
 }
 
 // Showing Wallet re-reads the balance and the total at most every 30 s for the same account: switching
@@ -13260,7 +13275,8 @@ async function refreshSpendingSummary() {
     return;
   }
   renderProfileAccountTotal();
-  if (!engine.kaspa) return;
+  // Kaspa's code still loading (K opened on Wallet): asked again shortly, not left at "--" until Wallet shows again
+  if (!engine.kaspa) { retrySpendingTotalSoon(engine.address); return; }
   await refreshSpendingTotal();
 }
 
@@ -15838,10 +15854,10 @@ document.querySelector("[data-help-kns]")?.addEventListener("click", () => {
 const APP_VERSION = "5.5";
 // The build shown: "5.5 (1)". Bumped by one on every push, so About says exactly which build is
 // running; it started over at 1 for the Beta-5.5 test site (after 5.5 (390) on desktop.kachat.app).
-const APP_DISPLAY_BUILD = 59;
+const APP_DISPLAY_BUILD = 60;
 // Never shown, never reset: bumped by one on every push too, so an open K compares builds in order
 // (ui/app-update.js reads version.json's build) - a reset count would leave everyone on 390 behind.
-const APP_BUILD = 449;
+const APP_BUILD = 450;
 // "5.2.2 (194)", as iOS AppVersion.display writes it.
 const APP_VERSION_LABEL = `${APP_VERSION} (${APP_DISPLAY_BUILD})`;
 // Stay on the newest build without a manual reload (ui/app-update.js): never while a message of
@@ -17477,7 +17493,7 @@ function applySendKaspaCompoundUi() {
   // "Send Kaspa" - which address pays is the From section's to say (iOS 6333dd3). An address's own
   // Send is "Send Kaspa from Address #N" (iOS 59593af SpendingAddressWithdrawView).
   // In steps (KaPay 05db583) the steps carry that title and the swipe-up screen is the Review.
-  sendKaspaSteps?.setTitle(sendKaspaGift ? "Gift Kaspa" : sendKaspaDeposit ? "Add Kaspa" : sendKaspaInvitePot ? "Add to the Pot" : sendKaspaCompound ? "Compound UTXOs" : (sendKaspaPaymentRequest && !sendKaspaSwapDeposit ? "Payment Request" : "Send Kaspa"));
+  sendKaspaSteps?.setTitle(sendKaspaGift ? "Kaspa Gift" : sendKaspaDeposit ? "Add Kaspa" : sendKaspaInvitePot ? "Add to the Pot" : sendKaspaCompound ? "Compound UTXOs" : (sendKaspaPaymentRequest && !sendKaspaSwapDeposit ? "Payment Request" : "Send Kaspa"));
   sendKaspaSwipe.setScreenTitle(sendKaspaCompound ? "Compound UTXOs" : "Review");
   // From on every send but Compound UTXOs, whose balance shows in the Available pill instead.
   const from = sendKaspaModal?.querySelector("[data-send-kaspa-from]");

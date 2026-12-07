@@ -71,7 +71,7 @@ export function chooseWalletSend({ kaspaTotal = "--", unit = "KAS", giftIconHtml
     question: "What are you sending?",
     rows: [
       { id: "kaspa", iconHtml: kaspaCoinIconHtml(40), title: "Kaspa", subtitle: unit, trailing: kaspaTotal },
-      ...(giftIconHtml ? [{ id: "gift", iconHtml: giftIconHtml, title: "Gift Kaspa", subtitle: "A QR code or link anyone can open. Yours again if they don't.", trailing: "" }] : []),
+      ...(giftIconHtml ? [{ id: "gift", iconHtml: giftIconHtml, title: "Kaspa Gift", subtitle: "A QR code or link anyone can open. Yours again if they don't.", trailing: "" }] : []),
     ],
   });
 }

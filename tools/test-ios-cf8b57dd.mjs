@@ -169,7 +169,8 @@ await test("no file of the app imports a kUSDT module, and none is left", () => 
 
 await test("Wallet: a Kaspa row opening Manage Addresses, no Assets screen; Send is Kaspa or a gift", () => {
   assert.ok(!html.includes("data-wallet-assets-screen"));
-  assert.match(html, /<span class="wallet-assets-name">Kaspa<\/span><small class="wallet-assets-hint">Tap to Manage Addresses<\/small>/);
+  // the hint under the amount since K ea45b47c
+  assert.match(html, /<span class="wallet-assets-name">Kaspa<\/span>[\s\S]{0,200}<small class="wallet-assets-hint">Tap to Manage Addresses<\/small>/);
   assert.match(app, /document\.querySelector\("\[data-wallet-assets\]"\)\?\.addEventListener\("click", \(\) => \{ if \(engine\.address\) openSpendingManageScreen\(\); \}\);/);
   const rows = [...read("ui/send-choice.js").matchAll(/\{ id: "(\w+)", iconHtml/g)].map((m) => m[1]);
   assert.deepEqual(rows, ["kaspa", "gift"]);
