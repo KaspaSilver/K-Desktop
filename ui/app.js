@@ -15585,11 +15585,8 @@ function applyDockLayout() {
   // Log Out stays under Settings, the dock's last (the computer's left dock only; ui/styles.css).
   const logOut = tabbar.querySelector("[data-dock-logout]");
   if (logOut) tabbar.appendChild(logOut);
-  // Kaspa Gifts under Kasshi: after the screens, above Profile (the computer's left dock only), while gifts are offered.
-  const gifts = tabbar.querySelector("[data-dock-gifts]");
-  const profileTab = tabbar.querySelector('.sidebar-tab[data-app-tab="profile"]');
-  if (gifts && profileTab) profileTab.before(gifts);
-  if (gifts) gifts.hidden = !isOffered("gifts");
+  // (No Kaspa Gifts in the dock: the owner took it out on 2026-12-07. Gifts are Send's and Receive's, and your referral
+  // link and the gifts you've given are Profile's Referral Link, as on K.)
 
   renderHubGrid();
   publishDockHeight();
@@ -16388,10 +16385,10 @@ document.querySelector("[data-help-kusdt]")?.addEventListener("click", () => { o
 const APP_VERSION = "5.5";
 // The build shown: "5.5 (1)". Bumped by one on every push, so About says exactly which build is
 // running; it started over at 1 for the Beta-5.5 test site (after 5.5 (390) on desktop.kachat.app).
-const APP_DISPLAY_BUILD = 51;
+const APP_DISPLAY_BUILD = 52;
 // Never shown, never reset: bumped by one on every push too, so an open K compares builds in order
 // (ui/app-update.js reads version.json's build) - a reset count would leave everyone on 390 behind.
-const APP_BUILD = 441;
+const APP_BUILD = 442;
 // "5.2.2 (194)", as iOS AppVersion.display writes it.
 const APP_VERSION_LABEL = `${APP_VERSION} (${APP_DISPLAY_BUILD})`;
 // Stay on the newest build without a manual reload (ui/app-update.js): never while a message of
@@ -28035,7 +28032,8 @@ const COMPOSER_PLUS_ICONS = {
   timer: `<svg viewBox="0 0 24 24"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2M9 2h6"/></svg>`,
   handshake: `<svg viewBox="0 0 24 24"><path d="M7 11.5 3.5 15a2 2 0 0 0 2.83 2.83L9.5 14.7"/><path d="m9.5 14.7 1.5 1.5a2 2 0 0 0 2.83-2.83l-3.9-3.9a3 3 0 0 0-4.24 0L4.5 11.5"/><path d="M13.5 8.5 16 6a2 2 0 0 1 2.83 0l1.67 1.67a2 2 0 0 1 0 2.83L18 13"/><path d="M11 6.5 12.5 5a2 2 0 0 1 2.83 0"/></svg>`,
 };
-const KASPA_LOGO_PICTURE = '<img src="./ui/assets/kaspa-logo.png" alt="" draggable="false" />';
+// the imported URL: a path spelled out here worked on the dev server only, and the built site showed a broken picture
+const KASPA_LOGO_PICTURE = `<img src="${kaspaLogoUrl}" alt="" draggable="false" />`;
 /** Play Chess' time controls, in the + panel itself (K 345a03c3, owner 2026-12-03; a card before). Casual leaves
  *  the tc fields out, which is the exact legacy wire shape, so it works with older versions. */
 function composerChessItems() {
@@ -33678,12 +33676,6 @@ async function openLogoutModal() {
 }
 
 document.querySelectorAll('[data-shell-action="logout"]').forEach((button) => button.addEventListener("click", openLogoutModal));
-// Kaspa Gifts in the computer's left dock (owner, 2026-12-05): the same screen as Wallet's Kaspa Gifts square.
-document.querySelector("[data-dock-gifts]")?.addEventListener("click", () => {
-  if (!giftsOpen()) { showCopyToast("Kaspa gifts aren't available right now.", { style: "error" }); return; }
-  closeOpenSheets();
-  openGifts();
-});
 
 // --- Switching accounts (K 1de489f0 AccountMenu, owner 2026-12-03) -------------------------------
 // Hold the dock's Profile and slide to one of the accounts saved on this device, or let go and click one;

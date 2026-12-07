@@ -83,16 +83,11 @@ test("a new account is asked \"Did you get invited to K? Claim your gift.\" afte
   assert.match(app, /\[data-claim-gift-toast-close\]"\)\?\.addEventListener\("click", \(\) => setClaimGiftOffer\(engine\.address, null\)\);/);
   assert.match(fnSource("openPendingGiftLink"), /setClaimGiftOffer\(engine\.address, null\);\s*closeOpenSheets\(\);\s*if \(invite\)/);
 });
-test("Kaspa Gifts is in the computer's left dock under Kasshi, while gifts are offered", () => {
-  const html = read("index.html");
-  assert.match(html, /<button class="sidebar-tab dock-gifts" type="button" data-dock-gifts aria-label="Kaspa Gifts"[^>]*hidden>/);
-  const layout = fnSource("applyDockLayout");
-  assert.match(layout, /if \(gifts && profileTab\) profileTab\.before\(gifts\);\s*if \(gifts\) gifts\.hidden = !isOffered\("gifts"\);/);
+test("no Kaspa Gifts in the computer's left dock (owner, 2026-12-07; it was there from 2026-12-05)", () => {
+  assert.doesNotMatch(read("index.html"), /data-dock-gifts/);
+  assert.doesNotMatch(app, /data-dock-gifts/);
+  assert.doesNotMatch(read("ui/styles.css"), /dock-gifts/);
   assert.ok(read("ui/dock-arrangement.js").includes('"explorer", "apps", "kasshi",\n  "profile", "settings",'), "Kasshi is the last screen above Profile");
-  assert.match(app, /querySelector\("\[data-dock-gifts\]"\)\?\.addEventListener\("click", \(\) => \{[\s\S]{0,200}openGifts\(\);/);
-  const css = read("ui/styles.css");
-  assert.match(css, /\.sidebar-tabbar \.dock-logout, \.sidebar-tabbar \.dock-gifts \{ display: none; \}/);
-  assert.match(css, /body\.chats-tab \.sidebar-tabbar \.sidebar-tab\.dock-gifts:not\(\[hidden\]\) \{ display: flex; \}/);
 });
 
 let failed = 0;

@@ -13083,17 +13083,13 @@ body.has-backup-banner .app-body { padding-top: calc(var(--topbar-h) + var(--bac
   /* Log Out under Settings (owner, 2026-12-05), red as Profile's Log Out row is. */
   body .sidebar-tabbar .sidebar-tab.dock-logout,
   body.chats-tab .sidebar-tabbar .sidebar-tab.dock-logout { display: flex; color: var(--ios-red); }
-  /* Kaspa Gifts under Kasshi (owner, 2026-12-05), when gifts are offered. */
-  body .sidebar-tabbar .sidebar-tab.dock-gifts:not([hidden]),
-  body.chats-tab .sidebar-tabbar .sidebar-tab.dock-gifts:not([hidden]) { display: flex; }
-  body .sidebar-tabbar .dock-gifts .sidebar-tab-icon svg,
   body .sidebar-tabbar .dock-logout .sidebar-tab-icon svg { fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
 
   /* Settings opens in place beside the dock rather than under it. */
   body.settings-tab .account-overlay[data-account-overlay] { left: var(--rail-w); padding-bottom: 0; }
 }
-/* Log Out and Kaspa Gifts are the computer's left dock's only (above); a phone's bar keeps its five. */
-.sidebar-tabbar .dock-logout, .sidebar-tabbar .dock-gifts { display: none; }
+/* Log Out is the computer's left dock's only (above); a phone's bar keeps its five. */
+.sidebar-tabbar .dock-logout { display: none; }
 /* "Did you get invited to K? Claim your gift." after a new account's Setup Guide: stays until its X. Under any
    sheet (Receive Kaspa Gift opens over it), centred on the screen beside the dock, and above Wallet's Transact button
    (96px up on a computer, 72px over the bar on a phone) so it never covers it. */

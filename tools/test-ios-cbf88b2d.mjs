@@ -3,7 +3,7 @@
 // row); the pot kept as up to 5 coins; K reads the pot every ~2 minutes while open; Referral Link is a button under
 // Profile's banner (the link, the pot, then Gifts You've Given; Wallet's square and the request squares are gone); a
 // room's Share copies its link alone and its create explainer says messages aren't saved; Invites reads ahead.
-// (K's Kaspa Hub glass is iOS's own; Desktop's left-dock Kaspa Gifts button stays, the owner's 2026-12-05 call.)
+// (K's Kaspa Hub glass is iOS's own. Desktop's left-dock Kaspa Gifts button went too, the owner's call on 2026-12-07.)
 //
 //   node tools/test-ios-cbf88b2d.mjs
 import assert from "node:assert/strict";
@@ -149,7 +149,7 @@ await test("Referral Link: Profile's button under the banner; the link, the pot,
   assert.ok(screens.includes("It takes up to 5 requests back to back, then about one every 2 minutes. K keeps your pot as up to 5 coins."));
   assert.ok(screens.includes("about 1.8 KAS a day at most"));
   assert.doesNotMatch(read("index.html"), /data-wallet-gifts/);
-  assert.match(read("index.html"), /data-dock-gifts/, "the computer's left-dock Kaspa Gifts stays (owner, 2026-12-05)");
+  assert.doesNotMatch(read("index.html"), /data-dock-gifts/, "nor in the computer's left dock (owner, 2026-12-07)");
   assert.match(read("ui/gift-screens.js"), /row\("requests", HAND, "Share Your Referral Link"/);
 });
 
