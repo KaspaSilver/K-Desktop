@@ -7202,10 +7202,10 @@ function messageRequestsSheetEl() {
   el.dataset.messageRequestsModal = "";
   el.hidden = true;
   el.innerHTML = `
-    <div class="contact-modal message-requests-modal" role="dialog" aria-modal="true" aria-label="Message Requests">
+    <div class="contact-modal message-requests-modal" role="dialog" aria-modal="true" aria-label="Message &amp; Gift Requests">
       <header class="create-chat-header">
         <span></span>
-        <h2>Message Requests</h2>
+        <h2>Message &amp; Gift Requests</h2>
         <button class="create-chat-nav-button" type="button" data-message-requests-done>Done</button>
       </header>
       <div class="message-requests-list" data-message-requests-list></div>
@@ -16604,10 +16604,10 @@ document.querySelector("[data-help-kusdt]")?.addEventListener("click", () => { o
 const APP_VERSION = "5.5";
 // The build shown: "5.5 (1)". Bumped by one on every push, so About says exactly which build is
 // running; it started over at 1 for the Beta-5.5 test site (after 5.5 (390) on desktop.kachat.app).
-const APP_DISPLAY_BUILD = 54;
+const APP_DISPLAY_BUILD = 55;
 // Never shown, never reset: bumped by one on every push too, so an open K compares builds in order
 // (ui/app-update.js reads version.json's build) - a reset count would leave everyone on 390 behind.
-const APP_BUILD = 444;
+const APP_BUILD = 445;
 // "5.2.2 (194)", as iOS AppVersion.display writes it.
 const APP_VERSION_LABEL = `${APP_VERSION} (${APP_DISPLAY_BUILD})`;
 // Stay on the newest build without a manual reload (ui/app-update.js): never while a message of
@@ -21186,7 +21186,7 @@ function renderChats() {
         <button class="chat-row message-requests-row" type="button" data-open-message-requests>
           <span class="message-requests-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 13.5V18a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4.5"/><path d="M4 13.5 6.2 6.3A2 2 0 0 1 8.1 5h7.8a2 2 0 0 1 1.9 1.3L20 13.5h-4.2a1 1 0 0 0-.9.6l-.6 1.3a1 1 0 0 1-.9.6h-2.8a1 1 0 0 1-.9-.6l-.6-1.3a1 1 0 0 0-.9-.6Z"/><path d="M12 7.5v4.5M9.8 10 12 12.2 14.2 10"/></svg></span>
           <span class="chat-meta">
-            <strong>Message Requests</strong>
+            <strong>Message &amp; Gift Requests</strong>
             <span>${requestCount > 0 ? "People and groups waiting for you" : "No new requests"}</span>
           </span>
           ${requestCount > 0 ? `<b class="message-requests-count">${requestCount}</b>` : ""}
