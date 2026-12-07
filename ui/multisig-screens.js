@@ -315,7 +315,7 @@ export function renderMultisigWallet(root, id, ui) {
           <span class="address-card-head"><strong class="address-card-name">${esc(item.name)}</strong><button type="button" class="cold-card-corner cold-card-hide" ${attr("hide")} aria-label="Hide Address" title="Hide Address">${ICONS.hide}</button></span>
           <span class="address-card-amount">${item.sompi == null ? `-- ${KAS_UNIT}` : esc(kas(item.sompi))}</span>
           ${item.sompi == null ? "" : ui.worthHtml(Number(item.sompi))}
-          <span class="address-card-usage ${usage}">${{ used: "Used", unused: "Unused", checking: "Checking" }[usage]}</span>
+          ${item.sompi > 0n ? "" : `<span class="address-card-usage ${usage}">${{ used: "Used", unused: "Unused", checking: "Checking" }[usage]}</span>`}
           ${ui.cardButtonsHtml([
             { attr: attr("copy"), icon: "copy", title: "Copy" }, { attr: attr("send"), icon: "send", title: "Send", disabled: !(item.sompi > 0n) },
             { attr: attr("receive"), icon: "receive", title: "Receive" }, { attr: attr("rename", " data-rename-button"), icon: "rename", title: "Rename" },

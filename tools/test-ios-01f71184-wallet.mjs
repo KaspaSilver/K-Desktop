@@ -66,7 +66,8 @@ await test("Choose an Address: regular addresses by number, then quantum ones, e
   assert.equal(ownAddressQuantumTagHtml({ quantum: true, spent: true }), '<span class="quantum-tag plain">Not Quantum Protected</span>');
   const parts = read("ui/send-kaspa-components.js");
   assert.match(parts, /const spending = ownAddressSpendingOrder\(spendingShown\)/);
-  assert.match(parts, /\$\{r\.quantumTag \|\| ""\}\n\s+<code class="sk-source-address">/);
+  // its tag, marked so the chain's answer can replace it (K 5cea3c5d)
+  assert.match(parts, /\$\{quantumTagFor\(r\)\}\n\s+<code class="sk-source-address">/);
   assert.match(app, /quantumSpent: \(address\) => isQuantumAddressSpentLocally\(address\),/);
   assert.match(read("ui/styles.css"), /\.sk-source-copy > \.quantum-tag \{ align-self: flex-start;/);
 });

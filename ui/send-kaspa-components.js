@@ -555,6 +555,7 @@ export function ownAddressListRows(loaded, { excludeQuantum = false, quantumSpen
     return {
       key: `spending-${e.index}`, title: e.label || spendingIndexTitle(e.index), address: e.address,
       balanceSompi: e.balanceSompi || 0, source: { kind: "spending", index: e.index, address: e.address, label: e.label || spendingIndexTitle(e.index) },
+      quantum, spent,
       quantumTag: ownAddressQuantumTagHtml({ quantum, spent, funded: funded(e) }),
       blocked: excludeQuantum && quantum,
     };
@@ -578,9 +579,10 @@ export function ownAddressListRows(loaded, { excludeQuantum = false, quantumSpen
  * (KIP-22) addresses can't be picked - the .kachat market signs its funding inputs as plain P2PK,
  * which a quantum-safe address can't be (iOS bba1b1e OwnAddressPicker); one holding Kaspa still
  * shows, dimmed, with why. `quantumSpent(address)`: whether a quantum address's key is on chain
- * (its tag). Returns { setSelected(address) } to move the check without loading again.
+ * (its tag) as this device knows; `checkQuantumSpent(address)`, the chain's word on it, asked of each quantum row still
+ * read as protected, as Manage Addresses does (K 5cea3c5d): true turns its tag to Not Quantum Protected. Returns { setSelected(address) } to move the check without loading again.
  */
-export function mountOwnAddressList(list, { selectedAddress = null, loadEntries, savedEntries = null, cachedUsed, probeUsed, kasUnit = "KAS", onPick, excludeQuantum = false, quantumSpent = null } = {}) {
+export function mountOwnAddressList(list, { selectedAddress = null, loadEntries, savedEntries = null, cachedUsed, probeUsed, kasUnit = "KAS", onPick, excludeQuantum = false, quantumSpent = null, checkQuantumSpent = null } = {}) {
   if (!list) return { setSelected() {} };
   let rows = [];
   let selected = selectedAddress;
@@ -603,14 +605,16 @@ export function mountOwnAddressList(list, { selectedAddress = null, loadEntries,
     if (picked && !picked.blocked) onPick?.(picked.source);
   };
 
+  // the row's quantum tag, marked so the chain's answer can replace it in place
+  const quantumTagFor = (r) => (r.quantumTag ? r.quantumTag.replace('<span class="quantum-tag', `<span data-sk-quantum="${esc(r.key)}" class="quantum-tag`) : "");
   const rowHtml = (r) => {
     const funded = BigInt(r.balanceSompi || 0) > 0n;
     const current = !r.blocked && selected != null && r.address === selected;
     return `
       <button type="button" class="sk-source-row${current ? " current" : ""}${r.blocked ? " blocked" : ""}" role="option" aria-selected="${current ? "true" : "false"}"${r.blocked ? ' aria-disabled="true"' : ""} data-sk-source-key="${esc(r.key)}" data-sk-source-address="${esc(r.address)}">
         <span class="sk-source-copy">
-          <span class="sk-source-name">${esc(r.title)}<span data-sk-used="${esc(r.key)}">${usedTagHtml(used.get(r.address))}</span></span>
-          ${r.quantumTag || ""}
+          <span class="sk-source-name">${esc(r.title)}<span data-sk-used="${esc(r.key)}">${funded ? "" : usedTagHtml(used.get(r.address))}</span></span>
+          ${quantumTagFor(r)}
           <code class="sk-source-address">${esc(shortSendAddress(r.address))}</code>
         </span>
         <span class="sk-source-balance${funded ? "" : " empty"}">${esc(formatSompiPlain(r.balanceSompi || 0))} ${esc(kasUnit)}</span>
@@ -618,12 +622,30 @@ export function mountOwnAddressList(list, { selectedAddress = null, loadEntries,
         ${r.blocked ? blockedAddressNoteHtml(QUANTUM_NOT_USABLE_HERE) : ""}
       </button>`;
   };
+  // Used / Unused only on an empty address: one holding a balance is plainly used (K 3ec67648)
   const paintUsed = (r) => {
     const slot = list.querySelector(`[data-sk-used="${CSS.escape(r.key)}"]`);
-    if (slot) slot.innerHTML = usedTagHtml(used.get(r.address));
+    if (slot) slot.innerHTML = BigInt(r.balanceSompi || 0) > 0n ? "" : usedTagHtml(used.get(r.address));
+  };
+  // the chain's word on each quantum row still read as protected: a spend made on another device or before a restore
+  // put its key on chain too (K 5cea3c5d). One at a time; a spend found is kept by the asker for good.
+  const chainSpent = new Set();
+  const checkQuantum = async () => {
+    for (const r of rows) {
+      if (!checkQuantumSpent || !r.quantum || r.spent || chainSpent.has(r.address)) continue;
+      let spent = null;
+      try { spent = await checkQuantumSpent(r.address); } catch { spent = null; }
+      if (!alive()) return;
+      if (spent !== true) continue;
+      chainSpent.add(r.address);
+      r.spent = true;
+      r.quantumTag = ownAddressQuantumTagHtml({ quantum: true, spent: true, funded: BigInt(r.balanceSompi || 0) > 0n });
+      const slot = list.querySelector(`[data-sk-quantum="${CSS.escape(r.key)}"]`);
+      if (slot) slot.outerHTML = quantumTagFor(r);
+    }
   };
   const paint = (loaded) => {
-    const { chatting, spending } = ownAddressListRows(loaded, { excludeQuantum, quantumSpent });
+    const { chatting, spending } = ownAddressListRows(loaded, { excludeQuantum, quantumSpent: (address) => chainSpent.has(address) || Boolean(quantumSpent?.(address)) });
     rows = [...chatting, ...spending];
     // Used: a balance means used, else the cached answer; the rest are looked up once the live
     // list is in.
@@ -649,6 +671,7 @@ export function mountOwnAddressList(list, { selectedAddress = null, loadEntries,
     .then(async (loaded) => {
       if (!alive()) return;
       paint(loaded);
+      void checkQuantum();
       const toProbe = rows.filter((r) => !used.has(r.address));
       // A few at a time, like Manage Addresses (a burst gets rate-limited).
       let next = 0;

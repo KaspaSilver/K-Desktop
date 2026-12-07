@@ -1089,7 +1089,7 @@ function holdingRowHtml(h) {
         </span>
         <span class="address-card-amount">${esc(formatKusdt(h.units))}</span>
         <span class="address-card-worth">${esc(`${kusdtDollars(h.units)} · ${kas(BigInt(h.coinCount) * KAS_PER_COIN)} held with it`)}</span>
-        <span class="address-card-usage ${used ? "used" : "unused"}">${used ? "Used" : "Unused"}</span>
+        ${h.units > 0n ? "" : `<span class="address-card-usage ${used ? "used" : "unused"}">${used ? "Used" : "Unused"}</span>`}
         <span class="address-card-actions">${buttons.map((b) => `<button type="button" class="address-card-action" data-kusdt-card-action="${b.id}" data-id="${id}"${b.id === "rename" ? " data-rename-button" : ""}${b.disabled ? " disabled" : ""}><span class="address-card-action-circle">${CARD_ICONS[b.id]}</span><span>${esc(b.title)}</span></button>`).join("")}</span>
         <span class="address-card-history">Tap to View History<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></span>
       </div>

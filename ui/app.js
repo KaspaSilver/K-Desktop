@@ -13248,6 +13248,8 @@ const ADDRESS_CARD_ICONS = {
 function addressCardButtonsHtml(buttons) {
   return `<span class="address-card-actions">${buttons.map((b) => `<button type="button" class="address-card-action" ${b.attr}${b.disabled ? " disabled" : ""}><span class="address-card-action-circle">${ADDRESS_CARD_ICONS[b.icon]}</span><span>${escapeHtml(b.title)}</span></button>`).join("")}</span>`;
 }
+/** Used / Unused, shown only on an empty address: one holding a balance is plainly used (K 3ec67648), on Manage
+ *  Addresses, Choose an Address, Cold Storage, multisig and Manage kUSDT alike. */
 function addressCardUsageHtml(used) {
   return used === true
     ? '<span class="address-card-usage used">Used</span>'
@@ -13289,7 +13291,7 @@ function spendingRowHtml(index, address, state, balanceText, used, hasDomain = f
         ${tag}
         <span class="address-card-amount" data-spending-balance-cell="${index}">${escapeHtml(balanceText)}</span>
         ${addressCardWorthHtml(balanceText)}
-        <span class="address-card-usage-row">${addressCardUsageHtml(used)}${receiveNotifyTagHtml(addressRingsOnReceive(address))}</span>
+        <span class="address-card-usage-row">${funded ? "" : addressCardUsageHtml(used)}${receiveNotifyTagHtml(addressRingsOnReceive(address))}</span>
         ${domainTag}
         ${addressCardButtonsHtml([
           { attr: `data-spending-card-action="copy" data-index="${index}"`, icon: "copy", title: "Copy" },
@@ -13325,7 +13327,7 @@ function chattingAddressRowHtml(hasDomain = false) {
         <span class="quantum-tag plain">Not Quantum Protected</span>
         <span class="address-card-amount" data-chatting-row-balance>${escapeHtml(balanceText)}</span>
         ${addressCardWorthHtml(balanceText)}
-        <span class="address-card-usage-row"><span class="address-card-usage used">Used</span>${receiveNotifyTagHtml(addressRingsOnReceive(engine.address, { isChatting: true }))}</span>
+        <span class="address-card-usage-row">${funded ? "" : '<span class="address-card-usage used">Used</span>'}${receiveNotifyTagHtml(addressRingsOnReceive(engine.address, { isChatting: true }))}</span>
         ${domainTag}
         ${addressCardButtonsHtml([
           { attr: 'data-chatting-card-action="copy"', icon: "copy", title: "Copy" },
@@ -16162,10 +16164,10 @@ document.querySelector("[data-help-kusdt]")?.addEventListener("click", () => { o
 const APP_VERSION = "5.5";
 // The build shown: "5.5 (1)". Bumped by one on every push, so About says exactly which build is
 // running; it started over at 1 for the Beta-5.5 test site (after 5.5 (390) on desktop.kachat.app).
-const APP_DISPLAY_BUILD = 48;
+const APP_DISPLAY_BUILD = 49;
 // Never shown, never reset: bumped by one on every push too, so an open K compares builds in order
 // (ui/app-update.js reads version.json's build) - a reset count would leave everyone on 390 behind.
-const APP_BUILD = 438;
+const APP_BUILD = 439;
 // "5.2.2 (194)", as iOS AppVersion.display writes it.
 const APP_VERSION_LABEL = `${APP_VERSION} (${APP_DISPLAY_BUILD})`;
 // Stay on the newest build without a manual reload (ui/app-update.js): never while a message of
@@ -16728,7 +16730,8 @@ function sendKaspaAmountProblem() {
 function sendKaspaAfterRecipient() { return sendKaspaSourceLocked || sendKaspaRule ? "amount" : "from"; }
 /** Where Back goes from a step (iOS backStep(from:)); null for the first one. */
 function sendKaspaBackFrom(step) {
-  if (sendKaspaGift) return step === "from" || step === "review" ? "amount" : null;
+  // a gift starts on From, then the amount (K 5cea3c5d); its From chip goes back to it
+  if (sendKaspaGift) return step === "amount" ? "from" : step === "review" ? "amount" : null;
   if (step === "from") return sendKaspaRequestFromLink || sendKaspaDeposit || sendKaspaInvitePot ? null : "to";
   if (step === "amount") {
     if (!sendKaspaSourceLocked && !sendKaspaRule) return "from";
@@ -18019,7 +18022,7 @@ function openSendKaspaModal(options = {}) {
     recipient.value = prefill;
     recipient.dispatchEvent(new Event("input"));
   }
-  if (sendKaspaGift) { makeSendKaspaGift(); goSendKaspaStep("amount", { instant: true }); return opened; }
+  if (sendKaspaGift) { makeSendKaspaGift(); goSendKaspaStep("from", { instant: true }); return opened; }
   // The step it opens on (iOS initialStep): Compound UTXOs on the review, a request or a pre-filled
   // recipient past To, everything else on To.
   goSendKaspaStep(sendKaspaCompound || sendKaspaSwapDeposit ? "review"
@@ -18154,6 +18157,8 @@ function mountOwnAddressListFor(list, { selectedAddress, onPick, excludeQuantum 
     probeUsed: ownAddressProbeUsed,
     // a quantum row's tag (K 01f71184): its key is on chain once this device saw it spend
     quantumSpent: (address) => isQuantumAddressSpentLocally(address),
+    // and the chain's word, as Manage Addresses asks it (K 5cea3c5d)
+    checkQuantumSpent: quantumAddressSpentState,
     kasUnit: KAS_UNIT,
     onPick,
   });
@@ -22061,6 +22066,21 @@ document.querySelector("[data-open-chat-info]")?.addEventListener("click", openC
 document.querySelector("[data-chat-info-cancel]")?.addEventListener("click", closeChatInfo);
 document.querySelector("[data-chat-info-save]")?.addEventListener("click", saveChatInfo);
 chatInfoNameInput?.addEventListener("input", syncChatInfoSave);
+// Editing their name: the field is plainly empty to type in, not their name or address shown as if it were text to
+// delete (K 5cea3c5d). Their name comes back as the placeholder when you leave it empty.
+let chatInfoNamePlaceholder = null;
+chatInfoNameInput?.addEventListener("focus", () => {
+  if (chatInfoNameInput.readOnly) return;
+  chatInfoNamePlaceholder = chatInfoNameInput.placeholder;
+  chatInfoNameInput.placeholder = "";
+  // a name that is only their address isn't one to edit around
+  const address = String(chatInfoContact()?.address || "").toLowerCase();
+  if (address && chatInfoNameInput.value.trim().toLowerCase() === address) { chatInfoNameInput.value = ""; syncChatInfoSave(); }
+});
+chatInfoNameInput?.addEventListener("blur", () => {
+  if (chatInfoNamePlaceholder != null && !chatInfoNameInput.placeholder) chatInfoNameInput.placeholder = chatInfoNamePlaceholder;
+  chatInfoNamePlaceholder = null;
+});
 
 // --- Chat Info section sheets ---------------------------------------------------------------
 // iOS presents each section as a half sheet over Chat Info; this is the desktop equivalent.

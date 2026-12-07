@@ -92,7 +92,7 @@ test("each card shows Notifies (bell) or Silent, from ringsOnReceive", () => {
   assert.match(rings, /spendingEnabled: spendingReceiveNotifyEnabled\(\)/);
   assert.match(rings, /switchOn: isAddressReceiveSwitchOn\(address\)/);
   const row = between("function spendingRowHtml(", "\n}\n");
-  assert.match(row, /\$\{addressCardUsageHtml\(used\)\}\$\{receiveNotifyTagHtml\(addressRingsOnReceive\(address\)\)\}/);
+  assert.match(row, /\$\{funded \? "" : addressCardUsageHtml\(used\)\}\$\{receiveNotifyTagHtml\(addressRingsOnReceive\(address\)\)\}/);
   const chatting = between("function chattingAddressRowHtml(", "\n}\n");
   assert.match(chatting, /receiveNotifyTagHtml\(addressRingsOnReceive\(engine\.address, \{ isChatting: true \}\)\)/);
   // styled like the quantum tag

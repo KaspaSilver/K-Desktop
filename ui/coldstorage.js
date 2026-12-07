@@ -845,6 +845,7 @@ function addressCardHtml(account, entry) {
   const i = entry.index;
   const label = deps.escapeHtml(displayLabelFor(account, i));
   const funded = (entry.balanceSompi || 0) > 0;
+  // Used / Unused only on an empty address: one holding a balance is plainly used (K 3ec67648).
   // Unknown is "Checking", never a possibly-wrong "Unused" (iOS unknownUsedAddresses).
   const usage = coldUsageState({ balanceSompi: entry.balanceSompi, everUsed: entry.everUsed, ownsUsername: detailDomainOwning.has(entry.address) });
   const corner = isColdQuantumIndex(i)
@@ -857,7 +858,7 @@ function addressCardHtml(account, entry) {
         ${coldQuantumTagHtml(entry)}
         <span class="address-card-amount" data-cold-balance-cell="${i}">${deps.escapeHtml(entry.balanceSompi === undefined ? `… ${KAS_UNIT}` : cardAmountText(entry.balanceSompi))}</span>
         ${cardWorthHtml(entry.balanceSompi, "detail")}
-        <span class="address-card-usage ${usage}" data-cold-usage-cell="${i}">${usage === "used" ? "Used" : usage === "unused" ? "Unused" : "Checking"}</span>
+        ${funded ? "" : `<span class="address-card-usage ${usage}" data-cold-usage-cell="${i}">${usage === "used" ? "Used" : usage === "unused" ? "Unused" : "Checking"}</span>`}
         ${detailDomainOwning.has(entry.address) ? '<span class="spending-address-domain-tag">Contains username</span>' : ""}
         ${cardButtonsHtml([
           { attr: `data-cold-card-action="copy" data-index="${i}"`, icon: "copy", title: "Copy" },
