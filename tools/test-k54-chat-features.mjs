@@ -207,16 +207,24 @@ const plusItems = (over = {}) => {
   const ctx = {
     state: { conversations: [{ id: "c" }] }, activeConversationId: "c", contactForConversation: () => ({ address: "kaspa:q" }), isSelfConversation: () => false, isKachatBot: () => false,
     isNextcloudConnected: () => false, inboxSupportKnown: () => true, isPrivateChat: () => false, handshakeButtonLabel: () => "Send Handshake",
-    COMPOSER_PLUS_ICONS: {}, ACTION_TILE_ICONS: {}, KASPA_LOGO_PICTURE: "<img>", composerDollarItems: () => [], mediaRouteItems: () => [], startComposerMedia() {}, pickComposerGif() {}, CHESS_ICON_HTML: "", composerChessItems: () => [], ...over,
+    COMPOSER_PLUS_ICONS: {}, ACTION_TILE_ICONS: {}, KASPA_LOGO_PICTURE: "<img>", composerDollarItems: () => [], mediaRouteItems: () => [], startComposerMedia() {}, pickComposerGif() {}, CHESS_ICON_HTML: "", composerChessItems: () => [], giftsOpen: () => true, activeAccountMnemonic: () => "words", GIFT_ICON: "", openSendKaspaModal() {}, ...over,
   };
   return [...vm.runInNewContext(`${fnSource(app, "composerPlusItems")}; composerPlusItems()`, ctx)].map((item) => item.title);
 };
 await test("the 1:1 +'s panel (K 1de489f0 plusItems): its order, and what each chat leaves out", () => {
-  // Send Dollars left with kUSDT (K cf8b57dd)
-  const all = ["Send Kaspa", "Camera", "Photo", "GIF", "Voice Message", "Play Chess"];
+  // Send Dollars left with kUSDT (K cf8b57dd); Send asks Kaspa or Kaspa Gift next (K 52d9b709)
+  const all = ["Send", "Camera", "Photo", "GIF", "Voice Message", "Play Chess"];
   assert.deepEqual(plusItems(), all);
   assert.deepEqual(plusItems({ isSelfConversation: () => true }), all);
   assert.deepEqual(plusItems({ isKachatBot: () => true }), ["Send Kaspa"], "a bot only takes text and Kaspa");
+  assert.deepEqual(plusItems({ activeAccountMnemonic: () => "" })[0], "Send Kaspa", "no words, no gift: Send Kaspa straight");
+  const send = vm.runInNewContext(`${fnSource(app, "composerPlusItems")}; composerPlusItems()[0]`, {
+    state: { conversations: [{ id: "c" }] }, activeConversationId: "c", contactForConversation: () => ({ address: "kaspa:q" }), isSelfConversation: () => false, isKachatBot: () => false,
+    isNextcloudConnected: () => false, inboxSupportKnown: () => true, isPrivateChat: () => false, COMPOSER_PLUS_ICONS: {}, ACTION_TILE_ICONS: {}, KASPA_LOGO_PICTURE: "<img>",
+    mediaRouteItems: () => [], startComposerMedia() {}, pickComposerGif() {}, CHESS_ICON_HTML: "", composerChessItems: () => [], giftsOpen: () => true, activeAccountMnemonic: () => "words", GIFT_ICON: "",
+  });
+  assert.deepEqual(Array.from(send.next, (item) => item.title), ["Kaspa", "Kaspa Gift"]);
+  assert.match(fnSource(app, "composerPlusItems"), /action: \(\) => openSendKaspaModal\(\{ gift: true \}\)/);
   assert.deepEqual(plusItems({ isNextcloudConnected: () => true })[5], "File");
   assert.equal(plusItems({ inboxSupportKnown: () => false }).at(-1), "Send Handshake");
   assert.deepEqual(plusItems({ inboxSupportKnown: () => false, isPrivateChat: () => true }), all);

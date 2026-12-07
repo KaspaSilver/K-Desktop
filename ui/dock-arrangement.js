@@ -10,6 +10,8 @@ export const RAIL_ORDER = [
   "kaposts",
   // No Buy/Sell item (owner, 2026-11-30): it's Wallet's, opened from Wallet's Buy and Sell (as K).
   "wallet", "portfolio", "cold-storage", "kachat-names",
+  // Covenants (K 52d9b709, owner 2026-12-07): a Kaspa Hub section of its own, a Wallet square before.
+  "covenants",
   // No Leaderboard item (K 428a797b): it's a card inside KaPlay > Chess again.
   "chess",
   // Explorer (K 961fc05a) took KaChat Stats' place.

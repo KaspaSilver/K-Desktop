@@ -26,12 +26,12 @@ const fn = (src, name) => { const i = src.search(new RegExp(`(?:async )?function
 
 const NAMES = {
   "address-book": "Contacts", kaposts: "Posts", portfolio: "Portfolio", "cold-storage": "Cold Storage", "kachat-names": "Usernames",
-  swaps: "Buy/Sell", chess: "Arcade", explorer: "Explorer", apps: "Kaspa Websites", kasshi: "Kasshi",
+  swaps: "Buy/Sell", chess: "Arcade", explorer: "Explorer", apps: "Kaspa Websites", kasshi: "Kasshi", covenants: "Covenants",
 };
 const nameOf = (tab) => NAMES[tab] || tab;
 // No Buy/Sell (owner, 2026-11-30: it is Wallet's, with no dock item or Hub section)
 // nor Posts (K 1de489f0: it's on the dock)
-const ALPHA = ["chess", "cold-storage", "address-book", "explorer", "apps", "kasshi", "portfolio", "kachat-names"];
+const ALPHA = ["chess", "cold-storage", "address-book", "covenants", "explorer", "apps", "kasshi", "portfolio", "kachat-names"];
 const PHONE_ALPHA = ALPHA.filter((tab) => !(tab in INSIDE_TABS));
 
 test("the Hub sections are what a phone keeps under More; kept for the whole app as K keys them", () => {

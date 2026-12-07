@@ -121,8 +121,8 @@ export function openGifts() {
   return screen;
 }
 
-/** Every gift given, with what's still waiting to be opened: on Gifts You've Given and on the Referral Link screen (K
- *  cbf88b2d GivenGiftsSection). Each row is `data-step="gift"` with its address: openGift() shows it. */
+/** Every gift given, with what's still waiting to be opened: on Kaspa Gifts, under Covenants (K 52d9b709
+ *  GivenGiftsSection; on the Referral Link screen for a day before). Each row is `data-step="gift"` with its address: openGift() shows it. */
 export function givenGiftsSectionHtml() {
   const gifts = manager.sent();
   const rowHtml = (item) => {
@@ -135,22 +135,16 @@ export function givenGiftsSectionHtml() {
   return gifts.length ? `<div class="sk-card gift-total"><span>Waiting to Be Opened</span><strong>${esc(kas(manager.lockedSompi()))}</strong></div>${gifts.map(rowHtml).join("")}`
     : `<div class="gift-empty">${ICONS.gift}<strong>No Gifts Yet</strong><p>Give one with Send. It shows here until it's opened, or yours again.</p></div>`;
 }
-/** The gifts kept current while a screen shows them: their changes, and a read every 20 seconds. Returns the stop. */
-export function followGivenGifts(onChange) {
-  const unsubscribe = manager.subscribe(onChange);
-  const timer = window.setInterval(() => { if (!document.hidden) manager.run(); }, 20_000);
-  manager.run();
-  return () => { window.clearInterval(timer); unsubscribe(); };
-}
 
-/** Every gift given, and how much is still out there (Gifts You've Given). */
+/** Kaspa Gifts, under Covenants (K 52d9b709 KaspaGiftsView, owner 2026-12-07: a gift is a covenant, so its Kaspa is
+ *  seen there): every gift given, and how much is still out there. */
 export function openGiftsGiven() {
   if (!deps.account()) return;
   const screen = presentStep("gifts", {
-    label: "Gifts You've Given", page: true,
+    label: "Kaspa Gifts", page: true,
     html() {
       return stepScreenHtml({
-        title: "Gifts You've Given", back: "close", cancelTitle: null, className: "gifts-page",
+        title: "Kaspa Gifts", back: "close", cancelTitle: null, className: "gifts-page",
         body: givenGiftsSectionHtml(),
         bar: `<button type="button" class="ss-continue gift-bar" data-step="send">${ICONS.up}<span>Send</span></button><button type="button" class="ss-continue gift-bar quiet" data-step="receive">${ICONS.down}<span>Receive</span></button>`,
       });

@@ -1,7 +1,7 @@
 /* Kaspa Gifts (K 7d1617b9; ui/gift-screens.js), and the step screens it shares with Covenants (ui/step-screen.js). */
 .step-screen { z-index: 2050; }
 .step-page { z-index: 1550; }
-.step-screen svg, .gift-choice-icon svg, .gift-link-icon svg, .gift-from svg, .receive-switcher-gift svg { fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+.step-screen svg, .covenants-tab-body svg, .gift-choice-icon svg, .gift-link-icon svg, .gift-from svg, .receive-switcher-gift svg { fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
 .step-screen .ss-body { gap: 12px; }
 .ss-continue { text-align: center; }
 .gift-bar { display: flex; align-items: center; justify-content: center; gap: 9px; }
@@ -75,6 +75,8 @@
 /* Covenants (ui/covenant-screens.js). */
 .step-screen .ss-bar[hidden] { display: none; }
 .covenant-intro { padding: 0 4px; }
+/* Covenants as a section of its own (K 52d9b709): its rows down the screen, as K's MoneyRulesView */
+.covenants-tab-body { display: grid; gap: 14px; width: min(640px, 100%); margin: 0 auto; padding: 8px 16px 32px; box-sizing: border-box; }
 .covenant-kind em { margin-top: 2px; font-size: 15px; font-style: normal; font-weight: 600; color: var(--kaspa-ink); }
 .covenant-kind .gift-row-copy small { font-size: 14px; }
 .covenants-empty .ss-body { align-items: center; text-align: center; gap: 18px; }
@@ -108,7 +110,6 @@
 .covenant-outcome { display: grid; gap: 8px; text-align: center; }
 .covenant-outcome strong { font-size: 17px; }
 .covenant-outcome p { margin: 0; font-size: 15px; line-height: 1.4; color: var(--muted); }
-.covenants-soon .ss-body { justify-content: center; }
 
 /* Invites (K 7e0a520b InviteViews): how many are ready, the shared pot, the links made. */
 .sk-card.invite-ready { display: grid; justify-items: center; gap: 4px; padding: 18px; text-align: center; }

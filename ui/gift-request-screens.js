@@ -6,7 +6,7 @@ import { formatSompiPlain } from "./send-kaspa-components.js";
 import { KAS_UNIT } from "../engine/network.js";
 import { userFacingError } from "./dialogs.js";
 import { askInPanel, noticeInPanel } from "./action-menu.js";
-import { qrHtml, paintGiftQr, copier, givenGiftsSectionHtml, followGivenGifts, openGift, GIFT_ICON } from "./gift-screens.js";
+import { qrHtml, paintGiftQr, copier, GIFT_ICON } from "./gift-screens.js";
 import { giftAskUrl, giftAskRowId, cutGiftRequestMessage, GIFT_REQUEST_MESSAGE_LIMIT, GIFT_REQUEST_USUAL_FEE } from "../engine/gift-request.js";
 
 const icon = (paths) => `<svg viewBox="0 0 24 24" aria-hidden="true">${paths}</svg>`;
@@ -53,8 +53,8 @@ export function initGiftRequestScreens(dependencies) { deps = dependencies; mana
 
 // MARK: - The owner's side: Kaspa Gifts > Gift Requests
 
-/** The Referral Link (K cbf88b2d: Profile's button under the banner): your link, the pot that pays for requests, then
- *  the gifts you've given. Who asked is in Chats now, a message each, so there are no Waiting / Gifted / Ignored squares:
+/** The Referral Link (K cbf88b2d: Profile's button under the banner): your link and the pot that pays for requests
+ *  (the gifts you've given moved to Covenants > Kaspa Gifts, K 52d9b709). Who asked is in Chats now, a message each, so there are no Waiting / Gifted / Ignored squares:
  *  delete the chat to drop a request. */
 export function openGiftRequests() {
   if (!deps.account()) return;
@@ -84,9 +84,7 @@ export function openGiftRequests() {
             <div class="gr-pot"><span><small>Request Pot</small><strong>${esc(pot == null ? "–" : kas(pot))}</strong></span>${about != null ? `<span class="gr-about">About ${esc(Number(about).toLocaleString())} requests</span>` : ""}</div>
             <p class="gr-line">Pays each request's fee. The rest only ever comes back to you.</p>
             <div class="gr-pills">${pill("add", "Add Kaspa", ICONS.plus, false)}${pill("take-out", out ? "Taking Out…" : "Take Out", ICONS.back, false, out || !(pot > 0n))}</div>
-          </section>
-          <h3 class="ss-question gifts-given-head">Gifts You've Given</h3>
-          ${givenGiftsSectionHtml()}`,
+          </section>`,
         bar: "",
       });
     },
@@ -94,7 +92,6 @@ export function openGiftRequests() {
       copy: () => copy.run(),
       qr: () => openLinkQr(link()),
       help: () => openGiftRequestsHelp(),
-      gift: (button) => openGift(button.dataset.address),
       add: () => {
         const address = manager.pot()?.address;
         if (address) deps.openSend({ prefillAddress: address, prefillName: "Gift Request Pot", giftRequestPot: true, onSubmitted: () => manager.addedToPot() });
@@ -108,7 +105,7 @@ export function openGiftRequests() {
         try { await manager.takeOut(); } catch (error) { noticeInPanel("Couldn't Do That", userFacingError(error)); }
       },
     },
-    onClosed: () => { window.clearInterval(timer); window.clearInterval(ticker); unsubscribe(); stopGifts(); },
+    onClosed: () => { window.clearInterval(timer); window.clearInterval(ticker); unsubscribe(); },
   });
   // the pot's next turn, read again when its Kaspa changes and every few seconds while one is coming
   let lastPot = undefined, nextLook = 0;
@@ -123,7 +120,6 @@ export function openGiftRequests() {
     if (manager.potSompi() !== lastPot) { lastPot = manager.potSompi(); void lookTurn(); }
     screen.update();
   });
-  const stopGifts = followGivenGifts(() => screen.update());
   const timer = window.setInterval(() => { if (!document.hidden) manager.refresh({ force: true }); }, 20_000);
   // the note counts down a second at a time; nothing else redraws
   const ticker = window.setInterval(() => {

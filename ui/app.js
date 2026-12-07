@@ -146,11 +146,11 @@ import { convert as nameServiceUtxo } from "../engine/kachat-names/service.js";
 import { templateScript as nameTemplateScript } from "../engine/kachat-names/manifest.js";
 import { nameState as nameStateOf, nameFieldsName as nameOfFields, hex as hexOfBytes, normalize as normalizeKachatName, isValid as isValidKachatName } from "../engine/kachat-names/codec.js";
 import { p2shAddress as p2shAddressOf, addressOf as p2pkAddressOf } from "../engine/kachat-names/registry-state.js";
-import { initGiftScreens, openGifts, openGift, openGiftLink, receiveGift, giftCardHtml, giftSetupHtml, pickGiftDay, earliestGiftDay, pickedGiftDay, giftReturnsText, GIFT_ICON } from "./gift-screens.js";
+import { initGiftScreens, openGifts, openGiftsGiven, openGift, openGiftLink, receiveGift, giftCardHtml, giftSetupHtml, pickGiftDay, earliestGiftDay, pickedGiftDay, giftReturnsText, GIFT_ICON } from "./gift-screens.js";
 import { setOwnCovenants } from "../engine/covenant-reader.js";
 import { createWaitingPeriodManager } from "./waiting-period-manager.js";
 import { WAIT_MINIMUM_DEPOSIT_SOMPI } from "../engine/waiting-period.js";
-import { initCovenantScreens, openCovenants, openWaitingPeriods, covenantsSquareText, waitTitle, ruleReviewNote, DEPOSIT_REVIEW_NOTE, holdOutcomeHtml } from "./covenant-screens.js";
+import { initCovenantScreens, covenantsTabHtml, openWaitingPeriods, waitTitle, ruleReviewNote, DEPOSIT_REVIEW_NOTE, holdOutcomeHtml } from "./covenant-screens.js";
 import { CHESS_ICON_HTML } from "./arcade-icon.js";
 import { registerActionMenu, attachHoldMenu, openMessageHold, stillWhileHeld, showActionMenu, closeActionMenu, actionMenuIsOpen, askInPanel, refreshActionMenu } from "./action-menu.js";
 import { growField } from "./grow-field.js";
@@ -5572,7 +5572,7 @@ function initGifts() {
     subscribeRequests: (listener) => giftRequestManager?.subscribe(listener),
   });
   // histories and the Explorer call a send to one by its name
-  giftManager.subscribe(() => { setOwnCovenants("gifts", giftManager.addresses()); try { renderCovenantSquares(); } catch { /* not started */ } giftLinksMayHaveChanged(); });
+  giftManager.subscribe(() => { setOwnCovenants("gifts", giftManager.addresses()); try { renderCovenantsTab(); } catch { /* not started */ } giftLinksMayHaveChanged(); });
   window.addEventListener("storage", (event) => { if (event.key) giftManager.reload(event.key); });
   // on opening K, coming back to it, and now and then while it stays open
   const look = () => { if (!document.hidden && giftsOpen() && engine.privateKeyHex && engine.kaspa && state.conversations) giftManager.run(); };
@@ -6133,9 +6133,10 @@ function initCovenants() {
     tellSent: (hold) => recordGlobalNotification({ id: `waiting-sent-${hold.txId}`, source: "wallet", title: "Your send left", body: `${amount(hold)} is on its way to ${holdRecipientTitle(hold)}.`, timestamp: hold.endedAt }),
     // a send nobody started here: there's time to stop it
     warn: (hold) => {
-      const title = "A send was started", body = `${amount(hold)} is on hold for ${holdRecipientTitle(hold)}, and it wasn't started on this device. Not you? Cancel it in Wallet, Covenants.`, id = `waiting-foreign-${hold.txId}`;
+      const title = "A send was started", body = `${amount(hold)} is on hold for ${holdRecipientTitle(hold)}, and it wasn't started on this device. Not you? Cancel it in Covenants.`, id = `waiting-foreign-${hold.txId}`;
       recordGlobalNotification({ id, source: "wallet", title, body, timestamp: Date.now() });
-      postDesktopNotification({ title, body, tag: id, onClick: () => { if (setActiveAppTab("wallet")) openWaitingPeriods(); } });
+      // Covenants is its own section (K 52d9b709: the notice opens Kaspa Hub > Covenants)
+      postDesktopNotification({ title, body, tag: id, onClick: () => { if (setActiveAppTab("covenants")) openWaitingPeriods(); } });
     },
     onActivity: ownAddressActivity, isNew: () => pendingOnboardingRunKind() === "create", log: appendEngineLog,
   });
@@ -6143,7 +6144,9 @@ function initCovenants() {
     manager: waitingPeriods, account: () => engine.address || null, titleOf: holdRecipientTitle, openSend: (options) => openSendKaspaModal(options),
     worth: (sompi) => (IS_TESTNET ? "" : (kasFiatTextNow(Number(sompi) / 1e8, () => {}, { decimals: 2 }) || "").replace(/^≈ /, "")),
   });
-  waitingPeriods.subscribe(() => { setOwnCovenants("rules", waitingPeriods.ruleAddresses()); try { renderCovenantSquares(); } catch { /* not started */ } });
+  waitingPeriods.subscribe(() => { setOwnCovenants("rules", waitingPeriods.ruleAddresses()); try { renderCovenantsTab(); } catch { /* not started */ } });
+  // K started on Covenants (the spot it was left on): drawn now there's something to draw
+  if (covenantsTabEl && !covenantsTabEl.closest("[data-app-tab-screen]")?.hidden) showCovenantsTab();
   window.addEventListener("storage", (event) => { if (event.key) waitingPeriods.reload(event.key); });
   // on opening K, coming back to it, every minute while something is about to happen and every few otherwise. A window
   // out of sight still lets a send through: K has to ask the network, and nothing else does.
@@ -12902,11 +12905,18 @@ function paintColdStorageElsewhere() {
   if (elsewhere) elsewhere.hidden = on;
   return on;
 }
+const WALLET_SQUARE_ARROW = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M8.5 7H17v8.5"/></svg>';
 function renderWalletSquares() {
   for (const el of document.querySelectorAll("[data-wallet-square-icon]")) if (!el.innerHTML) el.innerHTML = tabIconMarkup(el.dataset.walletSquareIcon);
+  // K 52d9b709 WalletSquare: an arrow at the top right (a badge takes its place), and the icon again, faint in the corner
+  for (const square of document.querySelectorAll(".wallet-square")) {
+    const glyph = square.querySelector(".wallet-square-icon");
+    if (!glyph?.innerHTML || square.querySelector(".wallet-square-ghost")) continue;
+    square.querySelector(".wallet-square-top")?.insertAdjacentHTML("beforeend", `<span class="wallet-square-arrow" aria-hidden="true">${WALLET_SQUARE_ARROW}</span>`);
+    square.insertAdjacentHTML("beforeend", `<span class="wallet-square-ghost" aria-hidden="true">${glyph.innerHTML}</span>`);
+  }
   const value = document.querySelector("[data-wallet-portfolio-value]");
   if (value) { try { value.textContent = portfoliosTotalText(); } catch { value.textContent = ""; } }
-  renderCovenantSquares();
   const cold = document.querySelector("[data-wallet-cold-count]");
   if (cold) { try { cold.textContent = coldStorageOnDesktop() ? String(coldStorageAccountCount()) : "In K on your phone"; } catch { cold.textContent = ""; } }
 }
@@ -12923,20 +12933,26 @@ async function walletSend() {
   if (pick === "gift") openSendKaspaModal({ gift: true });
   else if (pick === "kaspa") openSendKaspaModal({});
 }
-/** Covenants' square, once offered (ui/offered.js), three across. Kaspa Gifts' left Wallet for Profile's Referral Link
- *  (K cbf88b2d). */
-function renderCovenantSquares() {
-  // Covenants' square is everyone's, as K's (MoneyRulesText): it says Coming soon even without words
-  const covenantsSquare = isOffered("covenants") && Boolean(engine.address) && Boolean(waitingPeriods);
-  const squares = [["[data-wallet-covenants]", covenantsSquare, covenantsSquareText]];
-  for (const [selector, isOpen, text] of squares) {
-    const square = document.querySelector(selector);
-    if (!square) continue;
-    square.hidden = !isOpen;
-    if (isOpen) square.querySelector("[data-wallet-square-text]").textContent = text();
-  }
-  document.querySelector(".wallet-squares")?.classList.toggle("three", squares.some(([, isOpen]) => isOpen));
+/** Covenants (K 52d9b709, owner 2026-12-07: a Kaspa Hub section, a Wallet square before): Kaspa Gifts, then Waiting
+ *  Period once it's out or while it holds Kaspa. Drawn while it's on screen, and again as either changes. */
+const covenantsTabEl = document.querySelector("[data-covenants-tab]");
+function renderCovenantsTab() {
+  if (!covenantsTabEl || !waitingPeriods || covenantsTabEl.closest("[data-app-tab-screen]")?.hidden) return;
+  const gifts = giftsOpen() ? { lockedSompi: giftManager.lockedSompi(), count: giftManager.sent().length } : undefined;
+  covenantsTabEl.innerHTML = covenantsTabHtml({ gifts });
 }
+/** Covenants shown: drawn, and what it holds read again. */
+function showCovenantsTab() {
+  renderCovenantsTab();
+  try { giftManager?.run(); } catch { /* not started */ }
+  try { waitingPeriods?.run(); } catch { /* not started */ }
+}
+covenantsTabEl?.addEventListener("click", (event) => {
+  const row = event.target.closest("[data-covenant-row]");
+  if (!row || !engine.address) return;
+  if (row.dataset.covenantRow === "gifts") openGiftsGiven();
+  else if (row.dataset.covenantRow === "waiting") openWaitingPeriods();
+});
 // Receive (K 5d9bb760 ReceiveSwitcherSheet, owner 2026-12-01; it replaced K 09c9e601's half sheet
 // asking which address first): a full-height sheet with the QR at once. A fresh address first (it
 // waits off Manage Addresses until it's paid), two buttons to switch - Fresh Address on the left,
@@ -12967,7 +12983,6 @@ document.querySelector("[data-receive-switcher-pills]")?.addEventListener("click
 document.querySelector("[data-receive-switcher-done]")?.addEventListener("click", () => closeChattingAddressScreen());
 // Receive Kaspa Gift (K 7d1617b9): the camera on the gift's QR code, or its link pasted.
 document.querySelector("[data-receive-gift]")?.addEventListener("click", () => { closeChattingAddressScreen(); receiveGift(); });
-document.querySelector("[data-wallet-covenants]")?.addEventListener("click", () => openCovenants());
 // Swap and Buy (K 5d9bb760, owner 2026-12-01; they replaced Buy and Sell), and the Buy/Sell History
 // square: the Buy/Sell steps (ui/swaps.js). Each asks first in a full-height step sheet, as Send's
 // "What are you sending?" (ui/swap-start.js); the pick opens its screen.
@@ -14837,6 +14852,7 @@ function setActiveAppTab(tab, { fromEntryPoint = false } = {}) {
   try { if (screenTab === "kachat-names") showKachatMarket(); else hideKachatMarket(); } catch { /* not started */ }
   try { if (screenTab === "explorer") showExplorer(); else hideExplorer(); } catch { /* not started */ }
   try { if (screenTab === "address-book") showAddressBook(); else hideAddressBook(); } catch { /* not started */ }
+  if (screenTab === "covenants") showCovenantsTab();
   syncSettingsTab(screenTab === "settings");
   return true;
 }
@@ -15854,10 +15870,10 @@ document.querySelector("[data-help-kns]")?.addEventListener("click", () => {
 const APP_VERSION = "5.5";
 // The build shown: "5.5 (1)". Bumped by one on every push, so About says exactly which build is
 // running; it started over at 1 for the Beta-5.5 test site (after 5.5 (390) on desktop.kachat.app).
-const APP_DISPLAY_BUILD = 60;
+const APP_DISPLAY_BUILD = 61;
 // Never shown, never reset: bumped by one on every push too, so an open K compares builds in order
 // (ui/app-update.js reads version.json's build) - a reset count would leave everyone on 390 behind.
-const APP_BUILD = 450;
+const APP_BUILD = 451;
 // "5.2.2 (194)", as iOS AppVersion.display writes it.
 const APP_VERSION_LABEL = `${APP_VERSION} (${APP_DISPLAY_BUILD})`;
 // Stay on the newest build without a manual reload (ui/app-update.js): never while a message of
@@ -27517,9 +27533,18 @@ function composerPlusItems() {
   if (!conversationEntry) return [];
   const contact = contactForConversation(conversationEntry);
   const selfChat = isSelfConversation(conversationEntry);
-  const items = [{ id: "pay", title: "Send Kaspa", hint: "Send Kaspa to this contact.", picture: KASPA_LOGO_PICTURE, action: () => openPaymentSheet() }];
+  const sendKaspa = { id: "pay", title: "Send Kaspa", hint: "Send Kaspa to this contact.", picture: KASPA_LOGO_PICTURE, action: () => openPaymentSheet() };
   // A bot only takes text and Kaspa (iOS d1844582).
-  if (isKachatBot(contact?.address)) return items;
+  if (isKachatBot(contact?.address)) return [sendKaspa];
+  // "Send" asks next, in the panel, Kaspa or a Kaspa Gift, as Wallet's Send does (K 52d9b709, owner 2026-12-07). The gift
+  // is link only: its own steps, ending on its QR code and link, nothing in the chat. Without words there's no gift.
+  const canGift = giftsOpen() && Boolean(activeAccountMnemonic());
+  const items = [canGift ? {
+    id: "send", title: "Send", hint: "Send Kaspa or a Kaspa Gift.", picture: KASPA_LOGO_PICTURE, next: [
+      { id: "pay", title: "Kaspa", hint: "Send Kaspa to this contact.", picture: KASPA_LOGO_PICTURE, startsGroup: true, showsHint: true, action: () => openPaymentSheet() },
+      { id: "gift", title: "Kaspa Gift", hint: "A QR code or link anyone can open. Yours again if they don't.", icon: GIFT_ICON, showsHint: true, action: () => openSendKaspaModal({ gift: true }) },
+    ],
+  } : sendKaspa];
   // with a Nextcloud server, on chain or via Nextcloud is the panel's next step too (K 4b37172c ComposerMediaRouteStep.choices)
   const media = (kind) => (isNextcloudConnected() ? { next: mediaRouteItems(kind, "oneToOne", (viaNextcloud) => startComposerMedia(kind, viaNextcloud)) } : { action: () => startComposerMedia(kind, false) });
   items.push(

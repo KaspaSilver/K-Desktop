@@ -136,14 +136,14 @@ await test("K reads the pot every two minutes or so while open, once the link ha
 
 // MARK: - Referral Link
 
-await test("Referral Link: Profile's button under the banner; the link, the pot, then Gifts You've Given; no Wallet square", () => {
+await test("Referral Link: Profile's button under the banner; the link and the pot (the gifts given are under Covenants, K 52d9b709); no Wallet square", () => {
   const posts = read("ui/kaposts.js");
   assert.match(posts, /data-kaposts-referral>\$\{REFERRAL_LINK_SVG\}Referral Link<\/button>/);
   assert.match(posts, /if \(event\.target\.closest\("\[data-kaposts-referral\]"\)\) \{ deps\.openReferralLink\?\.\(\); return; \}/);
   assert.match(app, /openReferralLink: \(\) => \{\n\s+if \(giftsOpen\(\) && giftRequestManager\) \{ openGiftRequests\(\); return; \}/);
   assert.match(screens, /title: "Referral Link", back: "close"/);
   assert.match(screens, /<strong>Your Referral Link<\/strong>/);
-  assert.match(screens, /<h3 class="ss-question gifts-given-head">Gifts You've Given<\/h3>\n\s+\$\{givenGiftsSectionHtml\(\)\}/);
+  assert.doesNotMatch(screens, /Gifts You've Given|givenGiftsSectionHtml/);
   assert.ok(!screens.includes("gr-tile"), "no Waiting / Gifted / Ignored squares");
   assert.ok(screens.includes("Your link takes its next request in "));
   assert.ok(screens.includes("It takes up to 5 requests back to back, then about one every 2 minutes. K keeps your pot as up to 5 coins."));

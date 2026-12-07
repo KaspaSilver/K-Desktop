@@ -20,6 +20,7 @@ export const HUB_LINK_SLUGS = Object.freeze({
   websites: Object.freeze({ tab: "apps", label: "Websites", blurb: "Websites built on Kaspa." }),
   explorer: Object.freeze({ tab: "explorer", label: "Explorer", blurb: "Blocks, transactions and addresses, live." }),
   kasshi: Object.freeze({ tab: "kasshi", label: "Kasshi", blurb: "Watch and listen, and pay the creator in KAS." }),
+  covenants: Object.freeze({ tab: "covenants", label: "Covenants", blurb: "Rules for your Kaspa that Kaspa's network itself keeps, so nobody can get around them." }),
 });
 
 /** The card a slug names, case-insensitively (K `AppTab(linkSlug:)`); null for anything unknown. */

@@ -22,10 +22,9 @@ test("the price, the Kaspa row, then four squares two across, and Transact last 
   const order = ["data-wallet-price>", "data-wallet-assets aria-label", "data-backup-hygiene-card", "data-testnet-faucet", 'data-wallet-open="portfolio"', 'data-wallet-open="cold-storage"',
     "data-open-domains-screen", "data-wallet-swap-history", "data-wallet-transact"].map((marker) => wallet.indexOf(marker));
   assert.ok(order.every((at, i) => at > 0 && (i === 0 || at > order[i - 1])), String(order));
-  // Kaspa Gifts left Wallet for Profile's Referral Link (K cbf88b2d)
-  assert.deepEqual([...wallet.matchAll(/<span class="wallet-square-name">([^<]+)<\/span>/g)].map((m) => m[1]), ["Portfolio", "Cold Storage", "Your Usernames", "Buy/Sell History", "Covenants"]);
-  // a fifth only once it's offered (ui/offered.js)
-  assert.match(wallet, /data-wallet-covenants hidden/);
+  // Kaspa Gifts left Wallet (K cbf88b2d), and Covenants for a Hub section of its own (K 52d9b709)
+  assert.deepEqual([...wallet.matchAll(/<span class="wallet-square-name">([^<]+)<\/span>/g)].map((m) => m[1]), ["Portfolio", "Cold Storage", "Your Usernames", "Buy/Sell History"]);
+  assert.doesNotMatch(wallet, /data-wallet-covenants/);
   assert.doesNotMatch(wallet, /data-wallet-gifts/);
   assert.doesNotMatch(wallet, /data-wallet-sell|Swap Stablecoins|data-open-chatting-address|profile-recovery-row|wallet-balance-row"/);
 });

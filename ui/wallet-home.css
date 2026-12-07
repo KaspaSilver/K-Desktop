@@ -42,31 +42,43 @@
 .trend-card:focus-visible, .wallet-assets-row:focus-visible, .wallet-square:focus-visible { outline: 2px solid var(--kaspa-ink); outline-offset: 2px; }
 @media (hover: hover) { .trend-card:hover, .wallet-assets-row:hover, .wallet-square:hover { background-image: linear-gradient(color-mix(in srgb, var(--text) 4%, transparent) 0 100%); } }
 
-/* Portfolio, Cold Storage, Your Usernames and Buy/Sell History, two across: the icon at the top, the
-   name at the bottom and a figure under it. */
-.wallet-squares { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
-/* With Kaspa Gifts and Covenants there are six, three across (K 7d1617b9, owner 2026-12-03). */
-.wallet-squares.three { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
-.wallet-squares.three .wallet-square { min-height: 116px; padding: 11px; }
-.wallet-squares.three .wallet-square-icon { flex-basis: 36px; width: 36px; height: 36px; }
-.wallet-squares.three .wallet-square-icon svg { width: 18px; height: 18px; }
-.wallet-squares.three .wallet-square-name { margin-top: 10px; font-size: 15px; }
-.wallet-squares.three .wallet-square-detail { font-size: 12px; line-height: 16px; min-height: 16px; }
+/* Portfolio, Cold Storage, Your Usernames and Buy/Sell History, two across in K's green (K 52d9b709 WalletSquare, owner
+   2026-12-07: "looks nicer and pops more"; three across with Covenants before): a green wash and edge, the icon in a
+   glowing circle, the value big over the name, the icon again big and faint in the corner, sinking when pressed. */
+.wallet-squares { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 .wallet-square[hidden] { display: none; }
 /* room to scroll the last squares clear of Transact, which stays at the bottom */
 .wallet-squares { margin-bottom: 88px; }
 .wallet-square {
-  display: flex; flex-direction: column; align-items: flex-start; box-sizing: border-box; min-width: 0; min-height: 144px; margin: 0; padding: 14px;
-  border: .8px solid var(--glass-stroke); border-radius: 18px; background: var(--glass-fill); box-shadow: var(--glass-shadow);
+  position: relative; isolation: isolate; overflow: hidden;
+  display: flex; flex-direction: column; align-items: flex-start; box-sizing: border-box; min-width: 0; min-height: 124px; margin: 0; padding: 14px;
+  border: 1px solid color-mix(in srgb, var(--kaspa-ink) 42%, transparent); border-radius: 22px;
+  background: linear-gradient(135deg, color-mix(in srgb, var(--kaspa-ink) 30%, transparent), color-mix(in srgb, var(--kaspa-ink) 4%, transparent)), var(--glass-fill);
+  box-shadow: 0 6px 12px color-mix(in srgb, var(--kaspa-ink) 14%, transparent);
   color: var(--text); font: inherit; text-align: left; cursor: pointer;
+  transition: transform .25s cubic-bezier(.3, 1.4, .5, 1), filter .2s;
 }
-.wallet-square-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 6px; width: 100%; margin-bottom: auto; }
-.wallet-square-icon { flex: 0 0 44px; width: 44px; height: 44px; display: grid; place-items: center; border-radius: 50%; background: color-mix(in srgb, var(--kaspa-ink) 18%, transparent); color: var(--kaspa-ink); }
-.wallet-square-icon svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
-.wallet-square-icon svg.tab-glyph-filled, .wallet-square-icon svg.tab-glyph-solid { display: none; }
-.wallet-square-icon svg.tab-glyph-solid:only-child { display: block; fill: currentColor; stroke: none; }
-.wallet-square-name { margin-top: 14px; font-size: 17px; font-weight: 600; line-height: 1.25; }
-.wallet-square-detail { min-height: 20px; max-width: 100%; margin-top: 2px; font-size: 15px; line-height: 20px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wallet-square:active { transform: scale(.96); filter: brightness(.96); }
+.wallet-square-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 6px; width: 100%; margin-bottom: auto; padding-bottom: 10px; }
+.wallet-square-icon {
+  flex: 0 0 36px; width: 36px; height: 36px; display: grid; place-items: center; border-radius: 50%;
+  background: linear-gradient(135deg, var(--kaspa-ink), color-mix(in srgb, var(--kaspa-ink) 72%, transparent)); color: #000;
+  box-shadow: 0 3px 8px color-mix(in srgb, var(--kaspa-ink) 55%, transparent);
+}
+.wallet-square-icon svg, .wallet-square-ghost svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.3; stroke-linecap: round; stroke-linejoin: round; }
+.wallet-square-icon svg.tab-glyph-filled, .wallet-square-icon svg.tab-glyph-solid,
+.wallet-square-ghost svg.tab-glyph-filled, .wallet-square-ghost svg.tab-glyph-solid { display: none; }
+.wallet-square-icon svg.tab-glyph-solid:only-child, .wallet-square-ghost svg.tab-glyph-solid:only-child { display: block; fill: currentColor; stroke: none; }
+/* arrow.up.right where there's no badge */
+.wallet-square-arrow { display: grid; color: color-mix(in srgb, var(--kaspa-ink) 85%, transparent); }
+.wallet-square-arrow svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+.wallet-square-top:has(.profile-domains-expired:not([hidden])) .wallet-square-arrow { display: none; }
+/* the icon again, big and faint in the corner */
+.wallet-square-ghost { position: absolute; z-index: -1; right: -14px; bottom: -14px; display: grid; color: color-mix(in srgb, var(--kaspa-ink) 10%, transparent); transform: rotate(-12deg); pointer-events: none; }
+.wallet-square-ghost svg { width: 84px; height: 84px; stroke-width: 2; }
+/* its line is kept with nothing to say, so the squares stay level */
+.wallet-square-detail { order: 1; min-height: 25px; max-width: 100%; font-size: 20px; font-weight: 700; line-height: 25px; color: var(--text); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wallet-square-name { order: 2; max-width: 100%; font-size: 13px; font-weight: 600; line-height: 18px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 /* Transact: one wide pill at the bottom center, its choices rising over it (ui/action-menu.js). */
 .wallet-transact-bar { position: sticky; z-index: 5; bottom: 16px; display: flex; justify-content: center; margin-top: auto; pointer-events: none; }

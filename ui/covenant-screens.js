@@ -1,5 +1,5 @@
-// Covenants' screens (K 7d1617b9 MoneyRulesViews.swift, owner 2026-12-04): rules for your Kaspa that the network itself
-// keeps, a row for each kind. The first is Waiting Period. Adding Kaspa, sending from a rule and taking it out are Send
+// Covenants' screens (K 7d1617b9 MoneyRulesViews.swift, owner 2026-12-04; its own Hub section since K 52d9b709): rules
+// for your Kaspa that the network itself keeps, a row for each kind: Kaspa Gifts, then Waiting Period. Adding Kaspa, sending from a rule and taking it out are Send
 // Kaspa's (ui/app.js, `deposit` and `rule`).
 import { presentStep, stepScreenHtml, escapeText as esc } from "./step-screen.js";
 import { WAIT_CHOICES } from "../engine/waiting-period.js";
@@ -16,6 +16,7 @@ const ICONS = {
   hourglass: COVENANT_ICON, chevron: icon('<path d="m9 5 7 7-7 7"/>'), plus: icon('<path d="M12 5v14M5 12h14"/>'), up: icon('<path d="M12 19V5M6 11l6-6 6 6"/>'),
   out: icon('<path d="M4 13.5h4.5l1 2h5l1-2H20V18a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 18zM12 12V3.5M8.5 7 12 3.5 15.5 7"/>'),
   lock: icon('<rect x="5" y="10.5" width="14" height="10" rx="2.5"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/>'), stop: icon('<circle cx="12" cy="12" r="9"/><path d="m9 9 6 6M15 9l-6 6"/>'), done: icon('<circle cx="12" cy="12" r="9"/><path d="m8 12.3 2.8 2.8L16.2 9.6"/>'),
+  gift: icon('<rect x="3.5" y="8" width="17" height="4" rx="1"/><path d="M5 12v7.5A1.5 1.5 0 0 0 6.5 21h11a1.5 1.5 0 0 0 1.5-1.5V12M12 8v13M12 8S10.5 3.5 8 3.5a2.2 2.2 0 0 0 0 4.5zM12 8s1.5-4.5 4-4.5a2.2 2.2 0 0 1 0 4.5z"/>'),
   check: icon('<path d="m5 12.5 4.5 4.5L19 7.5"/>'), back: icon('<path d="M4 9h10a5 5 0 0 1 0 10H8"/><path d="m8 4.5-4.5 4.5L8 13.5"/>'), trash: icon('<path d="M4 7h16M9 7V4.5h6V7M6.5 7l1 13h9l1-13M10 11v5.5M14 11v5.5"/>'), dots: icon('<path d="M5 12h.01M12 12h.01M19 12h.01"/>'),
 };
 const kas = (sompi) => `${formatSompiPlain(sompi)} ${KAS_UNIT}`;
@@ -40,37 +41,29 @@ export function waitLeft(until, at = Date.now()) {
   return (days ? [counted(days, "day"), hours && counted(hours, "hour")] : hours ? [counted(hours, "hour"), rest && counted(rest, "minute")] : [counted(rest, "minute")]).filter(Boolean).join(", ");
 }
 const holdLine = (hold) => { const left = waitLeft(holdLeavesAt(hold)); return hold.isUnsure ? "Checking…" : left ? `Leaves in ${left}` : "Its wait is over. K is sending it."; };
-/** Covenants aren't out yet (K 66c47099, owner 2026-12-04: gifts first): Wallet's square says Coming soon, and nothing new
- *  goes under one. Whoever already has Kaspa under one still gets its screens, to send it or take it out. */
+/** Covenants aren't out yet (K 66c47099, owner 2026-12-04: gifts first): nothing new goes under a waiting period, and
+ *  Covenants lists only Kaspa Gifts (K 52d9b709). Whoever already has Kaspa under one still gets its screens, to send it
+ *  or take it out. */
 export const COVENANTS_COMING_SOON = true;
 /** Someone who tried one before still has Kaspa in it, or may have (a balance not read yet counts). */
 const hasKaspaUnderRules = () => manager.waiting().length > 0 || manager.waits().some((wait) => manager.balance(wait) !== 0n);
-/** Under Covenants on Wallet: what's under a rule, else Coming soon, else how many there are. */
-export const covenantsSquareText = () => { const total = manager.total(); return total > 0n ? kas(total) : COVENANTS_COMING_SOON ? "Coming soon" : String(manager.waits().length); };
-/** Send Kaspa's Review, and the end of a send from a rule. */
-export const ruleReviewNote = (wait) => `It waits for ${waitLength(wait)} first. Until it leaves you can cancel it in Wallet, Covenants.`;
+/** Send Kaspa's Review, and the end of a send from a rule. Covenants is a section of its own since K 52d9b709. */
+export const ruleReviewNote = (wait) => `It waits for ${waitLength(wait)} first. Until it leaves you can cancel it in Covenants.`;
 export const DEPOSIT_REVIEW_NOTE = "From then on it can only be sent from Covenants, and always waits first. That goes for you too.";
-export const holdOutcomeHtml = (hold) => `<div class="covenant-outcome"><strong>Leaves ${esc(giftDay(holdLeavesAt(hold)))}</strong><p>Changed your mind? Cancel it in Wallet, Covenants before then. K sends it on when it's open after that.</p></div>`;
+export const holdOutcomeHtml = (hold) => `<div class="covenant-outcome"><strong>Leaves ${esc(giftDay(holdLeavesAt(hold)))}</strong><p>Changed your mind? Cancel it in Covenants before then. K sends it on when it's open after that.</p></div>`;
 
 // MARK: - Covenants: a row for each kind of rule
 
-export function openCovenants() {
-  if (!deps.account()) return;
-  const screen = presentStep("covenants", {
-    label: "Covenants", page: true,
-    html: () => (COVENANTS_COMING_SOON && !hasKaspaUnderRules() ? stepScreenHtml({
-      title: "Covenants", back: "close", cancelTitle: null, bar: "", className: "covenants-page covenants-empty covenants-soon",
-      body: `<span class="gift-badge">${ICONS.hourglass}</span><h3 class="covenant-title">Coming soon</h3><p class="gift-line">Set a rule for some of your Kaspa. Kaspa's network keeps it, so nobody can get around it. Not even you.</p>`,
-    }) : stepScreenHtml({
-      title: "Covenants", back: "close", cancelTitle: null, bar: "", className: "covenants-page",
-      body: `<p class="gift-line covenant-intro">Set a rule for some of your Kaspa. Kaspa's network keeps it, so nobody can get around it. Not even you.</p>
-        <button type="button" class="gift-row covenant-kind" data-step="waiting"><span class="gift-row-icon">${ICONS.hourglass}</span><span class="gift-row-copy"><strong>Waiting Period</strong><small>A send waits before it leaves, so you have time to cancel it.</small>${manager.total() > 0n ? `<em>${esc(kas(manager.total()))}</em>` : ""}</span>${ICONS.chevron}</button>`,
-    })),
-    on: { waiting: () => openWaitingPeriods() },
-    onClosed: () => unsubscribe(),
-  });
-  const unsubscribe = manager.subscribe(() => screen.update());
-  manager.run();
+/** Covenants (K 52d9b709 MoneyRulesView, owner 2026-12-07: a Kaspa Hub section, a Wallet square before): Kaspa Gifts
+ *  first, so the Kaspa under that covenant is seen there, then Waiting Period once it's out or while it holds Kaspa.
+ *  Each row is `data-covenant-row`: "gifts" or "waiting". `gifts`: `{ lockedSompi, count }`, the gifts given. */
+export function covenantsTabHtml({ gifts = { lockedSompi: 0n, count: 0 } } = {}) {
+  if (!manager) return "";
+  const total = manager.total(), showsWaiting = !COVENANTS_COMING_SOON || hasKaspaUnderRules();
+  const giftsLine = gifts.lockedSompi > 0n ? `${kas(gifts.lockedSompi)} waiting to be opened` : gifts.count ? `${gifts.count} Given` : "";
+  const row = (kind, glyph, title, detail) => `<button type="button" class="gift-row covenant-kind" data-covenant-row="${kind}"><span class="gift-row-icon">${glyph}</span><span class="gift-row-copy"><strong>${esc(title)}</strong>${detail ? `<em>${esc(detail)}</em>` : ""}</span>${ICONS.chevron}</button>`;
+  return `<p class="gift-line covenant-intro">Rules for your Kaspa that Kaspa's network itself keeps, so nobody can get around them.</p>
+    ${row("gifts", ICONS.gift, "Kaspa Gifts", giftsLine)}${showsWaiting ? row("waiting", ICONS.hourglass, "Waiting Period", total > 0n ? kas(total) : "") : ""}`;
 }
 
 // MARK: - The waiting periods set up, each with what it holds, and the sends on hold

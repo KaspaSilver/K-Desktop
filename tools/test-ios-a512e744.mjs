@@ -69,9 +69,10 @@ await test("More and its settings leave them out on a phone, and keep their plac
   }
   const saved = ["portfolio", "chess", "cold-storage", "explorer", "address-book", "apps", "kasshi", "kachat-names"];
   const shown = hubSettingsStartOrder(saved, nameOf);
-  assert.deepEqual(shown, ["chess", "explorer", "apps", "kasshi", "kachat-names"]);
+  // Covenants (K 52d9b709), new since that order was saved, after it
+  assert.deepEqual(shown, ["chess", "explorer", "apps", "kasshi", "kachat-names", "covenants"]);
   const draft = ["explorer", "chess", ...shown.slice(2)];
-  assert.deepEqual(hubOrderToSave(draft, saved, nameOf), ["portfolio", "explorer", "cold-storage", "chess", "address-book", "apps", "kasshi", "kachat-names"]);
+  assert.deepEqual(hubOrderToSave(draft, saved, nameOf), ["portfolio", "explorer", "cold-storage", "chess", "address-book", "apps", "kasshi", "kachat-names", "covenants"]);
   assert.deepEqual(hubOrderToSave(shown, saved, nameOf), saved, "nothing moved");
 });
 

@@ -217,7 +217,7 @@ await test("a pending request goes out later, and goes with its account", async 
 await test("Kaspa Gifts opens on its choices, Gift Requests among them; links, the guide, pushes and the bell know requests", () => {
   const app = read("ui/app.js"), gifts = read("ui/gift-screens.js"), sw = read("public/sw-push.js"), push = read("ui/web-push-core.js");
   assert.match(gifts, /row\("requests", HAND, "Share Your Referral Link"/);
-  assert.match(gifts, /"Gifts You've Given"/);
+  assert.match(gifts, /title: "Kaspa Gifts"/); // the gifts given, under Covenants since K 52d9b709
   assert.match(app, /if \(link\.kind === "giftAsk"\) \{ closeOpenSheets\(\); openGiftAsk\(link\.address\); return; \}/);
   assert.match(app, /<small>New to K\? Ask them for a gift\.<\/small>/);
   assert.match(app, /if \(internal\.kind === "giftAsk"\) return "Gift request link";/);

@@ -82,8 +82,8 @@ await test("histories and the Explorer name each move (K 77cb89a5)", () => {
 await test("on the live site as K shows them (owner, 2026-12-05), each behind its switch: the squares, what opens them and what runs on its own", () => {
   const app = fs.readFileSync(new URL("../ui/app.js", import.meta.url), "utf8"), offered = fs.readFileSync(new URL("../ui/offered.js", import.meta.url), "utf8");
   assert.match(offered, /gifts: true, covenants: true, invites: true, coldStorage: false/);
-  // Covenants' square is everyone's: Coming soon without words too
-  assert.match(app, /const covenantsSquare = isOffered\("covenants"\) && Boolean\(engine\.address\) && Boolean\(waitingPeriods\);/);
+  // Covenants is a Hub section of its own (K 52d9b709): Kaspa Gifts, then Waiting Period
+  assert.match(app, /if \(screenTab === "covenants"\) showCovenantsTab\(\);/);
   assert.match(app, /function giftsOpen\(\) \{ return isOffered\("gifts"\)/);
   assert.match(app, /function covenantsOpen\(\) \{ return isOffered\("covenants"\)/);
   assert.match(app, /const look = \(\) => \{ if \(!document\.hidden && giftsOpen\(\)/);
