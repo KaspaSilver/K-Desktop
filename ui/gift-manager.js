@@ -96,6 +96,8 @@ export function createGiftManager(deps, { storage = globalThis.localStorage, now
     if (known) { const [kind, sompi] = String(known).split(":"); return { kind: kind === "opened" ? "opened" : "returned", sompi: big(sompi) || null }; }
     return states.get(address) || UNKNOWN;
   }
+  /** Gifts whose Kaspa was seen gone before the history showed the spend, followed once (K 68c27b0d). */
+  const followedGone = new Set();
   const recentlySent = (address) => { const sent = justSent.get(address); return sent && now() - sent.at < 90_000 ? sent.state : null; };
   function settle(address, next) {
     states.set(address, next);
@@ -156,7 +158,12 @@ export function createGiftManager(deps, { storage = globalThis.localStorage, now
         deps.onOpened?.({ kind: "gift", txId: String(spend.transaction_id || "").toLowerCase(), opener: String(opener?.script_public_key_address || "").toLowerCase() || null, sompi, at });
       }
       settle(address, { kind: wentHome ? "returned" : "opened", sompi });
-    } else if (!recentlySent(address) && known.kind === "unknown") setState(address, { kind: "empty", sompi: null });
+    } else {
+      // its Kaspa left, and the history doesn't say how yet: read again over the next minutes, once per gift (K 68c27b0d;
+      // a funded one: `known` is nothing yet right after K opens)
+      if (!coins.length && find(address)?.txId && !followedGone.has(address)) { followedGone.add(address); deps.onGone?.(); }
+      if (!recentlySent(address) && known.kind === "unknown") setState(address, { kind: "empty", sompi: null });
+    }
     return state(address);
   }
 

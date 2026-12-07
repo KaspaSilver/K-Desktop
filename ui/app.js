@@ -5557,6 +5557,8 @@ function initGifts() {
     submit: (spend, label) => submitContractSpend(engine, spend, { label }), sendNote: sendSelfNote, markOwn: (txId) => markOwnTransaction(txId),
     recordBack: announceGiftReturned, noteTakenBack: noteGiftTakenBack,
     onOpened: (opened) => { void announceGiftOpened(opened); },
+    // its Kaspa left before the history says how: read again over the next minutes (K 68c27b0d)
+    onGone: () => followGiftsOpened({ restart: false }),
     // one opened here: whoever gave it joins Chats with it (K 0e2946a6)
     onOpenedHere: (opened) => noteGiftOpenedHere(opened),
     onActivity: ownAddressActivity, findAddresses: (input) => runCovenantWork("giftAddresses", input), isNew: () => pendingOnboardingRunKind() === "create", log: appendEngineLog,
@@ -5566,6 +5568,13 @@ function initGifts() {
     explorerTxUrl, account: () => engine.address || null, openSend: () => openSendKaspaModal({ gift: true }), log: appendEngineLog,
     // Receive Kaspa Gift takes an invite's link too (K 7e0a520b)
     inviteIn: inviteLinkIn, openInvite: openInviteLink,
+    // a gift link names and shows who gave it (K 68c27b0d); opening someone's gift counts as looking at them, so their
+    // picture may be looked up
+    giverName: giftOpenerName,
+    giverAvatarHtml: (address) => {
+      const contact = (state.contacts || []).find((entry) => String(entry.address || "").toLowerCase() === String(address || "").toLowerCase());
+      return contact ? avatarHtmlFor(contact, "gift-giver-avatar") : assignedPhotoSpanHtml(address, "gift-giver-avatar") || kachatAvatarSpanHtml(address, "gift-giver-avatar", { lookUpAnyone: true });
+    },
     // Kaspa Gifts' first screen has Gift Requests' row (K b4ca4a7b KaspaGiftsHomeView)
     openGiftRequests: () => (giftRequestManager ? openGiftRequests() : null),
     waitingRequests: () => giftRequestManager?.waiting().length || 0,
@@ -5608,7 +5617,7 @@ async function announceGiftOpened({ kind, txId, opener, sompi, at }) {
   const body = isInvite
     ? (name ? `${name} joined K with your invite.` : "Someone new is on K because of you.")
     : name ? (amount ? `${name} opened your gift: ${amount}` : `${name} opened your gift.`) : (amount ? `Someone opened your gift: ${amount}` : "Someone opened your gift.");
-  const when = Number(at) || Date.now(), age = Date.now() - when;
+  const when = giftNoteTime(at), age = Date.now() - when;
   // whoever opened it, in Message & Gift Requests with what they opened (K 0e2946a6): a reply or Accept moves them to Chats
   if (opener && isOnActiveNetwork(opener)) {
     postGiftNote({ id: txId, address: opener, at: when, accepted: false, icon: isInvite ? "invite" : "gift",
@@ -5617,6 +5626,30 @@ async function announceGiftOpened({ kind, txId, opener, sompi, at }) {
   // the bell row and the banner open that person's chat, where Accept or Reject is; no chat yet, Kaspa Gifts (K 46d49917)
   if (age < 86_400_000) recordGlobalNotification({ id: `${kind}-opened-${txId}`, source: "wallet", title, body, timestamp: when, targetKind: "giftOpened", targetId: txId });
   if (age < 3 * 60_000) void showAppNotification({ title, body, tag: `kachat-gift-opened-${txId}`, key: txId, route: { kind: "giftOpened", txId }, silent: giftBannerSilent() });
+}
+/** A gift or invite of yours was opened (its push came, or was tapped): the gifts and invites read now and again over the
+ *  next five minutes (K 68c27b0d GiftLinkWatch.followOpened). The push leaves as soon as the spend is seen, before the
+ *  REST history has it, so one read right then filed nothing and the opener never reached Message & Gift Requests.
+ *  `restart` false: one already following is left to go on. */
+let giftsOpenedFollow = null;
+function followGiftsOpened({ restart = true } = {}) {
+  if (!restart && giftsOpenedFollow) return;
+  if (giftsOpenedFollow) giftsOpenedFollow.cancel();
+  const account = engine.address;
+  let cancelled = false, timer = 0;
+  const follow = { cancel: () => { cancelled = true; window.clearTimeout(timer); } };
+  giftsOpenedFollow = follow;
+  const waits = [0, 4, 10, 20, 40, 75, 150, 300];
+  const done = () => { if (giftsOpenedFollow === follow) giftsOpenedFollow = null; };
+  const step = async (index) => {
+    if (cancelled) return;
+    if (engine.address !== account) { done(); return; }
+    try { await Promise.all([giftsOpen() ? giftManager.run() : null, invitesOpen() ? inviteManager.run() : null]); } catch { /* the next read */ }
+    if (cancelled) return;
+    if (index + 1 >= waits.length) { done(); return; }
+    timer = window.setTimeout(() => step(index + 1), (waits[index + 1] - waits[index]) * 1000);
+  };
+  void step(0);
 }
 /** A gift or invite opened here: whoever gave it joins Chats, accepted, with it in the chat (K 0e2946a6). */
 function noteGiftOpenedHere({ kind, txId, giver, sompi, link, inviter }) {
@@ -5662,6 +5695,8 @@ async function openGiftOpenedChat(txId) {
   if (!entry && id) {
     try { await Promise.all([giftsOpen() ? giftManager.run() : null, invitesOpen() ? inviteManager.run() : null]); } catch { /* Kaspa Gifts, below */ }
     entry = find();
+    // the history may not have the opening yet: read again over the next minutes (K 68c27b0d)
+    followGiftsOpened();
   }
   if (entry) { setActiveAppTab("chats"); closeOpenSheets(); openConversation(entry.id); return; }
   openGiftsRoute("gifts");
@@ -5788,8 +5823,12 @@ function saveGiftRowNotes(notes) {
   try { localStorage.setItem(key, JSON.stringify(notes)); } catch { /* a plain row this time */ }
 }
 /** A gift or invite note in `address`'s chat, once. `icon`: "gift" or "invite". `accepted` for the one who opened it. */
+/** Before K existed: a missing time (the REST API's 0 block time for a spend not yet in a block), dated now (K 68c27b0d). */
+const GIFT_NOTE_EARLIEST_MS = 1_262_304_000_000;
+const giftNoteTime = (at) => (Number(at) > GIFT_NOTE_EARLIEST_MS ? Number(at) : Date.now());
 function postGiftNote({ id, address, text, icon, at, accepted }) {
   const rowId = String(id || "").toLowerCase();
+  at = giftNoteTime(at);
   if (!rowId || !engine.address || giftRequestRowIds().has(rowId)) return;
   saveGiftRowNotes({ ...giftRowNotes(), [rowId]: icon === "invite" ? "invite" : "gift" });
   postGiftRequestRow({ txId: rowId, address, message: text, at, incoming: true, accepted, quiet: true });
@@ -5909,6 +5948,17 @@ function giftRequestCardFor(message) {
   return { kind: "waiting", username: request?.username || null, isNewAccount: request?.isNewAccount ?? null, askedBefore: Boolean(request?.askedBefore) };
 }
 const GIFT_REQUEST_CARD_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11.5h16V20a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1zM3 7.5h18v4H3zM12 7.5V21"/><path d="M12 7.5C9 7.5 7 6.2 7 4.7A2 2 0 0 1 9 2.8c2 0 3 2.2 3 4.7Zm0 0c3 0 5-1.3 5-2.8a2 2 0 0 0-2-1.9c-2 0-3 2.2-3 4.7Z"/></svg>';
+/** A gift or invite between two people (K 68c27b0d giftNoteCard, owner 2026-12-07: like a payment card, with a gift on
+ *  it): the emoji in a circle, what happened small and the amount large ("Opened your gift" / "1 KAS"); a line with no
+ *  amount large under "Kaspa Gift" or "Invite". */
+function giftNoteCardHtml(icon, text) {
+  const isInvite = icon === "invite", line = String(text || "");
+  const cut = Math.max(line.lastIndexOf(":"), line.lastIndexOf("："));
+  const head = cut > 0 ? line.slice(0, cut).trim() : "", amount = cut > 0 ? line.slice(cut + 1).trim() : "";
+  const split = Boolean(head) && amount.includes(KAS_UNIT);
+  return `<span class="gift-note-card" role="img" aria-label="${escapeHtml(line)}"><span class="gift-note-emoji" aria-hidden="true">${isInvite ? "🎉" : "🎁"}</span>
+    <span class="gift-note-copy" aria-hidden="true"><span class="gift-note-head">${escapeHtml(split ? head : isInvite ? "Invite" : "Kaspa Gift")}</span><strong class="${split ? "amount" : ""}">${escapeHtml(split ? amount : line)}</strong></span></span>`;
+}
 /** "Request your gift in 1:42", then "Sending your gift request…" once its turn has come. */
 function giftRequestSendingText(at) {
   if (!at || at <= Date.now()) return "Sending your gift request…";
@@ -5937,7 +5987,7 @@ function buildGiftRequestCard(card, message) {
     foot = `<p class="gift-request-card-line done">${GIFT_REQUEST_LINE_ICONS.check}<span>${escapeHtml(sompi > 0n ? `Gifted ${formatSompiPlain(sompi)} ${KAS_UNIT}` : "Gifted")}</span></p>`;
   } else if (card.kind === "ignored") foot = '<p class="gift-request-card-line quiet"><span>Ignored</span></p>';
   // a gift or invite between two people: its symbol and the line saying what happened (K 0e2946a6)
-  if (card.kind === "note") el.innerHTML = `<p class="gift-request-card-head">${card.icon === "invite" ? INVITE_ICON : GIFT_REQUEST_CARD_ICON}<span>${escapeHtml(message.text)}</span></p>`;
+  if (card.kind === "note") el.innerHTML = giftNoteCardHtml(card.icon, message.text);
   else el.innerHTML = `<p class="gift-request-card-head">${GIFT_REQUEST_CARD_ICON}<span>${outgoing ? "You asked for a gift" : "Asked you for a gift"}</span></p>
     ${bare ? "" : `<p class="gift-request-card-text">${escapeHtml(message.text)}</p>`}${foot}`;
   // Ignore: they aren't told, and the card says Ignored (K bf7867f7, M5)
@@ -6076,6 +6126,8 @@ function initInvites() {
     },
     mark: inviteMark, setMark: setInviteMark,
     onOpened: (opened) => { void announceGiftOpened(opened); },
+    // its Kaspa left before the history says how: read again over the next minutes (K 68c27b0d)
+    onGone: () => followGiftsOpened({ restart: false }),
     // one opened here: whoever gave it joins Chats with it (K 0e2946a6)
     onOpenedHere: (opened) => noteGiftOpenedHere(opened),
     // one cancelled or gone back to the shared pot here: its push is never "opened" (K cf8b57dd)
@@ -15870,10 +15922,10 @@ document.querySelector("[data-help-kns]")?.addEventListener("click", () => {
 const APP_VERSION = "5.5";
 // The build shown: "5.5 (1)". Bumped by one on every push, so About says exactly which build is
 // running; it started over at 1 for the Beta-5.5 test site (after 5.5 (390) on desktop.kachat.app).
-const APP_DISPLAY_BUILD = 61;
+const APP_DISPLAY_BUILD = 62;
 // Never shown, never reset: bumped by one on every push too, so an open K compares builds in order
 // (ui/app-update.js reads version.json's build) - a reset count would leave everyone on 390 behind.
-const APP_BUILD = 451;
+const APP_BUILD = 452;
 // "5.2.2 (194)", as iOS AppVersion.display writes it.
 const APP_VERSION_LABEL = `${APP_VERSION} (${APP_DISPLAY_BUILD})`;
 // Stay on the newest build without a manual reload (ui/app-update.js): never while a message of
@@ -21025,6 +21077,8 @@ function renderMessages(conversationEntry) {
         </div>`;
     } else if (giftCard) {
       bubble.classList.add("gift-request-bubble");
+      // a gift or invite note is drawn as a payment card with a gift on it (K 68c27b0d giftNoteCard)
+      if (giftCard.kind === "note") bubble.classList.add("gift-note-bubble");
       bubble.append(buildGiftRequestCard(giftCard, message));
     } else if (chessEnv) {
       // iOS chessBubble: an invite is always its invite bubble; of the rest, the game's latest
@@ -34122,8 +34176,8 @@ initWebPush({
     if (data.type === "kaposts") { try { pollKaPostNotificationsSoon(); } catch { /* KaPost not started */ } return; }
     // one of your gifts or invites was opened (K d866f750): read what became of it now, which files the bell row
     if (data.type === "gift_opened") {
-      try { if (giftsOpen()) void giftManager.run(); } catch { /* not started */ }
-      try { if (invitesOpen()) void inviteManager.run(); } catch { /* not started */ }
+      // and again over the next minutes, while the history catches up (K 68c27b0d)
+      followGiftsOpened();
       return;
     }
     // someone asked this account for a gift (K b4ca4a7b): the list reads it now, which files the bell row; the banner

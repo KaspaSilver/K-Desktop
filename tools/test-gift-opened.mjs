@@ -75,7 +75,8 @@ test("the app files it in the bell (a day back) and as a banner (3 minutes), nam
   assert.match(read("ui/gift-manager.js"), /if \(!wentHome && !isOurs && find\(address\)\) \{[\s\S]{0,400}deps\.onOpened\?\.\(\{ kind: "gift"/);
   assert.match(read("ui/invite-manager.js"), /deps\.onOpened\?\.\(\{ kind: "invite"/);
   // a push while K is open reads what became of them
-  assert.match(app, /if \(data\.type === "gift_opened"\) \{[\s\S]{0,200}giftManager\.run\(\)[\s\S]{0,120}inviteManager\.run\(\)/);
+  // read now and again over the next minutes (K 68c27b0d followOpened)
+  assert.match(app, /if \(data\.type === "gift_opened"\) \{[\s\S]{0,160}followGiftsOpened\(\);\n\s+return;/);
 });
 test("a new account's gift link is a Setup Guide step after Choose Your Currency, and comes back if left unopened", () => {
   assert.match(app, /if \(SETUP_STEPS\[setupStepIndex\]\?\.extra === "currency" && \(setupGuideGift \|\| takeSetupGuideGift\(\)\)\) \{\s*showSetupGuideGift\(\(\) => \{ setupStepIndex \+= 1; renderSetupStep\(\); \}\);/);

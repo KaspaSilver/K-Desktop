@@ -221,11 +221,14 @@ export function openGiftLink(link, { onDone = null } = {}) {
   if (!deps.account()) return;
   const { gift } = link, { address } = gift, isOwn = gift.senderAddress === deps.account();
   let problem = "";
+  // who gave it (K 68c27b0d, owner 2026-12-07: never just "Someone"): your name for them, else "@name" once confirmed on
+  // chain; the giver's address is in the gift's own script
+  let giverName = null;
   const amount = (state) => ((state.kind === "opened" && (isOwn || manager.wasOpenedHere(address))) || (isOwn && (state.kind === "returned" || state.kind === "waiting")) ? state.sompi : null);
   const line = ({ kind }) => {
     if (kind === "unknown") return "Checking…";
     if (kind === "empty") return "This gift is still on its way. Give it a moment.";
-    if (kind === "waiting") return isOwn ? "This is your own gift link. Nobody has opened it yet." : "Someone sent you a Kaspa gift.";
+    if (kind === "waiting") return isOwn ? "This is your own gift link. Nobody has opened it yet." : giverName ? `${giverName} sent you a Kaspa gift.` : "Someone sent you a Kaspa gift.";
     if (kind === "opened") return isOwn ? "Opened" : manager.wasOpenedHere(address) ? "It's yours. It's on your Chatting Address." : "This gift has already been opened.";
     return isOwn ? "It's yours again." : "This gift wasn't opened in time, so it went back.";
   };
@@ -235,7 +238,8 @@ export function openGiftLink(link, { onDone = null } = {}) {
       const state = manager.state(address), isBusy = manager.isBusy(address), sompi = amount(state);
       return stepScreenHtml({
         title: "Kaspa Gift", cancelTitle: null, className: "gift-open",
-        body: `<span class="gift-badge${state.kind === "opened" ? " opened" : ""}">${state.kind === "opened" ? kaspaCoinIconHtml(104) : ICONS.gift}</span>
+        // the giver's picture on the gift, their own or the default one
+        body: `<span class="gift-badge${state.kind === "opened" ? " opened" : ""}">${state.kind === "opened" ? kaspaCoinIconHtml(104) : ICONS.gift}${isOwn ? "" : `<span class="gift-giver">${deps.giverAvatarHtml?.(gift.senderAddress) || ""}</span>`}</span>
           ${sompi == null ? "" : `<strong class="gift-amount big">${esc(kas(sompi))}</strong>`}
           <p class="gift-line${sompi == null ? " alone" : ""}">${esc(line(state))}</p>
           ${problem ? `<p class="field-error gift-problem" role="alert">${esc(problem)}</p>` : ""}`,
@@ -254,6 +258,9 @@ export function openGiftLink(link, { onDone = null } = {}) {
     onClosed: () => { stop(); onDone?.(!isGiftOver(manager.state(address))); },
   });
   const stop = follow(screen, gift);
+  if (!isOwn && deps.giverName) {
+    Promise.resolve(deps.giverName(gift.senderAddress)).then((name) => { if (name && screen.open) { giverName = name; screen.update(); } }).catch(() => { /* "Someone" */ });
+  }
 }
 /** A gift link's card in a message. */
 export function giftCardHtml() {

@@ -109,7 +109,7 @@ function world({ at = GIFT_FIRST_SLOT + 1000 } = {}) {
     account: () => w.account, ownKey: () => pubs[addresses.indexOf(w.account)], root: () => fill(4), privateKey: () => keys[addresses.indexOf(w.account)], scopedKey: (key) => `${w.account}:${key}`,
     readCoins: async (list) => w.coins.filter((coin) => list.includes(coin.address)), history: async () => ({ transactions: w.history, complete: w.complete }),
     submit: async (spend) => { if (w.submitFails) throw w.submitFails; w.sent.push(spend); w.coins = []; }, sendNote: async (text) => { if (w.noteFails) throw new Error("no Kaspa"); w.notes.push(text); },
-    recordBack: (row) => w.bells.push(row), findAddresses: async () => w.found,
+    recordBack: (row) => w.bells.push(row), findAddresses: async () => w.found, onGone: () => { w.gone = (w.gone || 0) + 1; },
   }, { storage: w.storage, now: () => w.at, wait: () => new Promise(() => {}) });
   w.manager = w.make();
   w.put = (address, amountSompi = 500_000_000n) => { w.coins = [{ transactionId: "cd".repeat(32), index: 0, amountSompi, address, hasCovenant: false }]; };
@@ -146,6 +146,20 @@ await test("given: saved before it leaves, listed, noted once there's Kaspa for 
   // the chain's read says it, keyed by its transaction for the banner
   assert.deepEqual([w.bells.length, w.bells[0].id, w.manager.lockedSompi(), w.make().state(draft.address).kind], [1, `gift-back-${draft.address}`, 0n, "returned"]);
   assert.ok("txId" in w.bells[0], "the banner's key");
+});
+await test("its Kaspa gone before the history says how: followed once, so the opener still reaches Requests (K 68c27b0d)", async () => {
+  const w = world(), draft = w.manager.draft(w.at + DAY);
+  w.manager.willSend(draft, 500_000_000n);
+  // not funded yet: nothing gone, nothing followed
+  await w.manager.run();
+  assert.equal(w.gone || 0, 0);
+  w.manager.didSend(draft, "ab".repeat(32));
+  w.put(draft.address);
+  await w.manager.run();
+  assert.equal(w.gone || 0, 0, "there");
+  w.coins = []; // opened, and the REST history doesn't have the spend yet
+  await w.manager.run(); await w.manager.run();
+  assert.equal(w.gone, 1, "once per gift");
 });
 await test("one given for a few minutes comes back with K still open (K ecf192bc wakeForNext)", async () => {
   const realSet = globalThis.setTimeout, realClear = globalThis.clearTimeout, timers = [];

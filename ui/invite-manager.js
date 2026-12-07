@@ -44,11 +44,14 @@ const countOf = (coins) => coins.reduce((total, coin) => { const n = BigInt(coin
  * on any of the account's addresses, as last known; isOwnerAnywhere(): asked now, true / false / null; mark / setMark: the
  * invite this browser opened, `{ link, opener, at, isSure }`; onOpened({ kind, txId, opener, sompi, at }) for one someone else opened;
  * onOpenedHere({ kind: "invite", link, inviter }) for one this browser opened; noteTakenBack(txId): one sent back to the pot
- * here (cancelled, or gone back), whose push says nothing; onActivity(); log(text).
+ * here (cancelled, or gone back), whose push says nothing; onGone(): one whose Kaspa left before the history showed how
+ * (K 68c27b0d: read again over the next minutes); onActivity(); log(text).
  */
 export function createInviteManager(deps, { storage = globalThis.localStorage, now = () => Date.now(), wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms)) } = {}) {
   const c = INVITES;
   let account = null, made = [], over = {}, openedHere = new Set(), tried = new Set(), states = new Map(), spent = new Map(), justSent = new Map();
+  /** Links whose Kaspa was seen gone before the history showed the spend, followed once (K 68c27b0d). */
+  const followedGone = new Set();
   let potSompi = null, earners = [], savedCount = 0, isLoaded = false, isMaking = false, working = new Set();
   /** When everything was last read in full, for this account (reset clears it). */
   let refreshedAt = 0;
@@ -373,6 +376,9 @@ export function createInviteManager(deps, { storage = globalThis.localStorage, n
     const spend = earlier !== undefined ? earlier : await spendOf(address);
     if (owner !== account || spend === undefined) return known;
     if (!spend) {
+      // its Kaspa left, and the history doesn't say how yet: read again over the next minutes, once per link (K 68c27b0d;
+      // a funded one: `known` is nothing yet right after K opens)
+      if (!held.length && made.some((entry) => entry.address === address && entry.txId) && !followedGone.has(address)) { followedGone.add(address); deps.onGone?.(); }
       if (!justSent.has(address) && known.kind === "unknown") { states.set(address, { kind: "empty", sompi: null }); changed(); }
       return state(address);
     }

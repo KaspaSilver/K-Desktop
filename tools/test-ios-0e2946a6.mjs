@@ -50,7 +50,8 @@ await test("a note is a row of its own: once, never bringing back a deleted chat
   assert.match(post, /if \(tomb && !tomb\.reopened\) return;/);
   assert.match(post, /if \(incoming && !quiet && isLiveMessageTime\(row\.createdAt\)\) \{/);
   assert.match(fnSource(app, "giftRequestCardFor"), /const note = giftRowNotes\(\)\[id\];\n\s+if \(note\) return \{ kind: "note", icon: note \};/);
-  assert.match(fnSource(app, "buildGiftRequestCard"), /if \(card\.kind === "note"\) el\.innerHTML = `<p class="gift-request-card-head">\$\{card\.icon === "invite" \? INVITE_ICON : GIFT_REQUEST_CARD_ICON\}<span>\$\{escapeHtml\(message\.text\)\}<\/span><\/p>`;/);
+  // drawn as a payment card with a gift on it since K 68c27b0d
+  assert.match(fnSource(app, "buildGiftRequestCard"), /if \(card\.kind === "note"\) el\.innerHTML = giftNoteCardHtml\(card\.icon, message\.text\);/);
   assert.match(app, /"kachat-gift-request-pot-split-at", "kachat-gift-taken-back-v1", "kachat-gift-rows-notes-v1",/, "kept through Delete Account");
 });
 
