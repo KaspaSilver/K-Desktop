@@ -69,7 +69,7 @@ await test("Send > kUSDT: built on Review, staged in the composer as a card; Sen
   assert.match(send, /composer\.requestSubmit\(\)/);
   assert.match(send, /staged\.outcomeUnknown = true;/);
   // shown only in its own chat, for its own account
-  assert.match(fnSource(app, "stagedKusdtHere"), /stagedKusdt\.conversationId === activeConversationId && stagedKusdt\.owner === engine\.address/);
+  assert.match(fnSource(app, "stagedKusdtHere"), /stagedKusdts\.get\(stagedKusdtKey\(engine\.address, activeConversationId\)\)/, "per chat and account since K 7612c310");
   const submit = fnSource(kusdt, "submitStagedKusdt");
   assert.match(submit, /if \(!outcomeUnknown && \(needsRebuild \|\| isReviewStale\(built\)\)\) \{/);
   assert.match(submit, /if \(rebuilt\.fee > built\.fee \|\| rebuilt\.kasToRecipient !== built\.kasToRecipient/);

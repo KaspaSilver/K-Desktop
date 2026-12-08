@@ -16782,10 +16782,10 @@ document.querySelector("[data-help-kusdt]")?.addEventListener("click", () => { o
 const APP_VERSION = "5.5";
 // The build shown: "5.5 (1)". Bumped by one on every push, so About says exactly which build is
 // running; it started over at 1 for the Beta-5.5 test site (after 5.5 (390) on desktop.kachat.app).
-const APP_DISPLAY_BUILD = 63;
+const APP_DISPLAY_BUILD = 64;
 // Never shown, never reset: bumped by one on every push too, so an open K compares builds in order
 // (ui/app-update.js reads version.json's build) - a reset count would leave everyone on 390 behind.
-const APP_BUILD = 453;
+const APP_BUILD = 454;
 // "5.2.2 (194)", as iOS AppVersion.display writes it.
 const APP_VERSION_LABEL = `${APP_VERSION} (${APP_DISPLAY_BUILD})`;
 // Stay on the newest build without a manual reload (ui/app-update.js): never while a message of
@@ -18508,6 +18508,8 @@ const sendKaspaController = makeSendController({
         destination = sendKaspaGift.draft.address;
       }
       if (destination !== sendKaspaGift.draft?.address) return Promise.reject(new Error("The gift's address changed. Go back and try again."));
+      // paid only by the account it was made for (K 7612c310 M1)
+      if (sendKaspaGift.owner !== engine.address) return Promise.reject(new Error("Sign in again to do this."));
       // no gift goes to an address with history (K f5def5c8): another slot then, up to 4 tries. A read that fails is
       // asked once more, then stops the send: it never counts as "no history" (K audit 2026-12-06 L13).
       const hasHistory = async (address) => {
@@ -18647,7 +18649,7 @@ function openSendKaspaModal(options = {}) {
   sendKaspaInvitePot = Boolean(options?.invitePot);
   sendKaspaGiftRequestPot = Boolean(options?.giftRequestPot);
   sendKaspaHold = null;
-  sendKaspaGift = options?.gift ? { lifetime: GIFT_USUAL_LIFETIME, day: earliestGiftDay(), draft: null } : null;
+  sendKaspaGift = options?.gift ? { lifetime: GIFT_USUAL_LIFETIME, day: earliestGiftDay(), draft: null, owner: engine.address } : null;
   sendKaspaGiftLinkTarget = options?.gift && typeof options.onGiftLink === "function" ? options.onGiftLink : null;
   sendKaspaChoosingFrom = false;
   renderSendKaspaPaymentRequest();
@@ -28576,28 +28578,42 @@ function placeGiftLink(url, conversationId) {
   }
   conversationEntry.draft = join(conversationEntry.draft);
   schedulePersistState();
+  // it says where it went (K 7612c310 L5)
+  showCopyToast("Your gift's link is waiting in the chat you made it in.");
 }
 
 // --- Send > kUSDT in a chat (K 7d3fc478 stagedToken): built on its Review, it waits in the composer as a card - its
 // amount, where it leaves from and the KAS that goes with it, an X - shown only in the chat it was built for; Send sends
 // it, and what's typed beside it follows as a message.
-let stagedKusdt = null;
+// Per chat (K 7612c310 L2): staging in one chat never replaces another's; one whose answer was lost has no X and is never
+// replaced, so Send can only resend that same transaction.
+const stagedKusdts = new Map();
+const stagedKusdtKey = (owner, conversationId) => `${owner}|${conversationId}`;
 function stageChatKusdt({ conversationId, contactAddress, owner, prepared }) {
   if (!prepared || engine.address !== owner || String(prepared.recipient || "").toLowerCase() !== String(contactAddress || "").toLowerCase()) return;
-  stagedKusdt = { conversationId, contactAddress, owner, prepared, outcomeUnknown: false, needsRebuild: false, sending: false };
+  const key = stagedKusdtKey(owner, conversationId), there = stagedKusdts.get(key);
+  if (there?.sending || there?.outcomeUnknown) {
+    showCopyToast("A kUSDT send is still waiting in this chat. Send it or wait for it first.", { style: "error" });
+    return;
+  }
+  stagedKusdts.set(key, { conversationId, contactAddress, owner, prepared, outcomeUnknown: false, needsRebuild: false, sending: false });
   syncComposerSlots();
   composer?.elements?.message?.focus();
 }
-/** The staged kUSDT, if it's this chat's and this account's. */
+/** The staged kUSDT, if this chat has one for this account. */
 function stagedKusdtHere() {
-  return stagedKusdt && stagedKusdt.conversationId === activeConversationId && stagedKusdt.owner === engine.address ? stagedKusdt : null;
+  return activeConversationId && engine.address ? stagedKusdts.get(stagedKusdtKey(engine.address, activeConversationId)) || null : null;
+}
+function dropStagedKusdt(staged) {
+  const key = stagedKusdtKey(staged.owner, staged.conversationId);
+  if (stagedKusdts.get(key) === staged) stagedKusdts.delete(key);
 }
 function renderStagedKusdt(host, shown) {
   if (!host) return;
   const staged = shown ? stagedKusdtHere() : null;
   host.hidden = !staged;
   if (!staged) { host.innerHTML = ""; delete host.dataset.txid; return; }
-  const key = `${staged.prepared.txid}|${staged.sending}`;
+  const key = `${staged.prepared.txid}|${staged.sending}|${staged.outcomeUnknown}`;
   if (host.dataset.txid === key) return;
   host.dataset.txid = key;
   const p = staged.prepared;
@@ -28605,13 +28621,14 @@ function renderStagedKusdt(host, shown) {
     <span class="composer-staged-kusdt-icon" aria-hidden="true">${kusdtCoinIconHtml(34)}</span>
     <span class="composer-pay-preview-copy">
       <strong>${escapeHtml(formatKusdt(p.amount))}</strong>
-      <span>${escapeHtml(`From ${p.from?.label || ""} · Goes With It ${kasTextFromSompi(p.kasToRecipient)} ${KAS_UNIT}`)}</span>
+      <span>${escapeHtml(staged.outcomeUnknown ? "Not confirmed: press Send to resend this same transaction." : `From ${p.from?.label || ""} · Goes With It ${kasTextFromSompi(p.kasToRecipient)} ${KAS_UNIT}`)}</span>
     </span>
-    ${staged.sending ? '<span class="sk-spinner" aria-hidden="true"></span>' : '<button type="button" class="composer-pay-preview-remove" data-composer-staged-kusdt-remove aria-label="Cancel"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="currentColor" stroke="none"/><path d="m9 9 6 6M15 9l-6 6"/></svg></button>'}`;
+    ${staged.sending ? '<span class="sk-spinner" aria-hidden="true"></span>' : staged.outcomeUnknown ? "" : '<button type="button" class="composer-pay-preview-remove" data-composer-staged-kusdt-remove aria-label="Cancel"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="currentColor" stroke="none"/><path d="m9 9 6 6M15 9l-6 6"/></svg></button>'}`;
 }
 document.querySelector("[data-composer-staged-kusdt]")?.addEventListener("click", (event) => {
-  if (!event.target.closest("[data-composer-staged-kusdt-remove]") || stagedKusdt?.sending) return;
-  stagedKusdt = null;
+  const staged = stagedKusdtHere();
+  if (!event.target.closest("[data-composer-staged-kusdt-remove]") || !staged || staged.sending || staged.outcomeUnknown) return;
+  dropStagedKusdt(staged);
   syncComposerSlots();
 });
 /** The Send arrow with kUSDT staged here: the transfer goes (built again if it waited past two minutes, never paying
@@ -28626,12 +28643,13 @@ async function sendStagedKusdt() {
   try {
     const result = await submitStagedKusdt(staged);
     if (result.changed) {
-      if (stagedKusdt === staged) { staged.prepared = result.changed; staged.needsRebuild = false; }
+      staged.prepared = result.changed;
+      staged.needsRebuild = false;
       showCopyToast("This send changed while it waited. Nothing was sent: check it and press Send again.", { style: "error" });
       return;
     }
     record(result.txid, 0, result.prepared.amount);
-    if (stagedKusdt === staged) stagedKusdt = null;
+    dropStagedKusdt(staged);
     // what's typed beside it goes now, as a message, in this chat only
     const field = composer?.elements?.message;
     if (activeConversationId === conversationId && composerMode === "message" && !editingMessageId && /\S/.test(String(field?.value || ""))) composer.requestSubmit();
@@ -28639,7 +28657,7 @@ async function sendStagedKusdt() {
     if (error?.code === SEND_OUTCOME_UNKNOWN) {
       // it may have landed: Send goes again with this same transaction, and the chat gets its bubble if it did
       staged.outcomeUnknown = true;
-      followUnknownKusdtSend(staged.prepared.txid, staged.prepared.amount, (txid, index, amount) => { record(txid, index, amount); if (stagedKusdt?.prepared.txid === txid) { stagedKusdt = null; syncComposerSlots(); } }, owner);
+      followUnknownKusdtSend(staged.prepared.txid, staged.prepared.amount, (txid, index, amount) => { record(txid, index, amount); if (staged.prepared.txid === txid) { dropStagedKusdt(staged); syncComposerSlots(); } }, owner);
       showCopyToast("Not confirmed: the network didn't answer. It may still go through. Press Send again to resend the same transaction, so it can't be paid twice.", { style: "error" });
     } else {
       // a coin it spends went to another send meanwhile: built again on the next Send, never paying more

@@ -675,20 +675,29 @@ export function createKusdtWallet(deps) {
     }
     const found = results.filter((r) => r.result.coins.length).length;
     if (account() !== owner) return found;
-    // what Discover finds was there already: known from now on, never announced as received
-    const keysFound = results.flatMap((r) => r.result.coins.map((c) => outpointKey(c.transactionId, c.index)));
-    storeFor(owner).rememberSeen(keysFound, keysFound);
+    // Quiet only on the account's first look and for coins on addresses past the list a refresh reads; a new coin on an
+    // address already read goes through the announce path, "Received kUSDT" and its bell and history rows (K 7612c310
+    // M4: Discover runs on every chat's +, and it swallowed kUSDT that came in before the 30 s poll saw it)
+    const store = storeFor(owner);
+    const firstLook = store.seenOutpoints() == null;
+    const listed = new Set(targetsFor(owner).map((t) => String(t.address).toLowerCase()));
+    const quiet = results
+      .filter((r) => firstLook || !listed.has(String(r.address).toLowerCase()))
+      .flatMap((r) => r.result.coins.map((c) => outpointKey(c.transactionId, c.index)));
+    if (firstLook || quiet.length) store.rememberSeen(quiet, quiet);
     const furthest = Math.max(-1, ...results.filter((r) => r.result.coins.length && r.spendingIndex != null).map((r) => r.spendingIndex));
     if (furthest > maxIndex) {
       try { await deps.revealSpendingSlot?.(furthest, owner); } catch { /* shown on the next Discover */ }
     }
     if (account() !== owner) return found;
+    const previous = allCoins();
     applyLookups(results, owner);
     lastError = null;
     lastRefreshed = now();
     lastDiscovered = lastRefreshed;
     refreshing = false;
     emit();
+    await announce(previous, owner);
     return found;
   }
 

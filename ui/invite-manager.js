@@ -52,6 +52,8 @@ const countOf = (coins) => coins.reduce((total, coin) => { const n = BigInt(coin
 export function createInviteManager(deps, { storage = globalThis.localStorage, now = () => Date.now(), wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms)) } = {}) {
   const c = INVITES;
   let account = null, made = [], over = {}, openedHere = new Set(), tried = new Set(), states = new Map(), spent = new Map(), justSent = new Map();
+  // a forced look's time and the account a look runs for: another account's never holds this one up (K 7612c310 L25)
+  let forcedLookAt = 0, discoveringFor = null;
   /** Links whose Kaspa was seen gone before the history showed the spend, followed once (K 68c27b0d). */
   const followedGone = new Set();
   let potSompi = null, earners = [], savedCount = 0, isLoaded = false, isMaking = false, working = new Set();
@@ -79,6 +81,7 @@ export function createInviteManager(deps, { storage = globalThis.localStorage, n
     account = null; made = []; over = {}; dropped = new Set(); openedHere = new Set(); tried = new Set(); states = new Map(); spent = new Map(); justSent = new Map();
     potSompi = null; earners = []; savedCount = 0; isLoaded = false; isMaking = false; working = new Set(); refreshedAt = 0;
     names = null; savedLookedAt = 0; expectedSaved = null; ownsUsername = false; isOwner = null; ownerCheck = null;
+    forcedLookAt = 0;
   }
   /** Another account is open, or none. */
   function load() {
@@ -594,36 +597,41 @@ export function createInviteManager(deps, { storage = globalThis.localStorage, n
     const seen = new Set(coins.map(idOf));
     const before = readJson(BOOK_SEEN_KEY, null);
     const mine = new Set(made.map((item) => String(item.coin).toLowerCase()));
-    if (Array.isArray(before) && before.every((id) => seen.has(id) || mine.has(id))) {
+    const vanished = Array.isArray(before) ? before.filter((id) => !seen.has(id) && !mine.has(id)) : null;
+    if (vanished && !vanished.length) {
       if (before.length !== seen.size || before.some((id) => !seen.has(id))) write(BOOK_SEEN_KEY, [...seen]);
       return;
     }
-    void discover({ force: true }).then((complete) => { if (complete && owner === account) write(BOOK_SEEN_KEY, [...seen]); });
+    // saved as seen only once the history shows each vanished coin spent: a node that dropped the coin before the REST
+    // history had its spend left the link missing for a day (K 7612c310 M6)
+    void discover({ force: true, expecting: vanished || [] }).then((complete) => { if (complete && owner === account) write(BOOK_SEEN_KEY, [...seen]); });
   }
-  let forcedLookAt = 0, isDiscovering = false;
   /** The links made from this account's saved invites on any device, from what was spent out of the book and the words.
    *  Once a day by itself; `force` when the book shows a spend this browser doesn't know of (at most once a minute).
    *  Whether the history was read in full. */
-  async function discover({ force = false } = {}) {
+  async function discover({ force = false, expecting = [] } = {}) {
     const owner = account, keepKey = keeper(), root = deps.root(), own = deps.ownKey();
-    if (!owner || !keepKey || !root || !own || isDiscovering) return false;
+    if (!owner || !keepKey || !root || !own || discoveringFor === owner) return false;
     if (force) {
       if (now() - forcedLookAt < 60_000) return false;
       forcedLookAt = now();
     } else if (now() - Number(readJson(LOOKED_KEY, 0)) < 86_400_000) return false;
-    isDiscovering = true;
-    try { return await discoverNow(owner, keepKey, root, own); } finally { isDiscovering = false; }
+    discoveringFor = owner;
+    try { return await discoverNow(owner, keepKey, root, own, { force, expecting }); } finally { if (discoveringFor === owner) discoveringFor = null; }
   }
-  async function discoverNow(owner, keepKey, root, own) {
+  /** `expecting`: book coins ("txid:index") gone that this browser didn't spend; true only once the history shows each
+   *  spent. A forced look leaves the daily one's time alone. */
+  async function discoverNow(owner, keepKey, root, own, { force = false, expecting = [] } = {}) {
     const book = c.bookAddress(keepKey.xonly);
     const history = await deps.history(book).catch(() => null);
     if (owner !== account || !history?.complete) return false;
-    const newlyFound = [];
+    const newlyFound = [], spentSeen = new Set();
     for (const tx of history.transactions) {
       if (tx.is_accepted === false) continue;
       for (const input of tx.inputs || []) {
         if (String(input.previous_outpoint_address || "").toLowerCase() !== book || !input.previous_outpoint_hash) continue;
         const coin = `${String(input.previous_outpoint_hash).toLowerCase()}:${input.previous_outpoint_index}`;
+        spentSeen.add(coin);
         const found = InviteLink.own(root, coin, own);
         if (!outputsTo(tx, found.address) || made.some((item) => item.address === found.address)) continue;
         const item = { coin, address: found.address, createdAt: Number(tx.block_time) || now(), txId: tx.transaction_id, checks: 0 };
@@ -632,7 +640,7 @@ export function createInviteManager(deps, { storage = globalThis.localStorage, n
       }
     }
     save();
-    write(LOOKED_KEY, now());
+    if (!force) write(LOOKED_KEY, now());
     changed();
     // what became of each one found, so its row says so at once
     for (const item of newlyFound) {
@@ -640,7 +648,7 @@ export function createInviteManager(deps, { storage = globalThis.localStorage, n
       const own_ = over[item.address] ? null : link(item);
       if (own_) await refreshLink(own_).catch(() => {});
     }
-    return true;
+    return expecting.every((id) => spentSeen.has(String(id).toLowerCase()));
   }
 
   return {
