@@ -8,7 +8,7 @@ import { KAS_UNIT } from "../engine/network.js";
 import { userFacingError } from "./dialogs.js";
 import { askInPanel } from "./action-menu.js";
 import { scanQrCode } from "./qr-scan.js";
-import { kaspaCoinIconHtml } from "./send-choice.js";
+import { kaspaCoinIconHtml } from "./kusdt-icons.js";
 
 const icon = (paths) => `<svg viewBox="0 0 24 24" aria-hidden="true">${paths}</svg>`;
 export const GIFT_ICON = icon('<path d="M4 11.5h16V20a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1zM3 7.5h18v4H3zM12 7.5V21"/><path d="M12 7.5C9 7.5 7 6.2 7 4.7A2 2 0 0 1 9 2.8c2 0 3 2.2 3 4.7Zm0 0c3 0 5-1.3 5-2.8a2 2 0 0 0-2-1.9c-2 0-3 2.2-3 4.7Z"/>');
@@ -175,7 +175,7 @@ export function openGift(address, { isNew = false } = {}) {
         body: `<strong class="gift-amount">${esc(kas(state.sompi ?? gift.amountSompi))}</strong>
           <p class="gift-line">${esc(isNew && !isGiftOver(state) ? giftReturnsText(gift.expiresAt) : giftLine(gift, state))}</p>
           ${link && !isGiftOver(state) ? qrHtml(link, copy.copied) : ""}
-          ${isNew ? '<p class="gift-note">You\'ll find it again in Wallet, Kaspa Gifts.</p>' : ""}
+          ${isNew ? '<p class="gift-note">You\'ll find it again in Covenants, Kaspa Gifts.</p>' : ""}
           ${problem ? `<p class="field-error gift-problem" role="alert">${esc(problem)}</p>` : ""}
           ${!isNew && gift.txId ? `<a class="gift-explorer" href="${esc(deps.explorerTxUrl(gift.txId))}" target="_blank" rel="noopener noreferrer">View in Explorer</a>` : ""}`,
         bar: `${canTakeBack ? `<button type="button" class="ss-bar-cancel" data-step="take-back"${isBusy ? " disabled" : ""}>Take It Back</button>` : ""}<button type="button" class="ss-continue" data-step="close"${isBusy ? " disabled" : ""}>${isBusy ? "Taking It Back…" : "Done"}</button>`,
@@ -273,30 +273,34 @@ export { giftLinkPreview };
 
 /** Over the keypad: where the Kaspa leaves from and how long there is. `lifetime` null: a day picked instead. */
 export function giftSetupHtml({ from, lifetime, expiresAt }) {
-  const pill = (title, value, on) => `<button type="button" class="gift-pill${on ? " on" : ""}" data-gift-lifetime="${value}" aria-pressed="${on}">${esc(title)}</button>`;
-  return `<button type="button" class="gift-from" data-gift-from><span>From</span><strong>${esc(from)}</strong><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
-    <span class="gift-question">How long do they have to open it?</span>
-    <span class="gift-pills">${GIFT_LIFETIMES.map((ms) => pill(giftLength(ms), ms, lifetime === ms)).join("")}${pill(lifetime == null ? giftShortDay(expiresAt) : "Choose a Date", "date", lifetime == null)}</span>`;
+  // From and Expires, a pill each, a click on either going to its own step and back (K 7d3fc478, owner 2026-12-08: time
+  // frames are never a row of pills)
+  const pill = (attr, label, value) => `<button type="button" class="gift-from" ${attr}><span>${esc(label)}</span><strong>${esc(value)}</strong><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>`;
+  return `${pill("data-gift-from", "From", from)}${pill("data-gift-expires", "Expires", giftExpiryTitle({ lifetime, expiresAt }))}`;
 }
-/** The first quarter of an hour at least five minutes away (K ecf192bc). */
-export const earliestGiftDay = () => giftQuarter(Date.now() + GIFT_SHORTEST);
-/** The day and time picked, unless it's all but here by now. */
-export const pickedGiftDay = (day) => (day > Date.now() + GIFT_SHORTEST / 2 ? day : earliestGiftDay());
-/** The day picked, in milliseconds; null on Cancel. The calendar's time goes in quarters of an hour, the moments a gift
- *  can end on, and under it is when the gift ends (K ecf192bc QuarterHourCalendar). */
-export function pickGiftDay(current) {
+/** What the Expires pill says: the length picked, or the date (K 7d3fc478 giftExpiryTitle). */
+export const giftExpiryTitle = ({ lifetime, expiresAt }) => (lifetime ? giftLength(lifetime) : giftShortDay(expiresAt));
+/** Expires (K 7d3fc478 expiryStep): each length a row, a click picks it and goes back; Choose a Date opens the calendar
+ *  here, Done takes it. Resolves `{ lifetime }`, `{ lifetime: null, day }`, or null on Back (what was set stays). */
+export function pickGiftExpiry({ lifetime, day }) {
   const local = (ms) => new Date(ms - new Date(ms).getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
   const most = () => Date.now() + GIFT_LONGEST;
   return new Promise((resolve) => {
-    let picked = null, value = local(Math.max(current, earliestGiftDay()));
+    let picked = null, choosingDate = lifetime == null;
+    // no date picked yet: the calendar opens on today (K ecf192bc)
+    let value = local(Math.max(lifetime == null ? day : earliestGiftDay(), earliestGiftDay()));
     const chosen = () => new Date(value).getTime();
     const ok = () => Number.isFinite(chosen()) && chosen() >= earliestGiftDay() - 15 * 60_000 && chosen() <= most();
     const ends = () => { const at = ok() ? manager.freeExpiry(pickedGiftDay(giftQuarter(chosen()))) : null; return at == null ? "" : giftReturnsText(at); };
-    const screen = presentStep("gift-day", {
-      label: "Choose a Date",
+    const row = (attr, title, on) => `<button type="button" class="gift-expiry-row${on ? " on" : ""}" ${attr} aria-pressed="${on}"><span>${esc(title)}</span>${on ? ICONS.check : ""}</button>`;
+    const screen = presentStep("gift-expiry", {
+      label: "Expires",
       html: () => stepScreenHtml({
-        title: "Kaspa Gift", back: "close", continueTitle: "Continue",
-        body: `<h3 class="ss-question">How long do they have to open it?</h3><input type="datetime-local" class="field-input gift-date" data-gift-date aria-label="Choose a Date" step="900" min="${local(earliestGiftDay())}" max="${local(most())}" value="${value}"><p class="ss-note" data-gift-date-note>${esc(ends())}</p>`,
+        title: "Expires", back: "back", cancelTitle: "", continueTitle: "Done", canContinue: !choosingDate || ok(),
+        body: `<h3 class="ss-question">How long do they have to open it?</h3>
+          <div class="gift-expiry-rows">${GIFT_LIFETIMES.map((ms) => row(`data-step="length" data-gift-length="${ms}"`, giftLength(ms), !choosingDate && lifetime === ms)).join("")}
+          ${row('data-step="date"', "Choose a Date", choosingDate)}</div>
+          ${choosingDate ? `<input type="datetime-local" class="field-input gift-date" data-gift-date aria-label="Choose a Date" step="900" min="${local(earliestGiftDay())}" max="${local(most())}" value="${value}"><p class="ss-note" data-gift-date-note>${esc(ends())}</p>` : ""}`,
       }),
       onInput: (event) => {
         if (!event.target.matches("[data-gift-date]")) return;
@@ -304,8 +308,21 @@ export function pickGiftDay(current) {
         screen.layer.querySelector(".ss-continue").disabled = !ok();
         screen.layer.querySelector("[data-gift-date-note]").textContent = ends();
       },
-      on: { next: () => { if (ok()) { picked = giftQuarter(chosen()); screen.close(); } } },
+      on: {
+        back: () => screen.close(),
+        length: (button) => { picked = { lifetime: Number(button.dataset.giftLength) }; screen.close(); },
+        date: () => { if (!choosingDate) { choosingDate = true; screen.update(); screen.layer.querySelector("[data-gift-date]")?.focus(); } },
+        // Done: a date once one is open, else the length as it was
+        next: () => {
+          if (!choosingDate) { picked = { lifetime }; screen.close(); return; }
+          if (ok()) { picked = { lifetime: null, day: giftQuarter(chosen()) }; screen.close(); }
+        },
+      },
       onClosed: () => resolve(picked),
     });
   });
 }
+/** The first quarter of an hour at least five minutes away (K ecf192bc). */
+export const earliestGiftDay = () => giftQuarter(Date.now() + GIFT_SHORTEST);
+/** The day and time picked, unless it's all but here by now. */
+export const pickedGiftDay = (day) => (day > Date.now() + GIFT_SHORTEST / 2 ? day : earliestGiftDay());

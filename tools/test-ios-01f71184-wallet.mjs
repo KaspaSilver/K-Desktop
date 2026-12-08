@@ -24,6 +24,7 @@ const app = read("ui/app.js");
 const cold = read("ui/coldstorage.js");
 const swaps = read("ui/swaps.js");
 const explorerUi = read("ui/explorer.js");
+const trade = read("engine/kusdt-trade.js");
 
 let passed = 0;
 async function test(name, fn) { await fn(); passed += 1; console.log(`ok - ${name}`); }
@@ -144,11 +145,10 @@ await test("Explorer kUSDT is to the cent; under a cent keeps its digits", () =>
   assert.equal(explorerKusdt(1_004_999n), "1.00 kUSDT");
   assert.equal(explorerKusdt(1_005_000n), "1.01 kUSDT");
   assert.equal(explorerKusdt(4_000n), "0.004 kUSDT");
-  assert.equal(explorerKusdt(0n), "0 kUSDT", "as K cf8b57dd: no cents to show");
+  assert.equal(explorerKusdt(0n), "0.00 kUSDT");
   assert.equal(explorerKusdt(1_234_567_890_000n), "1,234,567.89 kUSDT");
   assert.doesNotMatch(explorerUi, /formatKusdt\(|import \{[^}]*formatKusdt/);
-  // past kUSDT transactions only (K cf8b57dd): their rows and hero, no balance row
-  assert.equal((explorerUi.match(/explorerKusdt\b/g) || []).length, 3);
+  assert.equal((explorerUi.match(/explorerKusdt\b/g) || []).length, 5);
 });
 
 await test("Explorer kinds say K Message and Post", () => {
@@ -158,13 +158,33 @@ await test("Explorer kinds say K Message and Post", () => {
   assert.equal(TX_KINDS.kapost.plural, "Posts");
 });
 
-await test("a coin just spent is held for a while, then not", () => {
+await test("a Trestly hold ends early only while this page still holds its coins", () => {
   clearJustSpentOutpoints();
   const key = `${"A".repeat(64)}:1`;
   noteSpentOutpoints([key], 1_000);
   assert.ok(heldOutpointKeys(2_000).has(key.toLowerCase()));
   assert.equal(heldOutpointKeys(1_000 + 600_001).size, 0, "a hold that ran out isn't held");
   clearJustSpentOutpoints();
+  assert.match(trade, /const heldOutpoints = deps\.heldOutpoints \|\| heldOutpointKeys;/);
+  assert.match(trade, /const stillReserved = Boolean\(reserved\) && \(held\.outpoints \|\| \[\]\)\.every\(\(o\) => reserved\.has\(String\(o\)\.toLowerCase\(\)\)\);/);
+  assert.match(trade, /if \(held\.outpoints\?\.length && stillReserved && deps\.outpointsOf\) \{/);
+});
+
+await test("a hold's early end, end to end: after a reload the hold keeps its minutes", async () => {
+  const { createTrestlyTrade } = await import("../engine/kusdt-trade.js");
+  const store = new Map();
+  const coin = `${"b".repeat(64)}:1`;
+  store.set("kachat-trestly-maybe-sent-holds-v1", JSON.stringify({ addr: { until: 600_000, outpoints: [coin] } }));
+  let reserved = new Set([coin]);
+  const t = createTrestlyTrade({
+    walletCall: async () => ({}), network: () => "mainnet", apiUrl: () => "",
+    storage: { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, v), removeItem: (k) => store.delete(k) },
+    now: () => 0, outpointsOf: async () => [], heldOutpoints: () => reserved, secretFor: () => null,
+  });
+  reserved = new Set();
+  assert.equal(await t.heldMinutes("addr"), 10, "reloaded: the coin may have gone in a send, the hold stays");
+  reserved = new Set([coin]);
+  assert.equal(await t.heldMinutes("addr"), null, "still held here and gone from the node: the trade landed");
 });
 
 await test("Swap's deposit QR is made once and copied in on later draws", () => {

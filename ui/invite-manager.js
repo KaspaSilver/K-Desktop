@@ -11,7 +11,9 @@ import { hex } from "../engine/kachat-names/codec.js";
 const MADE_KEY = "kachat-invites-made-v1", OVER_KEY = "kachat-invites-over-v1", OPENED_KEY = "kachat-invites-opened-v1", LOOKED_KEY = "kachat-invites-looked-v1";
 // opened, or tried, in this browser by this account (K f5def5c8 tried)
 const TRIED_KEY = "kachat-invites-tried-v1";
-export const INVITE_KEYS = [MADE_KEY, OVER_KEY, OPENED_KEY, LOOKED_KEY, TRIED_KEY];
+// the saved invites' coins as last read: one gone that this browser didn't spend was made into a link elsewhere (K 7d3fc478)
+const BOOK_SEEN_KEY = "kachat-invites-book-seen-v1";
+export const INVITE_KEYS = [MADE_KEY, OVER_KEY, OPENED_KEY, LOOKED_KEY, TRIED_KEY, BOOK_SEEN_KEY];
 const big = (value) => (/^\d+$/.test(String(value ?? "")) ? BigInt(value) : 0n);
 const sum = (coins) => coins.reduce((total, coin) => total + BigInt(coin.amountSompi), 0n);
 const idOf = (coin) => `${String(coin.transactionId).toLowerCase()}:${coin.index}`;
@@ -130,6 +132,7 @@ export function createInviteManager(deps, { storage = globalThis.localStorage, n
       if (owner !== account) return;
       if (pot) potSompi = sum(pot);
       if (book) {
+        noteBook(book, owner);
         const count = countOf(book);
         if (expectedSaved && count < expectedSaved.count && expectedSaved.until > now()) savedCount = expectedSaved.count;
         else { expectedSaved = null; savedCount = count; }
@@ -584,13 +587,38 @@ export function createInviteManager(deps, { storage = globalThis.localStorage, n
       try { await deps.submit(c.bookGoesBack({ coin, keeper: keepKey.xonly }), "Saved invites going back"); spent.set(idOf(coin), now()); } catch { /* the next look */ }
     }
   }
-  /** Once a day: the links made on another device, or before the words were typed in, from what was spent out of the book. */
-  async function discover() {
+  /** A saved invite this browser didn't spend was made into a link on another device (the phone): the book's history is
+   *  read now, not only once a day, so the link shows here too (K 7d3fc478, owner 2026-12-08: one made on Desktop didn't
+   *  show on the iPhone). Also the first time this browser reads the book. */
+  function noteBook(coins, owner) {
+    const seen = new Set(coins.map(idOf));
+    const before = readJson(BOOK_SEEN_KEY, null);
+    const mine = new Set(made.map((item) => String(item.coin).toLowerCase()));
+    if (Array.isArray(before) && before.every((id) => seen.has(id) || mine.has(id))) {
+      if (before.length !== seen.size || before.some((id) => !seen.has(id))) write(BOOK_SEEN_KEY, [...seen]);
+      return;
+    }
+    void discover({ force: true }).then((complete) => { if (complete && owner === account) write(BOOK_SEEN_KEY, [...seen]); });
+  }
+  let forcedLookAt = 0, isDiscovering = false;
+  /** The links made from this account's saved invites on any device, from what was spent out of the book and the words.
+   *  Once a day by itself; `force` when the book shows a spend this browser doesn't know of (at most once a minute).
+   *  Whether the history was read in full. */
+  async function discover({ force = false } = {}) {
     const owner = account, keepKey = keeper(), root = deps.root(), own = deps.ownKey();
-    if (!owner || !keepKey || !root || !own || now() - Number(readJson(LOOKED_KEY, 0)) < 86_400_000) return;
+    if (!owner || !keepKey || !root || !own || isDiscovering) return false;
+    if (force) {
+      if (now() - forcedLookAt < 60_000) return false;
+      forcedLookAt = now();
+    } else if (now() - Number(readJson(LOOKED_KEY, 0)) < 86_400_000) return false;
+    isDiscovering = true;
+    try { return await discoverNow(owner, keepKey, root, own); } finally { isDiscovering = false; }
+  }
+  async function discoverNow(owner, keepKey, root, own) {
     const book = c.bookAddress(keepKey.xonly);
     const history = await deps.history(book).catch(() => null);
-    if (owner !== account || !history?.complete) return;
+    if (owner !== account || !history?.complete) return false;
+    const newlyFound = [];
     for (const tx of history.transactions) {
       if (tx.is_accepted === false) continue;
       for (const input of tx.inputs || []) {
@@ -598,12 +626,21 @@ export function createInviteManager(deps, { storage = globalThis.localStorage, n
         const coin = `${String(input.previous_outpoint_hash).toLowerCase()}:${input.previous_outpoint_index}`;
         const found = InviteLink.own(root, coin, own);
         if (!outputsTo(tx, found.address) || made.some((item) => item.address === found.address)) continue;
-        made = [...made, { coin, address: found.address, createdAt: Number(tx.block_time) || now(), txId: tx.transaction_id, checks: 0 }];
+        const item = { coin, address: found.address, createdAt: Number(tx.block_time) || now(), txId: tx.transaction_id, checks: 0 };
+        made = [...made, item];
+        newlyFound.push(item);
       }
     }
     save();
     write(LOOKED_KEY, now());
     changed();
+    // what became of each one found, so its row says so at once
+    for (const item of newlyFound) {
+      if (owner !== account) break;
+      const own_ = over[item.address] ? null : link(item);
+      if (own_) await refreshLink(own_).catch(() => {});
+    }
+    return true;
   }
 
   return {

@@ -17,7 +17,7 @@
 import "./explorer.css";
 import { cycleButtonHtml, cycleBarHtml, cycleChanged } from "./cycle-button.js";
 import { blockDagAnimation } from "./send-kaspa-components.js";
-import { kaspaCoinIconHtml } from "./send-choice.js";
+import { kusdtCoinIconHtml, kaspaCoinIconHtml } from "./kusdt-icons.js";
 import { alertDialog, infoSheet } from "./dialogs.js";
 import kLogoUrl from "./assets/k-logo.png";
 import kaspaLogoUrl from "./assets/kaspa-logo.png";
@@ -25,6 +25,7 @@ import { NETWORK_ID, KAS_UNIT, isValidKaspaAddress } from "../engine/network.js"
 import { isProxyAvailable, proxiedUrl } from "../engine/endpoints.js";
 import { fetchKasPriceHistory, fetchKasPrice, peekKasPrice } from "../engine/prices.js";
 import { parseChainPayload } from "../engine/kaposts.js";
+import { kusdtDollars } from "../engine/kusdt.js";
 import {
   explorerApiBase, explorerKusdt, TX_KINDS, isKKind, classifyTransaction, readFully, transactionFromIndexed, transactionsFromIndexedPage, blockFromNode,
   flexNumber, sompiFromKas, isNotAccepted, isInMempool, movedAmount, netFor, addressHistory, addressSummary,
@@ -215,16 +216,18 @@ async function fetchAddressPage(address, before, limit = LATER_ADDRESS_PAGE) {
 }
 
 async function fetchAddress(address) {
-  const [balance, count, page, name] = await Promise.all([
+  const [balance, count, page, kusdt, name] = await Promise.all([
     apiGet(`/addresses/${address}/balance`),
     apiGet(`/addresses/${address}/transactions-count`).catch(() => null),
     fetchAddressPage(address, null, FIRST_ADDRESS_PAGE),
+    Promise.resolve().then(() => deps.kusdtUnits?.(address)).catch(() => null),
     Promise.resolve().then(() => deps.nameFor?.(address)).catch(() => null),
   ]);
   return {
     address,
     username: name || null,
     balance: flexNumber(balance?.balance),
+    kusdtUnits: kusdt == null ? null : BigInt(kusdt),
     transactionCount: Number.isFinite(Number(count?.total)) ? Number(count.total) : null,
     transactions: page.transactions,
     nextPageBefore: page.next,
@@ -1279,6 +1282,7 @@ function addressPageHtml(entry) {
   const isYou = info.address.toLowerCase() === String(deps.ownAddress?.() || "").toLowerCase();
   const history = addressHistory([...info.transactions, ...entry.more]);
   const cursor = entry.nextBefore === undefined ? info.nextPageBefore : entry.nextBefore;
+  const units = info.kusdtUnits ?? 0n;
   const summaryDetail = info.summaryCoversMonth ? "last 30 days" : `newest ${info.transactions.length} transactions`;
   let list;
   if (entry.page === "history") {
@@ -1289,11 +1293,13 @@ function addressPageHtml(entry) {
         ${info.transactionCount != null ? `<span class="kx-muted kx-small">${grouped(history.length)} of ${grouped(info.transactionCount)} transactions</span>` : ""}
       </div>`;
   } else {
-    // Kaspa (kUSDT was beside it until Trestly closed, K cf8b57dd)
+    // Kaspa and kUSDT, always both: kUSDT shows at 0 too (owner, 2026-11-25)
     list = `
       <div class="kx-card kx-list">
         <div class="kx-row kx-row-static">${kaspaCoinIconHtml(36)}<span class="kx-row-body"><strong>Kaspa</strong><span class="kx-muted kx-small">Kaspa's own coin</span></span>
           <span class="kx-row-end"><span class="kx-row-strong kx-num">${esc(kasAmount(info.balance, KAS_UNIT))}</span><span class="kx-muted kx-small kx-num">${esc(usdOf(info.balance))}</span></span></div>
+        <div class="kx-row kx-row-static">${kusdtCoinIconHtml(36)}<span class="kx-row-body"><strong>kUSDT</strong><span class="kx-muted kx-small">A dollar token on Kaspa</span></span>
+          <span class="kx-row-end"><span class="kx-row-strong kx-num">${esc(explorerKusdt(units))}</span><span class="kx-muted kx-small kx-num">${esc(kusdtDollars(units))}</span></span></div>
       </div>`;
   }
   return `
@@ -1311,6 +1317,7 @@ function addressPageHtml(entry) {
       <span class="kx-caps kx-muted">Balance</span>
       <strong class="kx-balance-amount kx-num">${esc(kasAmount(info.balance, KAS_UNIT))}</strong>
       <span class="kx-muted">${esc(usdOf(info.balance))}</span>
+      ${info.kusdtUnits != null ? `<div class="kx-divider"></div><span class="kx-balance-token">${kusdtCoinIconHtml(20)}<strong class="kx-num">${esc(explorerKusdt(info.kusdtUnits))}</strong></span>` : ""}
     </div>
     <div class="kx-tiles">
       ${tileHtml({ icon: "down", title: "Received", value: compactKas(info.received30d, KAS_UNIT), detail: summaryDetail })}
@@ -1852,7 +1859,7 @@ function build() {
 /** deps: { escapeHtml, showToast, copyText, ownAddress, avatarHtml(address, className),
  *  addBlockClient(fn) -> remove (engine.addBlockScanClient), addressOfOutput(output),
  *  nodeMempoolSize(), nameFor(address), cachedNameFor(address), resolveName(text) -> { address, name },
- *  drawQr(canvas, text), indexerBase() } */
+ *  kusdtUnits(address) -> BigInt, drawQr(canvas, text), indexerBase() } */
 export function initExplorer(dependencies) {
   deps = dependencies || {};
   build();

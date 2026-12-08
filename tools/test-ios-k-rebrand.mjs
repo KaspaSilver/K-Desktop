@@ -1,6 +1,5 @@
 // KaChat iOS 4703f59b, 6aa8b515, 47ee52b1 and 58cfbf6f: the app is called K; its chats tab is KaChat and its
-// wallet tab Wallet (KaPay for a few hours, reverted in 58cfbf6f); the sign-in screen's K globe; a kUSDT payment card in a 1:1 chat no longer vanishes for the payer (kUSDT left
-// with Trestly in K cf8b57dd: the saved cards still read, none are made).
+// wallet tab Wallet (KaPay for a few hours, reverted in 58cfbf6f); the sign-in screen's K globe; a kUSDT payment card in a 1:1 chat no longer vanishes for the payer.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -45,11 +44,9 @@ function tokenSandbox() {
   vm.runInContext([
     'const TOKEN_PAYMENT_BUBBLES_KEY = "kachat-token-payment-bubbles-v1";',
     fnSource("normalizePaymentTxId"), fnSource("isPaymentBubble"),
-    fnSource("tokenPaymentBubbleTxIds"),
+    fnSource("tokenPaymentBubbleTxIds"), fnSource("markTokenPaymentBubble"),
     fnSource("unreadAmong"), fnSource("removeSuppressedPaymentMessages"),
-    // the list a payer's K wrote before kUSDT left (markTokenPaymentBubble went with it)
-    "this.saveList = (list, address) => localStorage.setItem(accountScopedKey(TOKEN_PAYMENT_BUBBLES_KEY, address), JSON.stringify(list));",
-    "this.api = { tokenPaymentBubbleTxIds, removeSuppressedPaymentMessages };",
+    "this.api = { tokenPaymentBubbleTxIds, markTokenPaymentBubble, removeSuppressedPaymentMessages };",
   ].join("\n"), context);
   return context;
 }
@@ -58,29 +55,44 @@ const TOKEN_TX = "a".repeat(64);
 const KAS_TX = "b".repeat(64);
 const bubble = (id, txid) => ({ id, txid, messageType: "payment", transport: "kaspa-payment", direction: "outgoing", createdAt: 1 });
 
-await test("a saved kUSDT card survives the contract suppression; a plain contract payment still goes", () => {
+await test("a kUSDT card survives the contract suppression; a plain contract payment still goes", () => {
   const box = tokenSandbox();
   const chat = { id: "c1", messages: [bubble("m1", TOKEN_TX.toUpperCase()), bubble("m2", KAS_TX)], hiddenMessageKeys: [] };
   box.state.conversations = [chat];
-  box.saveList([TOKEN_TX], "kaspa:qpayer");
+  box.api.markTokenPaymentBubble(TOKEN_TX.toUpperCase(), "kaspa:qpayer");
   const removed = box.api.removeSuppressedPaymentMessages(new Set([TOKEN_TX, KAS_TX]));
   assert.equal(removed, 1);
   assert.deepEqual(chat.messages.map((m) => m.id), ["m1"]);
   assert.ok(!chat.hiddenMessageKeys.includes(TOKEN_TX.toUpperCase()));
 });
 
-await test("the saved list is per wallet and read lowercased", () => {
+await test("the list is per wallet, lowercased, without repeats, and keeps the newest 2,000", () => {
   const box = tokenSandbox();
-  box.saveList([TOKEN_TX.toUpperCase()], "kaspa:qpayer");
-  assert.ok(box.api.tokenPaymentBubbleTxIds().has(TOKEN_TX));
+  box.api.markTokenPaymentBubble(TOKEN_TX, "kaspa:qpayer");
+  box.api.markTokenPaymentBubble(TOKEN_TX.toUpperCase(), "kaspa:qpayer");
+  assert.equal(box.api.tokenPaymentBubbleTxIds().size, 1);
   assert.equal(box.api.tokenPaymentBubbleTxIds("kaspa:qother").size, 0);
+  for (let i = 0; i < 2005; i += 1) box.api.markTokenPaymentBubble(i.toString(16).padStart(64, "0"), "kaspa:qpayer");
+  const kept = box.api.tokenPaymentBubbleTxIds();
+  assert.equal(kept.size, 2000);
+  assert.ok(!kept.has(TOKEN_TX), "the oldest went");
   // another wallet's token cards don't protect this one's
   const other = tokenSandbox();
-  other.saveList([TOKEN_TX], "kaspa:qsomeoneelse");
+  other.api.markTokenPaymentBubble(TOKEN_TX, "kaspa:qsomeoneelse");
   const chat = { id: "c1", messages: [bubble("m1", TOKEN_TX)], hiddenMessageKeys: [] };
   other.state.conversations = [chat];
   assert.equal(other.api.removeSuppressedPaymentMessages(new Set([TOKEN_TX])), 1);
-  assert.ok(!app.includes("function markTokenPaymentBubble("), "no new token cards since K cf8b57dd");
+});
+
+await test("every token card is listed: the payer's, our own notice read back, and the payee's", () => {
+  const record = fnSource("recordTokenPayment");
+  assert.match(record, /markTokenPaymentBubble\(txid, owner\);/);
+  const handle = fnSource("handleTokenPaymentNotice");
+  assert.match(handle, /markTokenPaymentBubble\(txId, walletAddress\);/);
+  // a token payment's txid is always suppressed as a covenant transaction: not a reason to drop its notice
+  assert.doesNotMatch(handle, /isSuppressedPaymentTxId/);
+  const check = fnSource("checkReceivedTokenNotice");
+  assert.match(check, /markTokenNoticeFiled\(txId, walletAddress\);\n\s*markTokenPaymentBubble\(txId, walletAddress\);/);
 });
 
 await test("the chats tab is Chats (K 47631a48, was KaChat); the wallet tab is Wallet again (58cfbf6f); Settings keeps Chats and Wallet", () => {
@@ -101,6 +113,13 @@ await test("the chats tab is Chats (K 47631a48, was KaChat); the wallet tab is W
   assert.match(html, /<p class="settings-group-label">Wallet<\/p>/);
   assert.match(html, /<p class="settings-group-label" hidden>Chats &amp; Posts<\/p>/);
   assert.match(app, /wallet: "Wallet", kachat: ".kachat", mention: "Mention" \};/);
+  const kusdt = read("ui", "kusdt-screens.js");
+  assert.doesNotMatch(kusdt, /KaPay tab/);
+  // K 5.4: Swap Stablecoins went; since K 824a30bb the Wallet's Buy and Sell are named instead.
+  assert.doesNotMatch(kusdt, /Swap on the Wallet tab/);
+  assert.match(kusdt, /with Transact on the Wallet tab\./);
+  assert.match(kusdt, /click Transact on the Wallet tab, then Swap/);
+  assert.doesNotMatch(kusdt, /Swap Stablecoins on the Wallet tab/);
   assert.doesNotMatch(html, /KaPay<\/(span|h1)>/);
 });
 
@@ -141,4 +160,4 @@ await test("KaChat stays where it names something real", () => {
   assert.match(html, /autocomplete="username" value="KaChat"/);
 });
 
-console.log(`${passed}/6 passed`);
+console.log(`${passed}/7 passed`);

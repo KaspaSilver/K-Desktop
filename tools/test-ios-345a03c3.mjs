@@ -77,7 +77,9 @@ await test("Select picks the pinned circles, Select All them too", () => {
   assert.ok(sets.selectedBotAddresses.has("kaspa:qb") && sets.selectedChatConversationIds.has("c2"));
 });
 
-await test("Settings > Account has Switch Account (Send kUSDT's card buy left with Trestly, K cf8b57dd)", () => {
+await test("Send kUSDT with none held offers the debit card on mainnet; Settings > Account has Switch Account", () => {
+  assert.match(app, /openCardBuy: debitCardBuyOffered\(\) \? \(\) => openDebitCardBuy\(\{ kusdtOnly: true \}\) : null,/);
+  assert.match(read("ui/kusdt-screens.js"), /deps\.openCardBuy \? `<button[^`]*data-kusdt-from-card>[^`]*Buy kUSDT with Debit Card/);
   assert.match(html, /data-settings-switch-account>[\s\S]{0,700}<strong>Switch Account<\/strong>/);
 });
 
@@ -107,7 +109,7 @@ await test("Portfolio: no percentage from nothing, and no worth without a price 
 await test("a notification closes what covers the window, and its chat opens in front (M8)", () => {
   assert.match(fnSource(app, "leaveChessForNotificationThen"), /closeWindowScreens\(\);[\s\S]*run\(\);/);
   const close = fnSource(app, "closeWindowScreens");
-  for (const name of ["closeSpendingDetailScreen", "closeDomainsScreen", "closeGroupManage", "closeChatInfo"]) assert.ok(close.includes(name), name);
+  for (const name of ["closeSpendingDetailScreen", "closeDomainsScreen", "closeWalletAssets", "closeGroupManage", "closeKusdtScreens", "closeChatInfo"]) assert.ok(close.includes(name), name);
   assert.doesNotMatch(close, /closeKaPostCovers/, "a post open in Posts stays");
 });
 

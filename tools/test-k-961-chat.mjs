@@ -9,9 +9,12 @@ import { voiceInfoKey, createVoiceInfoCache, VOICE_INFO_CAP } from "../ui/voice-
 import { chessClockShouldRun, chessClockNextTickMs, CHESS_CLOCK_SAVE_MS } from "../ui/chess-clock.js";
 import { delayToNextBeat, beatIntervalMs, onForegroundBeat, BEAT_MS, BEAT_EXPENSIVE_MS } from "../ui/foreground-beat.js";
 import { formatChessClock } from "../engine/chess.js";
+import { createKusdtCore, sha256Hex, IDLE_TEARDOWN_MS } from "../engine/kusdt-core.js";
+import { KUSDT_POLL_MS } from "../ui/kusdt-wallet.js";
 
 const app = readFileSync(new URL("../ui/app.js", import.meta.url), "utf8");
 const broadcasts = readFileSync(new URL("../ui/broadcasts.js", import.meta.url), "utf8");
+const kusdtWallet = readFileSync(new URL("../ui/kusdt-wallet.js", import.meta.url), "utf8");
 const namesLive = readFileSync(new URL("../ui/kachat-names-live.js", import.meta.url), "utf8");
 
 let passed = 0;
@@ -200,10 +203,67 @@ await test("beat: runs while the page shows, skips while hidden, stops for good"
   assert.equal(timers.length, 0);
 });
 
-await test("beat: the room sweep is on it, not its own timer (the kUSDT poll left with kUSDT, K cf8b57dd)", () => {
+await test("beat: the room sweep and the kUSDT poll are on it, not their own timers", () => {
   const sweep = between(broadcasts, "const SWEEP_MS", "async function sweepClosedRooms(");
   assert.match(sweep, /sweepTimer = onForegroundBeat\(\(\) => sweepClosedRooms\(\), \{ offsetMs: 0 \}\)/);
   assert.doesNotMatch(sweep, /setInterval/);
+  const poll = between(kusdtWallet, "function startPolling()", "function forgetAccount(");
+  assert.match(poll, /pollTimer = onForegroundBeat\(/);
+  assert.match(poll, /offsetMs: 1_500/);
+  assert.doesNotMatch(poll, /setInterval/);
+  assert.equal(KUSDT_POLL_MS, BEAT_MS);
+});
+
+// --- the kUSDT builder lives only while it's used -----------------------------------------------
+
+function fakeWorkerFactory(made) {
+  return () => {
+    const w = {
+      terminated: false, onmessage: null, onerror: null, onmessageerror: null,
+      postMessage(m) {
+        if (m.type === "init") setTimeout(() => w.onmessage?.({ data: { type: "ready", version: "t" } }), 0);
+        if (m.type === "run") setTimeout(() => w.onmessage?.({ data: { type: "answer", id: m.id, answer: '{"ok":1}' } }), 0);
+      },
+      terminate() { w.terminated = true; },
+    };
+    made.push(w);
+    return w;
+  };
+}
+
+await test("kUSDT builder: stopped two minutes after its last call, started again by the next", async () => {
+  const bytes = new Uint8Array([1, 2, 3, 4]);
+  const made = [];
+  const timers = [];
+  const core = createKusdtCore({
+    fetchWasm: async () => bytes,
+    expectedSha256: await sha256Hex(bytes),
+    workerFactory: fakeWorkerFactory(made),
+    setTimer: (fn, ms) => { const t = { fn, ms, live: true }; timers.push(t); return t; },
+    clearTimer: (t) => { if (t) t.live = false; },
+  });
+  assert.deepEqual(await core.runCore("template", {}), { ok: 1 });
+  assert.equal(core.mode, "worker");
+  const idle = timers.filter((t) => t.live);
+  assert.equal(idle.length, 1);
+  assert.equal(idle[0].ms, IDLE_TEARDOWN_MS);
+  assert.equal(IDLE_TEARDOWN_MS, 120_000);
+
+  // a call in flight when the timer fires keeps the worker
+  const busy = core.runCore("template", {});
+  assert.equal(idle[0].live, false, "a new call cancels the pending teardown");
+  idle[0].fn();
+  await busy;
+  assert.equal(made[0].terminated, false);
+
+  const again = timers.filter((t) => t.live);
+  assert.equal(again.length, 1, "rescheduled after the last call");
+  again[0].fn();
+  assert.equal(made[0].terminated, true, "idle: the worker (and its WebAssembly) is gone");
+  assert.equal(core.mode, null);
+
+  assert.deepEqual(await core.runCore("template", {}), { ok: 1 });
+  assert.equal(made.length, 2, "the next call starts a fresh one");
 });
 
 // --- profile pictures --------------------------------------------------------------------------

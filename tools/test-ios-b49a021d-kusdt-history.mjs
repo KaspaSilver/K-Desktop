@@ -1,7 +1,6 @@
-// node tools/test-ios-b49a021d-kusdt-history.mjs - K b49a021d: kUSDT swaps went into Buy/Sell History
+// node tools/test-ios-b49a021d-kusdt-history.mjs - K b49a021d: kUSDT swaps go into Buy/Sell History
 // with the ChangeNOW ones, marked Trestly, with their own details (the address, the transaction,
-// View in Explorer, Add to Portfolio); Refresh Status asks the network, never ChangeNOW. Trestly closed
-// (K cf8b57dd): no new ones are made, and the past ones still read.
+// View in Explorer, Add to Portfolio); Refresh Status asks the network, never ChangeNOW.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join, dirname } from "node:path";
@@ -10,6 +9,7 @@ import { fileURLToPath } from "node:url";
 const repo = join(dirname(fileURLToPath(import.meta.url)), "..");
 const read = (p) => readFileSync(join(repo, p), "utf8");
 const swaps = read("ui/swaps.js");
+const trade = read("engine/kusdt-trade.js");
 const quote = read("ui/swap-quote.js");
 
 let passed = 0;
@@ -19,20 +19,27 @@ async function test(name, fn) { await fn(); passed += 1; console.log(`ok - ${nam
 const src = quote.replace(/^import[^;]+;$/gm, "");
 const mod = await import(`data:text/javascript,${encodeURIComponent(src)}`).catch(() => null);
 
-await test("a past Trestly entry still reads: kUSDT as people write it, its portfolio note", () => {
+await test("the entry: its txid is its id, both addresses the one it traded from, Trestly", () => {
   assert.ok(mod, "swap-quote.js loads");
-  assert.equal(mod.kusdtSwapHistoryEntry, undefined, "no new kUSDT swaps (K cf8b57dd)");
-  // as K b49a021d stored them: the txid its id, both addresses the one it traded from
-  const entry = { id: "ab".repeat(32), fromTicker: "kas", fromNetwork: "kaspa", toTicker: "kusdt", toNetwork: "kaspa", fromAmount: "100", toAmount: "2.61", payinAddress: "kaspa:qx", payoutAddress: "kaspa:qx", status: "finished", createdAt: 5, kasSendTxId: "ab".repeat(32), addedToPortfolio: false, provider: "trestly" };
-  assert.equal(`${mod.swapAmountText(entry.fromAmount)} ${mod.displayTicker(entry.fromTicker)} → ${mod.swapAmountText(entry.toAmount)} ${mod.displayTicker(entry.toTicker)}`, "100 KAS → 2.61 kUSDT");
+  const entry = mod.kusdtSwapHistoryEntry({ txid: "ab".repeat(32), bought: true, confirmed: true, kasText: "100", kusdtText: "2.61", address: "kaspa:qx", now: 5 });
+  assert.deepEqual(
+    { id: entry.id, from: `${entry.fromAmount} ${entry.fromTicker}`, to: `${entry.toAmount} ${entry.toTicker}`, payin: entry.payinAddress, payout: entry.payoutAddress, status: entry.status, provider: entry.provider },
+    { id: "ab".repeat(32), from: "100 kas", to: "2.61 kusdt", payin: "kaspa:qx", payout: "kaspa:qx", status: "finished", provider: "trestly" },
+  );
+  const sold = mod.kusdtSwapHistoryEntry({ txid: "cd".repeat(32), bought: false, confirmed: false, kasText: "99", kusdtText: "2.5", address: "kaspa:qx" });
+  assert.equal(`${sold.fromAmount} ${sold.fromTicker} → ${sold.toAmount} ${sold.toTicker}`, "2.5 kusdt → 99 kas");
+  assert.equal(sold.status, "sending", "sending while it may still land");
+  assert.equal(mod.kusdtSwapHistoryEntry({ txid: "" }), null);
   assert.equal(mod.displayTicker("kusdt"), "kUSDT");
   assert.equal(mod.displayTicker("usdc"), "USDC");
   assert.equal(mod.portfolioPrefill(entry).notes, `kUSDT swap (Trestly) ${"ab".repeat(32)}`);
   assert.equal(mod.portfolioPrefill(entry).type, "sell", "KAS went out");
   assert.equal(mod.portfolioPrefill({ ...entry, provider: undefined }).notes, `ChangeNOW swap ${"ab".repeat(32)}`);
 });
-await test("no kUSDT trade is made or recorded any more", () => {
-  assert.doesNotMatch(swaps, /recordKusdtSwap|executeKusdtSwap|kusdt-trade/);
+await test("a finished kUSDT trade is recorded, for the account it ran on", () => {
+  assert.match(trade, /txid, bought, confirmed, amountIn, amountOut,/);
+  assert.match(swaps, /if \(account\(\) === startedOn\) \{\n\s+\/\/ and in Buy\/Sell History[^\n]*\n\s+try \{ recordKusdtSwap\(record, target\.address\); \}/);
+  assert.match(swaps, /kasText: kasTextFromSompi\(kasUnits\), kusdtText: typedKusdt\(kusdtUnits\), address,/);
 });
 await test("its row says Trestly, ChangeNOW's say ChangeNOW", () => {
   assert.match(swaps, /function providerName\(swap\) \{ return swap\.provider === "trestly" \? "Trestly" : "ChangeNOW"; \}/);

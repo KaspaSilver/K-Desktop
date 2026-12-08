@@ -24,9 +24,8 @@ await test("Gift Kaspa opens on From; the amount goes back to it; From is the fi
   assert.match(app, /if \(event\.target\.closest\("\[data-gift-from\]"\)\) \{ goSendKaspaStep\("from"\); return; \}/, "the From chip goes back to it");
 });
 
-await test("Wallet's Kaspa row (Assets until K cf8b57dd): \"Tap to Manage Addresses\" under its name", () => {
-  // the hint under the amount since K ea45b47c
-  assert.match(html, /<span class="wallet-assets-name">Kaspa<\/span>[\s\S]{0,200}<small class="wallet-assets-hint">Tap to Manage Addresses<\/small>/);
+await test("Wallet's Assets row: \"Tap to Manage Addresses\" under its name", () => {
+  assert.match(html, /<span class="wallet-assets-copy"><span class="wallet-assets-name">Assets<\/span><small class="wallet-assets-hint">Tap to Manage Addresses<\/small><\/span>/);
   assert.match(css, /\.wallet-assets-hint \{ font-size: 12px; color: var\(--muted\);/);
 });
 
@@ -88,6 +87,7 @@ await test("every address card: Used / Unused only when it holds nothing", () =>
   assert.match(app, /\$\{funded \? "" : '<span class="address-card-usage used">Used<\/span>'\}\$\{receiveNotifyTagHtml\(addressRingsOnReceive\(engine\.address, \{ isChatting: true \}\)\)\}/);
   assert.match(read("ui/coldstorage.js"), /\$\{funded \? "" : `<span class="address-card-usage \$\{usage\}" data-cold-usage-cell=/);
   assert.match(read("ui/multisig-screens.js"), /\$\{item\.sompi > 0n \? "" : `<span class="address-card-usage/);
+  assert.match(read("ui/kusdt-screens.js"), /\$\{h\.units > 0n \? "" : `<span class="address-card-usage/);
 });
 
 console.log(`\n${passed} passed, ${failed} failed`);

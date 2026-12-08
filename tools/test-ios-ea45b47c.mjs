@@ -19,18 +19,10 @@ const html = read("index.html"), css = read("ui/wallet-home.css"), app = read("u
 let passed = 0;
 const ok = (name) => { passed += 1; console.log(`ok - ${name}`); };
 
-// the row: Kaspa with its worth, then the amount alone, then the hint
-const row = html.slice(html.indexOf('<button class="wallet-assets-row"'), html.indexOf("</button>", html.indexOf('<button class="wallet-assets-row"')));
-assert.match(row, /<span class="wallet-assets-top"><span class="wallet-assets-name">Kaspa<\/span><span class="wallet-assets-worth" data-wallet-fiat hidden><\/span><\/span>\s*<span class="wallet-assets-amount" data-wallet-total>--<\/span>\s*<small class="wallet-assets-hint">Tap to Manage Addresses<\/small>/);
-assert.ok(!row.includes("wallet-assets-figures"), "no right-hand column any more");
-assert.match(css, /\.wallet-assets-copy \{ display: flex; flex: 1 1 auto;/, "the copy takes the card's width");
-assert.match(css, /\.wallet-assets-top \{ display: flex; align-items: baseline; justify-content: space-between;/);
-assert.match(css, /\.wallet-assets-amount \{ max-width: 100%; font-size: 20px;/);
-ok("the Kaspa row: Kaspa and its worth, the amount on its own line, the hint under it");
+// the Kaspa row went back to Assets with kUSDT (K 7d3fc478): tools/test-ios-5cea3c5d.mjs checks it
 
-assert.match(read("ui/send-choice.js"), /title: "Kaspa Gift", subtitle: "A QR code or link anyone can open\. Yours again if they don't\."/);
+assert.match(read("ui/kusdt-screens.js"), /title: "Kaspa Gift", subtitle: "A QR code or link anyone can open\. Yours again if they don't\."/);
 assert.match(app, /sendKaspaSteps\?\.setTitle\(sendKaspaGift \? "Kaspa Gift" :/);
-assert.match(read("ui/gift-screens.js"), /title: "Kaspa Gift", back: "close", continueTitle: "Continue",/);
 assert.match(read("ui/invite-screens.js"), /<span>Gift Kaspa<\/span>/, "Invites' Gift Kaspa stays, as K's");
 ok("Send's gift choice and the gift's send steps read Kaspa Gift");
 

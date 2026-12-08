@@ -18,8 +18,8 @@ function test(name, fn) {
 const walletStart = html.indexOf('data-app-tab-screen="wallet"');
 const wallet = html.slice(walletStart, html.indexOf("</section>", walletStart));
 
-test("the price, the Kaspa row, then four squares two across, and Transact last (K a512e744, cf8b57dd)", () => {
-  const order = ["data-wallet-price>", "data-wallet-assets aria-label", "data-backup-hygiene-card", "data-testnet-faucet", 'data-wallet-open="portfolio"', 'data-wallet-open="cold-storage"',
+test("the price, Assets, then four squares two across, and Transact last (K a512e744)", () => {
+  const order = ["data-wallet-price>", "data-wallet-assets>", "data-backup-hygiene-card", "data-testnet-faucet", 'data-wallet-open="portfolio"', 'data-wallet-open="cold-storage"',
     "data-open-domains-screen", "data-wallet-swap-history", "data-wallet-transact"].map((marker) => wallet.indexOf(marker));
   assert.ok(order.every((at, i) => at > 0 && (i === 0 || at > order[i - 1])), String(order));
   // Kaspa Gifts left Wallet (K cbf88b2d), and Covenants for a Hub section of its own (K 52d9b709)
@@ -29,11 +29,12 @@ test("the price, the Kaspa row, then four squares two across, and Transact last 
   assert.doesNotMatch(wallet, /data-wallet-sell|Swap Stablecoins|data-open-chatting-address|profile-recovery-row|wallet-balance-row"/);
 });
 
-test("the Kaspa row opens Manage Addresses (no Assets screen since K cf8b57dd); no Manage Addresses tile", () => {
-  assert.match(html, /<button class="wallet-assets-row" type="button" data-wallet-assets aria-label="Kaspa balance, open Manage Addresses">/);
-  assert.ok(!html.includes("data-wallet-assets-screen") && !html.includes("data-kusdt-card"));
+test("Assets lists Kaspa, opening Manage Addresses, and kUSDT; no Manage Addresses tile", () => {
+  const assets = html.slice(html.indexOf("data-wallet-assets-screen"), html.indexOf("data-domains-screen hidden"));
+  assert.match(assets, /<button class="wallet-balance-row" type="button" data-wallet-kaspa-card aria-label="Kaspa balance, open Manage Addresses">/);
+  assert.ok(assets.indexOf("data-kusdt-card") > assets.indexOf("data-wallet-kaspa-card"));
   assert.doesNotMatch(wallet + app, /data-open-spending-manage/);
-  assert.match(app, /document\.querySelector\("\[data-wallet-assets\]"\)\?\.addEventListener\("click", \(\) => \{ if \(engine\.address\) openSpendingManageScreen\(\); \}\);/);
+  assert.match(read("ui", "kusdt-screens.js"), /\[data-wallet-kaspa-card\]"\)\?\.addEventListener\("click"/);
 });
 
 test("Your Usernames' count is read on Wallet, without the old Profile screen's rows", () => {

@@ -391,7 +391,7 @@ async function pageAction(action, element, { root, open, repaint }) {
   else if (action === "copy") { try { await deps.copyText(item.address); deps.showToast(deps.addressCopiedText(item.address)); } catch { deps.showToast("Couldn't copy it.", { style: "error" }); } } else if (action === "receive") {
     deps.presentQr({
       title: `${wallet.label} · ${item.name}`, payload: item.address, copyToast: "Address copied to clipboard.",
-      note: `A multisig address: ${wallet.group.required} of its ${wallet.group.total} KasSigners have to sign to spend from it.`,
+      note: `A multisig address: ${wallet.group.required} of its ${wallet.group.total} KasSigners have to sign to spend from it. Don't send kUSDT here: Cold Storage can't move it.`,
     });
   } else if (action === "hide") {
     if (item.sompi !== 0n) { deps.showToast(item.sompi == null ? "This address can't be hidden." : "An address holding Kaspa stays on the list."); return; }

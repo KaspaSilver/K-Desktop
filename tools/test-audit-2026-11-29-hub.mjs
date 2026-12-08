@@ -102,9 +102,11 @@ test("#2 a switched-off section opens from its own entry point, never from outsi
   assert.match(buySell, /try \{ openSwapFlow\(start, options\); \} catch \{ \/\* not started \*\/ \}\n\s*setActiveAppTab\("swaps", \{ fromEntryPoint: true \}\);/);
   const buy = fnSource("openBuyKaspa");
   assert.match(buy, /openBuySell\("buy", \{ toChatting \}\)/);
-  assert.ok(!app.includes("function openDebitCardBuy("), "the card buy left with Trestly (K cf8b57dd)");
+  assert.match(buy, /else if \(choice === "card"\) openDebitCardBuy\(\{ toChatting \}\);/);
+  assert.doesNotMatch(fnSource("openDebitCardBuy"), /setActiveAppTab/, "the card buy opens no tab at all");
   assert.match(fnSource("openFundChattingAddress"), /openBuyKaspa\(\{ toChatting: true, offersReceive: true \}\)/);
   assert.match(app, /if \(!event\.target\.closest\?\.\("\[data-funding-buy\]"\)\) return;[\s\S]{0,200}openBuyKaspa\(\{ toChatting: true \}\);/);
+  assert.match(app, /openSwap: \(coinKey\) => \{ try \{ selectSwapCoin\(coinKey\); \} catch \{ \/\* not started \*\/ \} setActiveAppTab\("swaps", \{ fromEntryPoint: true \}\); \},/);
   // Back from the flow's first step leaves for Wallet: Buy/Sell's own home is the switched-off part
   assert.match(read("ui/swaps.js"), /flowStart = "home";\n[\s\S]{0,300}if \(deps\.sectionSwitchedOff\?\.\(\)\) deps\.leaveSwap\?\.\(\);/);
   assert.match(app, /sectionSwitchedOff: \(\) => true,/);

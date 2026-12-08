@@ -189,8 +189,8 @@ await test("L14: one address read serves a second ask going at the same time", a
   assert.equal(calls, 1, "one read for both");
 });
 
-await test("Owner decisions: Receive hands out quantum-protected addresses since K cf8b57dd (regular before), its comment says so", () => {
-  assert.match(app, /Receive hands out QUANTUM-PROTECTED addresses \(K cf8b57dd, owner 2026-12-07; regular before, owner 2026-11-19/);
+await test("Owner decisions: Receive stays regular, its comment says so", () => {
+  assert.match(app, /Receive hands out REGULAR \(P2PK\) addresses \(owner, 2026-11-19, as K and KaPay; confirmed 2026-12-07/);
 });
 
 console.log(`\n${passed} passed, ${failed} failed`);

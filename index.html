@@ -16,7 +16,7 @@
        fetched again once and the page reloads; see public/asset-repair.js. -->
   <script src="/asset-repair.js"></script>
   <title>K</title>
-  <link rel="stylesheet" href="./ui/styles.css?v=514" />
+  <link rel="stylesheet" href="./ui/styles.css?v=515" />
   <meta name="theme-color" content="#000000" />
   <link rel="manifest" href="manifest.json" />
   <!-- The app icon (K's globe, dark only since K b0f0a4e6) is the tab icon too. -->
@@ -367,6 +367,8 @@
                 <button type="button" data-cancel-reply aria-label="Cancel reply">×</button>
               </div>
               <!-- A payment request link in the text being typed (iOS bfe9f022 ComposerPaymentRequestPreview). -->
+              <!-- kUSDT built in Send > kUSDT, waiting to go with Send (K 7d3fc478) -->
+              <div class="composer-pay-preview composer-staged-kusdt" data-composer-staged-kusdt hidden></div>
               <div class="composer-pay-preview" data-composer-pay-preview hidden></div>
               <div class="composer-row">
                 <!-- iOS inputBar: [field][+] with the emoji button inside the field (owner, Build 298), and the "+" turns into Send once there is
@@ -506,7 +508,7 @@
           </div>
         </div>
 
-        <!-- Swap: ChangeNOW (K 5.4 SwapView, ui/swaps.js; kUSDT through Trestly's pool left with Trestly, K cf8b57dd). -->
+        <!-- Swap: ChangeNOW and kUSDT through Trestly's pool (K 5.4 SwapView, ui/swaps.js). -->
         <div class="portfolio-screen profile-screen" data-app-tab-screen="swaps" hidden>
           <div data-swaps-root></div>
         </div>
@@ -533,8 +535,8 @@
         <div class="profile-screen" data-app-tab-screen="settings" hidden></div>
         <!-- Kasshi (K 35b112ce, owner 2026-11-26): its own screen, no longer one of the Websites. K opens
              kasshi.io in its in-app browser and signs in there with its own window.kachat provider
-             (K 48f5c357); Desktop embeds no sites (CSP frame-src 'none'), so kasshi.io opens in a
-             tab of its own, where the K Extension is that provider. -->
+             (K 48f5c357); Desktop embeds no sites (CSP frame-src 'none', as Trestly opens in a new
+             tab), so kasshi.io opens in a tab of its own, where the K Extension is that provider. -->
         <div class="profile-screen kasshi-tab-screen" data-app-tab-screen="kasshi" hidden>
           <div class="kaposts-header">
             <h1 class="kaposts-title">Kasshi</h1>
@@ -742,17 +744,13 @@
           <!-- Kaspa's price (K a512e744 WalletPriceCard, owner 2026-12-02), drawn by ui/portfolio.js. -->
           <div data-wallet-price></div>
 
-          <!-- The Kaspa row (K cf8b57dd WalletAssetsRow; Assets with kUSDT beside it until Trestly closed, owner
-               2026-12-07): the Kaspa logo, everything held and what it's worth. It opens Manage Addresses. -->
-          <button class="wallet-assets-row" type="button" data-wallet-assets aria-label="Kaspa balance, open Manage Addresses">
-            <span class="wallet-assets-logos" aria-hidden="true"><span data-wallet-assets-kaspa></span></span>
-            <!-- the amount on a line of its own, the width of the card: a long balance beside the name cut both short
-                 (K ea45b47c, owner 2026-12-07); what it's worth beside "Kaspa", what a click leads to under it (K 5cea3c5d) -->
-            <span class="wallet-assets-copy">
-              <span class="wallet-assets-top"><span class="wallet-assets-name">Kaspa</span><span class="wallet-assets-worth" data-wallet-fiat hidden></span></span>
-              <span class="wallet-assets-amount" data-wallet-total>--</span>
-              <small class="wallet-assets-hint">Tap to Manage Addresses</small>
-            </span>
+          <!-- One row for everything held (K a512e744 WalletAssetsRow; a row per asset here before): the two
+               logos and what it's worth. It opens Assets. -->
+          <button class="wallet-assets-row" type="button" data-wallet-assets>
+            <span class="wallet-assets-logos" aria-hidden="true"><span data-wallet-assets-kaspa></span><span data-wallet-assets-kusdt></span></span>
+            <!-- what a click leads to (K 5cea3c5d) -->
+            <span class="wallet-assets-copy"><span class="wallet-assets-name">Assets</span><small class="wallet-assets-hint">Tap to Manage Addresses</small></span>
+            <span class="wallet-assets-worth" data-wallet-assets-worth></span>
             <svg class="wallet-balance-row-chevron" viewBox="0 0 8 13" aria-hidden="true"><path d="M1.5 1.5l5 5-5 5"/></svg>
           </button>
           <!-- KaChat iOS 5b7c772c / KaPay 3d126db: Refresh also sweeps every address for balances. -->
@@ -1055,6 +1053,7 @@
             <div class="settings-list-card">
               <button class="settings-list-row settings-guide-row" type="button" data-help-welcome><span class="settings-row-icon settings-row-icon-accent" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3l1.7 4.6L18 9l-4.3 1.4L12 15l-1.7-4.6L6 9l4.3-1.4L12 3z"/><path d="M18.5 13.5l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8.8-2.2z"/></svg></span><span class="settings-row-copy"><strong>Welcome Guide</strong><small>The full first-run tour: wallet, chats, payments and more.</small></span><svg class="settings-dropdown-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
               <button class="settings-list-row settings-guide-row" type="button" data-help-kns><span class="settings-row-icon settings-row-icon-accent" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2.2"/><circle cx="8.6" cy="11" r="2"/><path d="M5.8 16c.6-1.5 1.6-2.2 2.8-2.2s2.2.7 2.8 2.2"/><path d="M14 9.6h4.4M14 12.6h4.4"/></svg></span><span class="settings-row-copy"><strong>.kachat Names Guide</strong><small>Claim a .kachat name, make it your name, and keep it.</small></span><svg class="settings-dropdown-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
+              <button class="settings-list-row settings-guide-row" type="button" data-help-kusdt><span class="settings-row-icon settings-row-icon-accent" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.2"/><path d="M14.8 9.2c-.4-1-1.5-1.6-2.8-1.6-1.6 0-2.8.8-2.8 2.1 0 2.8 5.8 1.5 5.8 4.4 0 1.3-1.3 2.2-3 2.2-1.4 0-2.6-.7-3-1.8M12 6v1.6M12 16.3V18"/></svg></span><span class="settings-row-copy"><strong>kUSDT Guide</strong><small>What kUSDT is, where it lives, and how sending and swapping work.</small></span><svg class="settings-dropdown-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
             </div>
             <p class="settings-group-label">About</p>
             <div class="settings-list-card">
@@ -1193,6 +1192,17 @@
                     <input class="field-input" type="url" data-endpoint="kaspaApi" autocomplete="off" spellcheck="false" />
                   </label>
                   <p class="field-hint danger" data-endpoint-error="kaspaApi" hidden></p>
+              </div>
+            </div>
+            <!-- kUSDT's balances (KaPay 3d126db AppSettings.trestlyAPIURL): asked directly, never
+                 through this site's relay. Every coin it lists is checked on the node. -->
+            <p class="settings-group-label">kUSDT</p>
+            <div class="settings-list-card">
+              <div class="settings-page-form">
+                  <label class="field-label compact">Trestly API URL
+                    <input class="field-input" type="url" data-endpoint="trestlyApi" autocomplete="off" spellcheck="false" />
+                  </label>
+                  <p class="field-hint danger" data-endpoint-error="trestlyApi" hidden></p>
               </div>
             </div>
             </div>
@@ -2177,6 +2187,42 @@
 
   <!-- Profile > Apps: Kaspa ecosystem quick links (iOS ProfileAppsView). -->
   <!-- Your Usernames (K 518fdc8c): the account's .kachat names, straight away (KachatLiveDomainsTab). -->
+  <!-- Assets (K a512e744 WalletAssetsView, owner 2026-12-02): what the account holds, a row each, from
+       Wallet's Assets row. Kaspa (chatting and spending together) opens Manage Addresses, kUSDT Manage kUSDT. -->
+  <div class="chatting-address-screen manage-address-screen wallet-assets-screen" data-wallet-assets-screen hidden role="dialog" aria-modal="true" aria-label="Assets">
+    <div class="manage-address-card">
+      <header class="chatting-address-header">
+        <button class="chatting-address-back" type="button" data-close-wallet-assets aria-label="Back">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5 8 12l7 7"/></svg>
+        </button>
+        <span class="chatting-address-balance">Assets</span>
+        <span class="chatting-address-back" aria-hidden="true" style="visibility:hidden"></span>
+      </header>
+      <div class="manage-address-body">
+        <div class="wallet-balance-list" data-wallet-balance-list>
+          <button class="wallet-balance-row" type="button" data-wallet-kaspa-card aria-label="Kaspa balance, open Manage Addresses">
+            <span class="wallet-balance-row-icon" data-wallet-kaspa-icon aria-hidden="true"></span>
+            <span class="wallet-balance-row-name">Kaspa</span>
+            <span class="wallet-balance-row-figures">
+              <span class="wallet-balance-row-amount" data-wallet-total>--</span>
+              <span class="wallet-balance-row-worth" data-wallet-fiat hidden></span>
+            </span>
+            <svg class="wallet-balance-row-chevron" viewBox="0 0 8 13" aria-hidden="true"><path d="M1.5 1.5l5 5-5 5"/></svg>
+          </button>
+          <button class="wallet-balance-row" type="button" data-kusdt-card aria-label="kUSDT balance, open Manage kUSDT">
+            <span class="wallet-balance-row-icon" data-kusdt-card-icon aria-hidden="true"></span>
+            <span class="wallet-balance-row-name">kUSDT</span>
+            <span class="wallet-balance-row-figures">
+              <span class="wallet-balance-row-amount" data-kusdt-card-amount>--</span>
+              <span class="wallet-balance-row-worth" data-kusdt-card-dollars hidden></span>
+            </span>
+            <svg class="wallet-balance-row-chevron" viewBox="0 0 8 13" aria-hidden="true"><path d="M1.5 1.5l5 5-5 5"/></svg>
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <div class="chatting-address-screen manage-address-screen domains-screen" data-domains-screen hidden role="dialog" aria-modal="true" aria-label="Your Usernames">
     <div class="manage-address-card">
       <header class="chatting-address-header">

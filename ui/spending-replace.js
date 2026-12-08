@@ -33,13 +33,14 @@ export function spendingChangeMode({ purpose = "withdraw", sourceIndex, primaryI
 }
 
 /** Whether a source a send emptied must stay on Manage Addresses (K 46bde0ad
- *  mustKeepReplacedAddressShown, audit 2026-12-01-3 S3): only a regular (P2PK) address holds a name; it stays when it
- *  holds a .kachat name, and another account's is kept (what it holds is known only for the active account). kUSDT kept
- *  one shown too until it left K with Trestly (K cf8b57dd). */
-export function keepsReplacedShown({ index, holdsName = false, activeOwner = true } = {}) {
+ *  mustKeepReplacedAddressShown, audit 2026-12-01-3 S3): only a regular (P2PK) address holds a name
+ *  or kUSDT; it stays when it holds a .kachat name, and when it holds or is listed for kUSDT - which
+ *  is known only for the active account, so another account's is kept. */
+export function keepsReplacedShown({ index, holdsName = false, activeOwner = true, kusdtListed = false } = {}) {
   if (isQuantumIndex(Number(index))) return false;
   if (holdsName) return true;
-  return !activeOwner;
+  if (!activeOwner) return true;
+  return Boolean(kusdtListed);
 }
 
 /**

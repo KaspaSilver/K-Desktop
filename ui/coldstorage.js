@@ -22,7 +22,7 @@ import { userFacingError, alertDialog, ACTION_TILE_ICONS, DIALOG_PANEL_ICONS } f
 import { startInlineRename, inlineRenameActive } from "./inline-rename.js";
 import { registerActionMenu, askInPanel } from "./action-menu.js";
 import { attachRowSwipes } from "./row-swipe.js";
-import { receiveNoteIcon } from "./receive-notes.js";
+import { receiveNoteIcon } from "./kusdt-icons.js";
 import { drawKasSignerFrame } from "../engine/qr.js";
 import jsQR from "jsqr";
 import {

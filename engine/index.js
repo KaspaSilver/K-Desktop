@@ -1409,7 +1409,7 @@ export class KaspaEngine {
    *  per request. Coins a send from here has just spent are left out (noteSpentOutpoints): the
    *  node lists them until that spend is in a block, and a .kachat name transaction built on one
    *  would be refused (iOS 3942a5b7). `includeJustSpent`: every coin the node lists, held ones too
-   *  (a hold ends once a coin it had is really gone). */
+   *  (Swap's kUSDT trade hold, engine/kusdt-trade.js, ends once a coin it had is really gone). */
   async getUtxosWithCovenants(addresses, { includeJustSpent = false } = {}) {
     this.requireSdk();
     const list = [...new Set((addresses || []).map(String).filter(Boolean))];

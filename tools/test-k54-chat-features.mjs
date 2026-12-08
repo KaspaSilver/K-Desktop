@@ -15,7 +15,7 @@ import {
 } from "../ui/who-can-message.js";
 import { parseRoomPins, toggleRoomPin, dropRoomPin, pinnedRoomsInOrder, ROOM_PINS_KEY } from "../ui/room-pins.js";
 import {
-  instantTipPlan, INSTANT_TIP_LIMIT_SOMPI, INSTANT_TIP_LIMIT_NOTICE,
+  instantTipPlan, INSTANT_TIP_LIMIT_SOMPI, INSTANT_TIP_LIMIT_NOTICE, TIP_IN_ASK, TIP_IN_KASPA, TIP_IN_KUSDT,
 } from "../ui/kaposts-tip-in.js";
 import { KAPOSTS_TIP_MIN_SOMPI } from "../ui/kaposts-format.js";
 import { configureAddressBook, saveAddressBookEntry, addressBookPhoto, forgetAddressBookCache } from "../ui/address-book-store.js";
@@ -206,25 +206,27 @@ await test("the default tip: up to 10 KAS goes, over it opens the tip screen, un
 const plusItems = (over = {}) => {
   const ctx = {
     state: { conversations: [{ id: "c" }] }, activeConversationId: "c", contactForConversation: () => ({ address: "kaspa:q" }), isSelfConversation: () => false, isKachatBot: () => false,
-    isNextcloudConnected: () => false, inboxSupportKnown: () => true, isPrivateChat: () => false, handshakeButtonLabel: () => "Send Handshake",
-    COMPOSER_PLUS_ICONS: {}, ACTION_TILE_ICONS: {}, KASPA_LOGO_PICTURE: "<img>", composerDollarItems: () => [], mediaRouteItems: () => [], startComposerMedia() {}, pickComposerGif() {}, CHESS_ICON_HTML: "", composerChessItems: () => [], giftsOpen: () => true, activeAccountMnemonic: () => "words", GIFT_ICON: "", openSendKaspaModal() {}, ...over,
+    kusdtWallet: {}, isNextcloudConnected: () => false, inboxSupportKnown: () => true, isPrivateChat: () => false, handshakeButtonLabel: () => "Send Handshake",
+    COMPOSER_PLUS_ICONS: {}, ACTION_TILE_ICONS: {}, KASPA_LOGO_PICTURE: "<img>", composerDollarItems: () => [{ id: "kusdt", title: "kUSDT", startsGroup: true }], mediaRouteItems: () => [], startComposerMedia() {}, pickComposerGif() {}, CHESS_ICON_HTML: "", composerChessItems: () => [],
+    giftsOpen: () => true, activeAccountMnemonic: () => "words", GIFT_ICON: "", composerKaspaTotalText: () => "1 KAS", composerSendLogosHtml: () => "", openChatGift() {}, ...over,
   };
   return [...vm.runInNewContext(`${fnSource(app, "composerPlusItems")}; composerPlusItems()`, ctx)].map((item) => item.title);
 };
 await test("the 1:1 +'s panel (K 1de489f0 plusItems): its order, and what each chat leaves out", () => {
-  // Send Dollars left with kUSDT (K cf8b57dd); Send asks Kaspa or Kaspa Gift next (K 52d9b709)
+  // one Send, asking Kaspa, kUSDT or Kaspa Gift next (K 7d3fc478: Send Dollars folded in)
   const all = ["Send", "Camera", "Photo", "GIF", "Voice Message", "Play Chess"];
   assert.deepEqual(plusItems(), all);
   assert.deepEqual(plusItems({ isSelfConversation: () => true }), all);
   assert.deepEqual(plusItems({ isKachatBot: () => true }), ["Send Kaspa"], "a bot only takes text and Kaspa");
-  assert.deepEqual(plusItems({ activeAccountMnemonic: () => "" })[0], "Send Kaspa", "no words, no gift: Send Kaspa straight");
-  const send = vm.runInNewContext(`${fnSource(app, "composerPlusItems")}; composerPlusItems()[0]`, {
+  const sendNext = (over = {}) => Array.from(vm.runInNewContext(`${fnSource(app, "composerPlusItems")}; composerPlusItems()[0].next`, {
     state: { conversations: [{ id: "c" }] }, activeConversationId: "c", contactForConversation: () => ({ address: "kaspa:q" }), isSelfConversation: () => false, isKachatBot: () => false,
-    isNextcloudConnected: () => false, inboxSupportKnown: () => true, isPrivateChat: () => false, COMPOSER_PLUS_ICONS: {}, ACTION_TILE_ICONS: {}, KASPA_LOGO_PICTURE: "<img>",
-    mediaRouteItems: () => [], startComposerMedia() {}, pickComposerGif() {}, CHESS_ICON_HTML: "", composerChessItems: () => [], giftsOpen: () => true, activeAccountMnemonic: () => "words", GIFT_ICON: "",
-  });
-  assert.deepEqual(Array.from(send.next, (item) => item.title), ["Kaspa", "Kaspa Gift"]);
-  assert.match(fnSource(app, "composerPlusItems"), /action: \(\) => openSendKaspaModal\(\{ gift: true \}\)/);
+    kusdtWallet: {}, isNextcloudConnected: () => false, inboxSupportKnown: () => true, isPrivateChat: () => false, COMPOSER_PLUS_ICONS: {}, ACTION_TILE_ICONS: {}, KASPA_LOGO_PICTURE: "<img>",
+    composerDollarItems: () => [{ id: "kusdt", title: "kUSDT", startsGroup: true }], mediaRouteItems: () => [], startComposerMedia() {}, pickComposerGif() {}, CHESS_ICON_HTML: "", composerChessItems: () => [],
+    giftsOpen: () => true, activeAccountMnemonic: () => "words", GIFT_ICON: "", composerKaspaTotalText: () => "1 KAS", composerSendLogosHtml: () => "", openChatGift() {}, ...over,
+  }), (item) => `${item.title}${item.startsGroup ? "|" : ""}`);
+  assert.deepEqual(sendNext(), ["Kaspa|", "kUSDT", "Kaspa Gift"]);
+  assert.deepEqual(sendNext({ activeAccountMnemonic: () => "" }), ["Kaspa|", "kUSDT"], "no words, no gift");
+  assert.deepEqual(sendNext({ kusdtWallet: null }), ["Kaspa|", "Kaspa Gift"]);
   assert.deepEqual(plusItems({ isNextcloudConnected: () => true })[5], "File");
   assert.equal(plusItems({ inboxSupportKnown: () => false }).at(-1), "Send Handshake");
   assert.deepEqual(plusItems({ inboxSupportKnown: () => false, isPrivateChat: () => true }), all);
@@ -237,9 +239,7 @@ await test("Tipping is in Settings > Chats & Posts, beside the cool down", () =>
   assert.match(html, /What Tip sends, on a post and a profile\./);
   assert.match(app, /addEventListener\("click", \(\) => openTippingSettings\(\)\)/);
   const settings = fnSource(app, "openTippingSettings");
-  // Tip In left with kUSDT (K cf8b57dd): a tip is always Kaspa
-  assert.doesNotMatch(settings, /data-kaposts-tip-in/);
-  assert.match(settings, /data-kaposts-instant-tip-group[\s\S]*data-kaposts-open-tips-from/);
+  assert.match(settings, /data-kaposts-tip-in[\s\S]*data-kaposts-open-tips-from/);
   assert.doesNotMatch(settings, /data-kaposts-cooldown|data-kaposts-open-notifications/, "only tipping: the rest is on Settings' own pages");
   assert.match(settings, /\$\{INSTANT_TIP_LIMIT_FOOTER\}/);
 });

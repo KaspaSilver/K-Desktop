@@ -125,11 +125,10 @@ test("5: a card's ⋮, in the panel beside it (K e36493c5)", () => {
   assert.match(fnOf(app, "receiveSwitchOption"), /icon: addressMenuIcon\(on \? "bellSlash" : "bell"\)/);
 });
 
-test("6: New Address, K's words in the action button's panel (no kUSDT warning since K cf8b57dd)", () => {
+test("6: New Address, K's words and warning, in the action button's panel", () => {
   const at = app.indexOf('registerActionMenu("[data-spending-actions-toggle]"');
   const menu = app.slice(at, app.indexOf("\n});\n", at));
-  for (const words of ['label: "New Address"', "A standard Kaspa address.", "Keeps its key hidden until it spends. Kaspa only."]) assert.ok(menu.includes(words), words);
-  assert.ok(!menu.includes("kUSDT"), "no kUSDT warning");
+  for (const words of ['label: "New Address"', "Works with everything: Kaspa and kUSDT.", "Keeps its key hidden until it spends. Kaspa only.", "kUSDT can't be sent to or received on a quantum-protected address."]) assert.ok(menu.includes(words), words);
 });
 
 test("7: Discover's progress under the Total, the + faded meanwhile", () => {

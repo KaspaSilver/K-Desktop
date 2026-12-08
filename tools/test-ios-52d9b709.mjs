@@ -87,12 +87,12 @@ await test("Wallet: four squares two across, the value big over the name, K's gr
   assert.match(fnSource(app, "renderWalletSquares"), /wallet-square-ghost/);
 });
 
-await test("a chat's + Send asks Kaspa or Kaspa Gift; a bot's chat, or no words, has Send Kaspa alone", () => {
+await test("a chat's + Send asks Kaspa, kUSDT or Kaspa Gift (K 7d3fc478); a bot's chat has Send Kaspa alone", () => {
   const plus = fnSource(app, "composerPlusItems");
   assert.match(plus, /if \(isKachatBot\(contact\?\.address\)\) return \[sendKaspa\];/);
   assert.match(plus, /const canGift = giftsOpen\(\) && Boolean\(activeAccountMnemonic\(\)\);/);
-  assert.match(plus, /title: "Send", hint: "Send Kaspa or a Kaspa Gift\.", picture: KASPA_LOGO_PICTURE, next: \[/);
-  assert.match(plus, /title: "Kaspa Gift", hint: "A QR code or link anyone can open\. Yours again if they don't\.", icon: GIFT_ICON, showsHint: true, action: \(\) => openSendKaspaModal\(\{ gift: true \}\)/);
+  assert.match(plus, /title: "Send", hint: kusdtWallet \? "Send Kaspa, kUSDT or a Kaspa Gift\." : "Send Kaspa or a Kaspa Gift\.", picture: composerSendLogosHtml\(\), next \}/);
+  assert.match(plus, /title: "Kaspa Gift", hint: "A QR code or link anyone can open\. Yours again if they don't\.", icon: GIFT_ICON, showsHint: true, action: \(\) => openChatGift\(\)/);
 });
 
 console.log(`\n${passed} passed`);

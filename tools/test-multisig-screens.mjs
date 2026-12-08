@@ -39,7 +39,7 @@ test("a K link card keeps its small lines in a bubble, where the old message foo
   assert.match(styles, /\.message-bubble small:not\(\.internal-link-card small\),\n\.message-bubble \.message-status \{\n\s*display: none !important/);
 });
 test("another account, or leaving the window, closes the multisig screens", () => {
-  assert.match(app, /try \{ closeMultisigScreens\(\); closeStepScreens\(\); \}/);
+  assert.match(app, /closeKusdtScreens\(\); closeMultisigScreens\(\)/);
   assert.match(app, /resetMultisig\(\)/);
 });
 test("not offered yet: no button and no import, but a wallet already here keeps working", () => {

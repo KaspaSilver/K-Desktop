@@ -144,3 +144,20 @@
   color: var(--text, #fff); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer;
 }
 .gift-request-card-ignore:focus-visible { outline: 2px solid var(--kaspa-ink, #70c7ba); outline-offset: 2px; }
+
+/* A chat's + Send (K 7d3fc478 showsAssetLogos): the Kaspa and kUSDT logos together */
+.action-menu-icon.picture > .composer-send-logos { display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 34px; border-radius: 0; overflow: visible; }
+.composer-send-logos > img, .composer-send-logos > span { width: 22px; height: 22px; flex: none; border-radius: 50%; object-fit: cover; }
+.composer-send-logos > * + * { margin-left: -8px; }
+.composer-send-logos > :first-child { position: relative; z-index: 1; }
+/* kUSDT waiting in the composer as a card (K 7d3fc478 stagedTokenCard): its amount, where it leaves from and the KAS
+   that goes with it, an X */
+.composer-staged-kusdt { border-color: color-mix(in srgb, var(--kaspa) 40%, transparent); }
+.composer-staged-kusdt-icon { display: inline-flex; flex: none; }
+.composer-staged-kusdt .composer-pay-preview-copy strong { font-variant-numeric: tabular-nums; }
+.composer-staged-kusdt .sk-spinner { flex: none; width: 18px; height: 18px; }
+/* the kUSDT coin in a menu row: its own size, its Kaspa mark not cut off (the menu's 18px icon rule shrank it) */
+.action-menu-icon.picture:has(> .kusdt-coin) { overflow: visible; }
+.action-menu-icon.picture > .kusdt-coin { width: 30px; height: 30px; border-radius: 0; }
+.action-menu-icon .kusdt-coin > svg { width: 100%; height: 100%; }
+.composer-send-logos .kusdt-coin { width: 22px; height: 22px; }

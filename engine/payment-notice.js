@@ -11,13 +11,14 @@
 // dropped too (XP-023).
 //
 // `token_payment_notice` (KaChat iOS 5b7c772c, Send Dollars) is the same kind of invisible envelope
-// for a kUSDT payment; kUSDT left K with Trestly (K cf8b57dd), so it's only recognised, to be dropped quietly.
+// for a kUSDT payment; its shape and checks live in engine/token-payment-notice.js.
 //
 // Pure helpers only - no DOM, no network - so tools/test-payment-notice.mjs can run them.
 
 import { GIFT_NOTE_TYPE, parseGiftNote } from "./kaspa-gift.js";
+import { parseTokenPaymentNoticeText, TOKEN_PAYMENT_NOTICE_TYPE } from "./token-payment-notice.js";
 import { checkedSompiSum } from "./amounts.js";
-import { parseExactJson, jsonU64 } from "./exact-json.js";
+import { parseExactJson, jsonU64 } from "./kusdt.js";
 
 /** The longest note a notice carries or shows (iOS PaymentNoticeContent.maxMemoLength). */
 export const PAYMENT_NOTICE_MAX_MEMO_LENGTH = 500;
@@ -46,7 +47,7 @@ export function clampPaymentNoticeMemo(memo) {
  * checks as iOS PaymentPoolCodec.parse: `{`-prefix and size guard first, since this runs on every
  * intercepted message.
  *   { kind: "pool" } | { kind: "request" } | { kind: "notice", notice: { txId, amountSompi, address, memo } }
- *   | { kind: "tokenNotice", notice: null } (an old kUSDT notice, dropped)
+ *   | { kind: "tokenNotice", notice: { token, txId, index, amount, address } }
  *   | { kind: "giftNote", notice: { address, amountSompi, expiresAt, txId } | null }
  * `notice` here is only well-formed, not yet valid: see validPaymentNotice / validTokenPaymentNotice.
  * A token notice of the wrong shape is null, as iOS's Codable decode fails (older clients and a
@@ -63,9 +64,10 @@ export function parsePaymentPoolEnvelope(text) {
   if (parsed.type === "addr_pool_request") return { kind: "request" };
   // a Kaspa Gift's note to oneself: never a bubble, whoever it's from (K 7d1617b9 KaspaGiftNote)
   if (parsed.type === GIFT_NOTE_TYPE) return { kind: "giftNote", notice: parseGiftNote(trimmed) };
-  // a kUSDT payment's notice (Send Dollars, gone with Trestly since 2026-12-07, K cf8b57dd): still an envelope, so it's
-  // dropped quietly rather than shown as text
-  if (parsed.type === "token_payment_notice") return { kind: "tokenNotice", notice: null };
+  if (parsed.type === TOKEN_PAYMENT_NOTICE_TYPE) {
+    const notice = parseTokenPaymentNoticeText(trimmed);
+    return notice ? { kind: "tokenNotice", notice } : null;
+  }
   if (parsed.type === "payment_notice") {
     // Codable's shape: strings, a non-negative integer amount (a UInt64, read exactly: a JSON
     // number, or the digit string parseExactJson made of a 16+ digit one), an optional string memo.

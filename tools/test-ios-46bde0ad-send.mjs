@@ -239,14 +239,15 @@ await test("replaceSpendingPatch: the new one shown and named, the old one hidde
   assert.equal(replaceSpendingPatch({ activeIndex: 0, hidden: [] }, new Set(), { oldIndex: 2, newIndex: 5, hidesOld: true }).patch.activeIndex, undefined);
 });
 
-await test("S3: a name keeps a replaced regular source shown; another account's always; quantum never (kUSDT too until K cf8b57dd)", () => {
+await test("S3: a name or kUSDT keeps a replaced regular source shown; another account's always; quantum never", () => {
   assert.equal(keepsReplacedShown({ index: 2, holdsName: true }), true);
-  assert.equal(keepsReplacedShown({ index: 2, activeOwner: false }), true, "what it holds can't be told for another account");
+  assert.equal(keepsReplacedShown({ index: 2, kusdtListed: true }), true);
+  assert.equal(keepsReplacedShown({ index: 2, activeOwner: false }), true, "kUSDT can't be told for another account");
   assert.equal(keepsReplacedShown({ index: 2 }), false);
   assert.equal(keepsReplacedShown({ index: QUANTUM_INDEX_BASE + 1, holdsName: true, activeOwner: false }), false);
   const replace = fnOf(app, "replaceSpendingAddress");
   assert.match(replace, /holdsName: holdsKachatNameCached\(source\), activeOwner: active,/);
-  assert.doesNotMatch(replace, /kusdt/i);
+  assert.match(replace, /kusdtListed: active && kusdtListedSpendingIndices\(\)\.has\(oldIndex\),/);
   // the old address read once more: Kaspa beyond the send's own coins keeps it shown
   assert.match(replace, /const listed = await engine\.getUtxosWithCovenants\(\[source\], \{ includeJustSpent: true \}\);\n\s+if \(listed\.length && !sendEmptiesSource\(listed, spentOutpoints\)\) hidesOld = false;/);
   assert.match(replace, /setWaitingReceiveIndices\(waiting, owner\);/);
@@ -293,9 +294,7 @@ await test("fresh slots K hands out by itself wait hidden; a shown reveal un-hid
   assert.match(fnOf(app, "reserveFreshSpendingAddresses"), /raiseQuantumChainEndHidden\(last, account\.owner\);/);
   assert.match(fnOf(app, "revealSpendingChangeAddress"), /showSpendingSlotFor\(fresh\.index, owner\);/);
   assert.match(fnOf(app, "rotatePrimarySpendingTo"), /showSpendingSlotFor\(fresh\.index, owner\);/);
-  // handed out on both chains since K cf8b57dd (Receive hands out quantum slots)
-  assert.match(fnOf(app, "revealWaitingReceiveAddress"), /\n\s+noteHandedOutReceive\(index, owner\);/);
-  assert.doesNotMatch(fnOf(app, "revealWaitingReceiveAddress"), /if \(!isQuantumIndex\(index\)\) noteHandedOutReceive/);
+  assert.match(fnOf(app, "revealWaitingReceiveAddress"), /noteHandedOutReceive\(index, owner\);/);
 });
 
 await test("S2: the one-time tidy waits for known rows and a complete names read; keeps what it must", () => {
@@ -315,7 +314,7 @@ await test("S2: the one-time tidy waits for known rows and a complete names read
   assert.match(read, /complete: answer\?\.complete === true/);
   assert.match(read, /return \{ owners: new Set\(await kachatOwnersOfNames\(addresses\)\), complete: false \};/, "without a complete read nothing acts on a name's absence");
   const tidy = fnOf(app, "hideEmptyUsedAddressesOnce");
-  assert.match(tidy, /const keep = new Set\(\[state\.activeIndex\]\);/);
+  assert.match(tidy, /const keep = new Set\(\[state\.activeIndex, \.\.\.kusdtListedSpendingIndices\(\)\]\);/);
   assert.match(tidy, /if \(Number\.isInteger\(tipsFrom\)\) keep\.add\(tipsFrom\);/);
   assert.match(tidy, /for \(const row of rows\) if \(nameOwners\.has\(row\.address\)\) keep\.add\(row\.index\);/);
   assert.match(tidy, /if \(!targets\) return false;/, "unknown rows: not marked done");

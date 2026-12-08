@@ -19,6 +19,8 @@ const read = (...parts) => readFileSync(join(root, ...parts), "utf8");
 const app = read("ui", "app.js");
 const html = read("index.html");
 const css = read("ui", "styles.css");
+const kusdtScreens = read("ui", "kusdt-screens.js");
+const kusdtWallet = read("ui", "kusdt-wallet.js");
 
 let passed = 0;
 function test(name, fn) {
@@ -94,8 +96,7 @@ test("the waiting set is stored sorted per key and removed once empty", () => {
 });
 
 test("app.js: Receive hides only what it newly revealed, Hide All and by-hand toggles forget the waiting set", () => {
-  const fresh = app.slice(app.indexOf("async function pickReceiveAddress("), app.indexOf("// Profile decides the Receive address on its way in"));
-  assert.ok(fresh.length > 100, "pickReceiveAddress found");
+  const fresh = app.slice(app.indexOf("async function pickReceiveAddress("), app.indexOf("async function lowestUnusedRegularIndex("));
   assert.match(fresh, /revealWaitingReceiveAddress\(index, owner\)/);
   assert.doesNotMatch(fresh, /hidden\.filter\(\(i\) => i !== index\)/, "no longer shows a hidden one (iOS 245a5d2 showIfHidden replaced)");
   assert.match(app, /revealReceivePatch\(getSpendingState\(owner\), index, \{ shown: false \}\)/);
@@ -106,6 +107,27 @@ test("app.js: Receive hides only what it newly revealed, Hide All and by-hand to
   // released once funded, on Manage Addresses and in the pickers
   assert.match(app, /const released = new Set\(releaseFundedWaitingReceive\(/);
   assert.match(app, /for \(const index of releaseFundedWaitingReceive\(/);
+});
+
+test("app.js / kusdt-screens.js: kUSDT Receive and the card buy's Fresh Address wait too (M4: only a slot newly revealed)", () => {
+  assert.match(kusdtScreens, /deps\.revealSpendingSlot\?\.\(R\.fresh\.index, R\.owner, \{ waiting: true \}\)/);
+  assert.match(app, /if \(choice === "fresh"\) kusdtRevealSpendingSlot\(freshIndex, owner, \{ waiting: true \}\);/);
+  const slot = app.slice(app.indexOf("function kusdtRevealSpendingSlot("), app.indexOf("async function kusdtTransactionInputs("));
+  assert.match(slot, /const newly = index > getSpendingState\(owner\)\.maxIndex;/);
+  // and a fresh slot another reveal passed over (kept hidden there) waits too (K e0ecf6ec)
+  assert.match(slot, /if \(\(newly \|\| passedOver\) && !holdsKusdt\) revealWaitingReceiveAddress\(index, owner\);/);
+  // Generate New Address stays shown: generateFresh reveals without { waiting }
+  assert.match(kusdtWallet, /await deps\.revealSpendingSlot\?\.\(fresh\.index, owner\);/);
+});
+
+// MARK: - Hide All and Manage kUSDT (owner 2026-11-28)
+
+test("Hide All takes every empty address off Manage kUSDT's list first", () => {
+  const hideAll = app.slice(app.indexOf('spendingVisHideAllBtn?.addEventListener("click"'), app.indexOf("spendingVisibilityDoneBtn?.addEventListener"));
+  assert.ok(hideAll.indexOf("kusdtWallet?.clearShownEmpty?.()") < hideAll.indexOf("hideAllKeepingListed("), "cleared before the listed set is read");
+  // not while the holdings aren't known (audit 2026-11-29 wallet 6)
+  assert.match(kusdtWallet, /function clearShownEmpty\(\) \{\n    const owner = current\(\);\n    if \(!owner \|\| holdings == null\) return false;\n    if \(!shownIndices\(owner\)\.length\) return true;\n    writeList\(keys\(owner\)\.shown, \[\]\);/);
+  assert.match(kusdtWallet, /hideAll, clearShownEmpty, hiddenCount,/);
 });
 
 // MARK: - The fund button (H1)
@@ -129,9 +151,7 @@ test("app.js: the top bar swaps in the button; Buy Kaspa offers Receive Kaspa; t
   assert.match(render, /toolbarBalance\.classList\.toggle\("toolbar-fund", fund\)/);
   assert.match(app, /if \(toolbarBalance\.classList\.contains\("toolbar-fund"\)\) \{ openFundChattingAddress\(\); return; \}/);
   assert.match(app, /choice = await openBuyKaspa\(\{ toChatting: true, offersReceive: true \}\)/);
-  // the card buy left with Trestly (K cf8b57dd): only the fund button's sheet asks, Crypto or Receive Kaspa
-  assert.match(app, /if \(!offersReceive\) \{ openBuySell\("buy", \{ toChatting \}\); return "crypto"; \}/);
-  assert.match(app, /\{ id: "crypto", title: "Buy Kaspa with Crypto", subtitle: "Pay with another coin, like Bitcoin or USDT\." \},\n\s+FUND_RECEIVE_OPTION,/);
+  assert.match(app, /offersReceive \? FUND_RECEIVE_OPTION : null/);
   assert.match(app, /else if \(choice === "receive"\) openChattingAddressScreen\(\);/);
   const open = app.slice(app.indexOf("function fundFlowOpen("), app.indexOf("async function openFundChattingAddress("));
   assert.match(open, /screen === "sheet"/);
@@ -156,13 +176,26 @@ test("Receive offers Fresh Address and Chatting Address, in K's words", () => {
   assert.match(receive, /openChattingAddressScreen\(\{ title: RECEIVE_SWITCHER\.title, switcher: "chatting",/);
 });
 
-test("index.html: Wallet's Kaspa row (K cf8b57dd; Assets with kUSDT before), no pager or pills", () => {
-  const row = html.slice(html.indexOf("data-wallet-assets aria-label"), html.indexOf("data-wallet-scan-note"));
-  for (const marker of ["data-wallet-assets-kaspa", "data-wallet-total", "data-wallet-fiat", "Tap to Manage Addresses"]) assert.ok(row.includes(marker), marker);
-  assert.ok(!html.includes("data-wallet-assets-screen"), "no Assets screen");
-  for (const gone of ["data-kusdt-card", "data-wallet-card-pager", "data-wallet-card-pill", "data-wallet-chatting", "data-wallet-spending", "Held On"]) assert.ok(!html.includes(gone), gone);
-  assert.doesNotMatch(css, /\.wallet-card-pager|\.wallet-card-pill|\.kusdt-balance-card|\.wallet-balance-row \{/);
-  assert.match(app, /document\.querySelector\("\[data-wallet-assets\]"\)\?\.addEventListener\("click", \(\) => \{ if \(engine\.address\) openSpendingManageScreen\(\); \}\);/);
+test("index.html: Assets' balance list (Kaspa, kUSDT; its own screen since K a512e744), no pager or pills", () => {
+  const wallet = html.slice(html.indexOf("data-wallet-assets-screen"), html.indexOf("data-domains-screen hidden"));
+  assert.match(wallet, /<div class="wallet-balance-list" data-wallet-balance-list>/);
+  const kaspa = wallet.indexOf("data-wallet-kaspa-card");
+  const kusdt = wallet.indexOf("data-kusdt-card ");
+  assert.ok(kaspa > 0 && kusdt > kaspa, "Kaspa, then kUSDT");
+  for (const marker of ["data-wallet-kaspa-icon", "data-wallet-total", "data-wallet-fiat", "data-kusdt-card-icon", "data-kusdt-card-amount", "data-kusdt-card-dollars"]) {
+    assert.ok(wallet.includes(marker), marker);
+  }
+  for (const gone of ["data-wallet-card-pager", "data-wallet-card-pill", "data-wallet-chatting", "data-wallet-spending", "Tap to Manage", "Held On", "data-open-chatting-address"]) {
+    assert.ok(!wallet.includes(gone), gone);
+  }
+  assert.match(css, /\.wallet-balance-row \{/);
+  assert.doesNotMatch(css, /\.wallet-card-pager|\.wallet-card-pill|\.kusdt-balance-card/);
+});
+
+test("kusdt-screens.js: the rows open Manage Addresses / Manage kUSDT; no pager left", () => {
+  assert.match(kusdtScreens, /document\.querySelector\("\[data-wallet-kaspa-card\]"\)\?\.addEventListener\("click", \(\) => deps\.openManageAddresses\?\.\(\)\);/);
+  assert.match(kusdtScreens, /document\.querySelector\("\[data-kusdt-card\]"\)\?\.addEventListener\("click", \(\) => openManageKusdt\(\)\);/);
+  assert.doesNotMatch(kusdtScreens, /setWalletPage|data-wallet-card-pill|heldOnText/);
 });
 
 test("Manage Addresses' Total Balance has the Chatting / Spending breakdown", () => {

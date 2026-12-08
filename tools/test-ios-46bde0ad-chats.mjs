@@ -51,10 +51,13 @@ await test("listsInBell: the address's own switch, and a quiet Cold Storage addr
   assert.equal(listsInBell({ cold: true, coldQuiet: true, chatting: true }), true);
 });
 
-await test("addressListsInBell reads the switch and the Cold Storage entry (kUSDT's use of it left with Trestly, K cf8b57dd)", () => {
+await test("addressListsInBell reads the switch and the Cold Storage entry; kUSDT gets it and the ping rule", () => {
   const fn = between(app, "function addressListsInBell(address) {", "\n}\n");
   assert.match(fn, /switchOn: isAddressReceiveSwitchOn\(target\)/);
   assert.match(fn, /coldQuiet: Boolean\(cold && \(cold\.notify === false \|\| cold\.hidden\)\)/);
+  const kusdt = between(app, "function initKusdt() {", "initKusdtScreens({");
+  assert.match(kusdt, /listsInBell: \(address\) => addressListsInBell\(address\),/);
+  assert.match(kusdt, /ringsOnReceive: \(address, \{ isChatting = false \} = \{\}\) => addressRingsOnReceive\(address, \{ isChatting \}\),/);
 });
 
 // MARK: unattributedCoinReceipts
@@ -209,17 +212,69 @@ await test("the balance check hands each address the transactions behind its coi
 
 // MARK: kUSDT ids (N3)
 
-await test("N3: a stable notification hash (FNV-1a 64; kUSDT's bell ids used it until K cf8b57dd)", () => {
+await test("N3: kUSDT's bell id is a stable hash of the sorted coins (FNV-1a 64)", () => {
   assert.equal(stableNotificationHash(""), "cbf29ce484222325");
   assert.equal(stableNotificationHash("a"), "af63dc4c8601ec8c");
   assert.equal(stableNotificationHash("t:0,t:1"), stableNotificationHash("t:0,t:1"));
+  const notify = between(app, "notify: ({ title, body, ring = true, happenedAtMs = null, outpoints = null }) => {", "ringWindowMs: KUSDT_RING_WINDOW_MS,");
+  assert.match(notify, /stableNotificationHash\(\[\.\.\.outpoints\]\.map\(String\)\.sort\(\)\.join\(","\)\)/);
+  assert.match(notify, /recordGlobalNotification\(\{ id: `kusdt-\$\{stable \|\| stamp\}`/);
 });
 
 // MARK: W4 bell side
 
-await test("W4: Trestly swaps' bell rows went with Trestly (K cf8b57dd)", () => {
-  assert.ok(!app.includes("function recordGlobalNotificationFor("));
-  assert.doesNotMatch(app, /trestly-swap-/);
+function bellFor({ current = "kaspa:me", saved = ["kaspa:me", "kaspa:other"], stored = {}, removed = {} } = {}) {
+  const store = new Map(Object.entries(stored));
+  const recorded = [];
+  const env = {
+    engine: { address: current },
+    recordGlobalNotification: (item) => recorded.push(item.id),
+    NOTIF_CENTER_SOURCES: new Set(["wallet", "kachat", "mention"]),
+    NOTIF_CENTER_KEY: "kachat-notif-center-v1",
+    NOTIF_CENTER_MAX: 100,
+    loadSavedAccounts: () => saved.map((address) => ({ address })),
+    accountScopedKey: (base, address) => `p:${address}:${base}`,
+    loadRemovedWalletIds: (storage, scoped) => removed[scoped("x")] || [],
+    localStorage: { getItem: (k) => (store.has(k) ? store.get(k) : null), setItem: (k, v) => store.set(k, v) },
+  };
+  const src = between(app, "function recordGlobalNotificationFor(account, item) {", "/** Room messages deleted for everyone");
+  const { recordGlobalNotificationFor } = build(src, env, "{ recordGlobalNotificationFor }");
+  return { recordGlobalNotificationFor, store, recorded };
+}
+
+await test("W4: a row for the open account goes to the bell; for another saved account, to its stored feed", () => {
+  const item = { id: "trestly-swap-1", source: "wallet", title: "Swap Sent", body: "b", timestamp: 5, targetKind: "kusdt" };
+  const a = bellFor();
+  a.recordGlobalNotificationFor("kaspa:me", item);
+  assert.deepEqual(a.recorded, ["trestly-swap-1"]);
+  const b = bellFor({ stored: { "p:kaspa:other:kachat-notif-center-v1": JSON.stringify([{ id: "old", timestamp: 1 }]) } });
+  b.recordGlobalNotificationFor("kaspa:other", item);
+  b.recordGlobalNotificationFor("kaspa:other", item);
+  const feed = JSON.parse(b.store.get("p:kaspa:other:kachat-notif-center-v1"));
+  assert.deepEqual(feed.map((n) => n.id), ["trestly-swap-1", "old"], "added once, newest first");
+  assert.ok(feed[0].recordedAt > 0, "counts as unread there");
+  assert.equal(feed[0].targetKind, "kusdt");
+  assert.deepEqual(b.recorded, []);
+});
+
+await test("W4: an account no longer saved gets nothing; an unreadable feed and a removed row are left alone", () => {
+  const item = { id: "r1", source: "wallet", title: "t" };
+  const gone = bellFor();
+  gone.recordGlobalNotificationFor("kaspa:deleted", item);
+  assert.equal(gone.store.size, 0);
+  const bad = bellFor({ stored: { "p:kaspa:other:kachat-notif-center-v1": "{not json" } });
+  bad.recordGlobalNotificationFor("kaspa:other", item);
+  assert.equal(bad.store.get("p:kaspa:other:kachat-notif-center-v1"), "{not json");
+  const removed = bellFor({ removed: { "p:kaspa:other:x": ["r1"] } });
+  removed.recordGlobalNotificationFor("kaspa:other", item);
+  assert.equal(removed.store.size, 0);
+  const swap = between(app, "noteSwap: ({ record, target, owner }) => {", "function initKusdt() {");
+  assert.match(swap, /recordGlobalNotificationFor\(owner, \{ id: `trestly-swap-\$\{record\.txid\}`/);
+  assert.doesNotMatch(swap, /if \(owner !== engine\.address\) return;/);
+  // a maybe-sent trade's line, for Swap to call (K TrestlyTrade.recordMaybeSent)
+  const maybe = between(app, "noteMaybeSentSwap: ({ owner, summary = \"\", message = \"\" }) => {", "\n    },");
+  assert.match(maybe, /recordGlobalNotificationFor\(owner, \{\n\s*id: `trestly-swap-unknown-\$\{now\}`, source: "wallet", title: "Swap Outcome Unknown",/);
+  assert.match(maybe, /body: summary \? `\$\{summary\}\\n\$\{message\}` : String\(message \|\| ""\)/);
 });
 
 // MARK: C3

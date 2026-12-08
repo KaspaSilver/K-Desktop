@@ -8,7 +8,7 @@ import { formatSompiPlain } from "./send-kaspa-components.js";
 import { KAS_UNIT } from "../engine/network.js";
 import { userFacingError } from "./dialogs.js";
 import { askInPanel, noticeInPanel } from "./action-menu.js";
-import { kaspaCoinIconHtml } from "./send-choice.js";
+import { kaspaCoinIconHtml } from "./kusdt-icons.js";
 import { qrHtml, paintGiftQr, copier, giftShortDay, GIFT_ICON } from "./gift-screens.js";
 
 const icon = (paths) => `<svg viewBox="0 0 24 24" aria-hidden="true">${paths}</svg>`;
