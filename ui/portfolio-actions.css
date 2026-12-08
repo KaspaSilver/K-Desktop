@@ -8,3 +8,6 @@
 .profile-screen[data-app-tab-screen="portfolio"]:has(.portfolio-fab) {
   padding-bottom: calc(var(--dock-inset, 124px) + 96px);
 }
+
+/* Portfolio's Add tile: a drawn plus, exactly in the circle's middle (the text "+" sat off center with the font's metrics) */
+.portfolio-card-add-plus svg { display: block; width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; }

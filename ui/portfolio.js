@@ -1870,7 +1870,7 @@ function render() {
       ${state.portfolios.map(pickerCard).join("")}
       ${state.portfolios.length < MAX_PORTFOLIOS ? `
         <button class="portfolio-card portfolio-card-add" type="button" data-portfolio-add>
-          <span class="portfolio-card-add-plus">+</span>
+          <span class="portfolio-card-add-plus" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 6v12M6 12h12"/></svg></span>
           <span>Add</span>
         </button>` : ""}
     </div>
