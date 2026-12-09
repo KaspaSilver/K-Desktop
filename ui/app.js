@@ -5739,7 +5739,11 @@ async function openGiftRequestChat(txId) {
   const find = () => (id ? state.conversations?.find((entry) => (entry.messages || []).some((m) => String(m.txid || "").toLowerCase() === id)) : null);
   let entry = find();
   if (!entry && giftsOpen() && giftRequestManager) {
-    try { await giftRequestManager.refresh({ force: true }); } catch { /* Chats, below */ }
+    // the pot now, and again until the REST API lists the request, up to 25 s here (K deca63f2 waitForRequest)
+    const account = engine.address;
+    try { await giftRequestManager.waitForRequest(id); } catch { /* Chats, below */ }
+    // somewhere else by now, or another account: left where they are
+    if (engine.address !== account || currentAppTab !== "chats") return;
     entry = find();
   }
   if (entry) openConversation(entry.id);
@@ -16858,10 +16862,10 @@ document.querySelector("[data-help-kusdt]")?.addEventListener("click", () => { o
 const APP_VERSION = "5.5.1";
 // The build shown: "5.5.1 (1)". Bumped by one on every push, so About says exactly which build is
 // running; it starts over at 1 with each new version (5.5 ran from 1 to 65).
-const APP_DISPLAY_BUILD = 4;
+const APP_DISPLAY_BUILD = 5;
 // Never shown, never reset: bumped by one on every push too, so an open K compares builds in order
 // (ui/app-update.js reads version.json's build) - a reset count would leave everyone behind.
-const APP_BUILD = 459;
+const APP_BUILD = 460;
 // "5.2.2 (194)", as iOS AppVersion.display writes it.
 const APP_VERSION_LABEL = `${APP_VERSION} (${APP_DISPLAY_BUILD})`;
 // Stay on the newest build without a manual reload (ui/app-update.js): never while a message of
@@ -35356,7 +35360,8 @@ initWebPush({
     // someone asked this account for a gift (K b4ca4a7b): the list reads it now, which files the bell row; the banner
     // is the request's own key, so the push's isn't shown twice
     if (data.type === "gift_request") {
-      try { if (giftsOpen()) void giftRequestManager?.refresh({ force: true }); } catch { /* not started */ }
+      // and again until the REST API lists it, often seconds after the push (K deca63f2 follow)
+      try { if (giftsOpen()) void giftRequestManager?.follow(data.txId); } catch { /* not started */ }
       return;
     }
     // heard here: proof for the push-aware polling, a room's or a group's too (a group push in

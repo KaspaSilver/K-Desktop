@@ -56,7 +56,7 @@ await test("M1: Send a Gift marks only that chat's request, and a cancelled one 
 await test("M2: a gift request's notification opens the asker's chat", () => {
   assert.match(read("public/sw-push.js"), /route = \{ kind: "giftRequests", txId: lower\(p\.tx_id\) \};/);
   assert.match(app, /else if \(route\.kind === "giftRequests"\) void openGiftRequestChat\(route\.txId\);/);
-  assert.match(fnSource(app, "openGiftRequestChat"), /await giftRequestManager\.refresh\(\{ force: true \}\);/);
+  assert.match(fnSource(app, "openGiftRequestChat"), /await giftRequestManager\.waitForRequest\(id\);/);
 });
 
 await test("M3: Max shows the fee it pays", () => {

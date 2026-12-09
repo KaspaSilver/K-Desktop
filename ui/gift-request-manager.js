@@ -31,6 +31,10 @@ const failure = {
   phoneRecords: () => new GiftRequestError("phoneRecords", "K couldn't read this browser's records. Try again."),
   anotherWaiting: () => new GiftRequestError("anotherWaiting", "Your other gift request is still waiting for its turn. Try again once it's sent."),
 };
+/** A pushed request is read again after these many seconds until it's in (K deca63f2); a tap waits up to 25 s for it. */
+export const GIFT_REQUEST_FOLLOW_WAITS = [0, 3, 5, 8, 15, 30, 60, 120];
+export const GIFT_REQUEST_TAP_WAIT_MS = 25_000;
+
 /** The requests kept (K bf7867f7, M5). */
 const MOST_KEPT = 500;
 /** A pot is split into its coins at most this often: an older K merges it into one and this one splits it again, and
@@ -85,8 +89,19 @@ export function createGiftRequestManager(deps, { storage = globalThis.localStora
   }
   const pot = () => { const address = deps.account(); return address ? GiftRequestPot.forAddress(address) : null; };
 
-  /** The pot's coins, then any request not read yet. `force` reads again within the half minute. */
-  async function refresh({ force = false } = {}) {
+  /** The pot's coins, then any request not read yet. `force` reads again within the half minute. A read already out for
+   *  this account is the one answered: awaiting it waits for its rows (K deca63f2 follow reads until a request is in). */
+  let refreshRun = null;
+  function refresh(options = {}) {
+    load();
+    if (refreshRun && account && refreshingFor === account) return refreshRun;
+    const run = readPot(options);
+    refreshRun = run;
+    const done = () => { if (refreshRun === run) refreshRun = null; };
+    run.then(done, done);
+    return run;
+  }
+  async function readPot({ force = false } = {}) {
     load();
     const owner = account, p = pot(), address = p?.address;
     if (!owner || !address || refreshingFor === owner) return;
@@ -160,6 +175,49 @@ export function createGiftRequestManager(deps, { storage = globalThis.localStora
     } finally {
       if (refreshingFor === owner) { refreshingFor = null; isRefreshing = false; changed(); }
     }
+  }
+
+  // MARK: A request a push named (K deca63f2 GiftRequestManager.follow, owner 2026-12-09: the push came, tapping it did
+  // nothing, and the request showed only after K was restarted). The push comes once the request is accepted, and the
+  // Kaspa REST API often lists it seconds later, so a single read right then found nothing.
+
+  const following = new Map();
+  /** Whether the request `txId` is read (listed, or deleted here). */
+  function knows(txId) {
+    load();
+    const id = String(txId || "").toLowerCase();
+    return Boolean(id) && (deletedSet.has(id) || requests.some((r) => r.id === id));
+  }
+  /** Reads the pot until the request `txId` is in: now, then after 3, 5, 8, 15, 30, 60 and 120 seconds, stopping once it
+   *  is, or once the account changed. One run per request at a time. No id: one forced read. */
+  function follow(txId) {
+    const id = String(txId || "").toLowerCase();
+    if (!id) return Promise.resolve(refresh({ force: true })).then(() => false);
+    if (knows(id)) return Promise.resolve(true);
+    if (following.has(id)) return following.get(id);
+    const owner = deps.account()?.toLowerCase() || null;
+    const task = (async () => {
+      for (const seconds of GIFT_REQUEST_FOLLOW_WAITS) {
+        if (seconds) await wait(seconds * 1000);
+        if ((deps.account()?.toLowerCase() || null) !== owner) return false;
+        await refresh({ force: true });
+        if (knows(id)) return true;
+      }
+      deps.log?.("Gift requests: a pushed request was never found in the pot's history");
+      return false;
+    })().catch(() => false).finally(() => following.delete(id));
+    following.set(id, task);
+    return task;
+  }
+  /** A tapped request's notification: waits for `follow` to find it, at most `ms`, so its chat can open; the reads go on
+   *  past that. Whether it's in. */
+  async function waitForRequest(txId, ms = GIFT_REQUEST_TAP_WAIT_MS) {
+    const id = String(txId || "").toLowerCase();
+    if (!id) { await refresh({ force: true }); return false; }
+    void follow(id);
+    const deadline = now() + ms;
+    while (!knows(id) && now() < deadline) await wait(500);
+    return knows(id);
   }
 
   /** The pot's coins into one, back to the pot, with the owner's key (`takeOut` to its own address). */
@@ -606,7 +664,7 @@ export function createGiftRequestManager(deps, { storage = globalThis.localStora
   }
 
   return {
-    load, refresh, answer, noteGifts, delete: remove, clearIgnored, takeOut, addedToPot,
+    load, refresh, knows, follow, waitForRequest, answer, noteGifts, delete: remove, clearIgnored, takeOut, addedToPot,
     status, isUnused, prepare, start, ask, resumePending, hasAsked, potFor: (address) => GiftRequestPot.forAddress(address),
     /** A request is going out from this browser right now. */
     isRunning: () => asking,
