@@ -226,6 +226,7 @@ import { edgeBackWouldClaim } from "./edge-back.js";
 import { startAppUpdateChecks } from "./app-update.js";
 import { saveFile } from "./save-file.js";
 import { createStoredZip } from "./zip-store.js";
+import { crashCapture } from "./crash-capture.js";
 import { fetchAddressActivity, runSpendingDiscovery, captureSpendingAccount, deriveSpendingAddressForAccount, deriveSpendingAddressesForAccount, probeFreshQuantumSlot, chooseReceiveAddress, revealSpendingIndexFor, setPrimarySpendingIndexFor, markQuantumSpentFor } from "./spending-discovery.js";
 import { restoreRememberedVaults } from "./vault-remember.js";
 import { configureKeyVault, hasAppPassword as vaultHasAppPassword, isAppLocked, unlockKeyVault, unlockKeyVaultFromSession, lockKeyVault, setAppPassword as vaultSetAppPassword, resetForgottenAppPassword, releaseAppPasswordIfUnused, forgetAccountSecrets, isPasswordStorageKey, isBiometricStorageKey, readAccountRecords, writeAccountRecords, persistedWalletRecordForStorage, readLegacyWalletKey, clearLegacyWalletKey, appPasswordLockoutMessage, MIN_APP_PASSWORD_LENGTH, writeKeyVaultHandoff, keyVaultStorageChanged, onKeyVaultLockedByAnotherTab, VAULT_HANDOFF_TTL_MS, LOCKED_IN_ANOTHER_TAB_MESSAGE, hasBiometricUnlock, biometricUnlockRetiredReason, loadBiometricRecord, removeBiometricUnlock, beginAccountVaultCarry, finishAccountVaultCarry, abandonAccountVaultCarry } from "./key-vault.js";
@@ -8702,6 +8703,8 @@ function sortedConversations() {
 function appendEngineLog(message) {
   // Every address cut to its last 8 characters, whoever logged it (iOS d23e6f7a, KaPay 1652437).
   const line = shortenLogTxIds(shortenLogAddresses(typeof message === "string" ? message : JSON.stringify(message, null, 2)));
+  // Also kept across reloads for Diagnostics' file (iOS 8e1c3500 CrashCapture).
+  crashCapture.append(line);
   if (!engineLog) return;
   // Capped to the newest 400 lines (what the diagnostics export keeps): unbounded, every append
   // copied the whole log and a long-running session grew without limit.
@@ -16862,12 +16865,14 @@ document.querySelector("[data-help-kusdt]")?.addEventListener("click", () => { o
 const APP_VERSION = "5.5.1";
 // The build shown: "5.5.1 (1)". Bumped by one on every push, so About says exactly which build is
 // running; it starts over at 1 with each new version (5.5 ran from 1 to 65).
-const APP_DISPLAY_BUILD = 5;
+const APP_DISPLAY_BUILD = 6;
 // Never shown, never reset: bumped by one on every push too, so an open K compares builds in order
 // (ui/app-update.js reads version.json's build) - a reset count would leave everyone behind.
-const APP_BUILD = 460;
+const APP_BUILD = 461;
 // "5.2.2 (194)", as iOS AppVersion.display writes it.
 const APP_VERSION_LABEL = `${APP_VERSION} (${APP_DISPLAY_BUILD})`;
+// The log across reloads starts with this page load's "Launch K …" line (iOS 8e1c3500).
+crashCapture.start({ versionLabel: APP_VERSION_LABEL, build: APP_BUILD, userAgent: navigator.userAgent });
 // Stay on the newest build without a manual reload (ui/app-update.js): never while a message of
 // yours is still being built, signed or sent.
 startAppUpdateChecks({
@@ -34838,7 +34843,7 @@ document.querySelector("[data-chat-history-file]")?.addEventListener("change", a
 
 // Diagnostics archive (iOS DiagnosticsSettingsPage): app/device info, connection settings,
 // local message counts and recent logs. No keys, phrases or message content.
-function exportDiagnosticsFile() {
+async function exportDiagnosticsFile() {
   try {
     const conversations = state.conversations || [];
     let incoming = 0, outgoing = 0;
@@ -34851,14 +34856,17 @@ function exportDiagnosticsFile() {
       connection: { endpoints: getEndpoints(), explorer: currentExplorer().displayName, runtime: window.__kaspaEngineStep || null },
       counts: { contacts: (state.contacts || []).length, conversations: conversations.length, incomingMessages: incoming, outgoingMessages: outgoing },
     };
-    // iOS DiagnosticsSettingsPage: a zip, "kasia-diagnostics-<ISO 8601>.zip" (colons as dashes),
-    // holding diagnostics.json and app.log. The file is the confirmation; no toast.
+    // iOS DiagnosticsSettingsPage: a zip, "K-diagnostics-<ISO 8601>.zip" (colons as dashes; iOS 8e1c3500,
+    // "kasia-diagnostics" before), holding diagnostics.json, app.log (this page load), log-history.txt
+    // (the log across reloads) and crashes/ (uncaught errors). The file is the confirmation; no toast.
     const stamp = new Date().toISOString().replace(/:/g, "-");
+    const kept = await crashCapture.exportFiles();
     const zip = createStoredZip([
       { name: "diagnostics.json", data: JSON.stringify(archive, null, 2) },
       { name: "app.log", data: logLines.join("\n") },
+      ...kept,
     ]);
-    downloadBlob(`kasia-diagnostics-${stamp}.zip`, "application/zip", new Blob([zip], { type: "application/zip" }));
+    downloadBlob(`K-diagnostics-${stamp}.zip`, "application/zip", new Blob([zip], { type: "application/zip" }));
   } catch (error) {
     appendEngineLog(`Diagnostics export failed: ${error?.message || error}`);
     showCopyToast("Failed to export diagnostics.");

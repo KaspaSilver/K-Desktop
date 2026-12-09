@@ -65,13 +65,18 @@ test("appendEngineLog shortens whatever it is handed, objects included", () => {
   const source = between("function appendEngineLog(", "// A Kaspa address selected by hand");
   const lines = [];
   const engineLog = { get textContent() { return lines.join("\n"); }, set textContent(value) { lines.length = 0; lines.push(value); } };
+  const kept = [];
   const { appendEngineLog } = build(source, {
     shortenLogAddresses, shortenLogTxIds, engineLog, nodeScanTraceActive: false, document: { querySelector: () => null },
+    crashCapture: { append: (line) => kept.push(line) },
   }, "{ appendEngineLog }");
   appendEngineLog(`Restored persistent testing wallet: ${ME}`);
   appendEngineLog({ wallet: OTHER });
   assert.ok(!engineLog.textContent.includes(ME) && !engineLog.textContent.includes(OTHER));
   assert.ok(engineLog.textContent.includes(`…${ME.slice(-8)}`));
+  // The log kept across reloads (iOS 8e1c3500) gets the shortened line too.
+  assert.equal(kept.length, 2);
+  assert.ok(!kept.join("\n").includes(ME) && kept[0].includes(`…${ME.slice(-8)}`));
 });
 
 // --- Encrypted archives only (iOS d23e6f7a BackupEnvelope.notEncrypted) --------------------------
