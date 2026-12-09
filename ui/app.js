@@ -146,6 +146,7 @@ import { convert as nameServiceUtxo } from "../engine/kachat-names/service.js";
 import { templateScript as nameTemplateScript } from "../engine/kachat-names/manifest.js";
 import { nameState as nameStateOf, nameFieldsName as nameOfFields, hex as hexOfBytes, normalize as normalizeKachatName, isValid as isValidKachatName } from "../engine/kachat-names/codec.js";
 import { p2shAddress as p2shAddressOf, addressOf as p2pkAddressOf } from "../engine/kachat-names/registry-state.js";
+import { initKaPostCovenantCards, kaPostCovenantCard } from "./kapost-covenant-cards.js";
 import { initGiftScreens, openGifts, openGiftsGiven, openGift, openGiftLink, receiveGift, giftCardHtml, giftSetupHtml, pickGiftExpiry, earliestGiftDay, pickedGiftDay, giftReturnsText, GIFT_ICON } from "./gift-screens.js";
 import { setOwnCovenants } from "../engine/covenant-reader.js";
 import { createWaitingPeriodManager } from "./waiting-period-manager.js";
@@ -3105,6 +3106,37 @@ function buildGiftAskCard(link) {
   card.addEventListener("click", (event) => { event.stopPropagation(); openKaChatInternalLink(link); });
   return card;
 }
+// K's share links in a post (K 217f59ed, owner 2026-12-09): a gift, an invite, a gift request, a profile or a post link
+// is a card, never bare text. `{ raw, bodyText }` for the first one in the text, bodyText the text without it.
+const KAPOST_K_LINK_KINDS = new Set(["gift", "invite", "giftAsk", "profile", "kapost"]);
+function kaPostKLinkIn(text) {
+  const value = String(text || "");
+  for (const match of value.matchAll(new RegExp(INTERNAL_LINK_IN_TEXT_RE.source, "gi"))) {
+    const raw = trimLinkPunctuation(match[0]);
+    const link = parseKaChatInternalLink(raw);
+    if (!link || !KAPOST_K_LINK_KINDS.has(link.kind)) continue;
+    const at = match.index;
+    return { raw, link, bodyText: (value.slice(0, at) + value.slice(at + raw.length)).replace(/\n{3,}/g, "\n\n").trim() };
+  }
+  return null;
+}
+/** The card for one: gifts, invites and referral links K's own (ui/kapost-covenant-cards.js), a profile or post the
+ *  card chats draw, as wide as the post. A post's card fills in once the post is found. */
+function buildKaPostKCard(raw, { author = null, authorName = null, interactive = true } = {}) {
+  const link = parseKaChatInternalLink(raw);
+  if (!link || !KAPOST_K_LINK_KINDS.has(link.kind)) return null;
+  if (link.kind === "gift" || link.kind === "invite" || link.kind === "giftAsk") return kaPostCovenantCard(link, { author, authorName, interactive });
+  const card = buildInternalLinkCard(link);
+  if (!card) return null;
+  card.classList.add("kaposts-internal-link-card");
+  if (!interactive) card.inert = true;
+  if (link.kind === "kapost" && !peekKaPostLinkPreview(link.txId)) {
+    resolveKaPostLinkPreview(link.txId).then((entry) => {
+      if (entry && card.isConnected) card.replaceWith(buildKaPostKCard(raw, { author, authorName, interactive }) || card);
+    }).catch(() => {});
+  }
+  return card;
+}
 var GIFT_ASK_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 13V5.5a1.5 1.5 0 0 1 3 0V11"/><path d="M11 10V4a1.5 1.5 0 0 1 3 0v6"/><path d="M14 10V5.5a1.5 1.5 0 0 1 3 0V13"/><path d="M17 11.5a1.5 1.5 0 0 1 3 0V15a6 6 0 0 1-6 6h-1.5a6 6 0 0 1-4.8-2.4L4.3 14a1.5 1.5 0 0 1 2.3-1.9L8 13.5"/></svg>';
 // --- Payment requests (iOS c6851d6, 7c71a98, 427f19b, 1fe8388, 6594936) -------------------------
 // A link asking to be paid an exact amount, with what it's for (engine/payment-request.js). Made in
@@ -5559,6 +5591,21 @@ async function sendSelfNote(text) {
   if (!conversationEntry) throw new Error("The chats aren't loaded yet.");
   await sendPaymentNoticeEnvelope(conversationEntry, contact, text, engine.address);
 }
+// Gift, invite and referral cards in posts (K 217f59ed): the managers are read when a card is drawn.
+initKaPostCovenantCards({
+  escapeHtml, account: () => engine.address || null,
+  get giftManager() { return giftManager || null; }, get inviteManager() { return inviteManager || null; },
+  kasText: (sompi) => `${formatSompiPlain(sompi)} ${KAS_UNIT}`,
+  savedName: (address) => {
+    const contact = state.contacts.find((entry) => String(entry.address || "").toLowerCase() === address);
+    return (contact?.nameIsCustom && String(contact.name || "").trim()) || addressBookName(address) || null;
+  },
+  cachedName: (address) => { const label = kachatCachedDisplayLabel(address); return label ? `@${label}` : null; },
+  giverName: giftOpenerName, shortName: shortGiftAskAddress,
+  avatarHtml: (address) => avatarHtmlForAnyAddress(address, "kaposts-covenant-card-avatar"),
+  open: openKaChatInternalLink,
+  icons: { gift: GIFT_ICON, invite: INVITE_ICON, ask: GIFT_ASK_ICON },
+});
 function initGifts() {
   giftManager = createGiftManager({
     account: () => engine.address || null, ownKey: () => giftSenderKey(engine.address), root: accountCovenantRoot, privateKey: ownPrivateKey,
@@ -13296,9 +13343,36 @@ function walletAssetsWorth({ kaspaSompi, price, kusdtUnits, currency, format }) 
   if (currency === "usd") return format(kaspa + dollars, "usd");
   return [format(kaspa, currency), ...(dollars > 0 ? [format(dollars, "usd")] : [])].join(" + ");
 }
+// Wallet's eye (K 217f59ed WalletPrivacy, owner 2026-12-09): hides what the account holds on Wallet - the top bar's
+// balance, Assets' worth, Portfolio's value - never Kaspa's price. Kept on this device, apart from Portfolio's own eye.
+const WALLET_VALUES_HIDDEN_KEY = "kachat-wallet-values-hidden";
+const WALLET_MASKED = "••••••";
+let walletValuesHidden = (() => { try { return localStorage.getItem(WALLET_VALUES_HIDDEN_KEY) === "1"; } catch { return false; } })();
+const WALLET_EYE_OPEN = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12c1-3 5-7 10-7s9 4 10 7c-1 3-5 7-10 7S3 15 2 12z"/><circle cx="12" cy="12" r="3"/></svg>';
+const WALLET_EYE_SHUT = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3l18 18M10.6 10.6a2 2 0 0 0 2.8 2.8M9.9 5.1A10.9 10.9 0 0 1 12 5c5 0 9 4 10 7a11.8 11.8 0 0 1-2.6 3.9M6.6 6.6C4.4 8 2.9 10 2 12c1 3 5 7 10 7a9.7 9.7 0 0 0 3.4-.6"/></svg>';
+function paintWalletEye() {
+  const eye = document.querySelector("[data-wallet-eye]");
+  if (!eye) return;
+  const label = walletValuesHidden ? "Show amounts" : "Hide amounts";
+  eye.innerHTML = walletValuesHidden ? WALLET_EYE_SHUT : WALLET_EYE_OPEN;
+  eye.setAttribute("aria-label", label);
+  eye.title = label;
+  eye.classList.toggle("active", walletValuesHidden);
+}
+function setWalletValuesHidden(hidden) {
+  walletValuesHidden = Boolean(hidden);
+  try { localStorage.setItem(WALLET_VALUES_HIDDEN_KEY, walletValuesHidden ? "1" : "0"); } catch { /* fine */ }
+  paintWalletEye();
+  renderToolbarBalance();
+  renderWalletAssetsWorth();
+  renderWalletSquares();
+}
+paintWalletEye();
+document.querySelector("[data-wallet-eye]")?.addEventListener("click", () => setWalletValuesHidden(!walletValuesHidden));
 function renderWalletAssetsWorth(total = walletTotalSompi(sompiFromUserText(String(currentBalanceKas ?? "")), profileSpendingTotal.get())) {
   const el = document.querySelector("[data-wallet-assets-worth]");
   if (!el) return;
+  if (walletValuesHidden && !IS_TESTNET) { el.textContent = WALLET_MASKED; return; }
   const units = kusdtWallet ? kusdtWallet.balance() : 0n;
   el.textContent = IS_TESTNET ? "" : walletAssetsWorth({
     kaspaSompi: total, price: kasPriceCache.get(selectedCurrency)?.price || 0, kusdtUnits: units, currency: selectedCurrency,
@@ -13340,7 +13414,7 @@ function renderWalletSquares() {
     square.insertAdjacentHTML("beforeend", `<span class="wallet-square-ghost" aria-hidden="true">${glyph.innerHTML}</span>`);
   }
   const value = document.querySelector("[data-wallet-portfolio-value]");
-  if (value) { try { value.textContent = portfoliosTotalText(); } catch { value.textContent = ""; } }
+  if (value) { try { const text = portfoliosTotalText(); value.textContent = text && walletValuesHidden ? WALLET_MASKED : text; } catch { value.textContent = ""; } }
   const cold = document.querySelector("[data-wallet-cold-count]");
   if (cold) { try { cold.textContent = coldStorageOnDesktop() ? String(coldStorageAccountCount()) : "In K on your phone"; } catch { cold.textContent = ""; } }
 }
@@ -16782,10 +16856,10 @@ document.querySelector("[data-help-kusdt]")?.addEventListener("click", () => { o
 const APP_VERSION = "5.5.1";
 // The build shown: "5.5.1 (1)". Bumped by one on every push, so About says exactly which build is
 // running; it starts over at 1 with each new version (5.5 ran from 1 to 65).
-const APP_DISPLAY_BUILD = 1;
+const APP_DISPLAY_BUILD = 2;
 // Never shown, never reset: bumped by one on every push too, so an open K compares builds in order
 // (ui/app-update.js reads version.json's build) - a reset count would leave everyone behind.
-const APP_BUILD = 456;
+const APP_BUILD = 457;
 // "5.2.2 (194)", as iOS AppVersion.display writes it.
 const APP_VERSION_LABEL = `${APP_VERSION} (${APP_DISPLAY_BUILD})`;
 // Stay on the newest build without a manual reload (ui/app-update.js): never while a message of
@@ -20588,6 +20662,8 @@ function renderToolbarBalance() {
   // Eight fixed decimals, "-- KAS" while unknown (iOS ChatListView balanceToolbarView).
   let masked = false;
   try { masked = toolbarBalanceScreen === "portfolio" && portfolioAmountsHidden(); } catch { /* not ready */ }
+  // Wallet's own eye (K 217f59ed): the top bar over Wallet too
+  try { masked ||= toolbarBalanceScreen === "wallet" && walletValuesHidden; } catch { /* not ready */ }
   // At exactly 0 KAS (or while a fund flow from it is open), the fund button (K 09c9e601).
   let fund = false;
   try { fund = !masked && Boolean(engine.address) && showsFundButton(currentBalanceKas, fundFlowOpen()); } catch { /* not ready */ }
@@ -35729,6 +35805,9 @@ queueMicrotask(async () => {
       // KaPost's own link cards and who may have them (KaPost b78fdb0: a sender with a .kachat name)
       buildKaPostWebCard,
       resolveKaPostWebPreview,
+      // gift, invite, gift request, profile and post links as cards (K 217f59ed)
+      kLinkIn: kaPostKLinkIn,
+      buildKaPostKCard,
       hasKachatName: (address) => Boolean(address && kachatCachedLabel(address)),
       showFeeEstimate: () => feeEstimateEnabled(),
       // iOS KaPostsAPIClient.estimatePostFee: the real post payload with a dummy pubkey and

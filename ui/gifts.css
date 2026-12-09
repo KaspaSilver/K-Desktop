@@ -140,3 +140,18 @@
 .invite-keep p svg { flex: 0 0 18px; width: 18px; height: 18px; margin-top: 1px; color: var(--kaspa-ink); }
 .invite-keep-button { justify-self: start; height: 38px; padding: 0 18px; border: 0; border-radius: 999px; background: var(--kaspa); color: #000; font: inherit; font-size: 15px; font-weight: 600; cursor: pointer; }
 .invite-keep-button:disabled { opacity: .55; cursor: default; }
+
+/* Gift, invite and referral links in a post (K 217f59ed KaPostCovenantCard): the arcade card's look, the person's picture
+   on the kind's icon, a line under the title, and a grey pill once it's over (Opened, Expired). */
+.kaposts-covenant-card { align-items: center; }
+.kaposts-covenant-card .kaposts-bot-card-top { align-items: center; }
+.kaposts-covenant-card-icon { position: relative; }
+.kaposts-covenant-card-icon > svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.kaposts-covenant-card-person { position: absolute; right: -4px; bottom: -4px; width: 20px; height: 20px; border-radius: 50%; overflow: hidden; box-shadow: 0 0 0 2px var(--surface, #0b1412); }
+.kaposts-covenant-card-person > *, .kaposts-covenant-card-person img, .kaposts-covenant-card-person .message-avatar { width: 20px !important; height: 20px !important; min-width: 0; border-radius: 50%; font-size: 9px; display: block; object-fit: cover; }
+.kaposts-covenant-card-detail { color: var(--muted); font-size: 12px; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.kaposts-covenant-card .kaposts-bot-card-title { -webkit-line-clamp: 2; }
+.kaposts-covenant-card-pill-over { background: rgba(127,127,127,.18); color: var(--muted); font-weight: 650; }
+.kaposts-k-card { margin-top: 4px; }
+.kaposts-internal-link-card { width: 100%; max-width: none; border-radius: 14px; }
+.kaposts-composer-hub-card > .kaposts-covenant-card { margin-top: 0; }

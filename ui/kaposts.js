@@ -115,7 +115,7 @@ import { decodeAddress, AddressVersion } from "../engine/kachat-names/registry-s
 import { kasTextFromSompi } from "../engine/amounts.js";
 import { renderKaPostsMarkdown, applyKaPostsMarkdownAction } from "./kaposts-markdown.js";
 import { accountGuard } from "./account-guard.js";
-import { createRepostOrigins, isPlainRepost, quoteCardShown, composerQuoteShown } from "./kaposts-repost-origins.js";
+import { createRepostOrigins, isPlainRepost, quoteCardShown, composerQuoteShown, repostSubjectOf, collapsingRepeatReposts } from "./kaposts-repost-origins.js";
 import { stashFeedSource, restoredFeedIsFresh, feedStashLoadedAt } from "./kaposts-feed-sources.js";
 import { setCapped } from "./capped-map.js";
 import { translationHttpStatusIsFinal, translationVerdictKey, withoutRetryableVerdicts } from "./kaposts-translate-verdicts.js";
@@ -779,6 +779,8 @@ function mapRemotePost(post) {
       quoted = {
         remoteId: txIdOrNull(post.quote.referencedContentId), text: stripKaChatMarker(quotedText), posterAddress: quotedAddress,
         timestamp: Number(post.quote.timestamp) || null,
+        // a repost on a repost's row reposts this post, which needs its author's key (K 217f59ed)
+        posterPubkey: post.quote.referencedSenderPubkey,
       };
     }
   }
@@ -1142,10 +1144,11 @@ function mergeNewestFirst(local, remote) {
 }
 
 function visibleFeedPosts() {
-  const combined = mergeNewestFirst(
+  // one row per person per post reposted (K 217f59ed), again once a repost's original is found
+  const combined = collapsingRepeatReposts(mergeNewestFirst(
     localPosts,
     remotePosts.filter((r) => !localPosts.some((l) => l.remoteId && l.remoteId === r.remoteId)),
-  ).filter((p) => !isHiddenAuthor(p.posterAddress));
+  ).filter((p) => !isHiddenAuthor(p.posterAddress)), repostSubject);
   if (activeFeedTab === "following") return combined.filter((p) => prefs.following.includes(p.posterAddress));
   if (activeFeedTab === "popular") {
     // While the sweep ranks a deeper window, the order on screen holds (KaPost b78fdb0): its rows
@@ -1252,6 +1255,25 @@ function mutatePost(id, transform) {
   for (const stashed of stashedFeeds.values()) walk(stashed.posts);
   // and the posts a thread was opened on, so the open one stays current through a reload (K e15d1503)
   walk([...openedPosts.values()]);
+}
+
+/// Every copy of every row whose Repost stands for `subjectId` (K 217f59ed): the post itself and plain reposts of it.
+function mutateRepostSubject(subjectId, transform) {
+  const ids = new Set();
+  const visited = new Set();
+  const walk = (list) => {
+    for (const post of list || []) {
+      if (!post || visited.has(post)) continue;
+      visited.add(post);
+      if (repostSubject(post)?.id === subjectId) ids.add(post.id);
+      walk(post.comments);
+    }
+  };
+  walk(allPostLists());
+  for (const chain of threadChains.values()) walk(chain);
+  for (const stashed of stashedFeeds.values()) walk(stashed.posts);
+  walk([...openedPosts.values()]);
+  for (const id of ids) mutatePost(id, transform);
 }
 
 function findPostByRemoteId(remoteId) {
@@ -1453,7 +1475,7 @@ async function chainPost(txId) {
   if (record.action === "quote" && record.referencedId) {
     const q = await fetchChainPost(record.referencedId);
     const qAddress = q ? kaspaAddressFromPubkey(deps.engine, q.authorPubkey) : null;
-    if (q && qAddress) quoted = { remoteId: q.txId, text: q.message, posterAddress: qAddress, timestamp: q.blockTimeMillis };
+    if (q && qAddress) quoted = { remoteId: q.txId, text: q.message, posterAddress: qAddress, timestamp: q.blockTimeMillis, posterPubkey: q.authorPubkey };
   }
   const post = {
     id: `remote-${record.txId}`, remoteId: record.txId, posterPubkey: record.authorPubkey, posterAddress: address,
@@ -2098,6 +2120,10 @@ function quoteCardHeadHtml(quoted, { withTime = false } = {}) {
 // the card shows the post that one reposted, found once (ui/kaposts-repost-origins.js), and a click
 // opens that original. While it's looked up the card shows a spinner in place of no words.
 const repostOrigins = createRepostOrigins({ quoteOf: repostQuoteOf });
+/** What Repost on a row acts on (K 217f59ed): a plain repost's row stands for the post it reposted. */
+function repostSubject(post) {
+  return repostSubjectOf(post, post?.quoted ? repostOrigins.cached(post.quoted) : null);
+}
 /** The post `id` quotes, as a quote ref, or null: the indexer's get-post, else the chain. */
 async function repostQuoteOf(id) {
   if (!deps) return null;
@@ -2279,9 +2305,24 @@ function arcadeChallengeCardHtml(challenge, pid) {
     : `<button type="button" class="kaposts-bot-card kaposts-arcade-card" data-kaposts-arcade-challenge="${pid}" title="Opens Arcade to play this game.">${inner}</button>`;
 }
 
+/// Where a post's gift, invite, gift request, profile or post link's card goes (K 217f59ed): the link itself until
+/// the card is in (fillKLinkCards), so nothing is lost if it can't be drawn.
+function kLinkHolderHtml(raw, author, authorName) {
+  const esc = deps.escapeHtml;
+  return `<div class="kaposts-k-card" data-kaposts-k-card="${esc(raw)}" data-kaposts-k-author="${esc(author || "")}" data-kaposts-k-author-name="${esc(authorName || "")}">${linkifyPostText(raw)}</div>`;
+}
+function fillKLinkCards(root) {
+  for (const holder of root.querySelectorAll("[data-kaposts-k-card]:not([data-filled])")) {
+    holder.dataset.filled = "1";
+    const card = deps.buildKaPostKCard?.(holder.dataset.kapostsKCard, { author: holder.dataset.kapostsKAuthor || null, authorName: holder.dataset.kapostsKAuthorName || null });
+    if (card) holder.replaceChildren(card);
+  }
+}
+
 /// Puts each post's site link card in place of its link once painted: the card is DOM, its image
 /// loading through the relay, and the app's cache makes a repaint instant.
 function fillSiteLinkCards(root) {
+  fillKLinkCards(root);
   for (const holder of root.querySelectorAll("[data-kaposts-site-card]:not([data-filled])")) {
     holder.dataset.filled = "1";
     const url = holder.dataset.kapostsSiteCard;
@@ -2328,7 +2369,11 @@ function postCellHtml(post, { inThread = false, isRoot = false, replyInline = tr
   const textBeforeRoom = hubLink ? hubLink.bodyText : textBeforeHub;
   // And a public chat room's link (K 709ab132 PublicRoomLinkCard): a card with Join or Open.
   const roomLink = roomLinkIn(textBeforeRoom, deps.roomLinkChannel);
-  const textWithoutCards = roomLink ? roomLink.bodyText : textBeforeRoom;
+  const textBeforeK = roomLink ? roomLink.bodyText : textBeforeRoom;
+  // And a gift, invite, gift request, profile or post link (K 217f59ed, owner 2026-12-09: a gift link showed as bare
+  // text): the card chats draw for it, gifts, invites and referral links K's own (ui/kapost-covenant-cards.js).
+  const kLink = deps.kLinkIn?.(textBeforeK) || null;
+  const textWithoutCards = kLink ? kLink.bodyText : textBeforeK;
   // And a link drawn as its preview card, or the link itself if that can't load: KaChat's own site
   // (KaPost f81c467) or an allowed site's link, only for a poster with a .kachat name (KaPost
   // b78fdb0); anyone else's links stay plain text.
@@ -2386,6 +2431,7 @@ function postCellHtml(post, { inThread = false, isRoot = false, replyInline = tr
         ${payLink ? paymentRequestCardHtml(payLink.request, pid) : ""}
         ${hubLink ? hubLinkCardHtml(hubLink.slug, pid) : ""}
         ${roomLink ? roomLinkCardHtml(roomLink.channel, pid) : ""}
+        ${kLink ? kLinkHolderHtml(kLink.raw, post.posterAddress, name) : ""}
         ${botChallenge ? botChallengeCardHtml(botChallenge.challenge, pid) : ""}
         ${arcadeChallenge ? arcadeChallengeCardHtml(arcadeChallenge.challenge, pid) : ""}
         ${siteLink ? `<div class="kaposts-site-card" data-kaposts-site-card="${deps.escapeHtml(siteLink.url)}"><a href="${deps.escapeHtml(siteLink.url)}" target="_blank" rel="noopener noreferrer">${deps.escapeHtml(siteLink.raw)}</a></div>` : ""}
@@ -3403,25 +3449,28 @@ function scheduleRepost(target) {
   const key = `repost:${target.id}`;
   if (pendingActions.has(key)) { cancelUndoable(key); return; }
   const wasReposted = (findPost(target.id) || target).repostedByMe === true;
+  // a plain repost's row reposts the post it reposted, and undoing undoes yours of it (K 217f59ed repostSubject)
+  const subject = repostSubject(findPost(target.id) || target);
+  if (!subject?.id || (!wasReposted && !subject.pubkey)) return;
   scheduleUndoable(key, async () => {
-    mutatePost(target.id, (p) => {
+    mutateRepostSubject(subject.id, (p) => {
       if (wasReposted && p.repostedByMe) { p.repostedByMe = false; p.reposts = Math.max(0, (p.reposts || 0) - 1); }
       else if (!wasReposted && !p.repostedByMe) { p.repostedByMe = true; p.reposts = (p.reposts || 0) + 1; }
     });
     renderAll();
     try {
       if (wasReposted) {
-        const txid = await submitKaPostUnquote({ engine: deps.engine, contentId: target.remoteId });
+        const txid = await submitKaPostUnquote({ engine: deps.engine, contentId: subject.id });
         showActionToast("Repost removed on the network", txid);
       } else {
-        const txid = await submitKaPostQuote({ engine: deps.engine, text: "", contentId: target.remoteId, quotedAuthorPubkey: target.posterPubkey });
+        const txid = await submitKaPostQuote({ engine: deps.engine, text: "", contentId: subject.id, quotedAuthorPubkey: subject.pubkey });
         showActionToast("Repost posted to the network", txid);
       }
     } catch (error) {
       deps.appendEngineLog?.(`KaPost ${wasReposted ? "unrepost" : "repost"} failed: ${error.message}`);
       // Not after an unknown outcome, which may have landed (iOS ee5ec98).
       if (kapostOutcomeUnknown(error)) return;
-      mutatePost(target.id, (p) => restoreKaPostRepost(p, wasReposted));
+      mutateRepostSubject(subject.id, (p) => restoreKaPostRepost(p, wasReposted));
       renderAll();
       showFailureToast(wasReposted ? "Couldn't remove your repost" : "Couldn't repost", error);
     }
@@ -3968,6 +4017,7 @@ function openComposer(quoteTarget = null, { replyTarget = null, editTarget = nul
   composerEl.hidden = false;
   renderComposerHubCard();
   renderComposerRoomCard();
+  renderComposerKCard();
   focusComposerAtEnd();
 }
 
@@ -4118,6 +4168,35 @@ function renderComposerRoomCard() {
   if (holder.dataset.room === found.channel) return;
   holder.dataset.room = found.channel;
   holder.innerHTML = `${roomLinkCardHtml(found.channel, null)}<button type="button" class="kaposts-composer-hub-remove" data-kaposts-composer-room-remove aria-label="Remove"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="currentColor" stroke="none"/><path d="m9 9 6 6M15 9l-6 6"/></svg></button>`;
+}
+
+/// A gift, invite, gift request, profile or post link in the text being written, drawn under it as the post will draw
+/// it (K 217f59ed, inert there), with an x that takes the link out.
+function renderComposerKCard() {
+  if (!composerEl || !composerInput) return;
+  const found = composerEl.hidden ? null : deps.kLinkIn?.(composerInput.value) || null;
+  let holder = composerEl.querySelector("[data-kaposts-composer-k-card]");
+  if (!found) { if (holder) { holder.hidden = true; holder.dataset.raw = ""; } return; }
+  if (!holder) {
+    holder = document.createElement("div");
+    holder.className = "kaposts-composer-link-card kaposts-composer-hub-card";
+    holder.dataset.kapostsComposerKCard = "";
+    holder.addEventListener("click", (event) => {
+      if (!event.target.closest("[data-kaposts-composer-k-remove]")) return;
+      const link = deps.kLinkIn?.(composerInput.value);
+      if (!link) return;
+      composerInput.value = link.bodyText;
+      composerInput.dispatchEvent(new Event("input", { bubbles: true }));
+      composerInput.focus();
+    });
+    composerInput.after(holder);
+  }
+  holder.hidden = false;
+  if (holder.dataset.raw === found.raw) return;
+  holder.dataset.raw = found.raw;
+  const card = deps.buildKaPostKCard?.(found.raw, { author: deps.engine?.address || null, interactive: false });
+  holder.replaceChildren(...(card ? [card] : []));
+  holder.insertAdjacentHTML("beforeend", `<button type="button" class="kaposts-composer-hub-remove" data-kaposts-composer-k-remove aria-label="Remove"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="currentColor" stroke="none"/><path d="m9 9 6 6M15 9l-6 6"/></svg></button>`);
 }
 
 /// Post in the quick composer: sent now, the link back on the end.
@@ -4292,6 +4371,7 @@ async function closeComposer({ keepDraft = null } = {}) {
   composerEl.hidden = true;
   renderComposerHubCard();
   renderComposerRoomCard();
+  renderComposerKCard();
   composerPoll = null;
   composerScheduleAt = null;
   composerQuoteTarget = null;
@@ -8540,6 +8620,7 @@ export function initKaPosts(dependencies) {
     updateMeter(composerInput, composerMeter, composerSubmit);
     renderComposerHubCard();
     renderComposerRoomCard();
+    renderComposerKCard();
     // Runs AFTER updateMeter: the meter disables Post on empty input, but with stacked
     // thread segments "Post All (n)" must stay enabled - the thread UI has the final say.
     renderComposerThreadUi();

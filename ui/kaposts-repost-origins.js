@@ -103,3 +103,33 @@ export function composerQuoteShown(target, cachedOriginal = null) {
   const reposted = isPlainRepost(target.quoted) && cachedOriginal ? cachedOriginal : target.quoted;
   return { ...reposted, timestamp: reposted.timestamp ?? null };
 }
+
+/** What Repost acts on for a row (K 217f59ed repostSubject, owner 2026-12-09: two reposts of one post by the same person
+ *  showed as two rows). A plain repost (no words, no poll) stands for the post it reposted, followed past reposts of
+ *  reposts as far as `cachedOriginal` knows, as X does: reposting it reposts that post, and undoing undoes yours of it.
+ *  Before, it reposted the repost itself, which K didn't count as having reposted the post. Any other row is itself.
+ *  `{ id, pubkey }`, or null with no id at all. */
+export function repostSubjectOf(post, cachedOriginal = null) {
+  const own = post?.remoteId ? { id: String(post.remoteId), pubkey: post.posterPubkey || null } : null;
+  const quoted = post?.quoted;
+  if (!quoted?.remoteId || String(post.text ?? "").trim() !== "" || post.poll) return own;
+  const origin = cachedOriginal || quoted;
+  if (!origin?.remoteId) return { id: String(quoted.remoteId), pubkey: quoted.posterPubkey || null };
+  const originId = String(origin.remoteId);
+  return { id: originId, pubkey: origin.posterPubkey || (originId === String(quoted.remoteId) ? quoted.posterPubkey || null : null) };
+}
+
+/** One row per person per post they reposted, the newest (the list is newest first): someone who reposted the post and
+ *  then someone's repost of it, or reposted it twice from another app, shows once (K 217f59ed collapsingRepeatReposts). */
+export function collapsingRepeatReposts(list, subjectOf) {
+  const seen = new Set();
+  return (list || []).filter((post) => {
+    if (!post?.quoted || String(post.text ?? "").trim() !== "" || post.poll) return true;
+    const subject = subjectOf(post);
+    if (!subject) return true;
+    const key = `${String(post.posterAddress || "").toLowerCase()}|${subject.id}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
