@@ -207,7 +207,7 @@ await test("Replying to: the parent's author when known, else the first signed m
 });
 
 await test("profiles' rows and Bookmarks say Replying to; the feed and the thread don't", () => {
-  assert.match(kaposts, /feedItems\.map\(\(post\) => postCellHtml\(post, \{ inThread: true, openByRemote: true, profileOf: address, replyingTo: true \}\)\)/);
+  assert.match(kaposts, /presentedReposts\(feedItems\)\)\n\s*\.map\(\(post\) => postCellHtml\(post, \{ inThread: true, openByRemote: true, profileOf: address, replyingTo: true \}\)\)/);
   assert.match(kaposts, /bookmarks\.map\(\(post\) => postCellHtml\(post, \{ inThread: true, openByRemote: true, replyingTo: true \}\)\)/);
   const cell = fnSource(kaposts, "postCellHtml");
   assert.match(cell, /const replyingToName = replyingTo \? replyingToName_\(post\) : null;/);

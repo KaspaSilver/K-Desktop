@@ -115,7 +115,7 @@ import { decodeAddress, AddressVersion } from "../engine/kachat-names/registry-s
 import { kasTextFromSompi } from "../engine/amounts.js";
 import { renderKaPostsMarkdown, applyKaPostsMarkdownAction } from "./kaposts-markdown.js";
 import { accountGuard } from "./account-guard.js";
-import { createRepostOrigins, isPlainRepost, quoteCardShown, composerQuoteShown, repostSubjectOf, collapsingRepeatReposts } from "./kaposts-repost-origins.js";
+import { createRepostOrigins, isPlainRepost, quoteCardShown, composerQuoteShown, repostSubjectOf, presentingReposts, repostOriginalsWanted } from "./kaposts-repost-origins.js";
 import { stashFeedSource, restoredFeedIsFresh, feedStashLoadedAt } from "./kaposts-feed-sources.js";
 import { setCapped } from "./capped-map.js";
 import { translationHttpStatusIsFinal, translationVerdictKey, withoutRetryableVerdicts } from "./kaposts-translate-verdicts.js";
@@ -1144,12 +1144,13 @@ function mergeNewestFirst(local, remote) {
 }
 
 function visibleFeedPosts() {
-  // one row per person per post reposted (K 217f59ed), again once a repost's original is found
-  const combined = collapsingRepeatReposts(mergeNewestFirst(
+  const unhidden = mergeNewestFirst(
     localPosts,
     remotePosts.filter((r) => !localPosts.some((l) => l.remoteId && l.remoteId === r.remoteId)),
-  ).filter((p) => !isHiddenAuthor(p.posterAddress)), repostSubject);
-  if (activeFeedTab === "following") return combined.filter((p) => prefs.following.includes(p.posterAddress));
+  ).filter((p) => !isHiddenAuthor(p.posterAddress));
+  // Reposts drawn as X draws them (K 1d15c7e6), after Following's filter: there the reposter is who you follow.
+  if (activeFeedTab === "following") return presentedReposts(unhidden.filter((p) => prefs.following.includes(p.posterAddress)));
+  const combined = presentedReposts(unhidden);
   if (activeFeedTab === "popular") {
     // While the sweep ranks a deeper window, the order on screen holds (KaPost b78fdb0): its rows
     // stay where they are, showing their live posts (a deleted, muted or blocked one drops out),
@@ -1171,7 +1172,8 @@ function allPostLists() {
   if (activePanel?.type === "profile") {
     extra.push(...(activePanel.posts || []), ...(activePanel.replies || []));
   }
-  return [...localPosts, ...remotePosts, ...myContentPosts, ...extra];
+  // last, so a list's own copy is found first: reposted posts' fetched copies and stand-ins (K 1d15c7e6)
+  return [...localPosts, ...remotePosts, ...myContentPosts, ...extra, ...repostOriginals.values(), ...repostStandIns.values()];
 }
 
 /**
@@ -2120,6 +2122,90 @@ function quoteCardHeadHtml(quoted, { withTime = false } = {}) {
 // the card shows the post that one reposted, found once (ui/kaposts-repost-origins.js), and a click
 // opens that original. While it's looked up the card shows a spinner in place of no words.
 const repostOrigins = createRepostOrigins({ quoteOf: repostQuoteOf });
+// Reposts drawn as X draws them (K 1d15c7e6 presentingReposts, owner 2026-12-09): a plain repost's row is the post it
+// reposted, its own author, words, counts and time, every action acting on it, under "Alice reposted" / "You reposted"
+// (a click opens the reposter). Its full copy is the list's own, else fetched once (`repostOriginals`), else a stand-in
+// built from the repost's quote until then (`repostStandIns`, kept so a like on it sticks). Each post shows once per
+// list. Feeds and profiles' Posts; a quote with words stays a quote card.
+const REPOST_ORIGINALS_MAX = 600;
+const repostOriginals = new Map();
+const repostStandIns = new Map();
+const repostOriginalsFetching = new Set();
+function repostStandIn(origin, repost) {
+  const id = String(origin.remoteId);
+  let post = repostStandIns.get(id);
+  if (!post) {
+    post = {
+      id: `remote-${id}`, remoteId: id, posterAddress: origin.posterAddress, posterPubkey: origin.posterPubkey || null,
+      mentionedPubkeys: [], text: origin.text, timestamp: origin.timestamp ?? repost.timestamp,
+      likes: 0, dislikes: 0, reposts: 0, tips: 0, likedByMe: false, dislikedByMe: false,
+      // the only repost Desktop knows of is the one on screen: yours means you reposted it
+      repostedByMe: sameAddress(repost.posterAddress, deps?.engine?.address || ""),
+      remoteReplyCount: 0, comments: [], quoted: null, parentRemoteId: null, delivery: "sent", editedAt: null, sentAt: null, poll: null,
+    };
+    setCappedMap(repostStandIns, id, post);
+  }
+  return post;
+}
+function setCappedMap(map, key, value) {
+  map.delete(key);
+  map.set(key, value);
+  while (map.size > REPOST_ORIGINALS_MAX) map.delete(map.keys().next().value);
+}
+function presentedReposts(list) {
+  const cachedOriginOf = (quoted) => repostOrigins.cached(quoted);
+  fetchRepostOriginals(list, cachedOriginOf);
+  return presentingReposts(list, {
+    originals: repostOriginals, cachedOriginOf, standIn: repostStandIn, isHidden: (address) => isHiddenAuthor(address),
+  });
+}
+/** Fetches the full copy of each post `list`'s reposts reposted that isn't held yet, four at a time, so its row shows
+ *  its own counts, poll and time (K 1d15c7e6 fetchRepostOriginals). One that can't be read keeps its stand-in and is
+ *  asked for again on a later draw. */
+function fetchRepostOriginals(list, cachedOriginOf) {
+  if (!deps) return;
+  const wanted = repostOriginalsWanted(list, {
+    cachedOriginOf, known: (id) => repostOriginals.has(id) || repostOriginalsFetching.has(id),
+  });
+  if (!wanted.length) return;
+  wanted.forEach((id) => repostOriginalsFetching.add(id));
+  const owner = accountGuard(() => deps?.engine?.address);
+  (async () => {
+    for (let index = 0; index < wanted.length; index += 4) {
+      const chunk = wanted.slice(index, index + 4);
+      const fetched = await Promise.all(chunk.map((id) => fetchPost({ engine: deps.engine, id }).then((raw) => [id, raw], () => [id, null])));
+      // the account changed under the fetch: its answers belonged to the old one
+      if (!owner.still()) return;
+      let landed = false;
+      for (const [id, raw] of fetched) {
+        const mapped = raw && raw.id === id ? mapRemotePost(raw) : null;
+        if (!mapped) continue;
+        // what was done on the stand-in in the meantime stays (yours, its replies)
+        const standIn = repostStandIns.get(id);
+        if (standIn) {
+          for (const key of ["likedByMe", "dislikedByMe", "repostedByMe", "bookmarkedByMe"]) if (standIn[key]) mapped[key] = true;
+          if (standIn.comments?.length) mapped.comments = standIn.comments;
+          repostStandIns.delete(id);
+        }
+        setCappedMap(repostOriginals, id, mapped);
+        landed = true;
+      }
+      // a miss is asked for again on a later draw, not straight away
+      setTimeout(() => chunk.forEach((id) => repostOriginalsFetching.delete(id)), landed ? 0 : 60_000);
+      if (landed) schedulePosterRepaint();
+    }
+  })().catch(() => wanted.forEach((id) => repostOriginalsFetching.delete(id)));
+}
+/** "You reposted" / "Alice reposted" over a repost drawn as X draws it; a click opens the reposter. */
+function repostLineHtml(post) {
+  const by = post.repostedBy;
+  if (!by?.address) return "";
+  const label = sameAddress(by.address, deps.engine.address || "") ? "You reposted" : `${posterName(by.address)} reposted`;
+  return `<button class="kaposts-repost-line" type="button" data-kaposts-reposter="${deps.escapeHtml(by.address)}"${by.pubkey ? ` data-kaposts-reposter-pubkey="${deps.escapeHtml(by.pubkey)}"` : ""} title="${deps.escapeHtml(label)}">
+        <span class="kaposts-repost-line-icon">${ICONS.repost}</span><span class="kaposts-repost-line-name">${deps.escapeHtml(label)}</span>
+      </button>`;
+}
+
 /** What Repost on a row acts on (K 217f59ed): a plain repost's row stands for the post it reposted. */
 function repostSubject(post) {
   return repostSubjectOf(post, post?.quoted ? repostOrigins.cached(post.quoted) : null);
@@ -2466,7 +2552,7 @@ function postCellHtml(post, { inThread = false, isRoot = false, replyInline = tr
           ${deliveryHtml}
         </div>`;
   const editedHtml = post.editedAt ? ` <span class="kaposts-cell-edited" title="Edited">· edited</span>` : "";
-  const articleAttrs = `class="kaposts-cell${isRoot ? " root" : ""}${focused ? " focused" : ""}${!isRoot ? " openable" : ""}${deleting ? " deleting" : ""}" data-kaposts-post="${pid}"${post.remoteId ? ` data-kaposts-remote-id="${deps.escapeHtml(post.remoteId)}"` : ""}${!isRoot ? (openByRemote && post.remoteId ? ` data-kaposts-open-remote="${deps.escapeHtml(post.remoteId)}"` : ` data-kaposts-open="${pid}"`) : ""}`;
+  const articleAttrs = `class="kaposts-cell${post.repostedBy && !focused ? " reposted" : ""}${isRoot ? " root" : ""}${focused ? " focused" : ""}${!isRoot ? " openable" : ""}${deleting ? " deleting" : ""}" data-kaposts-post="${pid}"${post.remoteId ? ` data-kaposts-remote-id="${deps.escapeHtml(post.remoteId)}"` : ""}${!isRoot ? (openByRemote && post.remoteId ? ` data-kaposts-open-remote="${deps.escapeHtml(post.remoteId)}"` : ` data-kaposts-open="${pid}"`) : ""}`;
 
   if (focused) {
     // X's focused post (K 961fc05a KaPostCellView.focusedLayout): the avatar and name on one line,
@@ -2495,6 +2581,7 @@ function postCellHtml(post, { inThread = false, isRoot = false, replyInline = tr
   // Feed rows keep the full date under the actions (K 961fc05a).
   return `
     <article ${articleAttrs}>
+      ${repostLineHtml(post)}
       ${avatarHtml}
       <div class="kaposts-cell-main">
         ${replyingToHtml}
@@ -5009,7 +5096,8 @@ function renderPanel() {
                 panel.tab === "replies" ? "No replies yet" : "No posts yet",
                 isMine ? (panel.tab === "replies" ? "Replies you post will show up here." : "Your posts will show up here.") : null,
               )
-            : feedItems.map((post) => postCellHtml(post, { inThread: true, openByRemote: true, profileOf: address, replyingTo: true })).join("")}
+            : (panel.tab === "replies" ? feedItems : presentedReposts(feedItems))
+              .map((post) => postCellHtml(post, { inThread: true, openByRemote: true, profileOf: address, replyingTo: true })).join("")}
       </div>`;
     // The banner, picture and name stay as they are when only the page under them changes (Posts /
     // Replies, a page of rows landing): drawing them again reloaded the banner, which sizes itself
@@ -8190,6 +8278,9 @@ export function resetKaPostsForAccount() {
   stashedFeeds.clear();
   openedPosts.clear();
   repostOrigins.clear();
+  repostOriginals.clear();
+  repostStandIns.clear();
+  repostOriginalsFetching.clear();
   pendingNewPosts = [];
   pendingNewPostsHaveGap = false;
   // Another account's translations are not this one's, and the state is keyed by post id.
@@ -8970,6 +9061,16 @@ export function initKaPosts(dependencies) {
     if (more) {
       const p = findPost(more.dataset.kapostsMore);
       if (p) openMorePopover(more, p);
+      return;
+    }
+
+    // "Alice reposted" opens Alice (K 1d15c7e6 onOpenReposter)
+    const reposterTap = event.target.closest("[data-kaposts-reposter]");
+    if (reposterTap) {
+      const address = reposterTap.dataset.kapostsReposter;
+      if (address && !(activePanel?.type === "profile" && activePanel.address === address)) {
+        openProfileFromTap(address, reposterTap.dataset.kapostsReposterPubkey || null);
+      }
       return;
     }
 

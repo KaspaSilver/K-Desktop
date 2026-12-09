@@ -9,7 +9,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { giftCardText, inviteCardText, giftAskCardText, covenantPersonName } from "../ui/kapost-covenant-cards.js";
-import { repostSubjectOf, collapsingRepeatReposts } from "../ui/kaposts-repost-origins.js";
+import { repostSubjectOf, presentingReposts } from "../ui/kaposts-repost-origins.js";
 
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
 const app = read("ui/app.js"), posts = read("ui/kaposts.js"), html = read("index.html");
@@ -116,7 +116,7 @@ await test("a repost of a repost acts on the first post with words, once it's fo
   assert.deepEqual(repostSubjectOf(repost), { id: "mid", pubkey: "02mm" });
   assert.deepEqual(repostSubjectOf(repost, { remoteId: "orig", text: "hi", posterPubkey: "02oo" }), { id: "orig", pubkey: "02oo" });
 });
-await test("the feed: one row per person per post reposted, the newest kept", () => {
+await test("the feed: each reposted post shows once (K 1d15c7e6 draws it as the post, under the newest reposter)", () => {
   const original = { remoteId: "orig", text: "hello", posterAddress: "kaspa:o", posterPubkey: "02oo" };
   const list = [
     post({ id: "new", remoteId: "r3", by: "kaspa:a", quoted: original }),
@@ -125,14 +125,16 @@ await test("the feed: one row per person per post reposted, the newest kept", ()
     post({ id: "quote", remoteId: "q", by: "kaspa:a", text: "my words", quoted: original }),
     post({ id: "plain", remoteId: "orig", by: "kaspa:o" }),
   ];
-  assert.deepEqual(collapsingRepeatReposts(list, (p) => repostSubjectOf(p)).map((p) => p.id), ["new", "other", "quote", "plain"]);
+  const shown = presentingReposts(list);
+  assert.deepEqual(shown.map((p) => p.id), ["plain", "quote"]);
+  assert.equal(shown[0].repostedBy.address, "kaspa:a");
 });
 await test("Repost and Undo Repost send for the subject, and every row standing for it moves together", () => {
   assert.match(posts, /const subject = repostSubject\(findPost\(target\.id\) \|\| target\);/);
   assert.match(posts, /submitKaPostUnquote\(\{ engine: deps\.engine, contentId: subject\.id \}\)/);
   assert.match(posts, /submitKaPostQuote\(\{ engine: deps\.engine, text: "", contentId: subject\.id, quotedAuthorPubkey: subject\.pubkey \}\)/);
   assert.match(posts, /mutateRepostSubject\(subject\.id, \(p\) => restoreKaPostRepost\(p, wasReposted\)\);/);
-  assert.match(posts, /const combined = collapsingRepeatReposts\(mergeNewestFirst\(/);
+  assert.match(posts, /const combined = presentedReposts\(unhidden\);/);
   // the quoted post's key comes along, from the indexer and from the chain
   assert.match(posts, /posterPubkey: post\.quote\.referencedSenderPubkey,/);
   assert.match(posts, /timestamp: q\.blockTimeMillis, posterPubkey: q\.authorPubkey \};/);

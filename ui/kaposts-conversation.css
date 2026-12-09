@@ -121,3 +121,16 @@
 /* The quote card looks up the post a plain repost reposted; meanwhile a small spinner stands where
    its words go. */
 .kaposts-quote-embed > span.kaposts-quote-looking { display: flex; align-items: center; min-height: 18px; }
+
+/* --- A repost drawn as X draws one (K 1d15c7e6): "Alice reposted" over the post reposted -------- */
+
+.kaposts-cell.reposted { flex-wrap: wrap; row-gap: 4px; }
+.kaposts-repost-line {
+  flex: 0 0 100%; display: flex; align-items: center; gap: 12px; min-width: 0;
+  padding: 0; border: 0; background: none; cursor: pointer; text-align: left;
+  font: inherit; font-size: 13px; font-weight: 600; color: var(--muted);
+}
+.kaposts-repost-line-icon { flex: 0 0 42px; display: inline-flex; justify-content: flex-end; }
+.kaposts-repost-line-icon svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.kaposts-repost-line-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.kaposts-repost-line:hover .kaposts-repost-line-name { text-decoration: underline; }

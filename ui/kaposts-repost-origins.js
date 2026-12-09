@@ -119,17 +119,75 @@ export function repostSubjectOf(post, cachedOriginal = null) {
   return { id: originId, pubkey: origin.posterPubkey || (originId === String(quoted.remoteId) ? quoted.posterPubkey || null : null) };
 }
 
-/** One row per person per post they reposted, the newest (the list is newest first): someone who reposted the post and
- *  then someone's repost of it, or reposted it twice from another app, shows once (K 217f59ed collapsingRepeatReposts). */
-export function collapsingRepeatReposts(list, subjectOf) {
+/** A row with no words and no poll that quotes a post: a plain repost (K 1d15c7e6 isPlainRepost). A row already drawn
+ *  as the post it reposted (`repostedBy`) is that post. */
+export function isPlainRepostRow(post) {
+  return Boolean(post) && !post.repostedBy && !post.poll && Boolean(post.quoted?.remoteId)
+    && String(post.text ?? "").trim() === "";
+}
+
+/** Reposts as X draws them (K 1d15c7e6 presentingReposts, owner 2026-12-09: "It should do what X does"). A plain
+ *  repost's row becomes the post it reposted (followed past reposts of reposts as far as `cachedOriginOf` knows): its
+ *  author, words, counts and time, every action acting on it, with `repostedBy` ({ address, pubkey, repostId, at })
+ *  for the "Alice reposted" line above. Its full copy is the list's own when the list holds it, else `originals`
+ *  (fetched for it), else `standIn(origin, repost)` until that lands. Each post shows once, where it first shows (the
+ *  list is in the order it's drawn): the post itself further down, or anyone's other repost of it, goes. A repost of a
+ *  repost whose post isn't known yet stays as it is. Rows are copies: the lists' own posts are never changed. */
+export function presentingReposts(list, { originals = new Map(), cachedOriginOf = () => null, isHidden = () => false, standIn } = {}) {
+  const byRemoteId = new Map();
+  for (const post of list || []) {
+    if (!isPlainRepostRow(post) && post?.remoteId && !byRemoteId.has(String(post.remoteId))) byRemoteId.set(String(post.remoteId), post);
+  }
   const seen = new Set();
-  return (list || []).filter((post) => {
-    if (!post?.quoted || String(post.text ?? "").trim() !== "" || post.poll) return true;
-    const subject = subjectOf(post);
-    if (!subject) return true;
-    const key = `${String(post.posterAddress || "").toLowerCase()}|${subject.id}`;
-    if (seen.has(key)) return false;
-    seen.add(key);
-    return true;
-  });
+  const result = [];
+  for (const post of list || []) {
+    if (!isPlainRepostRow(post)) {
+      if (post?.remoteId) {
+        const id = String(post.remoteId);
+        if (seen.has(id)) continue;
+        seen.add(id);
+      }
+      result.push(post);
+      continue;
+    }
+    const origin = cachedOriginOf(post.quoted) || post.quoted;
+    if (!origin?.remoteId || String(origin.text ?? "").trim() === "") {
+      // a repost of a repost not followed yet: drawn as before, folded once its post is known
+      result.push(post);
+      continue;
+    }
+    const originId = String(origin.remoteId);
+    if (seen.has(originId)) continue;
+    seen.add(originId);
+    const full = byRemoteId.get(originId) || originals.get(originId)
+      || (standIn ? standIn(origin, post) : {
+        id: `remote-${originId}`, remoteId: originId, posterAddress: origin.posterAddress, posterPubkey: origin.posterPubkey || null,
+        text: origin.text, timestamp: origin.timestamp ?? post.timestamp, likes: 0, dislikes: 0, reposts: 0, tips: 0,
+        remoteReplyCount: 0, comments: [], quoted: null, delivery: "sent",
+      });
+    // someone muted or blocked wrote it: gone, as their own posts are
+    if (!full || isHidden(full.posterAddress)) continue;
+    result.push({
+      ...full,
+      repostedBy: { address: post.posterAddress, pubkey: post.posterPubkey || null, repostId: post.remoteId || null, at: post.timestamp },
+    });
+  }
+  return result;
+}
+
+/** The posts `list`'s reposts reposted that it doesn't hold itself and that aren't in `known` (K 1d15c7e6
+ *  fetchRepostOriginals): their ids, in order, once each. A repost of a repost counts once `cachedOriginOf` knows its
+ *  post. */
+export function repostOriginalsWanted(list, { cachedOriginOf = () => null, known = () => false } = {}) {
+  const inList = new Set((list || []).filter((p) => p && !isPlainRepostRow(p) && p.remoteId).map((p) => String(p.remoteId)));
+  const wanted = [];
+  for (const post of list || []) {
+    if (!isPlainRepostRow(post)) continue;
+    const cached = cachedOriginOf(post.quoted);
+    const origin = cached || (isPlainRepost(post.quoted) ? null : post.quoted);
+    const id = origin?.remoteId ? String(origin.remoteId) : "";
+    if (!id || inList.has(id) || known(id) || wanted.includes(id)) continue;
+    wanted.push(id);
+  }
+  return wanted;
 }
