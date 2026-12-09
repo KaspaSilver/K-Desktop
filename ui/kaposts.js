@@ -431,6 +431,7 @@ function postShareLink(remoteId) {
 // indexer names the author, and a lying one could name itself as the author of someone else's post and collect its tips.
 // One check at a time per post, so a second click meanwhile sends nothing.
 const tipChecks = new Set();
+const TIP_REREAD_MS = 2000;
 async function tipPost(p) {
   // The tip names the post it is for, so the post counts it (iOS a6bd60a, KAPOSTS_INDEXER.md 5.11).
   const target = p?.remoteId && p?.posterPubkey ? { postId: p.remoteId, authorPubkey: p.posterPubkey } : null;
@@ -440,8 +441,17 @@ async function tipPost(p) {
     if (tipChecks.has(p.id)) return;
     tipChecks.add(p.id);
     const owner = deps.engine?.address;
+    const readPost = () => Promise.resolve().then(() => fetchChainPost(p.remoteId)).catch(() => null);
     let record = null;
-    try { record = await fetchChainPost(p.remoteId); } catch { record = null; } finally { tipChecks.delete(p.id); }
+    try {
+      record = await readPost();
+      // One slow or failed read, or a post the REST API hasn't indexed yet, would refuse the tip: read once more
+      // after a short pause (K 74cfd3d8, as K Android 83f870be). An author that doesn't match is refused at once.
+      if (!record) {
+        await new Promise((resolve) => setTimeout(resolve, TIP_REREAD_MS));
+        if (deps.engine?.address === owner && deps.postsEnabled?.() !== false) record = await readPost();
+      }
+    } finally { tipChecks.delete(p.id); }
     if (deps.engine?.address !== owner || deps.postsEnabled?.() === false) return;
     const claimed = String(p.posterPubkey || "").toLowerCase();
     const signer = String(record?.authorPubkey || "").toLowerCase();

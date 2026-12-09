@@ -67,7 +67,8 @@ test("invites: a link tried here is read by its spend first; the mark only for o
 });
 test("a tip goes only to the post's signed author", () => {
   const posts = read("ui/kaposts.js");
-  assert.match(posts, /record = await fetchChainPost\(p\.remoteId\)/);
+  assert.match(posts, /const readPost = \(\) => Promise\.resolve\(\)\.then\(\(\) => fetchChainPost\(p\.remoteId\)\)\.catch\(\(\) => null\);/);
+  assert.match(posts, /record = await readPost\(\);/);
   assert.match(posts, /signer !== claimed \|\| String\(kaspaAddressFromPubkey\(deps\.engine, record\.authorPubkey\)/);
   assert.match(posts, /"Tip didn't send\. Try again in a moment\."/);
 });
