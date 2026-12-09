@@ -58,11 +58,12 @@ test("one tab at a time per account: the tab signed in last claims it, the other
   assert.match(app, /<strong>K is open in another tab<\/strong>/);
   assert.match(app, /querySelector\("\[data-use-k-here\]"\)\.addEventListener\("click", \(\) => reloadKaChat\(\)\);/);
 });
-test("Send Kaspa refuses From = To, and says so", () => {
-  assert.match(fnSource("sendKaspaSendsToItself"), /return Boolean\(from\) && from === String\(sendKaspaRecipient\)\.toLowerCase\(\);/);
-  assert.match(fnSource("sendKaspaCanReview"), /&& !sendKaspaSendsToItself\(\)/);
-  assert.match(app, /canContinue: \(\) => !\(sendKaspaChoosingFrom && sendKaspaSourceIndex == null\) && !sendKaspaSendsToItself\(\),/);
-  assert.match(app, /This is the address the Kaspa is going to\. Choose another address to send from\./);
+test("Send Kaspa refuses only a quantum-protected address paying itself, and says so", () => {
+  // K 289a5fed: sending to yourself is allowed again, but a quantum-protected address paying itself still isn't
+  assert.match(fnSource("sendKaspaQuantumPaysItself"), /if \(sendKaspaSourceIndex == null \|\| !isQuantumIndex\(sendKaspaSourceIndex\)\) return false;/);
+  assert.match(fnSource("sendKaspaCanReview"), /&& !sendKaspaQuantumPaysItself\(\)/);
+  assert.match(app, /canContinue: \(\) => !\(sendKaspaChoosingFrom && sendKaspaSourceIndex == null\) && !sendKaspaQuantumPaysItself\(\),/);
+  assert.match(app, /A quantum-protected address can't pay itself: this send puts its key on chain\. Pick another one to send from\./);
 });
 test("a send to one of your own addresses makes no chat with yourself", () => {
   assert.match(fnSource("recordOutgoingPaymentChat"), /if \(ownPaymentAddresses\(\)\.has\(clean\.toLowerCase\(\)\)\) return;/);

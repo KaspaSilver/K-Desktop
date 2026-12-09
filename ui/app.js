@@ -3137,7 +3137,9 @@ function buildKaPostKCard(raw, { author = null, authorName = null, interactive =
   }
   return card;
 }
-var GIFT_ASK_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 13V5.5a1.5 1.5 0 0 1 3 0V11"/><path d="M11 10V4a1.5 1.5 0 0 1 3 0v6"/><path d="M14 10V5.5a1.5 1.5 0 0 1 3 0V13"/><path d="M17 11.5a1.5 1.5 0 0 1 3 0V15a6 6 0 0 1-6 6h-1.5a6 6 0 0 1-4.8-2.4L4.3 14a1.5 1.5 0 0 1 2.3-1.9L8 13.5"/></svg>';
+// Gift request link cards, in chats and in posts, show the link symbol of Profile's Referral Link button (K 289a5fed;
+// ui/kaposts.js REFERRAL_LINK_SVG).
+var GIFT_ASK_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 13.5a4 4 0 0 0 6 .4l3-3a4 4 0 0 0-5.7-5.7l-1.7 1.7"/><path d="M14 10.5a4 4 0 0 0-6-.4l-3 3a4 4 0 0 0 5.7 5.7l1.7-1.7"/></svg>';
 // --- Payment requests (iOS c6851d6, 7c71a98, 427f19b, 1fe8388, 6594936) -------------------------
 // A link asking to be paid an exact amount, with what it's for (engine/payment-request.js). Made in
 // Chats > + > Request Payment (Copy / Share) or a 1:1 chat's + sheet (sent into the chat); tapped
@@ -16856,10 +16858,10 @@ document.querySelector("[data-help-kusdt]")?.addEventListener("click", () => { o
 const APP_VERSION = "5.5.1";
 // The build shown: "5.5.1 (1)". Bumped by one on every push, so About says exactly which build is
 // running; it starts over at 1 with each new version (5.5 ran from 1 to 65).
-const APP_DISPLAY_BUILD = 2;
+const APP_DISPLAY_BUILD = 3;
 // Never shown, never reset: bumped by one on every push too, so an open K compares builds in order
 // (ui/app-update.js reads version.json's build) - a reset count would leave everyone behind.
-const APP_BUILD = 457;
+const APP_BUILD = 458;
 // "5.2.2 (194)", as iOS AppVersion.display writes it.
 const APP_VERSION_LABEL = `${APP_VERSION} (${APP_DISPLAY_BUILD})`;
 // Stay on the newest build without a manual reload (ui/app-update.js): never while a message of
@@ -17476,14 +17478,16 @@ function sendKaspaExceedsBalance() {
 }
 function sendKaspaCanReview() {
   return Boolean(sendKaspaRecipient) && sendKaspaAmountSompi() != null && !sendKaspaExceedsBalance() && sendKaspaMaxBusy === 0
-    && !sendKaspaSendsToItself() && !sendKaspaAmountProblem();
+    && !sendKaspaQuantumPaysItself() && !sendKaspaAmountProblem();
 }
-/** From is the address the Kaspa is going to (audit 2026-11-27: kUSDT's Fund This Address on the
- *  Chatting Address opened with From on the Chatting Address too): it would only pay a fee. */
-function sendKaspaSendsToItself() {
+/** Sending to yourself is allowed (K 289a5fed, owner 2026-12-09; audit 2026-11-27 had refused it as a fee for nothing),
+ *  except a quantum-protected address paying itself: the send puts its key on chain, so what came back would sit on an
+ *  exposed key. */
+function sendKaspaQuantumPaysItself() {
   if (sendKaspaCompound || !sendKaspaRecipient || sendKaspaRule) return false;
+  if (sendKaspaSourceIndex == null || !isQuantumIndex(sendKaspaSourceIndex)) return false;
   const from = String(sendKaspaSourceAddress() || "").toLowerCase();
-  return Boolean(from) && from === String(sendKaspaRecipient).toLowerCase();
+  return Boolean(from) && from === String(sendKaspaRecipient).trim().toLowerCase();
 }
 let sendKaspaPrefill = null; // { address, name }: the recipient this opening was filled in with
 // The recipient's name: the domain it resolved from, else its Address Book name.
@@ -17521,7 +17525,7 @@ const sendKaspaFromBody = sendKaspaSteps.addStep("from", {
   question: "Where are you sending from?",
   className: "ss-from-step",
   back: () => sendKaspaBackFrom("from"),
-  canContinue: () => !(sendKaspaChoosingFrom && sendKaspaSourceIndex == null) && !sendKaspaSendsToItself(),
+  canContinue: () => !(sendKaspaChoosingFrom && sendKaspaSourceIndex == null) && !sendKaspaQuantumPaysItself(),
   onContinue: () => goSendKaspaStep("amount"),
   onShow: () => { if (sendKaspaChoosingFrom) showSendKaspaAddressList(); else paintSendKaspaFromStep(); },
 });
@@ -17529,7 +17533,7 @@ const sendKaspaFromSection = sendKaspaModal?.querySelector("[data-send-kaspa-fro
 if (sendKaspaFromSection) sendKaspaFromBody.append(sendKaspaFromSection);
 sendKaspaFromBody.insertAdjacentHTML("beforeend", `
   <p class="ss-note" data-send-kaspa-from-note hidden>Pick which of your addresses the Kaspa leaves from.</p>
-  <p class="ss-note warn" data-send-kaspa-self-note hidden>This is the address the Kaspa is going to. Choose another address to send from.</p>
+  <p class="ss-note warn" data-send-kaspa-self-note hidden>A quantum-protected address can't pay itself: this send puts its key on chain. Pick another one to send from.</p>
   <div class="sk-source-list ss-address-list" data-send-kaspa-from-list role="listbox" aria-label="Your addresses" hidden></div>`);
 let sendKaspaFromList = null;
 function showSendKaspaAddressList() {
@@ -17555,7 +17559,7 @@ function paintSendKaspaFromStep() {
   if (note) note.hidden = !choosing;
   if (list) list.hidden = !choosing;
   const selfNote = sendKaspaFromBody.querySelector("[data-send-kaspa-self-note]");
-  if (selfNote) selfNote.hidden = !sendKaspaSendsToItself();
+  if (selfNote) selfNote.hidden = !sendKaspaQuantumPaysItself();
   sendKaspaFromList?.setSelected(sendKaspaSourceIndex == null ? null : sendKaspaSourceAddress());
   sendKaspaSteps.refresh();
 }
