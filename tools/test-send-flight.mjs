@@ -51,11 +51,12 @@ test("your own flies from the text field, and the chat rises with it", () => {
   assert.equal(body.children.length, 1, "one layer in flight: the field turned bubble, and its text");
   assert.equal(sent.bubble.style.visibility, "hidden");
   assert.equal(sent.row.children[1].style.opacity, "0", "its time waits");
-  // K 5d533a44: field-wide where it was typed (12 past each edge), narrowing to its side, then rising 60 ms in
+  // K 5d533a44: from where it was typed (12 past the field's right end), narrowing to its side, then rising 60 ms in; no
+  // wider than the bubble and 220 px, at most 420 (owner 2026-12-10: a desktop field is the whole window wide)
   const [layer] = body.children;
   const fill = layer.children[0];
-  assert.deepEqual(by("flight div").find((entry) => entry.node === fill).frames, [{ left: "288px", width: "424px" }, { left: "0px", width: "120px" }]);
-  assert.equal(by("copy")[0].frames[0].transform, "translateX(288px)");
+  assert.deepEqual(by("flight div").find((entry) => entry.node === fill).frames, [{ left: "372px", width: "340px" }, { left: "0px", width: "120px" }]);
+  assert.equal(by("copy")[0].frames[0].transform, "translateX(372px)");
   const rise = by("flight div").find((entry) => entry.node === layer);
   assert.equal(rise.frames[0].transform, "translateY(788px)");
   assert.equal(rise.options.delay, 60);

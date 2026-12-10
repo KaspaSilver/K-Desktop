@@ -66,10 +66,12 @@ export function landed(area, key, tail) {
   for (const item of arriving) grow(item);
 }
 
-// As in the owner's recording of iMessage (K 5d533a44): the text field turns into the bubble, field-wide, the moment Send
-// is pressed, narrows to its side, then rises. Narrowing is critically damped (no overshoot); the rise starts 60 ms in, with a
+// As in the owner's recording of iMessage (K 5d533a44): the text field turns into the bubble, phone-field-wide, the moment
+// Send is pressed, narrows to its side, then rises. Narrowing is critically damped (no overshoot); the rise starts 60 ms in, with a
 // little give on a short hop and none on a long one.
 const NARROW = "cubic-bezier(.25,1,.5,1)";
+const START_EXTRA = 220;
+const START_MOST = 420;
 const RISE_SHORT = "cubic-bezier(.22,1,.36,1.04)";
 const RISE_LONG = "cubic-bezier(.22,1,.36,1)";
 /** Your own: a copy of its bubble, field-wide where it was typed, narrowing to its side and rising to its place; then the
@@ -84,9 +86,12 @@ function fly({ id, row, bubble }, from, to, state) {
   Object.assign(layer.style, { position: "fixed", left: "0", top: `${to.top}px`, width: "0", height: `${to.height}px`, margin: "0", zIndex: "3300", pointerEvents: "none", overflow: "visible" });
   // the field turned bubble: in the bubble's colour, from the field's left edge to its right, narrowing to the bubble
   const fill = document.createElement("div");
-  const fromLeft = from.left - 12;
+  // From the field's right end, no wider than a phone's field (owner 2026-12-10: a desktop chat's field is the whole
+  // window wide, and a bubble that wide "hovers the entire screen"): the bubble's own width and a bit, at most 420 px.
+  const fieldLeft = from.left - 12;
   const fromRight = Number.isFinite(from.right) ? from.right + 12 : to.right;
-  const startWidth = Math.max(to.width, fromRight - fromLeft);
+  const startWidth = Math.max(to.width, Math.min(fromRight - fieldLeft, to.width + START_EXTRA, START_MOST));
+  const fromLeft = fromRight - startWidth;
   Object.assign(fill.style, { position: "absolute", top: "0", height: `${to.height}px`, left: `${to.left}px`, width: `${to.width}px`, borderRadius: `${Math.min(16, to.height / 2)}px`, background: look.backgroundColor });
   const copy = bubble.cloneNode(true);
   copy.removeAttribute("data-message-id");
