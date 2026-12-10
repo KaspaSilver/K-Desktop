@@ -201,6 +201,9 @@ export function transactionFromIndexed(tx, { virtualBlueScore = null, network = 
     index: Number.isInteger(input?.index) ? input.index : offset,
     address: String(input?.previous_outpoint_address || ""),
     amount: flexNumber(input?.previous_outpoint_amount),
+    // A script-hash input's signature script shows its contract: whether it has a key at all (K a8f412e1, keyExposure).
+    ...(input?.signature_script && addressKeyKind(input?.previous_outpoint_address) === "scriptHash"
+      ? { signatureScript: String(input.signature_script) } : {}),
   }));
   const outputs = rawOutputs.map((output, offset) => ({
     index: Number.isInteger(output?.index) ? output.index : offset,
@@ -424,6 +427,84 @@ export function spendsFrom(transactions, address) {
   return (transactions || []).some((tx) => (tx?.inputs || []).some((io) => String(io?.address || "").toLowerCase() === lowered));
 }
 
+/** What the first spend from `address` in these transactions shows (K a8f412e1): "keyless" when its contract
+ *  checks no signature (the invite pot: no key exists, so nothing breakable is shown), else "exposedBySpend";
+ *  null when none of them spends from it. */
+export function spendFrom(transactions, address) {
+  const lowered = String(address || "").toLowerCase();
+  for (const tx of transactions || []) {
+    const input = (tx?.inputs || []).find((io) => String(io?.address || "").toLowerCase() === lowered);
+    if (!input) continue;
+    if (input.signatureScript && revealsKey(input.signatureScript) === false) return "keyless";
+    return "exposedBySpend";
+  }
+  return null;
+}
+
+/** Whether a script-hash spend's contract (its signature script's last push) checks a signature, so has a key in
+ *  play (K a8f412e1 `revealsKey`). Null when the script can't be read. Pushes are stepped over, so key or hash
+ *  bytes never read as opcodes. */
+export function revealsKey(signatureScriptHex) {
+  const hex = String(signatureScriptHex || "");
+  if (!hex || hex.length % 2 || /[^0-9a-f]/i.test(hex)) return null;
+  const bytes = new Uint8Array(hex.length / 2);
+  for (let i = 0; i < bytes.length; i += 1) bytes[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
+  const redeem = scriptPushes(bytes)?.at(-1);
+  if (!redeem?.length) return null;
+  const opcodes = scriptOpcodes(redeem);
+  if (!opcodes) return null;
+  // OpCheckMultiSigECDSA, OpCheckSigECDSA, OpCheckSig, OpCheckSigVerify, OpCheckMultiSig, OpCheckMultiSigVerify
+  const signatureChecks = new Set([0xa9, 0xab, 0xac, 0xad, 0xae, 0xaf]);
+  return opcodes.some((op) => signatureChecks.has(op));
+}
+
+/** A data push at `at`: [how many bytes it pushes, how long its header is], or null. */
+function scriptPushLength(bytes, at) {
+  const op = bytes[at];
+  if (op >= 0x01 && op <= 0x4b) return [op, 1];
+  if (op === 0x4c && at + 1 < bytes.length) return [bytes[at + 1], 2];
+  if (op === 0x4d && at + 2 < bytes.length) return [bytes[at + 1] | (bytes[at + 2] << 8), 3];
+  if (op === 0x4e && at + 4 < bytes.length) return [(bytes[at + 1] | (bytes[at + 2] << 8) | (bytes[at + 3] << 16) | (bytes[at + 4] << 24)) >>> 0, 5];
+  return null;
+}
+
+/** The data a script pushes, in order; null if it does anything but push. */
+function scriptPushes(bytes) {
+  const out = [];
+  let at = 0;
+  while (at < bytes.length) {
+    const push = scriptPushLength(bytes, at);
+    if (!push) {
+      // OP_0 and small numbers push no bytes we need
+      if (bytes[at] === 0x00 || (bytes[at] >= 0x51 && bytes[at] <= 0x60) || bytes[at] === 0x4f) { at += 1; continue; }
+      return null;
+    }
+    const [count, header] = push;
+    if (at + header + count > bytes.length) return null;
+    out.push(bytes.subarray(at + header, at + header + count));
+    at += header + count;
+  }
+  return out;
+}
+
+/** A script's opcodes, with what they push skipped; null if a push runs past the end. */
+function scriptOpcodes(bytes) {
+  const out = [];
+  let at = 0;
+  while (at < bytes.length) {
+    const push = scriptPushLength(bytes, at);
+    if (push) {
+      const [count, header] = push;
+      if (at + header + count > bytes.length) return null;
+      at += header + count;
+    } else {
+      out.push(bytes[at]);
+      at += 1;
+    }
+  }
+  return out;
+}
+
 /** Whether any of these transactions has an input kaspa.stream left unresolved (no address): it
  *  could be this address's spend, so "never spent" can't be said (K 5d9bb760, audit 2026-12-01 L14). */
 export function hasUnresolvedInput(transactions) {
@@ -438,7 +519,8 @@ export const keyExposureMemory = new Map();
 export const KEY_EXPOSURE_HIDDEN_KEPT_MS = 600_000;
 
 /**
- * What an address's page says about its key: "regular" | "hidden" | "exposedBySpend" | "unknown".
+ * What an address's page says about its key: "regular" | "hidden" | "exposedBySpend" | "keyless" | "unknown".
+ * "keyless" (K a8f412e1): spent, but its contract checks no signature, so it stays Quantum Resistant.
  * `loaded` is the page's first page of history and `nextPageBefore` where the next one starts;
  * `fetchPage(before)` -> { transactions, next } reads one more (throws when it can't);
  * `cancelled()` stops the walk (the page went away), answering "unknown". An unresolved input
@@ -453,12 +535,13 @@ export async function keyExposure({
   if (kind === null) return "unknown";
   if (kind === "regular") return "regular";
   const lowered = String(address).trim().toLowerCase();
-  if (spendsFrom(loaded, address)) {
-    memory?.set(lowered, { exposure: "exposedBySpend", at: now() });
-    return "exposedBySpend";
+  const spentHere = spendFrom(loaded, address);
+  if (spentHere) {
+    memory?.set(lowered, { exposure: spentHere, at: now() });
+    return spentHere;
   }
   const kept = memory?.get(lowered);
-  if (kept && (kept.exposure === "exposedBySpend" || now() - kept.at < KEY_EXPOSURE_HIDDEN_KEPT_MS)) return kept.exposure;
+  if (kept && (kept.exposure === "exposedBySpend" || kept.exposure === "keyless" || now() - kept.at < KEY_EXPOSURE_HIDDEN_KEPT_MS)) return kept.exposure;
   let sawUnresolved = hasUnresolvedInput(loaded);
   let cursor = nextPageBefore;
   let pages = 0;
@@ -467,9 +550,10 @@ export async function keyExposure({
     let page;
     try { page = await fetchPage(cursor); } catch { return "unknown"; }
     if (!page || cancelled()) return "unknown";
-    if (spendsFrom(page.transactions, address)) {
-      memory?.set(lowered, { exposure: "exposedBySpend", at: now() });
-      return "exposedBySpend";
+    const spent = spendFrom(page.transactions, address);
+    if (spent) {
+      memory?.set(lowered, { exposure: spent, at: now() });
+      return spent;
     }
     if (hasUnresolvedInput(page.transactions)) sawUnresolved = true;
     cursor = page.next ?? null;
@@ -486,7 +570,8 @@ export function keyExposureTag(exposure) {
   switch (exposure) {
     case "regular": return { title: "Public Key Exposed", tone: "red", icon: "lockOpen" };
     case "exposedBySpend": return { title: "Public Key Exposed", tone: "orange", icon: "lockOpen" };
-    case "hidden": return { title: "Quantum Resistant", tone: "green", icon: "lockShield" };
+    case "hidden":
+    case "keyless": return { title: "Quantum Resistant", tone: "green", icon: "lockShield" };
     case "unknown": return { title: "Couldn't Check", tone: "gray", icon: "questionCircle" };
     default: return { title: "Checking…", tone: "gray", icon: "shield" };
   }

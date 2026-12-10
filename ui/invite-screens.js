@@ -16,6 +16,7 @@ export const INVITE_ICON = icon('<rect x="3" y="5.5" width="18" height="13" rx="
 const ICONS = {
   envelope: INVITE_ICON, check: icon('<path d="m5 12.5 4.5 4.5L19 7.5"/>'), back: icon('<path d="M4 9h10a5 5 0 0 1 0 10H8"/><path d="m8 4.5-4.5 4.5L8 13.5"/>'),
   close: icon('<path d="m6 6 12 12M18 6 6 18"/>'), plus: icon('<path d="M12 5v14M5 12h14"/>'), info: icon('<circle cx="12" cy="12" r="9"/><path d="M12 11v5.5M12 7.6v.1"/>'),
+  globe: icon('<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/>'),
   chevron: icon('<path d="m9 5 7 7-7 7"/>'), chat: icon('<path d="M5 18.5 3.5 21l3.8-1.3A9 9 0 1 0 5 18.5Z"/>'), gift: GIFT_ICON,
 };
 const kas = (sompi) => `${formatSompiPlain(sompi)} ${KAS_UNIT}`;
@@ -23,7 +24,7 @@ const dated = (ms, options) => new Intl.DateTimeFormat(undefined, options).forma
 const GIVEN = () => kas(INVITE_GIVEN_SOMPI);
 
 let deps = {}, manager = null;
-/** `deps`: manager; account(); explorerTxUrl(txId); openAddToPot(); openGiftKaspa(); openUsernames(); openChat(address);
+/** `deps`: manager; account(); explorerTxUrl(txId); explorerAddressUrl(address); openAddToPot(); openGiftKaspa(); openUsernames(); openChat(address);
  *  inviterName(address): a username, or null; log(text). The QR code and copying are the gift screens'. */
 export function initInviteScreens(dependencies) { deps = dependencies; manager = deps.manager; }
 
@@ -80,7 +81,17 @@ export function openInvites() {
     },
     on: {
       invite: (button) => openInvite(button.dataset.address),
-      about: () => askInPanel({ title: "Shared Pot", note: "Every invite comes out of it. Anyone can add to it, and the network lets nothing out of it but invites: one a week for each username, up to 5 saved.", choices: [{ id: "ok", title: "OK", icon: ICONS.check }] }),
+      about: async () => {
+        // the pot's address in the chosen explorer, then OK (K bfe54a84, owner 2026-12-09)
+        const address = manager.potAddress;
+        const url = address ? deps.explorerAddressUrl?.(address) : null;
+        const answer = await askInPanel({
+          title: "Shared Pot",
+          note: "Every invite comes out of it. Anyone can add to it, and the network lets nothing out of it but invites: one a week for each username, up to 5 saved. An invite nobody opens in 30 days goes back. Renewing, listing or moving a username starts its count over.",
+          choices: [...(url ? [{ id: "explorer", title: "View in Explorer", icon: ICONS.globe }] : []), { id: "ok", title: "OK", icon: ICONS.check }],
+        });
+        if (answer === "explorer" && url) window.open(url, "_blank", "noopener,noreferrer");
+      },
       add: () => deps.openAddToPot(),
       gift: () => deps.openGiftKaspa(),
       usernames: () => { screen.close(); deps.openUsernames(); },

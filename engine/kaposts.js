@@ -472,13 +472,28 @@ export async function fetchThread({ engine, id } = {}) {
   };
 }
 
-/** The requester's notification stream — actions on OUR content; ids are the ACTION's txids. */
+/** One row per action (its txid, `id`), as the bell shows them (K 5372bdbf `oneRowPerAction`). A K reply signs
+ *  the parent's author as a mention, so the indexer lists it twice, as a reply and as a mention: the reply's push
+ *  came, then the mention row rang again (owner, 2026-12-09). The row that isn't the mention is kept, in its
+ *  first place; order is otherwise unchanged. */
+export function oneRowPerAction(rows) {
+  const preferred = new Map();
+  rows.forEach((row, index) => {
+    const id = String(row?.id ?? "");
+    if (!preferred.has(id)) { preferred.set(id, index); return; }
+    if (rows[preferred.get(id)]?.contentType === "mention" && row?.contentType !== "mention") preferred.set(id, index);
+  });
+  return rows.filter((row, index) => preferred.get(String(row?.id ?? "")) === index);
+}
+
+/** The requester's notification stream — actions on OUR content; ids are the ACTION's txids.
+ *  One row per action (`oneRowPerAction`), for the poll and the bell alike. */
 export async function fetchKaPostNotifications({ engine, limit = 100, before = null } = {}) {
   const json = await kapostGet("get-notifications", {
     requesterPubkey: requesterPubkeyFor(engine), limit, before,
   }, { savedFor: engine.address });
   return {
-    notifications: Array.isArray(json?.notifications) ? json.notifications : [],
+    notifications: Array.isArray(json?.notifications) ? oneRowPerAction(json.notifications) : [],
     pagination: json?.savedPage ? null : json?.pagination || null,
     outage: Boolean(json?.savedPage),
   };
