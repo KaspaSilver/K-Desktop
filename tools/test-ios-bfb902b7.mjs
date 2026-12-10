@@ -12,13 +12,15 @@ let passed = 0;
 const test = (name, f) => { try { f(); passed += 1; console.log(`ok - ${name}`); } catch (e) { console.error(`not ok - ${name}`); throw e; } };
 const fn = (name) => { const i = app.indexOf(`function ${name}(`); assert.ok(i >= 0, name); return app.slice(i, app.indexOf("\n}\n", i)); };
 
-test("More is a menu: the last section, the menu while in it, the menu with nothing picked", () => {
+// K 63daa3ed (owner 2026-12-10): Kaspa Hub is its own page again; the menu is More held.
+test("More: the last section (within a minute), else Kaspa Hub's page; in a section, back to the page", () => {
   assert.match(app, /if \(button\.dataset\.appTab === "hub"\) \{ hubButtonTapped\(\); return; \}/);
   const tapped = fn("hubButtonTapped");
   assert.match(tapped, /if \(hubMenuOpen\(\)\) \{ closeHubMenu\(\); return; \}/);
-  assert.match(tapped, /if \(currentAppTab === "hub" && hubSection\) \{ openHubMenu\(\); return; \}/);
+  assert.match(tapped, /if \(currentAppTab === "hub"\) \{[\s\S]*?if \(hubSection\) void openHubPage\(\);/);
   assert.match(tapped, /if \(lastHubSection && hubVisibleTabs\(\)\.includes\(lastHubSection\)\) \{ openHubSectionFromMenu\(lastHubSection\); return; \}/);
-  assert.match(tapped, /openHubMenu\(\);\s*$/);
+  assert.match(tapped, /void openHubPage\(\);\s*$/);
+  assert.match(fn("openHubPage"), /lastHubSection = null;\n\s*hubLeftAt = null;\n\s*hubSection = null;\n\s*setActiveAppTab\("hub"\);/);
   assert.match(fn("openHubSectionFromMenu"), /lastHubSection = tab;\n\s*hubSection = tab;\n\s*setActiveAppTab\("hub"\);/);
 });
 

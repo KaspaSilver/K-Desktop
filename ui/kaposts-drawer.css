@@ -229,8 +229,8 @@ img[data-kaposts-profile-photo] { cursor: zoom-in; }
 }
 .kaposts-poster-qr-explorer:hover { background: rgba(10, 143, 112, .08); }
 .kaposts-poster-qr-explorer[hidden], .kaposts-poster-qr-bar[hidden] { display: none; }
-:root .kaposts-poster-qr-explorer { border-color: rgba(112,199,186,.35); color: var(--kaspa, #70c7ba); }
-:root .kaposts-poster-qr-explorer:hover { background: rgba(112,199,186,.1); }
+:root:not([data-theme="light"]) .kaposts-poster-qr-explorer { border-color: rgba(112,199,186,.35); color: var(--kaspa, #70c7ba); }
+:root:not([data-theme="light"]) .kaposts-poster-qr-explorer:hover { background: rgba(112,199,186,.1); }
 /* Share Profile's Copy Share Link, pinned at the bottom (K 709ab132 ShareProfileSheet) */
 .kaposts-poster-qr-bar { flex: 0 0 auto; padding: 8px 20px calc(16px + env(safe-area-inset-bottom, 0px)); }
 .kaposts-poster-qr-share {

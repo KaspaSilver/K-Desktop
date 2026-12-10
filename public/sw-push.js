@@ -12,7 +12,7 @@
 // `mirror` (written by ui/web-push.js, names and flags only):
 //   { account, unit, sound, names: {addr: name}, quiet: [addr], off: [addr], loud: [addr],
 //     blocked: [addr], groups: {blindedIdHex: {g: groupId, n: groupName, m: memberAddress, q?: 1}},
-//     addressLabels: {addr: label}, kapostsNames: {xOnlyPubkeyHex: name},
+//     addressLabels: {addr: label}, ownChange: ["<txid>|<addr>"] (a send's leftover), kapostsNames: {xOnlyPubkeyHex: name},
 //     kapostsKinds: {likes, dislikes, comments, reposts, follows, mentions}, rooms: [channel],
 //     chats: [addr] (every chat that isn't a request; someone else writing first is one) }
 (function (root) {
@@ -430,8 +430,15 @@
       // Not this account's address nor one it watches (an older mirror without labels: not judged).
       else if (account && address && watched.length && lower(address) !== account && watched.indexOf(lower(address)) < 0) out.suppress = true;
       const kas = String(p.amount_kas || "").trim() || kasFromSompi(p.amount_sompi);
-      out.title = kas ? `Received ${kas} ${unit}` : "Funds received";
-      out.options.body = String(((m.addressLabels || {})[lower(address)]) || "").trim() || shortAddress(address);
+      // "Received 50 KAS on kaspa:qq…", the address it landed on, nothing under it (K 63daa3ed, owner 2026-12-10)
+      out.title = kas ? `Received ${kas} ${unit} on ${shortAddress(address)}` : "Funds received";
+      out.options.body = kas ? "" : shortAddress(address);
+      // a send's leftover gone to a fresh quantum-protected address, which K noted before it went out (K 63daa3ed
+      // OwnChangeLedger): said as what happened
+      if ((m.ownChange || []).indexOf(`${lower(p.tx_id)}|${lower(address)}`) >= 0) {
+        out.title = "Leftover Kaspa Moved";
+        out.options.body = kas ? `${kas} ${unit} went to a fresh quantum-protected address.` : "";
+      }
       out.options.tag = `kachat-addr-activity-${p.tx_id || address}`;
       out.options.data.route = { kind: "address", address };
       return out;

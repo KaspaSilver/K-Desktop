@@ -16,7 +16,7 @@
        fetched again once and the page reloads; see public/asset-repair.js. -->
   <script src="/asset-repair.js"></script>
   <title>K</title>
-  <link rel="stylesheet" href="./ui/styles.css?v=515" />
+  <link rel="stylesheet" href="./ui/styles.css?v=516" />
   <meta name="theme-color" content="#000000" />
   <link rel="manifest" href="manifest.json" />
   <!-- The app icon (K's globe, dark only since K b0f0a4e6) is the tab icon too. -->
@@ -481,9 +481,14 @@
         <!-- Kaspa Hub: what holds every feature that is not in the dock (iOS EcosystemView).
              Membership is computed, never configured - a feature is in the dock or in here, never
              both and never nowhere. Tiles are rendered by applyDockLayout(). -->
+        <!-- Kaspa Hub's own page (K 63daa3ed KaspaHubHomePage, owner 2026-12-10): a card per section switched on, in the
+             order set in Settings > Appearance > Kaspa Hub, in Wallet's square style; the slider is that Settings page. -->
         <div class="profile-screen hub-screen" data-app-tab-screen="hub" hidden>
-          <div class="kaposts-header">
-            <h1 class="kaposts-title">More</h1>
+          <div class="kaposts-header profile-title-row">
+            <h1 class="kaposts-title">Kaspa Hub</h1>
+            <button class="chatting-address-back hub-settings-button" type="button" data-hub-page-settings aria-label="Kaspa Hub settings" title="Kaspa Hub settings">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg>
+            </button>
           </div>
           <div class="hub-grid" data-hub-grid></div>
           <div class="hub-empty" data-hub-empty hidden>
@@ -731,6 +736,10 @@
              Request; then the two ways into the addresses themselves. -->
         <div class="profile-screen wallet-screen" data-app-tab-screen="wallet" hidden>
           <div class="kaposts-header profile-title-row">
+            <!-- Buy/Sell History, at the top left (K 63daa3ed, owner 2026-12-10; a square before, which is Covenants now) -->
+            <button class="chatting-address-back wallet-history" type="button" data-wallet-swap-history aria-label="Buy/Sell History" title="Buy/Sell History">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 12a8.5 8.5 0 1 0 2.5-6"/><path d="M3.5 4.5V8H7"/><path d="M12 7.5V12l3 2"/></svg>
+            </button>
             <h1 class="kaposts-title">Wallet</h1>
             <!-- The eye (K 217f59ed WalletPrivacy, owner 2026-12-09): hides the top bar's balance, Assets' worth and
                  Portfolio's value, never Kaspa's price; kept on this device, apart from Portfolio's own eye. -->
@@ -778,9 +787,9 @@
             <svg class="testnet-faucet-open" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg>
           </button>
 
-          <!-- Portfolio, Cold Storage, Your Usernames and Buy/Sell History as squares, two across in K's green
-               (K 52d9b709, owner 2026-12-07: Covenants left for its own Hub section). Portfolio and Cold Storage
-               live here; a computer's dock has them too. -->
+          <!-- Portfolio, Cold Storage, Your Usernames and Covenants as squares, two across in K's green (K 63daa3ed,
+               owner 2026-12-10: Covenants back from Kaspa Hub in Buy/Sell History's place, which is the clock at the
+               top left). Portfolio, Cold Storage and Covenants live here; a computer's dock has them too. -->
           <div class="wallet-squares">
             <button class="wallet-square" type="button" data-wallet-open="portfolio">
               <span class="wallet-square-top"><span class="wallet-square-icon" data-wallet-square-icon="portfolio" aria-hidden="true"></span></span>
@@ -797,10 +806,11 @@
               <span class="wallet-square-name">Your Usernames</span>
               <span class="wallet-square-detail" data-profile-domains-count></span>
             </button>
-            <button class="wallet-square" type="button" data-wallet-swap-history>
-              <span class="wallet-square-top"><span class="wallet-square-icon" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 12a8.5 8.5 0 1 0 2.5-6"/><path d="M3.5 4.5V8H7"/><path d="M12 7.5V12l3 2"/></svg></span></span>
-              <span class="wallet-square-name">Buy/Sell History</span>
-              <span class="wallet-square-detail" data-wallet-swap-history-count></span>
+            <!-- what's held under covenants: gifts not yet opened and any waiting period (K CovenantsHeldText) -->
+            <button class="wallet-square" type="button" data-wallet-open="covenants">
+              <span class="wallet-square-top"><span class="wallet-square-icon" data-wallet-square-icon="covenants" aria-hidden="true"></span></span>
+              <span class="wallet-square-name">Covenants</span>
+              <span class="wallet-square-detail" data-wallet-covenants-held></span>
             </button>
           </div>
 
@@ -985,7 +995,17 @@
             <p class="settings-group-label" hidden>Appearance</p>
             <div class="settings-list-card">
               <!-- iOS AppWideCustomizationPickers: menu pickers, the value in the accent colour with
-                   up/down chevrons; a click opens the choices as a menu (a native select). K is always dark. -->
+                   up/down chevrons; a click opens the choices as a menu (a native select). Theme is back first
+                   (K 63daa3ed, owner 2026-12-10). -->
+              <label class="settings-list-row settings-menu-row">
+                <span class="settings-row-copy"><strong data-i18n="theme">Theme</strong></span>
+                <span class="settings-menu-value"><span data-theme-current>System</span><svg class="settings-menu-updown" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 9.5 12 5.5l4 4M8 14.5l4 4 4-4"/></svg></span>
+                <select class="settings-menu-select" data-theme-select aria-label="Theme">
+                  <option value="system" data-i18n="theme.system">System</option>
+                  <option value="light" data-i18n="theme.light">Light</option>
+                  <option value="dark" data-i18n="theme.dark">Dark</option>
+                </select>
+              </label>
               <label class="settings-list-row settings-menu-row">
                 <span class="settings-row-copy"><strong data-i18n="language">Language</strong></span>
                 <span class="settings-menu-value"><span data-language-current>System</span><svg class="settings-menu-updown" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 9.5 12 5.5l4 4M8 14.5l4 4 4-4"/></svg></span>
@@ -2806,7 +2826,12 @@
             <svg class="chat-info-row-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg>
           </button>
           <!-- The address, each its own row (K 709ab132 addressRows, owner 2026-12-02); a bot's screen has only
-               these. No chevron on the one that acts right here. -->
+               these, Share first. No chevron on the one that acts right here. -->
+          <!-- a bot's link, copied: pasted in a chat or a post it's the bot's card (K 63daa3ed, owner 2026-12-10) -->
+          <button class="chat-info-row" type="button" data-chat-info-share-bot hidden>
+            <svg class="chat-info-row-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V4"/><path d="m8 8 4-4 4 4"/><path d="M5 12v6.5A1.5 1.5 0 0 0 6.5 20h11a1.5 1.5 0 0 0 1.5-1.5V12"/></svg>
+            <span class="chat-info-row-title">Share</span>
+          </button>
           <button class="chat-info-row" type="button" data-chat-info-copy-address>
             <svg class="chat-info-row-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="8.5" y="8.5" width="11" height="12" rx="2"/><path d="M15.5 8.5v-3a2 2 0 0 0-2-2h-7a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg>
             <span class="chat-info-row-title">Copy Address</span>

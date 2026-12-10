@@ -1,0 +1,93 @@
+/* The Setup Guide's look (K 63daa3ed WelcomeGuideView, owner 2026-12-10: "bolder and easier to read"): the sign-in
+   page's dark teal with the globe's glow at the top, the steps as dots, each step's icon big in a glowing teal circle,
+   larger and brighter text, cards with their icon in a badge, the picked language or currency lit in teal, and a
+   glowing Next. Every step fits; only the language and currency lists scroll. Theme-aware: --guide-page is the
+   system background in Light. Selectors start at the modal so they win over styles.css's older rules. */
+.setup-guide-modal {
+  --guide-glow: #6bedcc;
+  --guide-page: #070d0e;
+  --guide-body: color-mix(in srgb, var(--text) 84%, transparent);
+  --guide-card: #141414;
+}
+[data-theme="light"] .setup-guide-modal { --guide-page: var(--ios-system-bg, #fff); --guide-card: #fff; }
+
+.modal-backdrop .setup-guide-modal {
+  position: relative; isolation: isolate; overflow: hidden;
+  background: radial-gradient(85% 60% at 50% 16%, color-mix(in srgb, var(--guide-glow) 20%, transparent), transparent 70%), var(--guide-page);
+  border-color: color-mix(in srgb, var(--kaspa-ink) 28%, transparent);
+  height: min(720px, 92vh);
+}
+.setup-guide-modal .setup-guide-top { justify-content: center; position: relative; min-height: 28px; }
+.setup-guide-modal .setup-guide-skip { position: absolute; right: 0; top: 0; }
+/* the steps as dots: the one you're on a longer pill, those passed lit */
+.setup-guide-modal .setup-guide-progress { display: inline-flex; align-items: center; gap: 6px; }
+.setup-guide-modal .setup-guide-progress[hidden] { display: none; }
+.setup-guide-progress i { display: block; width: 8px; height: 8px; border-radius: 4px; background: color-mix(in srgb, var(--text) 18%, transparent); transition: width .3s cubic-bezier(.3, 1.3, .5, 1), background-color .2s; }
+.setup-guide-progress i.done, .setup-guide-progress i.now { background: var(--kaspa-ink); }
+.setup-guide-progress i.now { width: 22px; }
+
+/* the step: centred, and fitting without a scroll */
+.setup-guide-modal .setup-guide-scroll { display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 16px 0 20px; }
+.setup-guide-modal.lists .setup-guide-scroll { justify-content: flex-start; }
+/* the icon, big, in a glowing teal circle with a faint ring (K GuideHero 104, 80 on the list steps) */
+.setup-guide-modal .setup-guide-icon {
+  --hero: 104px;
+  flex: 0 0 auto; display: grid; place-items: center; width: var(--hero); height: var(--hero); margin: 17px auto 0; border-radius: 50%;
+  background: linear-gradient(135deg, var(--guide-glow), var(--kaspa-ink)); color: #000;
+  box-shadow: 0 0 0 17px color-mix(in srgb, var(--guide-glow) 10%, transparent), 0 6px 24px color-mix(in srgb, var(--kaspa-ink) 60%, transparent);
+}
+.setup-guide-modal.lists .setup-guide-icon { --hero: 80px; }
+.setup-guide-modal .setup-guide-icon svg { width: calc(var(--hero) * .46); height: calc(var(--hero) * .46); fill: none; stroke: #000; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.setup-guide-modal .setup-guide-icon svg [fill]:not([fill="none"]) { fill: #000; }
+.setup-guide-modal .setup-guide-icon:has(canvas) { background: none; box-shadow: none; width: auto; height: auto; }
+.setup-guide-modal .setup-guide-title { margin: 34px 0 0; font-size: 28px; font-weight: 700; line-height: 34px; color: var(--text); }
+.setup-guide-modal .setup-guide-icon[hidden] + .setup-guide-title { margin-top: 0; }
+.setup-guide-modal .setup-guide-body { margin: 12px 4px 0; font-size: 17px; line-height: 25px; color: var(--guide-body); }
+.setup-guide-modal .setup-guide-extra { align-self: stretch; margin: 22px 0 0; display: flex; flex-direction: column; gap: 12px; }
+.setup-guide-modal .setup-guide-extra[hidden] { display: none; }
+/* a step that doesn't fit: the icon shrinks, then goes, before anything would scroll (K fitted; app.js fitSetupStep) */
+.setup-guide-modal.compact:not(.lists) .setup-guide-icon { --hero: 64px; box-shadow: 0 0 0 10px color-mix(in srgb, var(--guide-glow) 10%, transparent), 0 4px 16px color-mix(in srgb, var(--kaspa-ink) 55%, transparent); }
+.setup-guide-modal.compact .setup-guide-title { margin-top: 22px; }
+.setup-guide-modal.no-hero:not(.lists) .setup-guide-icon:not(:has(canvas)) { display: none; }
+.setup-guide-modal.no-hero:not(.lists) .setup-guide-icon + .setup-guide-title { margin-top: 0; }
+
+/* a point on a step: its icon in a glowing badge, a bold title and a line under it, on a teal-washed card */
+.setup-guide-modal .setup-guide-card {
+  display: grid; grid-template-columns: 40px minmax(0, 1fr); column-gap: 14px; align-items: start; margin: 0; padding: 16px; text-align: left;
+  border: 1px solid color-mix(in srgb, var(--kaspa-ink) 28%, transparent); border-radius: 18px;
+  background: linear-gradient(135deg, color-mix(in srgb, var(--kaspa-ink) 20%, transparent), color-mix(in srgb, var(--kaspa-ink) 3%, transparent)), var(--guide-card);
+}
+.setup-guide-modal .setup-guide-card > .setup-address-icon {
+  grid-row: auto; display: grid; place-items: center; width: 40px; height: 40px; padding: 0; border-radius: 50%;
+  background: linear-gradient(135deg, var(--guide-glow), var(--kaspa-ink)); color: #000;
+  box-shadow: 0 3px 8px color-mix(in srgb, var(--kaspa-ink) 45%, transparent);
+}
+.setup-guide-modal .setup-guide-card > .setup-address-icon svg { width: 19px; height: 19px; stroke: #000; stroke-width: 2.3; }
+.setup-guide-modal .setup-guide-card > .setup-address-icon svg [fill]:not([fill="none"]) { fill: #000; }
+.setup-guide-card-copy { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+.setup-guide-modal .setup-guide-card strong { font-size: 17px; font-weight: 600; line-height: 22px; color: var(--text); }
+.setup-guide-modal .setup-guide-card .setup-address-value { font-size: 13px; color: var(--guide-glow); }
+[data-theme="light"] .setup-guide-modal .setup-guide-card .setup-address-value { color: var(--kaspa-ink); }
+.setup-guide-modal .setup-guide-card small { font-size: 15px; line-height: 21px; color: var(--guide-body); }
+.setup-guide-modal .setup-funding-link { align-self: center; }
+
+/* a language or currency to pick: bigger, the picked one lit in teal with a filled check (K GuideChoiceRow) */
+.setup-guide-modal .setup-choice-list { gap: 8px; }
+.setup-guide-modal .setup-choice-row {
+  min-height: 52px; padding: 0 16px; border: 1px solid color-mix(in srgb, var(--text) 12%, transparent); border-radius: 14px;
+  background: var(--guide-card); font-size: 17px; font-weight: 500;
+}
+.setup-guide-modal .setup-choice-row.selected { border: 1.5px solid var(--kaspa-ink); background: color-mix(in srgb, var(--kaspa-ink) 18%, var(--guide-card)); font-weight: 700; }
+.setup-guide-modal .setup-choice-check { width: 22px; height: 22px; opacity: 1; padding: 3px; box-sizing: border-box; border-radius: 50%; border: 1.6px solid color-mix(in srgb, var(--text) 25%, transparent); stroke: transparent; }
+.setup-guide-modal .setup-choice-row.selected .setup-choice-check { border-color: var(--kaspa-ink); background: var(--kaspa-ink); stroke: #000; stroke-width: 3; }
+
+/* Next glows; Previous is a quiet glass button; both 54 tall */
+.setup-guide-modal .setup-guide-nav .primary-button, .setup-guide-modal .setup-guide-nav .secondary-button { min-height: 54px; border-radius: 16px; font-weight: 700; }
+.setup-guide-modal .setup-guide-nav .primary-button {
+  background: linear-gradient(180deg, var(--guide-glow), var(--kaspa-ink)); color: #000;
+  box-shadow: 0 5px 14px color-mix(in srgb, var(--kaspa-ink) 50%, transparent);
+}
+.setup-guide-modal .setup-guide-nav .secondary-button {
+  background: color-mix(in srgb, var(--text) 8%, transparent); color: var(--text);
+  border: 1px solid color-mix(in srgb, var(--text) 12%, transparent);
+}

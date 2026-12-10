@@ -106,3 +106,23 @@
 .wallet-eye { margin-left: auto; }
 .wallet-eye + .wallet-refresh { margin-left: 0; }
 .wallet-eye svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+/* Buy/Sell History, the clock at Wallet's top left (K 63daa3ed): before the title, as K's leading toolbar item. */
+.wallet-history { flex: 0 0 auto; }
+.wallet-history svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.wallet-history + .kaposts-title { margin-right: auto; }
+
+/* Kaspa Hub's page (K 63daa3ed KaspaHubHomePage + HubSquare): a card per section, two across, in the Wallet square's
+   look; the name beside the glowing icon (one line), the section's line under them. */
+.hub-screen .hub-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; max-width: 640px; }
+.hub-square { min-height: 140px; justify-content: flex-start; }
+.hub-square .wallet-square-top { margin-bottom: 0; align-items: center; }
+.hub-square-name { flex: 1 1 auto; min-width: 0; padding-left: 4px; font-size: 17px; font-weight: 600; line-height: 22px; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hub-square .wallet-square-arrow { align-self: flex-start; }
+.hub-square-blurb { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; font-size: 15px; line-height: 20px; color: var(--muted); }
+.hub-square .hub-tile-badge { position: static; align-self: flex-start; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--ios-red, #ff3b30); color: #fff; font-size: 11px; font-weight: 700; line-height: 18px; text-align: center; }
+/* the slider, at the top right (K: Kaspa Hub's settings) */
+.hub-screen .hub-settings-button { margin-left: auto; }
+/* Arcade's controller is a filled glyph */
+.wallet-square-icon svg.tab-glyph-controller, .wallet-square-ghost svg.tab-glyph-controller { fill: currentColor; stroke: none; }
+.wallet-square-icon svg.tab-glyph-controller { width: 22px; height: 22px; }
+.hub-settings-button svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }

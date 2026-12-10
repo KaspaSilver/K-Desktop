@@ -27,7 +27,7 @@ import { QUANTUM_INDEX_BASE, QUANTUM_SCAN_FLOOR, QUANTUM_SCAN_LIMIT, QUANTUM_CHA
 import { createGroupManager, setGroupBulkStorage, GROUP_BULK_STORE_KEYS } from "../engine/group-store.js";
 import { sompiFromUserText, kasTextFromSompi, kasToSompi, fiatTextFloorFromSompi, checkedUtxoAnswer, kasExact8Text } from "../engine/amounts.js";
 import { makePaymentRequest, signPaymentRequest, parsePaymentRequestLink, paymentRequestAmountText, paymentRequestUniversalLink, clampMemoText, memoCharacters, PAYMENT_REQUEST_MEMO_LIMIT } from "../engine/payment-request.js";
-import { excludeReservedUtxos, excludeJustSpentUtxos, noteSpentOutpoints, excludeCovenantUtxos, totalUtxoSompi, isTransactionKnown, maxSendOutpointKeys, MAX_AMOUNT_CHANGED, MAX_AMOUNT_CHANGED_MESSAGE, MAX_SEND_INPUT_LIMIT, SEND_FEE_CHANGED, SEND_OUTCOME_UNKNOWN, SEND_OUTCOME_UNKNOWN_MESSAGE } from "../engine/transactions.js";
+import { onOwnChange, excludeReservedUtxos, excludeJustSpentUtxos, noteSpentOutpoints, excludeCovenantUtxos, totalUtxoSompi, isTransactionKnown, maxSendOutpointKeys, MAX_AMOUNT_CHANGED, MAX_AMOUNT_CHANGED_MESSAGE, MAX_SEND_INPUT_LIMIT, SEND_FEE_CHANGED, SEND_OUTCOME_UNKNOWN, SEND_OUTCOME_UNKNOWN_MESSAGE } from "../engine/transactions.js";
 import { isLeftoverSend, undeliveredRowFor, settleLeftoverGroupRows } from "./leftover-sends.js";
 import { FAILED_ROW_TAKEOVER_WINDOW_MS } from "./leftover-sends.js";
 import { fullHistoryWindow } from "./chat-history-cap.js";
@@ -68,7 +68,8 @@ import { jumpToLatest } from "./jump-to-latest.js";
 import { onDayChange } from "./day-change.js";
 import { authorKeyFromAddress, compressedPubkeyHex, PUSH_LIMITS } from "./web-push-core.js";
 import { deriveBlindedGroupId as pushBlindedGroupId, bytesToHex as pushBytesToHex, hexToBytes as pushHexToBytes, xOnlyPublicKey as xOnlyPublicKeyOf } from "../engine/group.js";
-import { broadcastPushWatch, activeBroadcastChannelName } from "./broadcasts.js";
+import { broadcastPushWatch, activeBroadcastChannelName, joinedPublicChatCount } from "./broadcasts.js";
+import { runStarterTips } from "./starter-tips.js";
 // The Chats dock tab's unread count (iOS 64d63846 / eec2e30) and the Select bar's room Mute.
 import { chatListUnreadCount, chatsTabUnreadCount, debouncedCountPublisher, coalescedRunner } from "./chat-unread.js";
 import { setBroadcastRoomsNotify } from "./broadcasts.js";
@@ -83,7 +84,7 @@ import { kaPostsWalletNotificationsChanged } from "./kaposts.js";
 // KaPost notifications like X (K 961fc05a): a KaPost push asks for a poll.
 import { pollKaPostNotificationsSoon } from "./kaposts.js";
 // Kaspa Hub card links (K 961fc05a): kachat.app/hub/<slug> opens that screen here.
-import { parseHubLink, hubCardForSlug, hubLinkUrl, hubSlugForAppTab } from "./hub-links.js";
+import { parseHubLink, hubCardForSlug, hubLinkUrl, hubSlugForAppTab, HUB_LINK_SLUGS } from "./hub-links.js";
 import { localUrlBlob } from "./local-url-bytes.js";
 import { createBlobUrlCache } from "./preview-image-cache.js";
 import { broadcastBlockedAccountsChanged } from "./broadcasts.js";
@@ -124,6 +125,8 @@ import { updateCycleButton, restartFade } from "./cycle-button.js";
 import "./title-picker.css";
 import "./action-menu.css";
 import "./wallet-home.css";
+import "./setup-guide.css";
+import "./theme-light.css";
 import { registerTitlePicker, paintTitlePickers } from "./title-picker.js";
 import "./multisig.css";
 import { createMultisigManager } from "./multisig-manager.js";
@@ -2987,6 +2990,9 @@ function openProfileLink(address) {
   const normalized = String(address || "").toLowerCase();
   if (!isValidKaspaAddressString(normalized)) return;
   setActiveAppTab("chats");
+  // a bot's link (its Share) opens its chat: a bot has no profile to see first (K 63daa3ed)
+  const bot = kachatBotFor(normalized);
+  if (bot && engine.address) { openKachatBotChat(bot); return; }
   // Your own link shows your own card (iOS 95f50ca).
   if (String(engine.address || "").toLowerCase() === normalized) { openChatInfoForAddress(engine.address); return; }
   const known = state.contacts.find((entry) => String(entry.address || "").toLowerCase() === normalized);
@@ -3042,25 +3048,29 @@ function buildInternalLinkCard(link) {
     if (!entry) resolveKaPostLinkPreview(link.txId).then((resolved) => { if (resolved) scheduleActiveThreadRerender(); }).catch(() => {});
   }
   const profileContact = isProfile ? state.contacts.find((c) => String(c.address || "").toLowerCase() === link.address) || null : null;
+  // a profile link to one of K's bots is drawn as the bot: its icon, name and what it does (K 63daa3ed, owner 2026-12-10)
+  const bot = isProfile ? kachatBotFor(link.address) : null;
   const icon = isPost
     ? '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6.5A2.5 2.5 0 0 1 6.5 4h11A2.5 2.5 0 0 1 20 6.5v8a2.5 2.5 0 0 1-2.5 2.5H10l-4.5 3.5V17A2.5 2.5 0 0 1 4 14.5z"/><path d="M8 8.5h8M8 12h5.5"/></svg>'
     : isProfile
       ? '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8.5" r="4"/><path d="M4.5 20a7.5 7.5 0 0 1 15 0"/></svg>'
       : '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="2"/><path d="M8.5 15.5a5 5 0 0 1 0-7M15.5 8.5a5 5 0 0 1 0 7M5.6 18.4a9 9 0 0 1 0-12.8M18.4 5.6a9 9 0 0 1 0 12.8"/></svg>';
-  const eyebrow = isPost ? (entry?.action === "reply" ? "Reply" : entry?.action === "quote" ? "Quote" : "Post") : isProfile ? "KaChat Profile" : "Public Chat Room";
-  const title = isPost
+  const eyebrow = bot ? "Bot" : isPost ? (entry?.action === "reply" ? "Reply" : entry?.action === "quote" ? "Quote" : "Post") : isProfile ? "KaChat Profile" : "Public Chat Room";
+  const title = bot ? bot.name : isPost
     ? (entry?.authorName || "A post")
     : isProfile
       ? (profileContact ? displayNameForAddress(profileContact) : (kachatNamesUiEnabled() ? identityNameForAddress(link.address) : shortAddress(link.address)))
       : `#${link.channel}`;
-  const subtitle = isPost
+  // what it does, whole (K: a "Tap to…" line after it was cut off; the card opens it anyway)
+  const subtitle = bot ? bot.summary : isPost
     ? (entry?.snippet || (entry?.action === "quote" ? "Reposted a post." : "Tap to open it in Posts."))
     : isProfile
       ? (profileContact ? "Tap to see their User Info." : "Tap to see their profile on K.")
       // iOS: a featured room or one in your list just opens; any other is joined on the tap.
       : (knownBroadcastRoom(link.channel) ? "Tap to open this public chat room." : "Tap to join this public chat room.");
-  const profileAvatar = isProfile ? (avatarHtmlForAnyAddress(link.address, "message-avatar") || "") : "";
-  card.innerHTML = `<span class="internal-link-icon ${entry?.avatarHtml || profileAvatar ? "avatar" : ""}">${entry?.avatarHtml || profileAvatar || icon}</span>
+  const profileAvatar = isProfile && !bot ? (avatarHtmlForAnyAddress(link.address, "message-avatar") || "") : "";
+  if (bot) card.classList.add("bot-link-card");
+  card.innerHTML = `<span class="internal-link-icon ${entry?.avatarHtml || profileAvatar ? "avatar" : ""}">${entry?.avatarHtml || profileAvatar || (bot ? kachatBotIconHtml(bot) : icon)}</span>
     <span class="message-link-card-meta">
       <span class="message-link-card-site">${escapeHtml(eyebrow)}</span>
       <strong>${escapeHtml(title)}</strong>
@@ -5641,7 +5651,7 @@ function initGifts() {
     subscribeRequests: (listener) => giftRequestManager?.subscribe(listener),
   });
   // histories and the Explorer call a send to one by its name
-  giftManager.subscribe(() => { setOwnCovenants("gifts", giftManager.addresses()); try { renderCovenantsTab(); } catch { /* not started */ } giftLinksMayHaveChanged(); });
+  giftManager.subscribe(() => { setOwnCovenants("gifts", giftManager.addresses()); try { renderCovenantsTab(); } catch { /* not started */ } try { paintCovenantsSquare(); } catch { /* not drawn yet */ } giftLinksMayHaveChanged(); });
   window.addEventListener("storage", (event) => { if (event.key) giftManager.reload(event.key); });
   // on opening K, coming back to it, and now and then while it stays open
   const look = () => { if (!document.hidden && giftsOpen() && engine.privateKeyHex && engine.kaspa && state.conversations) giftManager.run(); };
@@ -6260,7 +6270,7 @@ function initCovenants() {
     manager: waitingPeriods, account: () => engine.address || null, titleOf: holdRecipientTitle, openSend: (options) => openSendKaspaModal(options),
     worth: (sompi) => (IS_TESTNET ? "" : (kasFiatTextNow(Number(sompi) / 1e8, () => {}, { decimals: 2 }) || "").replace(/^≈ /, "")),
   });
-  waitingPeriods.subscribe(() => { setOwnCovenants("rules", waitingPeriods.ruleAddresses()); try { renderCovenantsTab(); } catch { /* not started */ } });
+  waitingPeriods.subscribe(() => { setOwnCovenants("rules", waitingPeriods.ruleAddresses()); try { renderCovenantsTab(); } catch { /* not started */ } try { paintCovenantsSquare(); } catch { /* not drawn yet */ } });
   // K started on Covenants (the spot it was left on): drawn now there's something to draw
   if (covenantsTabEl && !covenantsTabEl.closest("[data-app-tab-screen]")?.hidden) showCovenantsTab();
   window.addEventListener("storage", (event) => { if (event.key) waitingPeriods.reload(event.key); });
@@ -8607,7 +8617,8 @@ function chatListPreviewText(message) {
   const internal = firstInternalLinkIn(unwrapped);
   if (internal && unwrapped.trim() === internal.raw) {
     if (internal.kind === "kapost") return "Shared a post";
-    if (internal.kind === "profile") return "Shared a KaChat profile";
+    // a bot's link names the bot (K 63daa3ed)
+    if (internal.kind === "profile") return kachatBotFor(internal.address) ? `Bot: ${kachatBotFor(internal.address).name}` : "Shared a KaChat profile";
     if (internal.kind === "broadcast") return `Public chat room #${internal.channel}`;
     if (internal.kind === "pay") return kasLabel(`Payment request: ${paymentRequestAmountText(internal.request)} KAS`);
     // "Kaspa Hub: KaPlay" (K 961fc05a ChatListView)
@@ -12129,6 +12140,31 @@ function describeActivityAddress(kind, address) {
   if (String(kind || "").startsWith("cold:")) return `Cold storage (${String(kind).slice(5)}) ${shortA}`;
   return `Spending address ${shortA}`;
 }
+/** A Received notice's title: "Received 50 KAS on kaspa:qq…", the address it landed on, with nothing under it
+ *  (K 63daa3ed, owner 2026-12-10: "Chatting address" under it read like where it came from). */
+function receivedTitle(sompi, address) {
+  return `Received ${formatSompiForNotification(sompi)} ${KAS_UNIT} on ${shortAddress(address)}`;
+}
+
+/** Sends whose leftover went to a fresh quantum-protected address of this device's accounts, noted before each went
+ *  out (engine onOwnChange): "<txid>|<address>" -> when, 2 hours, the newest 200 (K 63daa3ed OwnChangeLedger). The
+ *  push worker words that address's push "Leftover Kaspa Moved" (sw-push.js ownChange). */
+const OWN_CHANGE_KEY = "kachat-own-change-v1";
+const OWN_CHANGE_KEEP_MS = 2 * 60 * 60 * 1000;
+function ownChangeLedger(now = Date.now()) {
+  let ledger = {};
+  try { ledger = JSON.parse(localStorage.getItem(OWN_CHANGE_KEY) || "{}") || {}; } catch { ledger = {}; }
+  return Object.fromEntries(Object.entries(ledger).filter(([, at]) => Number.isFinite(at) && now - at < OWN_CHANGE_KEEP_MS));
+}
+function noteOwnChange({ txid, address }, now = Date.now()) {
+  const ledger = ownChangeLedger(now);
+  ledger[`${txid}|${address}`] = now;
+  const kept = Object.entries(ledger).sort((a, b) => b[1] - a[1]).slice(0, 200);
+  try { localStorage.setItem(OWN_CHANGE_KEY, JSON.stringify(Object.fromEntries(kept))); } catch { /* best effort */ }
+  // the worker hears of it now: its push may come within seconds
+  try { scheduleWebPushSync({ delayMs: 0 }); } catch { /* not started yet */ }
+}
+onOwnChange(noteOwnChange);
 
 function formatSompiForNotification(sompi) {
   let text = (Number(sompi) / 1e8).toFixed(8);
@@ -12328,8 +12364,8 @@ async function attributeAndNotifyAddressActivity(increases, wallet = engine.addr
       // notifications off for this address: handled, but neither rung nor in the bell (K 46bde0ad)
       if (!listed) continue;
       if (rings && isRecentForBanner(happenedAt)) postDesktopNotification({
-        title: `Received ${formatSompiForNotification(toAddress)} ${KAS_UNIT}`,
-        body: describeActivityAddress(kind, address),
+        title: receivedTitle(toAddress, address),
+        body: "",
         tag: `kachat-addr-activity-${txid}`,
         // its push (address_activity) carries the same txid
         key: txid,
@@ -12344,8 +12380,8 @@ async function attributeAndNotifyAddressActivity(increases, wallet = engine.addr
       recordGlobalNotification({
         id: `wallet-${txid}`,
         source: "wallet",
-        title: `Received ${formatSompiForNotification(toAddress)} ${KAS_UNIT}`,
-        body: describeActivityAddress(kind, address),
+        title: receivedTitle(toAddress, address),
+        body: "",
         timestamp: bellTimestamp(happenedAt),
         ...addressActivityCenterTarget(kind, address),
       });
@@ -12405,8 +12441,8 @@ async function announceUnattributedCoins({ address, delta, kind, rings, listed, 
   for (const txid of found.handledNow) markHandled(txid);
   for (const { txid, amount, blockTime } of found.receipts) {
     if (rings && isRecentForBanner(blockTime)) postDesktopNotification({
-      title: `Received ${formatSompiForNotification(amount)} ${KAS_UNIT}`,
-      body: describeActivityAddress(kind, address),
+      title: receivedTitle(amount, address),
+      body: "",
       // the same tag and key as the history path and the push, so the two replace each other
       tag: `kachat-addr-activity-${txid}`,
       key: txid,
@@ -12416,8 +12452,8 @@ async function announceUnattributedCoins({ address, delta, kind, rings, listed, 
     recordGlobalNotification({
       id: `wallet-${txid}`,
       source: "wallet",
-      title: `Received ${formatSompiForNotification(amount)} ${KAS_UNIT}`,
-      body: describeActivityAddress(kind, address),
+      title: receivedTitle(amount, address),
+      body: "",
       timestamp: bellTimestamp(blockTime),
       ...addressActivityCenterTarget(kind, address),
     });
@@ -12428,8 +12464,8 @@ async function announceUnattributedCoins({ address, delta, kind, rings, listed, 
   recordGlobalNotification({
     id: `wallet-bal-${address.slice(-12)}-${Date.now()}`,
     source: "wallet",
-    title: `Balance increased by ${formatSompiForNotification(delta - found.filed)} ${KAS_UNIT}`,
-    body: describeActivityAddress(kind, address),
+    title: `Balance increased by ${formatSompiForNotification(delta - found.filed)} ${KAS_UNIT} on ${shortAddress(address)}`,
+    body: "",
     timestamp: Date.now(),
     ...addressActivityCenterTarget(kind, address),
   });
@@ -13426,6 +13462,17 @@ function renderWalletSquares() {
   if (value) { try { const text = portfoliosTotalText(); value.textContent = text && walletValuesHidden ? WALLET_MASKED : text; } catch { value.textContent = ""; } }
   const cold = document.querySelector("[data-wallet-cold-count]");
   if (cold) { try { cold.textContent = coldStorageOnDesktop() ? String(coldStorageAccountCount()) : "In K on your phone"; } catch { cold.textContent = ""; } }
+  paintCovenantsSquare();
+}
+/** Wallet's Covenants square (K 63daa3ed CovenantsHeldText): the Kaspa held under covenants, gifts not yet opened and
+ *  any waiting period, hidden with the eye as every amount on Wallet is. */
+function paintCovenantsSquare() {
+  const held = document.querySelector("[data-wallet-covenants-held]");
+  if (!held) return;
+  let sompi = 0n;
+  try { if (giftsOpen()) sompi += BigInt(giftManager.lockedSompi() || 0n); } catch { /* not started */ }
+  try { if (waitingPeriods) sompi += BigInt(waitingPeriods.total() || 0n); } catch { /* not started */ }
+  held.textContent = !engine.address ? "" : walletValuesHidden ? WALLET_MASKED : `${formatSompiPlain(sompi)} ${KAS_UNIT}`;
 }
 // Send asks what first, Kaspa or kUSDT, each with its balance (KaPay 3d126db SendAssetChooser).
 function walletSend() {
@@ -16155,18 +16202,26 @@ function refreshTabBadges() {
     if (tile) {
       let badge = tile.querySelector(".hub-tile-badge");
       if (count > 0) {
-        if (!badge) { badge = document.createElement("span"); badge.className = "hub-tile-badge"; tile.appendChild(badge); }
+        if (!badge) { badge = document.createElement("span"); badge.className = "hub-tile-badge"; (tile.querySelector(".wallet-square-top") || tile).appendChild(badge); }
         badge.textContent = tabBadgeLabel(count);
       } else if (badge) badge.remove();
     }
   }
 }
+/** A Hub section's card (K 63daa3ed HubSquare): Wallet's square, the icon in a glowing circle with the name beside it,
+ *  the section's line under them, the icon faint in the corner; its badge top right, else the arrow. */
 function hubTileMarkup(tab) {
   const count = tabUnreadCount(tab);
-  return `<button class="hub-tile" type="button" data-hub-tile="${tab}">
-    <span class="hub-tile-icon" aria-hidden="true">${tabIconMarkup(tab)}</span>
-    <span class="hub-tile-label">${escapeHtml(tabFullName(tab))}</span>
-    ${count > 0 ? `<span class="hub-tile-badge">${tabBadgeLabel(count)}</span>` : ""}
+  const icon = tabIconMarkup(tab);
+  const blurb = HUB_LINK_SLUGS[hubSlugForAppTab(tab)]?.blurb || "";
+  return `<button class="wallet-square hub-square" type="button" data-hub-tile="${tab}">
+    <span class="wallet-square-top">
+      <span class="wallet-square-icon" aria-hidden="true">${icon}</span>
+      <span class="hub-square-name">${escapeHtml(tabDockLabel(tab))}</span>
+      ${count > 0 ? `<span class="hub-tile-badge">${tabBadgeLabel(count)}</span>` : `<span class="wallet-square-arrow" aria-hidden="true">${WALLET_SQUARE_ARROW}</span>`}
+    </span>
+    ${blurb ? `<span class="hub-square-blurb">${escapeHtml(blurb)}</span>` : ""}
+    <span class="wallet-square-ghost" aria-hidden="true">${icon}</span>
   </button>`;
 }
 
@@ -16176,21 +16231,36 @@ function renderHubGrid() {
   hubGrid.innerHTML = tabs.map(hubTileMarkup).join("");
   hubGrid.hidden = tabs.length === 0;
   if (hubEmpty) hubEmpty.hidden = tabs.length > 0;
+  fitHubSquareNames();
 }
+/** A card's name on one line, shrinking to fit, down to 60% (K HubSquare: two lines broke "Usernames" as "User-names"). */
+function fitHubSquareNames() {
+  if (!hubGrid || hubGrid.closest("[hidden]")) return;
+  for (const name of hubGrid.querySelectorAll(".hub-square-name")) {
+    name.style.fontSize = "";
+    const full = parseFloat(getComputedStyle(name).fontSize) || 17;
+    if (!name.clientWidth) continue;
+    for (let size = full; name.scrollWidth > name.clientWidth && size > full * 0.6; ) {
+      size = Math.max(full * 0.6, size - 0.5);
+      name.style.fontSize = `${size}px`;
+    }
+  }
+}
+window.addEventListener("resize", () => { try { fitHubSquareNames(); } catch { /* not drawn */ } });
 
 hubGrid?.addEventListener("click", (event) => {
   const tile = event.target.closest("[data-hub-tile]");
   if (!tile) return;
   openHubSectionFromMenu(tile.dataset.hubTile);
 });
+// the slider at the top right: Settings > Appearance > Kaspa Hub (K KaspaHubHomePage)
+document.querySelector("[data-hub-page-settings]")?.addEventListener("click", () => openHubSettings());
 
-// --- More as a menu (K bfb902b7, owner 2026-11-26/27: Kaspa Hub is a menu) ----------------------
-// On a phone or a narrow window, More never shows a screen of its own: a glass panel rises from the
-// dock's left side (about three dock icons wide, up to half the window tall), every section in a
-// scrollable list with its badge; a click outside closes it. A section picked opens with More lit,
-// and is what More shows from then on: from another tab, More goes straight back to it as you left
-// it; More while in it brings up the menu to pick another; with nothing picked yet (or the menu up)
-// More opens (or closes) the menu. A computer's dock holds every screen and has no More.
+// --- More: Kaspa Hub's page, and its menu when held (K 63daa3ed, owner 2026-12-10) --------------------
+// On a phone or a narrow window, More is a tab like the others again: from another tab it opens Kaspa Hub on
+// the section you were in (as you left it, within a minute), else its own page of cards; in a section, it goes
+// back to the page. Held (or slid up from), the glass menu rises from the dock with every section (K bfb902b7).
+// One section on: More opens it. A computer's dock holds every screen and has no More.
 const HUB_REMEMBER_FOR_MS = 60_000;
 function forgetStaleHubSection() {
   if (!lastHubSection || !hubLeftAt || Date.now() - hubLeftAt <= HUB_REMEMBER_FOR_MS) return;
@@ -16217,10 +16287,26 @@ function hubButtonTapped() {
     if (!(currentAppTab === "hub" && hubSection === only)) openHubSectionFromMenu(only);
     return;
   }
-  if (currentAppTab === "hub" && hubSection) { openHubMenu(); return; }
+  if (currentAppTab === "hub") {
+    // in a section: back to the page, as a tab clicked again goes back to its top (K hubTapped)
+    if (hubSection) void openHubPage();
+    return;
+  }
   forgetStaleHubSection();
   if (lastHubSection && hubVisibleTabs().includes(lastHubSection)) { openHubSectionFromMenu(lastHubSection); return; }
-  openHubMenu();
+  void openHubPage();
+}
+/** Kaspa Hub's own page (K KaspaHubHomePage): nothing picked, so More's next click from elsewhere is the page too. */
+async function openHubPage() {
+  closeHubMenu();
+  // a chess seat or game holds the dock, as for any tab but Arcade
+  if (!(await chessTournamentsMayLeave().catch(() => true))) return;
+  lastHubSection = null;
+  hubLeftAt = null;
+  hubSection = null;
+  setActiveAppTab("hub");
+  applyDockLayout();
+  requestAnimationFrame(() => fitHubSquareNames());
 }
 async function openHubSectionFromMenu(tab) {
   closeHubMenu();
@@ -16234,7 +16320,7 @@ function openHubMenu() { showActionMenu(hubDockButton()); }
 registerActionMenu('.sidebar-tab[data-app-tab="hub"]', {
   label: "More",
   placement: "dock",
-  // a tap goes back to the section you were in, or opens the menu (hubButtonTapped)
+  // a tap opens Kaspa Hub (its page, or the section you were in: hubButtonTapped); held, this menu
   holdOnly: true,
   canHold: () => hubVisibleTabs().length > 1,
   items: () => {
@@ -16865,10 +16951,10 @@ document.querySelector("[data-help-kusdt]")?.addEventListener("click", () => { o
 const APP_VERSION = "5.5.1";
 // The build shown: "5.5.1 (1)". Bumped by one on every push, so About says exactly which build is
 // running; it starts over at 1 with each new version (5.5 ran from 1 to 65).
-const APP_DISPLAY_BUILD = 8;
+const APP_DISPLAY_BUILD = 9;
 // Never shown, never reset: bumped by one on every push too, so an open K compares builds in order
 // (ui/app-update.js reads version.json's build) - a reset count would leave everyone behind.
-const APP_BUILD = 463;
+const APP_BUILD = 464;
 // "5.2.2 (194)", as iOS AppVersion.display writes it.
 const APP_VERSION_LABEL = `${APP_VERSION} (${APP_DISPLAY_BUILD})`;
 // The log across reloads starts with this page load's "Launch K …" line (iOS 8e1c3500).
@@ -19859,8 +19945,35 @@ document.querySelectorAll(".settings-segmented-option").forEach((option) => {
   });
 });
 
-// Always dark (K 345a03c3, owner 2026-12-03): no Theme setting, and no light colours anywhere.
-try { localStorage.removeItem("kachat-theme-preference-v1"); } catch { /* no storage */ }
+// Settings > Appearance > Theme: System (the default, follows the computer), Light or Dark (K 63daa3ed AppAppearance,
+// owner 2026-12-10; K was dark only from 2026-12-03 to 2026-12-10). The stored choice is the preference; what paints
+// is light or dark (`data-theme` on <html>, ui/theme-light.css). Kept for the whole app, as K keeps it.
+const THEME_PREF_KEY = "kachat-theme-preference-v1";
+const systemThemeMedia = window.matchMedia("(prefers-color-scheme: light)");
+let themePreference = "system";
+function effectiveTheme(preference) {
+  if (preference === "light" || preference === "dark") return preference;
+  return systemThemeMedia.matches ? "light" : "dark";
+}
+function applyThemePreference(preference, { save = true } = {}) {
+  themePreference = preference === "light" || preference === "dark" ? preference : "system";
+  if (save) { try { localStorage.setItem(THEME_PREF_KEY, themePreference); } catch { /* this session only */ } }
+  const effective = effectiveTheme(themePreference);
+  document.documentElement.setAttribute("data-theme", effective);
+  const themeColorMeta = document.querySelector('meta[name="theme-color"]');
+  if (themeColorMeta) themeColorMeta.setAttribute("content", effective === "light" ? "#ffffff" : "#000000");
+  // Settings > Appearance's Theme menu shows the preference, not the resolved theme
+  const themeSelect = document.querySelector("[data-theme-select]");
+  if (themeSelect) {
+    themeSelect.value = themePreference;
+    const current = document.querySelector("[data-theme-current]");
+    if (current) current.textContent = themeSelect.selectedOptions[0]?.textContent || themePreference;
+  }
+}
+document.querySelector("[data-theme-select]")?.addEventListener("change", (event) => applyThemePreference(event.target.value));
+// "System" follows the computer as it changes
+systemThemeMedia.addEventListener?.("change", () => { if (themePreference === "system") applyThemePreference("system", { save: false }); });
+applyThemePreference((() => { try { return localStorage.getItem(THEME_PREF_KEY) || "system"; } catch { return "system"; } })(), { save: false });
 
 // --- Currency + live KAS price (matches iOS AppCurrency; codes are CoinGecko
 // vs_currency values, so no mapping table). Drives fiat conversion in the send
@@ -20007,11 +20120,11 @@ function effectiveLanguageCode() {
 // the app language changes). English is the fallback for any missing key/lang,
 // so screens are wired incrementally and untranslated strings stay readable. ---
 const I18N = {
-  en: { language: "Language", currency: "Currency", "send.recipient": "Recipient", "send.amount": "Amount", "send.networkFee": "Network Fee", "fee.normal": "Normal", "fee.priority": "Priority", "fee.custom": "Custom", "send.coinControl": "UTXO Selection", "send.title": "Send Kaspa", "action.send": "Send", "action.receive": "Receive", "action.copyAddress": "Copy Address" },
-  es: { language: "Idioma", currency: "Moneda", "send.recipient": "Destinatario", "send.amount": "Cantidad", "send.networkFee": "Comisión de red", "fee.normal": "Normal", "fee.priority": "Prioritaria", "fee.custom": "Personalizada", "send.coinControl": "Control de monedas", "send.title": "Enviar Kaspa", "action.send": "Enviar", "action.receive": "Recibir", "action.copyAddress": "Copiar dirección" },
-  fr: { language: "Langue", currency: "Devise", "send.recipient": "Destinataire", "send.amount": "Montant", "send.networkFee": "Frais de réseau", "fee.normal": "Normal", "fee.priority": "Prioritaire", "fee.custom": "Personnalisé", "send.coinControl": "Contrôle des pièces", "send.title": "Envoyer du Kaspa", "action.send": "Envoyer", "action.receive": "Recevoir", "action.copyAddress": "Copier l'adresse" },
-  de: { language: "Sprache", currency: "Währung", "send.recipient": "Empfänger", "send.amount": "Betrag", "send.networkFee": "Netzwerkgebühr", "fee.normal": "Normal", "fee.priority": "Priorität", "fee.custom": "Benutzerdefiniert", "send.coinControl": "Coin-Auswahl", "send.title": "Kaspa senden", "action.send": "Senden", "action.receive": "Empfangen", "action.copyAddress": "Adresse kopieren" },
-  pt: { language: "Idioma", currency: "Moeda", "send.recipient": "Destinatário", "send.amount": "Quantia", "send.networkFee": "Taxa de rede", "fee.normal": "Normal", "fee.priority": "Prioritária", "fee.custom": "Personalizada", "send.coinControl": "Controle de moedas", "send.title": "Enviar Kaspa", "action.send": "Enviar", "action.receive": "Receber", "action.copyAddress": "Copiar endereço" },
+  en: { theme: "Theme", "theme.system": "System", "theme.light": "Light", "theme.dark": "Dark", language: "Language", currency: "Currency", "send.recipient": "Recipient", "send.amount": "Amount", "send.networkFee": "Network Fee", "fee.normal": "Normal", "fee.priority": "Priority", "fee.custom": "Custom", "send.coinControl": "UTXO Selection", "send.title": "Send Kaspa", "action.send": "Send", "action.receive": "Receive", "action.copyAddress": "Copy Address" },
+  es: { theme: "Tema", "theme.system": "Sistema", "theme.light": "Claro", "theme.dark": "Oscuro", language: "Idioma", currency: "Moneda", "send.recipient": "Destinatario", "send.amount": "Cantidad", "send.networkFee": "Comisión de red", "fee.normal": "Normal", "fee.priority": "Prioritaria", "fee.custom": "Personalizada", "send.coinControl": "Control de monedas", "send.title": "Enviar Kaspa", "action.send": "Enviar", "action.receive": "Recibir", "action.copyAddress": "Copiar dirección" },
+  fr: { theme: "Thème", "theme.system": "Système", "theme.light": "Clair", "theme.dark": "Sombre", language: "Langue", currency: "Devise", "send.recipient": "Destinataire", "send.amount": "Montant", "send.networkFee": "Frais de réseau", "fee.normal": "Normal", "fee.priority": "Prioritaire", "fee.custom": "Personnalisé", "send.coinControl": "Contrôle des pièces", "send.title": "Envoyer du Kaspa", "action.send": "Envoyer", "action.receive": "Recevoir", "action.copyAddress": "Copier l'adresse" },
+  de: { theme: "Design", "theme.system": "System", "theme.light": "Hell", "theme.dark": "Dunkel", language: "Sprache", currency: "Währung", "send.recipient": "Empfänger", "send.amount": "Betrag", "send.networkFee": "Netzwerkgebühr", "fee.normal": "Normal", "fee.priority": "Priorität", "fee.custom": "Benutzerdefiniert", "send.coinControl": "Coin-Auswahl", "send.title": "Kaspa senden", "action.send": "Senden", "action.receive": "Empfangen", "action.copyAddress": "Adresse kopieren" },
+  pt: { theme: "Tema", "theme.system": "Sistema", "theme.light": "Claro", "theme.dark": "Escuro", language: "Idioma", currency: "Moeda", "send.recipient": "Destinatário", "send.amount": "Quantia", "send.networkFee": "Taxa de rede", "fee.normal": "Normal", "fee.priority": "Prioritária", "fee.custom": "Personalizada", "send.coinControl": "Controle de moedas", "send.title": "Enviar Kaspa", "action.send": "Enviar", "action.receive": "Receber", "action.copyAddress": "Copiar endereço" },
 };
 function i18nActiveLang() {
   const base = effectiveLanguageCode().toLowerCase().split("-")[0];
@@ -22553,6 +22666,9 @@ function openChatInfoFor(contact, conversationEntry) {
   }
   const infoSection = document.querySelector("[data-chat-info-info-section]");
   if (infoSection) infoSection.hidden = isSelf || isBot;
+  // a bot's Share, above its address rows (K 63daa3ed ChatInfoView)
+  const shareBotRow = document.querySelector("[data-chat-info-share-bot]");
+  if (shareBotRow) shareBotRow.hidden = !isBot;
   // The address is three rows (K 709ab132 addressRows): Copy Address, Show QR, View in Explorer.
   const explorerRow = document.querySelector("[data-chat-info-explorer]");
   if (explorerRow) explorerRow.href = explorerAddressUrl(contact.address);
@@ -23090,6 +23206,10 @@ chatInfoOverlay?.addEventListener("click", async (event) => {
 
 chatInfoOverlay?.addEventListener("click", (event) => {
   if (event.target === chatInfoOverlay) closeChatInfo();
+});
+document.querySelector("[data-chat-info-share-bot]")?.addEventListener("click", () => {
+  const bot = kachatBotFor(chatInfoContactAddress);
+  if (bot) void shareKachatBot(bot);
 });
 document.querySelector("[data-chat-info-copy-address]")?.addEventListener("click", async () => {
   if (!chatInfoContactAddress) return;
@@ -26089,6 +26209,13 @@ function kachatBotConversation(address) {
   return contact ? state.conversations.find((entry) => entry.contactId === contact.id) || null : null;
 }
 
+/** A bot's Share (K 63daa3ed KaChatBot.shareURL): its profile link alone, copied. K draws it as the bot's card in chats
+ *  and posts and opens the bot's chat from it; the site shows its profile page. */
+async function shareKachatBot(bot) {
+  if (!bot?.address) return;
+  try { await copyTextToClipboard(profileUniversalLink(bot.address)); showCopyToast("Copied to clipboard"); }
+  catch { showCopyToast("Copy failed"); }
+}
 /** Opens (or starts) the 1:1 chat with a bot, the way Contacts does (K KaChatBot.startChat). Starting
  *  it accepts it, so the bot's replies land in the chat, not in Message Requests; the bot's name is
  *  the contact's name, always (K 7e0a520b). A chat deleted before (bots could be, until K
@@ -26304,6 +26431,8 @@ function botHoldMenu(bot) {
     ...(chat && lastMessageFor(chat) ? [holdMenuReadItem(chat.unreadCount > 0)] : []),
     holdMenuPinItem(chatCirclePins().includes(botPinId(bot))),
     ...(chat ? [holdMenuSilenceItem(getContactNotifyOverride(bot.address) === "off")] : []),
+    // its link, copied, as a room's Share (K 63daa3ed): pasted anywhere in K it's the bot's card
+    { id: "share", title: "Share", icon: ACTION_TILE_ICONS.share },
   ], (choice) => runBotChoice(bot, choice)) };
 }
 /** Your own chat has no Contacts and no Delete, and isn't pinned from here (as from its swipe). */
@@ -26567,6 +26696,7 @@ chatRowSwipes = attachRowSwipes(chatList, {
 function runBotChoice(bot, choice) {
   if (!bot) return;
   if (choice === "pin") { toggleChatCirclePin(botPinId(bot)); return; }
+  if (choice === "share") { void shareKachatBot(bot); return; }
   const chat = kachatBotConversation(bot.address);
   if (chat && choice !== "delete") runChatRowChoice(chat, choice);
 }
@@ -32892,8 +33022,15 @@ const SETUP_ICONS = {
   eye: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z"/><circle cx="12" cy="12" r="3"/></svg>',
   at: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.6"/><path d="M15.6 12v1.4a2.6 2.6 0 0 0 5.2 0V12a8.8 8.8 0 1 0-3.4 6.9"/></svg>',
   share: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V4"/><path d="m8 8 4-4 4 4"/><path d="M5 12v6.5A1.5 1.5 0 0 0 6.5 20h11a1.5 1.5 0 0 0 1.5-1.5V12"/></svg>',
+  // K 63daa3ed: person.text.rectangle, lock.shield, shield.lefthalf.filled, bolt
+  card: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="4.5" width="19" height="15" rx="2.5"/><circle cx="8.5" cy="10.5" r="2.2"/><path d="M5.3 16.2c.7-1.7 1.8-2.5 3.2-2.5s2.5.8 3.2 2.5M14 10h4.5M14 13.5h4.5"/></svg>',
+  lockShield: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.8 19.5 6v5.6c0 4.6-3.1 8.4-7.5 9.6-4.4-1.2-7.5-5-7.5-9.6V6Z"/><rect x="9" y="11" width="6" height="4.8" rx="1"/><path d="M10.2 11V9.6a1.8 1.8 0 0 1 3.6 0V11"/></svg>',
+  shield: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.8 19.5 6v5.6c0 4.6-3.1 8.4-7.5 9.6-4.4-1.2-7.5-5-7.5-9.6V6Z"/><path d="M12 2.8v18.4"/></svg>',
+  bolt: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13.5 2.5 4.5 13.5h6.5l-1 8 9-11h-6.5Z"/></svg>',
 };
 
+// The guide's look (K 63daa3ed, owner 2026-12-10: bolder and easier to read): a teal glow behind every step, the steps
+// as dots at the top, a big glowing icon, larger and brighter text, cards with their icon in a badge (ui/setup-guide.css).
 const SETUP_STEPS = [
   { icon: SETUP_ICONS.wave, title: "Welcome to K", body: "Let's walk through the basics so you're ready to send your first message." },
   { icon: SETUP_ICONS.globe, title: "Choose Your Language", body: "Select the language you'd like to use in K.", extra: "language" },
@@ -32901,8 +33038,11 @@ const SETUP_STEPS = [
   // No Fund Your Chatting Address step (K 824a30bb, owner 2026-11-26): its line is here, and an
   // import's Change Chatting Address moved here with it. No Connect to a Node step either: K starts
   // on the default node, and the choice is in Settings > Advanced.
-  { icon: SETUP_ICONS.network, title: "How K Uses Kaspa", body: "K lets you send and receive messages on the Kaspa network itself. Kaspa is required to pay fees when sending your messages. The fee you pay goes to miners which secure the network. 5 Kaspa lets you send around 2,500 messages.", extra: "change-address" },
-  { icon: null, title: "Your Chatting Address", body: "Think of it like your phone number on K.", extra: "addresses" },
+  // three short cards in place of one long paragraph (K 63daa3ed)
+  { icon: SETUP_ICONS.network, title: "How K Uses Kaspa", body: "K lets you send and receive messages on the Kaspa network itself.", extra: "change-address" },
+  { icon: SETUP_ICONS.card, title: "Your Chatting Address", body: "Think of it like your phone number on K.", extra: "addresses" },
+  // the rest of the address explainer (K 63daa3ed addressMore): its four cards didn't fit one screen
+  { icon: SETUP_ICONS.lockShield, title: "How Your Address Works", body: "Two things worth knowing about it.", extra: "addresses-more" },
   // The guide's final step (K 824a30bb): share the chatting address so people can reach you.
   { icon: SETUP_ICONS.share, title: "Share Your Chatting Address", body: "Send it to someone so they can find and message you on K.", extra: "share" },
 ];
@@ -32990,19 +33130,23 @@ function renderSetupExtra(kind) {
   } else if (kind === "currency") {
     setupExtraEl.appendChild(buildSetupChoiceList(Object.entries(CURRENCIES).map(([k, v]) => [k, v.name]), (k) => k === selectedCurrency, wizardSetCurrency));
   } else if (kind === "change-address") {
+    // the fee step's three cards (K 63daa3ed)
+    setupExtraEl.hidden = false;
+    for (const card of [
+      { icon: SETUP_ICONS.paperplane, title: "Messages Cost a Tiny Fee", caption: "Kaspa is required to pay fees when sending your messages." },
+      { icon: SETUP_ICONS.shield, title: "Fees Secure the Network", caption: "The fee you pay goes to miners, who secure the network." },
+      { icon: SETUP_ICONS.bolt, title: "A Little Goes a Long Way", caption: "5 Kaspa lets you send around 2,500 messages." },
+    ]) setupExtraEl.appendChild(setupGuideCard(card));
     // INITIAL IMPORT ONBOARDING RUNS ONLY, never Help replays: an imported seed may hold its real
     // identity (a username, a funded chatting balance) at a nonzero derivation index. Opens the
     // batched scanner. It lived on the Fund step until that step left (K 824a30bb).
     if (setupGuideIsOnboardingRun && setupGuideIsImportRun && activeAccountMnemonic()) {
-      setupExtraEl.hidden = false;
       const pickerBtn = document.createElement("button");
       pickerBtn.type = "button";
       pickerBtn.className = "linklike-button setup-funding-link";
       pickerBtn.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4.5" width="18" height="15" rx="2"/><circle cx="8.5" cy="10.5" r="2"/><path d="M5.5 16c.6-1.6 1.6-2.4 3-2.4s2.4.8 3 2.4M14 9.5h4M14 13h4"/></svg><span>Change Chatting Address</span>`;
       pickerBtn.addEventListener("click", () => openChattingAddressPicker());
       setupExtraEl.appendChild(pickerBtn);
-    } else {
-      setupExtraEl.hidden = true;
     }
   } else if (kind === "share") {
     // The chatting address to share (K 824a30bb shareAddressStep): its QR, the address, Share and
@@ -33028,24 +33172,41 @@ function renderSetupExtra(kind) {
     });
     setupExtraEl.appendChild(wrap);
   } else if (kind === "addresses") {
-    // iOS d1844582 addressExplainerStep: no picture, three rows.
-    const rows = [
+    // K 63daa3ed: the address and a username here; paying and what others see on the next step
+    for (const card of [
       { icon: SETUP_ICONS.chat, title: "How People Reach You", value: engine.address || "--", caption: "Share this address and people can message you. Only you can read what they send." },
-      { icon: SETUP_ICONS.paperplane, title: "Paying for Messages", value: "", caption: "Each message you send takes a tiny amount of Kaspa from this address. 1 Kaspa covers about 500 messages." },
-      { icon: SETUP_ICONS.eye, title: "What Others Can See", value: "", caption: "Anyone can see this address and its balance on the Kaspa network, but they can't read your messages. Use it only for chatting and .kachat domains." },
       // a username makes the address easy to find (K 824a30bb)
-      { icon: SETUP_ICONS.at, title: "Get a Username", value: "", caption: "Claim a username, like @alice, so people can find and message you without your long address. Get one in Usernames." },
-    ];
-    for (const r of rows) {
-      const box = document.createElement("div");
-      box.className = "setup-address-row with-icon";
-      box.innerHTML = `<span class="setup-address-icon" aria-hidden="true">${r.icon}</span><strong></strong>${r.value ? `<span class="setup-address-value"></span>` : ""}<small></small>`;
-      box.querySelector("strong").textContent = r.title;
-      if (r.value) box.querySelector(".setup-address-value").textContent = r.value;
-      box.querySelector("small").textContent = r.caption;
-      setupExtraEl.appendChild(box);
-    }
+      { icon: SETUP_ICONS.at, title: "Get a Username", caption: "Claim a username, like @alice, so people can find and message you without your long address. Get one in Usernames." },
+    ]) setupExtraEl.appendChild(setupGuideCard(card));
+  } else if (kind === "addresses-more") {
+    for (const card of [
+      { icon: SETUP_ICONS.paperplane, title: "Paying for Messages", caption: "Each message you send takes a tiny amount of Kaspa from this address. 1 Kaspa covers about 500 messages." },
+      { icon: SETUP_ICONS.eye, title: "What Others Can See", caption: "Anyone can see this address and its balance on the Kaspa network, but they can't read your messages. Use it only for chatting and usernames." },
+    ]) setupExtraEl.appendChild(setupGuideCard(card));
   }
+}
+/** A step fits with nothing to scroll (K 63daa3ed fitted): its big icon shrinks, then goes, before anything would.
+ *  Only past that (a very short window) does the step scroll rather than cut anything off. */
+function fitSetupStep() {
+  const card = setupGuideModal?.querySelector(".setup-guide-modal");
+  const box = card?.querySelector(".setup-guide-scroll");
+  if (!card || !box || setupGuideModal.hidden) return;
+  card.classList.remove("compact", "no-hero");
+  if (card.classList.contains("lists")) return;
+  const overflows = () => box.scrollHeight > box.clientHeight + 1;
+  if (overflows()) card.classList.add("compact");
+  if (overflows()) card.classList.add("no-hero");
+}
+window.addEventListener("resize", () => { try { fitSetupStep(); } catch { /* not open */ } });
+/** A point on a step (K 63daa3ed guideCard): its icon in a glowing badge, a bold title, the address if any, a short line. */
+function setupGuideCard({ icon, title, value = "", caption }) {
+  const box = document.createElement("div");
+  box.className = "setup-address-row with-icon setup-guide-card";
+  box.innerHTML = `<span class="setup-address-icon" aria-hidden="true">${icon}</span><span class="setup-guide-card-copy"><strong></strong>${value ? `<span class="setup-address-value"></span>` : ""}<small></small></span>`;
+  box.querySelector("strong").textContent = title;
+  if (value) box.querySelector(".setup-address-value").textContent = value;
+  box.querySelector("small").textContent = caption;
+  return box;
 }
 
 function renderSetupStep() {
@@ -33083,8 +33244,15 @@ function renderSetupStep() {
     setupBackBtn.hidden = false;
     setupBackBtn.disabled = setupStepIndex === 0;
   }
-  // No "1 / 9" step counter: iOS WelcomeGuideView shows none.
-  if (setupProgressEl) { setupProgressEl.textContent = ""; setupProgressEl.hidden = true; }
+  // Where this step is among the run's steps, as dots at the top (K 63daa3ed progressDots); no "1 / 9" counter.
+  if (setupProgressEl) {
+    setupProgressEl.innerHTML = SETUP_STEPS.map((_, index) => `<i class="${index === setupStepIndex ? "now" : index < setupStepIndex ? "done" : ""}"></i>`).join("");
+    setupProgressEl.hidden = false;
+    setupProgressEl.setAttribute("aria-hidden", "true");
+  }
+  // every step, with the language and currency lists the only ones that scroll (K fitted)
+  setupGuideModal?.querySelector(".setup-guide-modal")?.classList.toggle("lists", step.extra === "language" || step.extra === "currency");
+  requestAnimationFrame(fitSetupStep);
   // Skip exists ONLY on replays (Profile > Help). EVERY account-onboarding run
   // — create or import, fresh or re-presented after a page reload — is fully
   // unskippable: every step must be advanced through to Finish. Decided purely
@@ -33098,6 +33266,8 @@ function renderSetupStep() {
 // Help replays are always skippable.
 function openSetupGuide(options = {}) {
   setupGuideIsOnboardingRun = options.onboardingRun === true;
+  // no starter tips in the launch the guide ran in: a gift may be waiting (K 63daa3ed StarterTips.heldThisLaunch)
+  if (setupGuideIsOnboardingRun) starterTipsHeldThisLaunch = true;
   setupGuideIsImportRun = options.importRun === true;
   setupStepIndex = 0;
   setupGuideGift = null;
@@ -33110,6 +33280,58 @@ function openSetupGuide(options = {}) {
     setupGuideModal.hidden = false;
   }
 }
+// --- Starter tips (K 63daa3ed StarterTipsPresenter; ui/starter-tips.js) ---------------------------------------------
+// Once a launch (a page load), 3 s after the account is open: never in the launch the Setup Guide ran in, never over a
+// sheet, a panel or the guide. The username tip only where usernames are live and a complete read says this account
+// owns none; the public chats one only while its own list holds no public chat.
+let starterTipsHeldThisLaunch = false;
+let starterTipsRan = false;
+/** Nothing over the tabs: no sheet, panel, dialog or guide on show. */
+function screenIsFreeForTips() {
+  if (actionMenuIsOpen() || isAppLocked()) return false;
+  const shown = (el) => el.getClientRects().length > 0;
+  return ![...document.querySelectorAll('.modal-backdrop, [role="dialog"], .kmkt-backdrop, [data-setup-guide-modal]')].some(shown);
+}
+function scheduleStarterTips() {
+  if (starterTipsRan) return;
+  starterTipsRan = true;
+  // the test switch (K KACHAT_SHOW_TIPS=1): a development server only, with kachat_show_tips = "1" saved
+  let always = false;
+  try { always = Boolean(import.meta.env?.DEV) && localStorage.getItem("kachat_show_tips") === "1"; } catch { always = false; }
+  void runStarterTips({
+    always,
+    account: () => (engine.address && !isAppLocked() ? engine.address : ""),
+    held: () => starterTipsHeldThisLaunch || isOnboardingRunPending() || Boolean(setupGuideModal && !setupGuideModal.hidden),
+    screenIsFree: screenIsFreeForTips,
+    lacksUsername: async (account) => {
+      if (always) return true;
+      if (!kachatNamesLaunched()) return false;
+      // only a complete read for this account counts; one that fails asks nothing (up to 30 s)
+      for (let tries = 0; tries < 15; tries += 1) {
+        try { const count = await kachatOwnedNameCount(account); return engine.address === account && count === 0; }
+        catch { await new Promise((resolve) => setTimeout(resolve, 2000)); }
+        if (engine.address !== account) return false;
+      }
+      return false;
+    },
+    lacksPublicChat: async (account) => {
+      if (always) return true;
+      if (engine.address !== account) return false;
+      const joined = joinedPublicChatCount();
+      return joined === 0;
+    },
+    ask: (tip) => askInPanel(tip),
+    claimUsername: () => { setActiveAppTab("kachat-names", { fromEntryPoint: true }); },
+    findPublicChats: () => {
+      // Chats first, then Add Public Chat once it's up (K AddPublicChatRoute)
+      if (!setActiveAppTab("chats")) return;
+      applyDockLayout();
+      window.setTimeout(() => openAddRoomSheet(), 400);
+    },
+  }).then((shown) => { if (shown.length) appendEngineLog(`Starter tips shown: ${shown.join(", ")}`); })
+    .catch((error) => appendEngineLog(`Starter tips: ${error?.message || error}`));
+}
+
 // --- Post-onboarding catch-up (iOS MainTabView.InitialSyncProgressModal) ---
 //
 // Finish on the last guide step hands over to this rather than straight to the app. A half-synced
@@ -35320,6 +35542,8 @@ function webPushMirror() {
     giftLinks: giftLinkKindsForPush(),
     giftTakenBack: giftTakenBackForPush(),
     giftExpiries: giftExpiriesForPush(),
+    // sends' leftovers gone to a fresh quantum-protected address: "Leftover Kaspa Moved" (K 63daa3ed)
+    ownChange: Object.keys(ownChangeLedger()),
     // an invite that went back to the pot isn't anyone joining
     invitePot: String(INVITES.potAddress || "").toLowerCase(),
     // this account's gift request pot: a `gift_request` push for another's is quiet (K b4ca4a7b)
@@ -36588,6 +36812,8 @@ queueMicrotask(async () => {
   if (accountOpen && isOnboardingRunPending()) {
     openSetupGuide({ onboardingRun: true, importRun: pendingRunKind === "import" });
   }
+  // Get a Username, then Find People to Talk To (K 63daa3ed, owner 2026-12-10)
+  if (accountOpen) scheduleStarterTips();
 
   reloadStateFromBrowserStorage();
   reconcileEstablishedRelationships();

@@ -166,6 +166,8 @@ function activityHarness({ switchDuring = null } = {}) {
     appendEngineLog: () => {},
     formatSompiForNotification: (sompi) => String(sompi),
     describeActivityAddress: () => "Spending address",
+    // "Received 50 KAS on kaspa:qq…" (K 63daa3ed): the title names the address, nothing under it
+    receivedTitle: (sompi, address) => `Received ${String(sompi)} KAS on ${address}`,
     addressActivityRoute: () => ({}),
     addressActivityCenterTarget: () => ({}),
     openAddressActivityTarget: () => {},

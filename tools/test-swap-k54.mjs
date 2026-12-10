@@ -624,7 +624,7 @@ await check("the Wallet: Transact's choices (K a512e744); Buy/Sell History is a 
   const app = read("ui", "app.js");
   const items = app.slice(app.indexOf("function walletActionItems()"), app.indexOf("registerActionMenu(\"[data-wallet-transact]\""));
   assert.deepEqual([...items.matchAll(/title: "([^"]+)"/g)].map((m) => m[1]), ["Send", "Receive", "Request Payment", "Swap", "Buy with Debit Card"]);
-  assert.match(html, /data-wallet-swap-history>[\s\S]*?>Buy\/Sell History<\/span>/);
+  assert.match(html, /data-wallet-swap-history aria-label="Buy\/Sell History"/); // the clock since K 63daa3ed
   assert.doesNotMatch(app, /walletSwapAction\.hidden|tabAllowed/);
   // each asks first in its step sheet (K 5d9bb760, tools/test-ios-5d9bb760-swap.mjs)
   assert.match(app, /async function walletSwap\(\) \{/);

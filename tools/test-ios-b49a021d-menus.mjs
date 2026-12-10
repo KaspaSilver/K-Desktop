@@ -25,7 +25,8 @@ test("More's menu lists its sections alphabetically by the name shown", () => {
 test("a section left over a minute ago is forgotten", () => {
   assert.match(app, /const HUB_REMEMBER_FOR_MS = 60_000;/);
   assert.match(app, /if \(tab === "hub"\) hubLeftAt = null;\n\s+else if \(currentAppTab === "hub" && lastHubSection && !hubLeftAt\) hubLeftAt = Date\.now\(\);\n\s+currentAppTab = tab;/);
-  assert.match(app, /if \(currentAppTab === "hub" && hubSection\) \{ openHubMenu\(\); return; \}\n\s+forgetStaleHubSection\(\);/);
+  // in a section, More goes back to Kaspa Hub's page (K 63daa3ed); from elsewhere the stale section is forgotten first
+  assert.match(app, /if \(currentAppTab === "hub"\) \{[\s\S]*?if \(hubSection\) void openHubPage\(\);\n\s+return;\n\s+\}\n\s+forgetStaleHubSection\(\);/);
   // declared before setActiveAppTab, which runs during start-up
   assert.ok(app.indexOf("let hubLeftAt = null;") < app.indexOf("function setActiveAppTab("));
 });

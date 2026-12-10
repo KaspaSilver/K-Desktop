@@ -15,6 +15,19 @@ import { isP2shScript, quantumScriptPublicKey, quantumAddressForRedeem, kip22Sig
 // each other; queued per address since they share one UTXO pool.
 const sendQueues = new Map();
 
+// --- A send's leftover (K 63daa3ed OwnChangeLedger) ------------------------------------------------
+// A send whose leftover goes to a fresh quantum-protected address of this account is told to the app
+// before it goes out (`onOwnChange`), so the push for that address reads "Leftover Kaspa Moved", not
+// "Received" (owner, 2026-12-10). The app keeps the notes (ui/app.js noteOwnChange).
+let ownChangeListener = null;
+export function onOwnChange(listener) { ownChangeListener = typeof listener === "function" ? listener : null; }
+function tellOwnChange(txid, address) {
+  const id = String(txid || "").toLowerCase();
+  const to = String(address || "").toLowerCase();
+  if (!ownChangeListener || !/^[0-9a-f]{64}$/.test(id) || !to) return;
+  try { ownChangeListener({ txid: id, address: to }); } catch { /* a note only */ }
+}
+
 /** Runs a task in the per-address send queue: anything that picks and spends coins from one
  *  address goes through here so two builds never choose the same coin. */
 // How long a RUNNING send may hold the queue. A send that never settles (a node that stops
@@ -1307,6 +1320,8 @@ async function sendKaspaNow({ kaspa, rpc, withRpc = null, privateKey, sourceAddr
       : pending.submit(activeRpc));
     let localId = null;
     try { localId = pending.id ? String(pending.id) : null; } catch { localId = null; }
+    // its leftover going to a fresh address, noted before it goes out (K 63daa3ed)
+    if (changeElsewhere && changeLanded !== false) tellOwnChange(localId, changeElsewhere);
     let txid;
     try {
       // Messages chain on their own change; of a money send only the later transactions of a chain may.
@@ -1410,6 +1425,8 @@ async function sendQuantumSourceNow({ kaspa, rpc, withRpc, privateKey, sourceAdd
     throw error;
   }
   const submit = (activeRpc, { allowOrphan = false } = {}) => activeRpc.submitTransaction({ transaction: signed, allowOrphan });
+  // its leftover going to a fresh address, noted before it goes out (K 63daa3ed)
+  if (changeTo !== sourceAddress && changeLanded !== false) tellOwnChange(signed.id, changeTo);
   let txid;
   try {
     txid = await submitConfirmingAcceptance({ rpc, withRpc, submit, txid: signed.id, spends: plan.entries.map(outpointKeyOf), label: "Transaction broadcast", log, escalateOrphan });

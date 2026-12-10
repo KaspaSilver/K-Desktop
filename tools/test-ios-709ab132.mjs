@@ -90,9 +90,10 @@ test("a bot's menu and swipes: the read state, Pin, Silence; only Pin for one ne
     vm.runInNewContext(`${["holdMenuReadItem", "holdMenuPinItem", "holdMenuSilenceItem", "botHoldMenu"].map((name) => fnSource(app, name)).join("\n")}; const runsChoice = (list) => list; this.menu = botHoldMenu({ address: "b", name: "Bot" });`, env);
     return env.menu.items.map((item) => item.title);
   };
-  assert.deepEqual([...items({ unreadCount: 2 }, true)], ["Mark as Read", "Pin", "Silence"]);
-  assert.deepEqual([...items({ unreadCount: 0 }, false)], ["Pin", "Silence"]);
-  assert.deepEqual([...items(null, false)], ["Pin"]);
+  // and Share last, its link copied (K 63daa3ed)
+  assert.deepEqual([...items({ unreadCount: 2 }, true)], ["Mark as Read", "Pin", "Silence", "Share"]);
+  assert.deepEqual([...items({ unreadCount: 0 }, false)], ["Pin", "Silence", "Share"]);
+  assert.deepEqual([...items(null, false)], ["Pin", "Share"]);
   assert.match(app, /left: actions\.left\.filter\(\(action\) => action\.id !== "delete" && \(chat \|\| action\.id !== "silence"\)\)/);
   assert.match(fnSource(app, "runBotChoice"), /if \(chat && choice !== "delete"\)/);
 });
@@ -175,7 +176,8 @@ test("Share Profile is the QR screen with Copy Share Link", () => {
 });
 
 test("every QR screen is the same dark green in dark mode, its QR still on white", () => {
-  assert.match(css, /:root :is\(\.chatting-address-card, \.cold-qr-card\) \{\n  background: #151913;/);
+  // dark only since K 63daa3ed: Light keeps the white screen
+  assert.match(css, /:root:not\(\[data-theme="light"\]\) :is\(\.chatting-address-card, \.cold-qr-card\) \{\n  background: #151913;/);
   assert.match(css, /\.chatting-address-qr-frame \{\n  padding: 20px;\n  background: #ffffff;/);
   assert.match(css, /\.cold-qr-frame \{[^}]*background: #fff;/);
 });

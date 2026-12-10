@@ -60,7 +60,8 @@ await test("the price left Portfolio for Wallet; Portfolio's Value is the whole 
 
 // --- screens inside Wallet and Chats -------------------------------------------------------------------
 await test("Portfolio and Cold Storage open from Wallet, Contacts from Chats, Settings from Profile: that tab lit, a way back", () => {
-  assert.deepEqual({ ...INSIDE_TABS }, { portfolio: "wallet", "cold-storage": "wallet", "address-book": "chats", settings: "profile" });
+  // Covenants is Wallet's again (K 63daa3ed)
+  assert.deepEqual({ ...INSIDE_TABS }, { portfolio: "wallet", "cold-storage": "wallet", covenants: "wallet", "address-book": "chats", settings: "profile" });
   const home = (tab, dock) => vm.runInNewContext(`${fnSource(app, "screenHome")}; screenHome(${JSON.stringify(tab)})`, { INSIDE_TABS, dockPrefs: { dock } });
   const phone = dockLayoutFor(false).dock, computer = dockLayoutFor(true).dock;
   assert.equal(home("portfolio", phone), "wallet");
@@ -81,8 +82,8 @@ await test("More and its settings leave them out on a phone, and keep their plac
   }
   const saved = ["portfolio", "chess", "cold-storage", "explorer", "address-book", "apps", "kasshi", "kachat-names"];
   const shown = hubSettingsStartOrder(saved, nameOf);
-  // Covenants (K 52d9b709), new since that order was saved, after it
-  assert.deepEqual(shown, ["chess", "explorer", "apps", "kasshi", "kachat-names", "covenants"]);
+  // Covenants is inside Wallet again (K 63daa3ed), so More's settings leave it out too; a save keeps it last
+  assert.deepEqual(shown, ["chess", "explorer", "apps", "kasshi", "kachat-names"]);
   const draft = ["explorer", "chess", ...shown.slice(2)];
   assert.deepEqual(hubOrderToSave(draft, saved, nameOf), ["portfolio", "explorer", "cold-storage", "chess", "address-book", "apps", "kasshi", "kachat-names", "covenants"]);
   assert.deepEqual(hubOrderToSave(shown, saved, nameOf), saved, "nothing moved");

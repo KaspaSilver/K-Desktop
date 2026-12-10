@@ -528,7 +528,8 @@ await check("the Wallet's actions, out of Transact (K a512e744): Send, Receive, 
   const items = app.slice(app.indexOf("function walletActionItems()"), app.indexOf("registerActionMenu(\"[data-wallet-transact]\""));
   assert.deepEqual([...items.matchAll(/title: "([^"]+)"/g)].map((m) => m[1]), ["Send", "Receive", "Request Payment", "Swap", "Buy with Debit Card"]);
   assert.doesNotMatch(html + app, /data-wallet-sell|wallet-actions/);
-  assert.match(html, /data-wallet-swap-history>[\s\S]*?>Buy\/Sell History<\/span>\s*<span class="wallet-square-detail" data-wallet-swap-history-count><\/span>/);
+  // the clock at Wallet's top left since K 63daa3ed (a square with its count before)
+  assert.match(html, /data-wallet-swap-history aria-label="Buy\/Sell History"/);
 });
 await check("app.js: Swap and Buy ask first, then open what was picked", () => {
   assert.match(app, /import \{ initSwaps, refreshSwaps, resetSwapsForAccount, selectSwapCoin, openSwapFlow, chooseCardBuyAddress, chooseWalletSwap, chooseWalletBuy \} from "\.\/swaps\.js";/);

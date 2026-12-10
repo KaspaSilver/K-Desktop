@@ -144,6 +144,8 @@ function activityRun({ rings = true, listed = true, floor = 1000, history = [], 
     appendEngineLog: () => {},
     formatSompiForNotification: (sompi) => (Number(sompi) / 1e8).toString(),
     describeActivityAddress: () => "Spending address",
+    // "Received 50 KAS on kaspa:qq…" (K 63daa3ed): the title names the address, nothing under it
+    receivedTitle: (sompi, address) => `Received ${(Number(sompi) / 1e8).toString()} KAS on ${address}`,
     addressActivityRoute: () => ({}), addressActivityCenterTarget: () => ({}), openAddressActivityTarget: () => {},
     shortAddress: (address) => address,
     addressListsInBell: () => listed,
@@ -171,8 +173,8 @@ await test("N1: a history read that failed, with the coins already handled: noth
 
 await test("a new coin the history didn't show is a Received row from its own transaction, read with inputs resolved", async () => {
   const { writes, fetched } = await activityRun({ coins: [T1, T2], handled: [T1], restTxs: { [T2]: rest(T2, { time: 5000, amount: KAS / 2n }) } });
-  assert.deepEqual(writes.filter((w) => w[0] === "bell").map((w) => w.slice(1)), [[`wallet-${T2}`, "Received 0.5 KAS"]]);
-  assert.deepEqual(writes.filter((w) => w[0] === "notify").map((w) => w[1]), ["Received 0.5 KAS"]);
+  assert.deepEqual(writes.filter((w) => w[0] === "bell").map((w) => w.slice(1)), [[`wallet-${T2}`, "Received 0.5 KAS on kaspa:spend"]]);
+  assert.deepEqual(writes.filter((w) => w[0] === "notify").map((w) => w[1]), ["Received 0.5 KAS on kaspa:spend"]);
   assert.equal(fetched[0], `https://api.test/transactions/${T2}?inputs=true&outputs=true&resolve_previous_outpoints=light`);
   assert.ok(writes.find((w) => w[0] === "handled")[1].includes(T2));
 });
@@ -180,7 +182,7 @@ await test("a new coin the history didn't show is a Received row from its own tr
 await test("N2: an unreadable coin leaves Balance increased, only for what the rows didn't cover", async () => {
   const { writes } = await activityRun({ delta: 3n * KAS, coins: [T1, T2], restTxs: { [T2]: rest(T2, { time: 5000, amount: KAS }) } });
   const bell = writes.filter((w) => w[0] === "bell").map((w) => w[2]);
-  assert.deepEqual(bell, ["Received 1 KAS", "Balance increased by 2 KAS"]);
+  assert.deepEqual(bell, ["Received 1 KAS on kaspa:spend", "Balance increased by 2 KAS on kaspa:spend"]); // K 63daa3ed: the address in the title
   // while the push announces receives, no neutral row (KaPay 34f4b45)
   const pushed = await activityRun({ delta: 3n * KAS, coins: [T1], pushShows: true });
   assert.equal(pushed.writes.some((w) => w[0] === "bell"), false);

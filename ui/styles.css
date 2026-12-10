@@ -13855,26 +13855,26 @@ body.guest-explorer .app-detail > :not([data-app-tab-screen="explorer"]) { displ
 .chat-row .chat-meta .bot-row-summary { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .app-sidebar[data-chat-list-filter="bots"] .new-chat-fab { display: none; }
 
-/* K 709ab132: every full-screen QR has the same very dark green background (owner, 2026-12-02,
-   QRScreenStyle.background). The QR stays on its white card, for scanners. */
-:root :is(.chatting-address-card, .cold-qr-card) {
+/* K 709ab132: every full-screen QR has the same very dark green background in Dark (owner, 2026-12-02,
+   QRScreenStyle.background); Light keeps the white screen (K 63daa3ed). The QR stays on its white card, for scanners. */
+:root:not([data-theme="light"]) :is(.chatting-address-card, .cold-qr-card) {
   background: #151913; color: #fff; color-scheme: dark; border-color: rgba(255,255,255,.1);
 }
-:root .chatting-address-card :is(.chatting-address-balance, .chatting-address-value, .kusdt-receive-title, .cold-kpub-title, .kaposts-poster-qr-label) { color: #fff; }
-:root :is(.chatting-address-card, .cold-qr-card) :is(.chatting-address-subtitle, .chatting-address-label, .receive-privacy, .receive-note, .qr-tap-hint, .kusdt-receive-label, .cold-kpub-name, .chatting-address-status p, .cold-qr-address, .cold-qr-note) { color: rgba(235,235,245,.6); }
-:root .chatting-address-status-spinner { border-color: rgba(255,255,255,.18); border-top-color: var(--kaspa, #70c7ba); }
-:root .chatting-address-card .receive-notes { background: rgba(255,255,255,.07); }
-:root .chatting-address-card .receive-note-icon { color: var(--kaspa, #70c7ba); }
-:root .chatting-address-card .receive-note:is([data-kind="allowed"], [data-kind="privateAddress"]) .receive-note-icon { color: var(--ios-green, #30d158); }
-:root .chatting-address-card .receive-note[data-kind="warning"] .receive-note-icon { color: var(--ios-red, #ff453a); }
-:root .chatting-address-card .receive-note[data-kind="publicAddress"] .receive-note-icon { color: var(--ios-orange, #ff9f0a); }
-:root .chatting-address-card .receive-note[data-kind="info"] .receive-note-icon { color: rgba(235,235,245,.5); }
-:root .chatting-address-card .kusdt-coin-kaspa { box-shadow: 0 0 0 1.5px #151913; background: #151913; }
-:root .chatting-address-card .sk-select-pill:not(.selected) { color: #fff; background: rgba(255,255,255,.07); border-color: rgba(112,199,186,.35); }
-:root .chatting-address-card .receive-switcher-pills .sk-select-pill:not(.selected):hover { background: rgba(255,255,255,.12); }
-:root .receive-switcher-bar { background: #151913; -webkit-backdrop-filter: none; backdrop-filter: none; }
-:root .receive-switcher-done { background: rgba(255,255,255,.07); color: #fff; }
-:root .receive-switcher-done:hover { background: rgba(255,255,255,.12); }
+:root:not([data-theme="light"]) .chatting-address-card :is(.chatting-address-balance, .chatting-address-value, .kusdt-receive-title, .cold-kpub-title, .kaposts-poster-qr-label) { color: #fff; }
+:root:not([data-theme="light"]) :is(.chatting-address-card, .cold-qr-card) :is(.chatting-address-subtitle, .chatting-address-label, .receive-privacy, .receive-note, .qr-tap-hint, .kusdt-receive-label, .cold-kpub-name, .chatting-address-status p, .cold-qr-address, .cold-qr-note) { color: rgba(235,235,245,.6); }
+:root:not([data-theme="light"]) .chatting-address-status-spinner { border-color: rgba(255,255,255,.18); border-top-color: var(--kaspa, #70c7ba); }
+:root:not([data-theme="light"]) .chatting-address-card .receive-notes { background: rgba(255,255,255,.07); }
+:root:not([data-theme="light"]) .chatting-address-card .receive-note-icon { color: var(--kaspa, #70c7ba); }
+:root:not([data-theme="light"]) .chatting-address-card .receive-note:is([data-kind="allowed"], [data-kind="privateAddress"]) .receive-note-icon { color: var(--ios-green, #30d158); }
+:root:not([data-theme="light"]) .chatting-address-card .receive-note[data-kind="warning"] .receive-note-icon { color: var(--ios-red, #ff453a); }
+:root:not([data-theme="light"]) .chatting-address-card .receive-note[data-kind="publicAddress"] .receive-note-icon { color: var(--ios-orange, #ff9f0a); }
+:root:not([data-theme="light"]) .chatting-address-card .receive-note[data-kind="info"] .receive-note-icon { color: rgba(235,235,245,.5); }
+:root:not([data-theme="light"]) .chatting-address-card .kusdt-coin-kaspa { box-shadow: 0 0 0 1.5px #151913; background: #151913; }
+:root:not([data-theme="light"]) .chatting-address-card .sk-select-pill:not(.selected) { color: #fff; background: rgba(255,255,255,.07); border-color: rgba(112,199,186,.35); }
+:root:not([data-theme="light"]) .chatting-address-card .receive-switcher-pills .sk-select-pill:not(.selected):hover { background: rgba(255,255,255,.12); }
+:root:not([data-theme="light"]) .receive-switcher-bar { background: #151913; -webkit-backdrop-filter: none; backdrop-filter: none; }
+:root:not([data-theme="light"]) .receive-switcher-done { background: rgba(255,255,255,.07); color: #fff; }
+:root:not([data-theme="light"]) .receive-switcher-done:hover { background: rgba(255,255,255,.12); }
 
 /* A message never runs across the whole chat (owner, 2026-12-02: a public room's did): at most about
    three quarters of it, and 560px on a wide one, the same in 1:1 chats, groups and public rooms. */

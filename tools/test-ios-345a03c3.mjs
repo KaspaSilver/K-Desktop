@@ -23,10 +23,11 @@ async function test(name, fn) {
   try { await fn(); passed += 1; console.log(`ok - ${name}`); } catch (error) { console.error(`not ok - ${name}`); throw error; }
 }
 
-await test("always dark: no Theme, and no light colours in any stylesheet", () => {
-  for (const file of ["ui/styles.css", "ui/swaps.css", "ui/kaposts-drawer.css", "ui/kachat-market.css", "ui/action-menu.css"]) assert.doesNotMatch(read(file), /data-theme|prefers-color-scheme/, file);
-  assert.doesNotMatch(app, /applyThemePreference|prefers-color-scheme|"theme\.light"/);
-  assert.doesNotMatch(html, /data-theme-select/);
+// K was always dark from 2026-12-03 until K 63daa3ed (owner, 2026-12-10) brought Light back beside Dark:
+// tools/test-ios-63daa3ed.mjs checks the Theme setting now.
+await test("Light is back (K 63daa3ed): Theme in Appearance, the light palette in its own stylesheet", () => {
+  assert.match(app, /function applyThemePreference\(/);
+  assert.match(html, /data-theme-select/);
 });
 
 await test("a held message's menu is under it: it moves up for it, and shrinks when it's too tall for both", () => {

@@ -99,6 +99,8 @@ function activityRun({ rings, floor = 1000, txs }) {
     appendEngineLog: () => {},
     formatSompiForNotification: (sompi) => String(sompi),
     describeActivityAddress: () => "Spending address",
+    // "Received 50 KAS on kaspa:qq…" (K 63daa3ed): the title names the address, nothing under it
+    receivedTitle: (sompi, address) => `Received ${String(sompi)} KAS on ${address}`,
     addressActivityRoute: () => ({}), addressActivityCenterTarget: () => ({}), openAddressActivityTarget: () => {},
     shortAddress: (address) => address,
     // K 46bde0ad: an address whose notifications are off stays out of the bell (tools/test-ios-46bde0ad-chats.mjs)

@@ -19,12 +19,14 @@ const walletStart = html.indexOf('data-app-tab-screen="wallet"');
 const wallet = html.slice(walletStart, html.indexOf("</section>", walletStart));
 
 test("the price, Assets, then four squares two across, and Transact last (K a512e744)", () => {
+  // Buy/Sell History is the clock at the top left since K 63daa3ed, first in the title row
+  assert.ok(wallet.indexOf("data-wallet-swap-history") > 0 && wallet.indexOf("data-wallet-swap-history") < wallet.indexOf("data-wallet-price>"));
   const order = ["data-wallet-price>", "data-wallet-assets>", "data-backup-hygiene-card", "data-testnet-faucet", 'data-wallet-open="portfolio"', 'data-wallet-open="cold-storage"',
-    "data-open-domains-screen", "data-wallet-swap-history", "data-wallet-transact"].map((marker) => wallet.indexOf(marker));
+    "data-open-domains-screen", 'data-wallet-open="covenants"', "data-wallet-transact"].map((marker) => wallet.indexOf(marker));
   assert.ok(order.every((at, i) => at > 0 && (i === 0 || at > order[i - 1])), String(order));
-  // Kaspa Gifts left Wallet (K cbf88b2d), and Covenants for a Hub section of its own (K 52d9b709)
-  assert.deepEqual([...wallet.matchAll(/<span class="wallet-square-name">([^<]+)<\/span>/g)].map((m) => m[1]), ["Portfolio", "Cold Storage", "Your Usernames", "Buy/Sell History"]);
-  assert.doesNotMatch(wallet, /data-wallet-covenants/);
+  // Kaspa Gifts left Wallet (K cbf88b2d); Covenants is a square again in Buy/Sell History's place (K 63daa3ed)
+  assert.deepEqual([...wallet.matchAll(/<span class="wallet-square-name">([^<]+)<\/span>/g)].map((m) => m[1]), ["Portfolio", "Cold Storage", "Your Usernames", "Covenants"]);
+  assert.match(wallet, /data-wallet-covenants-held/);
   assert.doesNotMatch(wallet, /data-wallet-gifts/);
   assert.doesNotMatch(wallet, /data-wallet-sell|Swap Stablecoins|data-open-chatting-address|profile-recovery-row|wallet-balance-row"/);
 });

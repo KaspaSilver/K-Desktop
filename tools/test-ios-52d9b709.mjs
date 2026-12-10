@@ -76,8 +76,10 @@ await test("the Referral Link keeps the link and the pot; the gifts given left i
 
 await test("Wallet: four squares two across, the value big over the name, K's green", () => {
   const wallet = html.slice(html.indexOf('data-app-tab-screen="wallet"'), html.indexOf("data-wallet-transact"));
-  assert.deepEqual([...wallet.matchAll(/<span class="wallet-square-name">([^<]+)<\/span>/g)].map((m) => m[1]), ["Portfolio", "Cold Storage", "Your Usernames", "Buy/Sell History"]);
-  assert.doesNotMatch(wallet + app, /data-wallet-covenants|renderCovenantSquares/);
+  assert.deepEqual([...wallet.matchAll(/<span class="wallet-square-name">([^<]+)<\/span>/g)].map((m) => m[1]), ["Portfolio", "Cold Storage", "Your Usernames", "Covenants"] /* K 63daa3ed */);
+  // Covenants is a square again (K 63daa3ed), one square of what it holds, not the old three-across set
+  assert.doesNotMatch(wallet + app, /renderCovenantSquares/);
+  assert.match(wallet, /data-wallet-open="covenants"[\s\S]*?data-wallet-covenants-held/);
   assert.match(css, /\.wallet-squares \{ display: grid; grid-template-columns: repeat\(2, minmax\(0, 1fr\)\); gap: 10px; \}/);
   assert.doesNotMatch(css, /\.wallet-squares\.three/);
   assert.match(css, /\.wallet-square-detail \{ order: 1;[^}]*font-size: 20px; font-weight: 700;/);

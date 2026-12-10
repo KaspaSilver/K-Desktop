@@ -10,7 +10,8 @@ export const RAIL_ORDER = [
   "kaposts",
   // No Buy/Sell item (owner, 2026-11-30): it's Wallet's, opened from Wallet's Buy and Sell (as K).
   "wallet", "portfolio", "cold-storage", "kachat-names",
-  // Covenants (K 52d9b709, owner 2026-12-07): a Kaspa Hub section of its own, a Wallet square before.
+  // Covenants: a Wallet square again (K 63daa3ed, owner 2026-12-10; a Kaspa Hub section from K 52d9b709). A
+  // computer's dock keeps its item, as for Portfolio and Cold Storage (INSIDE_TABS).
   "covenants",
   // No Leaderboard item (K 428a797b): it's a card inside KaPlay > Chess again.
   "chess",
@@ -28,11 +29,11 @@ export function currentTabId(tab) {
 // K's dock, in its order (K 1de489f0 AppTab.defaultDock, owner 2026-12-03): Kaspa Hub (More here), Wallet,
 // Chats, Posts, Profile. Posts came out of the Hub, and Settings is behind Profile's gear.
 export const PHONE_BAR = ["hub", "wallet", "chats", "kaposts", "profile"];
-/** Screens reached from inside a dock tab (K a512e744 AppTab.insideTabs, owner 2026-12-02): Portfolio
- *  and Cold Storage on Wallet, Contacts on Chats, Settings on Profile (K 1de489f0). On a phone they are in
- *  neither the bar nor More; a computer's dock holds every screen (owner, 2026-11-12) and keeps its items
- *  for them. */
-export const INSIDE_TABS = Object.freeze({ portfolio: "wallet", "cold-storage": "wallet", "address-book": "chats", settings: "profile" });
+/** Screens reached from inside a dock tab (K a512e744 AppTab.insideTabs, owner 2026-12-02): Portfolio,
+ *  Cold Storage and Covenants (K 63daa3ed, owner 2026-12-10) on Wallet, Contacts on Chats, Settings on Profile
+ *  (K 1de489f0). On a phone they are in neither the bar nor More; a computer's dock holds every screen (owner,
+ *  2026-11-12) and keeps its items for them. */
+export const INSIDE_TABS = Object.freeze({ portfolio: "wallet", "cold-storage": "wallet", covenants: "wallet", "address-book": "chats", settings: "profile" });
 
 /** What the dock holds for the window's width: `{dock, hub}`, the hub being More's list. */
 export function dockLayoutFor(wide) {

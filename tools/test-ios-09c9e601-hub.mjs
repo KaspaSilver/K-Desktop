@@ -111,7 +111,9 @@ test("More with one section opens it (never the menu, L3); with none it does not
   const tapped = fn(app, "hubButtonTapped");
   assert.match(tapped, /const tapAction = hubTapAction\(hubVisibleTabs\(\)\);\n\s*if \(tapAction === "none"\) return;/);
   assert.match(tapped, /if \(tapAction === "open"\) \{\n\s*const only = hubVisibleTabs\(\)\[0\];\n\s*if \(!\(currentAppTab === "hub" && hubSection === only\)\) openHubSectionFromMenu\(only\);\n\s*return;/);
-  assert.ok(tapped.indexOf('tapAction === "open"') < tapped.indexOf("openHubMenu();"), "before any menu");
+  // Kaspa Hub's own page since K 63daa3ed: a tap never brings up the menu (only a hold does)
+  assert.ok(tapped.indexOf('tapAction === "open"') < tapped.indexOf("openHubPage()"), "before the page");
+  assert.doesNotMatch(tapped, /openHubMenu\(\)/);
   assert.match(fn(app, "hubMenuTabs"), /return hubVisibleTabs\(\);/);
   assert.match(fn(app, "currentDockLayout"), /hubAwareDockLayout\(WIDE_DOCK_QUERY\.matches, \{ \.\.\.hubSettings\(\), nameOf: tabFullName \}\)/);
   assert.doesNotMatch(app, /dockLayoutFor\(WIDE_DOCK_QUERY\.matches\)/, "every dock layout reads the Hub settings");

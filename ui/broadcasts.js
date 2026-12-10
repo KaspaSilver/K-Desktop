@@ -289,6 +289,15 @@ export function chatListRooms() {
     open: name === activeChannel,
   }));
 }
+/** How many public chats this account has joined, K's own machinery rooms aside (K 63daa3ed
+ *  StarterTips.lacksPublicChat): read from its own saved list, so never the last account's. Null before start. */
+export function joinedPublicChatCount() {
+  if (!deps) return null;
+  try {
+    const list = JSON.parse(localStorage.getItem(deps.accountScopedKey(CHANNELS_KEY)) || "[]");
+    return Array.isArray(list) ? list.filter((name) => typeof name === "string" && name && !isServiceBroadcastChannel(name)).length : null;
+  } catch { return null; }
+}
 /** Opens a room in the detail pane (the app clears whatever chat or group had it first). */
 export function openBroadcastRoom(name) {
   if (!deps) return;

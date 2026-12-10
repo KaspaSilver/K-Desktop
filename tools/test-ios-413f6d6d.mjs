@@ -67,9 +67,10 @@ await test("a sheet over another closes alone on Escape", () => {
 });
 await test("no funding or node step (K 824a30bb): the fees step says what 5 Kaspa buys; the guide ends on Share", () => {
   assert.doesNotMatch(app, /title: "Fund Your Chatting Address"|title: "Connect to a Node"/);
-  assert.match(app, /The fee you pay goes to miners which secure the network\. 5 Kaspa lets you send around 2,500 messages\.", extra: "change-address" \}/);
+  // the fee step's line is a card since K 63daa3ed
+  assert.match(app, /caption: "5 Kaspa lets you send around 2,500 messages\." \}/);
   assert.match(app, /\{ icon: SETUP_ICONS\.share, title: "Share Your Chatting Address", body: "Send it to someone so they can find and message you on K\.", extra: "share" \},\n\];/);
-  assert.match(app, /title: "Get a Username", value: "", caption: "Claim a username, like @alice/);
+  assert.match(app, /title: "Get a Username", caption: "Claim a username, like @alice/);
   assert.match(app, /if \(completed && wasOnboardingRun\) void runPostOnboardingSync\(\{ quiet: true \}\);/, "no progress screen after the guide");
 });
 
