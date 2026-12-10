@@ -212,6 +212,7 @@ button.kmkt-row:active { background-color: var(--row-pressed); }
 .kmkt-nav-button.trailing { justify-self: end; }
 .kmkt-nav-button.bold { font-weight: 600; }
 .kmkt-nav-button:hover { opacity: .75; }
+.kmkt-nav-button:disabled { opacity: .35; cursor: default; }
 
 /* Inset grouped form (SwiftUI Form / List in a sheet). */
 .kmkt-form { display: flex; flex-direction: column; }

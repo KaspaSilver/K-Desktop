@@ -269,13 +269,14 @@ function searchResultHtml() {
 }
 
 /** The .kachat screen's search, first under the logo: type a name, and whether it's free (Claim)
- *  or taken (it opens) (KaPay 5848fb0, 7daf3f1: the hint is the placeholder). */
+ *  or taken (it opens) (KaPay 5848fb0, 7daf3f1: the hint is the placeholder). It searches as you
+ *  type, so its key is Done and only lets go of the keyboard (K 22ddf6e1). */
 function searchCardHtml() {
   return `
     <section class="kmkt-search kmkt-search-lead">
       <label class="kmkt-search-field">
         ${ICON.search}
-        <input type="search" enterkeyhint="search" data-kmkt-search placeholder="Type the name you want" value="${esc(state.search)}"
+        <input type="search" enterkeyhint="done" data-kmkt-search placeholder="Type the name you want" value="${esc(state.search)}"
           autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" aria-label="Type the name you want" />
         <button class="kmkt-search-clear" type="button" data-kmkt-search-clear aria-label="Clear" ${state.search ? "" : "hidden"}>${ICON.clear}</button>
         <!-- no ".kachat" after the field: names are shown bare (K 522fd9f4) -->
@@ -750,6 +751,8 @@ function screen() {
       marketEl.dataset.kmktBound = "1";
       marketEl.addEventListener("click", onMarketClick);
       marketEl.addEventListener("input", onMarketInput);
+      marketEl.addEventListener("keydown", onMarketKeydown);
+      marketEl.addEventListener("touchmove", onMarketTouchMove, { passive: true });
     }
   }
   return marketEl;
@@ -877,6 +880,24 @@ function onMarketClick(event) {
   if (message && !message.disabled && placeholderListing.sellerAddress) {
     deps?.openChat?.(placeholderListing.sellerAddress);
   }
+}
+
+/** The search's Done (Enter) only closes the keyboard: the results are already there (K 22ddf6e1). */
+function onMarketKeydown(event) {
+  if (event.key !== "Enter" || event.isComposing) return;
+  const input = event.target instanceof Element ? event.target.closest("[data-kmkt-search]") : null;
+  if (!input) return;
+  event.preventDefault();
+  input.blur();
+}
+
+/** A swipe on the screen lets go of the search keyboard (K 22ddf6e1 .scrollDismissesKeyboard).
+ *  A finger moving, not a scroll event: results changing as you type move the page too. */
+function onMarketTouchMove(event) {
+  const active = document.activeElement;
+  if (!(active instanceof HTMLElement) || !active.matches("[data-kmkt-search]") || !marketEl?.contains(active)) return;
+  if (event.target instanceof Element && event.target.closest(".kmkt-search-field")) return;
+  active.blur();
 }
 
 function onMarketInput(event) {

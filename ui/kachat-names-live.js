@@ -4973,8 +4973,8 @@ function missingText(kind, platformName) {
  * be different accounts), a Linktree link, and which of your names labels you - written as a
  * `kchat:1:profile:` self-transfer. No free text and no uploads: what shows comes from a platform
  * that moderates it. Each field shows what its lookup found (the avatar, banner or bio, "From X");
- * only a malformed handle or Linktree username disables Save; links that couldn't be checked are
- * saved as entered, with a note saying so (iOS 5cac6af).
+ * only a malformed handle or Linktree username disables Save (top right, K 22ddf6e1); links that
+ * couldn't be checked are saved as entered, with a note under Links saying so (iOS 5cac6af).
  * `owner` groups the layer (default "profile"). Saves on every network (iOS d36fc42): a profile is
  * a self-send with no registry behind it. Where the registry isn't launched (mainnet) the primary
  * name shows "Coming soon" and the profile saves without one; nothing reads the registry there.
@@ -4994,9 +4994,6 @@ export function openLiveProfileEditor(owner = "profile") {
   const form = { linktree: "", primary: "" };
   let activeNames = [];
   let loaded = false;
-  let saving = false;
-  let savedTx = null;
-  let error = null;
   let layer = null;
   let closed = false;
   const rendered = new Map(); // container selector -> last html, so unchanged parts (images) stay
@@ -5033,9 +5030,21 @@ export function openLiveProfileEditor(owner = "profile") {
     primaryName: launched ? form.primary || null : null,
   }).sanitized();
 
-  const navFor = () => (savedTx
-    ? navHtml("Edit KaChat Profile", { leading: { label: "Done", bold: true } })
-    : navHtml("Edit KaChat Profile", { leading: { label: "Cancel" } }));
+  /** Save is at the top right (K 22ddf6e1; owner, 2026-12-09); it was a row under Links. Saves on
+   *  every network: a profile is a self-send, with no registry behind it. */
+  const canSave = () => loaded && !blocked() && rt != null;
+  const navFor = () => `
+    <div class="kl-nav" data-kl-nav>
+      <header class="kmkt-navbar">
+        <button class="kmkt-nav-button leading" type="button" data-kmkt-close>Cancel</button>
+        <h2 class="kmkt-navbar-title">Edit KaChat Profile</h2>
+        <button class="kmkt-nav-button trailing bold" type="button" data-kl-profile-save ${canSave() ? "" : "disabled"}>Save</button>
+      </header>
+    </div>`;
+  const syncSave = () => {
+    const button = layer?.el.querySelector("[data-kl-profile-save]");
+    if (button) button.disabled = !canSave();
+  };
 
   // MARK: pieces
 
@@ -5068,35 +5077,20 @@ export function openLiveProfileEditor(owner = "profile") {
   };
 
   const fieldFooter = (kind) => (isBad(kind) ? footer("That doesn't look like a handle on this platform.", "kl-red") : "");
+  // Links' footer also carries the note about links that couldn't be checked (K 22ddf6e1).
   const linktreeFooter = () => (badLinktree()
     ? footer("Enter your Linktree username: letters, numbers, dots, dashes or underscores.", "kl-red")
-    : footer("Add your Linktree to point people to your other accounts and websites."));
+    : footer("Add your Linktree to point people to your other accounts and websites."))
+    + (hasUncheckedLinks()
+      ? footer("Some links couldn't be checked from this device right now. They're saved as entered, and people's apps load them when they can.")
+      : "");
   const placeholderFor = (platform) => (platform === SocialPlatform.discord ? "invite" : "handle");
-
-  const saveHtml = () => {
-    let foot;
-    if (savedTx) foot = footer(`Saved. Transaction ${String(savedTx).slice(0, 16)}...`, "kl-green");
-    else if (error) foot = footer(error, "kl-red");
-    else {
-      foot = footer("Saving writes your profile to the chain from your address to itself, for a network fee. Profiles are public.");
-      if (hasUncheckedLinks()) {
-        foot = footer("Some links couldn't be checked from this device right now. They're saved as entered, and people's apps load them when they can.") + foot;
-      }
-    }
-    // Saves on every network: a profile is a self-send, with no registry behind it.
-    return section(
-      `<button class="kmkt-form-button" type="button" data-kl-profile-save ${saving || !loaded || blocked() || !rt ? "disabled" : ""}>
-        ${saving ? spinner() : "Save Profile"}
-      </button>`,
-      { footerHtml: foot },
-    );
-  };
 
   // Clear Profile (iOS 9638498): the same review sheet, stamping the EMPTY profile record. The
   // newest record is the whole profile, so the indexer and every app show nothing for the address.
   // Same gate as saving: a clear IS a save, of the empty record.
   const clearHtml = () => section(
-    `<button class="kmkt-form-button kl-destructive" type="button" data-kl-profile-clear ${saving || !loaded || !rt ? "disabled" : ""}>Clear Profile</button>`,
+    `<button class="kmkt-form-button kl-destructive" type="button" data-kl-profile-clear ${!loaded || !rt ? "disabled" : ""}>Clear Profile</button>`,
     { footerHtml: footer("Clearing writes an empty profile to the chain from your address to itself, for a network fee, so K shows nothing for your address again.") },
   );
 
@@ -5165,7 +5159,6 @@ export function openLiveProfileEditor(owner = "profile") {
           autocorrect="off" spellcheck="false" data-kl-profile-linktree aria-label="Linktree username" />
         <button type="button" class="kl-input-clear" data-kl-linktree-clear aria-label="Clear"${form.linktree ? "" : " hidden"}><svg viewBox="0 0 24 24" aria-hidden="true"><circle class="kl-clear-disc" cx="12" cy="12" r="10"/><path class="kl-clear-x" d="m9 9 6 6m0-6-6 6"/></svg></button>
       </label>`, { header: "Links", footerHtml: `<div data-kl-linktree-foot>${linktreeFooter()}</div>` })}
-    <div data-kl-profile-save-wrap>${saveHtml()}</div>
     <div data-kl-profile-clear-wrap>${clearHtml()}</div>`;
 
   // MARK: rendering
@@ -5184,6 +5177,7 @@ export function openLiveProfileEditor(owner = "profile") {
     if (!body) return;
     rendered.clear();
     body.innerHTML = loaded ? formHtml() : `<div class="kl-domains-loading">${spinner()}</div>`;
+    syncSave();
     hydrateSocialImages(body);
   };
 
@@ -5195,7 +5189,7 @@ export function openLiveProfileEditor(owner = "profile") {
       put(`[data-kl-src-foot="${k}"]`, fieldFooter(k));
     }
     put("[data-kl-linktree-foot]", linktreeFooter());
-    put("[data-kl-profile-save-wrap]", saveHtml());
+    syncSave();
     put("[data-kl-profile-clear-wrap]", clearHtml());
     for (const k of SOCIAL_KINDS) {
       const clear = layer.el.querySelector(`[data-kl-src-clear="${k}"]`);
@@ -5302,21 +5296,21 @@ export function openLiveProfileEditor(owner = "profile") {
   // Review before the record goes out: what will be saved, the network fee, the balance before and
   // after (iOS 7e238e5 KachatProfileSaveSheet). Closing its done sheet closes the editor too.
   const save = async () => {
-    if (!rt || saving || !loaded || blocked()) return;
+    if (!canSave()) return;
     const record = profile();
     openProfileSaveSheet({
       title: "Save Profile", confirmTitle: "Save Profile", doneTitle: "Profile saved",
       makeProfile: async () => record,
-      onSaved: (txId) => { savedTx = txId; if (layer) kit.closeLayer(layer); },
+      onSaved: () => { if (layer) kit.closeLayer(layer); },
     });
   };
 
   const clearProfile = () => {
-    if (!rt || saving || !loaded) return;
+    if (!rt || !loaded) return;
     openProfileSaveSheet({
       title: "Clear Profile", confirmTitle: "Clear Profile", doneTitle: "Profile cleared",
       makeProfile: async () => new Profile({}),
-      onSaved: (txId) => { savedTx = txId; if (layer) kit.closeLayer(layer); },
+      onSaved: () => { if (layer) kit.closeLayer(layer); },
     });
   };
 
