@@ -319,7 +319,9 @@ engine.onWalletActivity?.((event) => {
   walletActivityRefreshTimer = window.setTimeout(async () => {
     appendEngineLog(`Live wallet activity: ${event?.type || "UTXO change"}`);
     await refreshBalanceOnly({ quiet: true });
-    await refreshAllConversations({ quiet: true });
+    // A message sent from another device moves this address's coins too: read the chats now, and
+    // again shortly, while the indexer catches up (wakeMessageSweeps)
+    wakeMessageSweeps();
     // Own spending/cold addresses are in the tracked set too — diff their
     // balances against the persisted baselines (Address Activity notifications)
     // and keep the payment composer's Available pill fresh.
@@ -834,6 +836,33 @@ async function checkClockAgainstChain() {
   } catch { /* no node: the next time */ }
 }
 let walletActivityRefreshTimer = null;
+// Faster pick-up of what this account sent from another device (owner, 2026-12-10). Every message sent from the
+// phone is a transaction from this chatting address, so its coins moving (the node says so in about a second) is
+// the wake-up: the chats are read at once. A wake-up that lands while a sweep runs is kept and runs as soon as
+// that one ends (it used to be dropped until the next 5 s pass), and the chats are read again about 2, 5 and
+// 10 s later, since the indexer can take a few seconds to have the message. Only a wake-up asks for these.
+let messageSweepWanted = false;
+let messageWakeFollowUps = [];
+// 20 s too: the Kaspa REST API, which payments are read from, can be that far behind the node
+const MESSAGE_WAKE_FOLLOW_UPS_MS = [2_000, 5_000, 10_000, 20_000];
+/** A sweep now, or as soon as the one running ends. */
+function sweepMessagesSoon() {
+  if (messageRefreshInFlight) { messageSweepWanted = true; return; }
+  void refreshAllConversations({ quiet: true }).catch(() => { /* the 5 s loop is the backstop */ });
+}
+/** This account's coins moved: read the chats now and a few times while the indexer catches up. A newer
+ *  wake-up starts the count again. */
+function wakeMessageSweeps() {
+  for (const timer of messageWakeFollowUps) window.clearTimeout(timer);
+  // Each read asks the REST API again: its wallet page is kept 30 s between sweeps, and one read before the
+  // payment was in it would otherwise be what every follow-up gets.
+  messageWakeFollowUps = MESSAGE_WAKE_FOLLOW_UPS_MS.map((ms) => window.setTimeout(() => {
+    if (!engine.address) return;
+    invalidatePaymentPages();
+    sweepMessagesSoon();
+  }, ms));
+  sweepMessagesSoon();
+}
 let messageSelectionMode = false;
 const selectedMessageIds = new Set();
 const ACCOUNT_SHELL_PREFS_KEY = "kachat-account-shell-preferences-v1";
@@ -10267,6 +10296,7 @@ async function refreshAllConversations({ quiet = true } = {}) {
   if (stateWritesPausedForOtherTab) return 0; // another tab has this account (pauseForOtherTab)
   if (messageRefreshInFlight || !engine.address || !engine.isKasiaCipherLoaded?.()) return 0;
   messageRefreshInFlight = true;
+  const sweepStartedAt = Date.now();
   // The first real sweep after a load/switch/restore is a history backfill, not live
   // traffic — suppress its notifications and unread badges (see pendingInitialCatchUp).
   const catchUp = pendingInitialCatchUp;
@@ -10310,6 +10340,10 @@ async function refreshAllConversations({ quiet = true } = {}) {
       if (contact?.relationshipState === "declined" || isChatBlocked(contact?.address)) return false;
       return true;
     });
+    // The open chat first, then the most recently active (owner, 2026-12-10): what was just written, here or
+    // on another device, is read before the quiet chats rather than after them.
+    const lastAt = new Map(sweepTargets.map((entry) => [entry, Number(lastMessageFor(entry)?.createdAt || 0)]));
+    sweepTargets.sort((a, b) => (b.id === activeConversationId) - (a.id === activeConversationId) || lastAt.get(b) - lastAt.get(a));
     let sweepNext = 0;
     await Promise.all(Array.from({ length: Math.min(4, sweepTargets.length) }, async () => {
       while (sweepNext < sweepTargets.length) {
@@ -10347,6 +10381,11 @@ async function refreshAllConversations({ quiet = true } = {}) {
     return added;
   } finally {
     messageRefreshInFlight = false;
+    // A slow sweep is what makes everything late: said in Diagnostics, with how many chats it read.
+    const sweepMs = Date.now() - sweepStartedAt;
+    if (sweepMs >= 4_000 && !catchUp) appendEngineLog(`Message sweep took ${(sweepMs / 1000).toFixed(1)}s for ${(state.conversations || []).length} chats.`);
+    // a wake-up that came meanwhile (wakeMessageSweeps): its sweep now, not at the next 5 s pass
+    if (messageSweepWanted) { messageSweepWanted = false; window.setTimeout(sweepMessagesSoon, 0); }
     // Only the sweep that actually ran as the backfill clears the flag, so a restore
     // that arms it mid-sweep still gets its own silent sweep next time - and only for the wallet
     // it ran for: an import that lands mid-sweep keeps its own catch-up.
@@ -16951,10 +16990,10 @@ document.querySelector("[data-help-kusdt]")?.addEventListener("click", () => { o
 const APP_VERSION = "5.5.1";
 // The build shown: "5.5.1 (1)". Bumped by one on every push, so About says exactly which build is
 // running; it starts over at 1 with each new version (5.5 ran from 1 to 65).
-const APP_DISPLAY_BUILD = 9;
+const APP_DISPLAY_BUILD = 10;
 // Never shown, never reset: bumped by one on every push too, so an open K compares builds in order
 // (ui/app-update.js reads version.json's build) - a reset count would leave everyone behind.
-const APP_BUILD = 464;
+const APP_BUILD = 465;
 // "5.2.2 (194)", as iOS AppVersion.display writes it.
 const APP_VERSION_LABEL = `${APP_VERSION} (${APP_DISPLAY_BUILD})`;
 // The log across reloads starts with this page load's "Launch K …" line (iOS 8e1c3500).
