@@ -123,11 +123,10 @@ await test("Kaspa Hub is its own page of cards; Covenants is Wallet's again, Buy
   assert.match(fnSource(app, "paintCovenantsSquare"), /walletValuesHidden \? WALLET_MASKED/);
 });
 
-await test("the Setup Guide: three fee cards, the address explainer in two steps, dots for the steps", () => {
+await test("the Setup Guide: three fee cards, dots for the steps", () => {
   assert.match(app, /title: "How K Uses Kaspa", body: "K lets you send and receive messages on the Kaspa network itself\.", extra: "change-address" \}/);
-  for (const card of ["Messages Cost a Tiny Fee", "Fees Secure the Network", "A Little Goes a Long Way", "How People Reach You", "Get a Username", "Paying for Messages", "What Others Can See"]) assert.match(app, new RegExp(`title: "${card}"`), card);
-  assert.match(app, /title: "How Your Address Works", body: "Two things worth knowing about it\.", extra: "addresses-more" \}/);
-  assert.match(app, /Use it only for chatting and usernames\./);
+  for (const card of ["Messages Cost a Tiny Fee", "Fees Secure the Network", "A Little Goes a Long Way", "How People Reach You", "Get a Username"]) assert.match(app, new RegExp(`title: "${card}"`), card);
+  // the How Your Address Works step went again in K a7670f6b (tools/test-ios-a7670f6b.mjs)
   assert.match(app, /setupProgressEl\.innerHTML = SETUP_STEPS\.map/);
   assert.match(fnSource(app, "fitSetupStep"), /card\.classList\.add\("compact"\);[\s\S]*card\.classList\.add\("no-hero"\);/);
 });

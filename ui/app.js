@@ -16990,10 +16990,10 @@ document.querySelector("[data-help-kusdt]")?.addEventListener("click", () => { o
 const APP_VERSION = "5.5.1";
 // The build shown: "5.5.1 (1)". Bumped by one on every push, so About says exactly which build is
 // running; it starts over at 1 with each new version (5.5 ran from 1 to 65).
-const APP_DISPLAY_BUILD = 10;
+const APP_DISPLAY_BUILD = 11;
 // Never shown, never reset: bumped by one on every push too, so an open K compares builds in order
 // (ui/app-update.js reads version.json's build) - a reset count would leave everyone behind.
-const APP_BUILD = 465;
+const APP_BUILD = 466;
 // "5.2.2 (194)", as iOS AppVersion.display writes it.
 const APP_VERSION_LABEL = `${APP_VERSION} (${APP_DISPLAY_BUILD})`;
 // The log across reloads starts with this page load's "Launch K …" line (iOS 8e1c3500).
@@ -33049,7 +33049,6 @@ const setupProgressEl = document.querySelector("[data-setup-progress]");
 // at a single weight so they read as one family the way SF Symbols do, and so they take the
 // accent colour from CSS like every other icon in the app.
 const SETUP_ICONS = {
-  wave: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 11V5.5a1.5 1.5 0 0 1 3 0V11"/><path d="M10 10.5V4a1.5 1.5 0 0 1 3 0v6.5"/><path d="M13 10.5V5.5a1.5 1.5 0 0 1 3 0V13"/><path d="M16 9.5a1.5 1.5 0 0 1 3 0V15a6 6 0 0 1-6 6h-1a6 6 0 0 1-6-6v-2.5a1.5 1.5 0 0 1 3 0"/></svg>',
   family: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="7.5" cy="4.5" r="2"/><path d="M7.5 8v6M5.5 21l2-7 2 7"/><circle cx="16.5" cy="7" r="1.7"/><path d="M16.5 10v4M15 21l1.5-5 1.5 5"/><path d="M9.5 12h5.5"/></svg>',
   globe: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3a14 14 0 0 1 0 18a14 14 0 0 1 0-18Z"/></svg>',
   currency: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 6v12"/><path d="M15 9.2A2.7 2.7 0 0 0 12.4 8h-.8a2.2 2.2 0 0 0 0 4.4h.8a2.2 2.2 0 0 1 0 4.4h-.8A2.7 2.7 0 0 1 9 15.6"/></svg>',
@@ -33063,7 +33062,6 @@ const SETUP_ICONS = {
   share: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V4"/><path d="m8 8 4-4 4 4"/><path d="M5 12v6.5A1.5 1.5 0 0 0 6.5 20h11a1.5 1.5 0 0 0 1.5-1.5V12"/></svg>',
   // K 63daa3ed: person.text.rectangle, lock.shield, shield.lefthalf.filled, bolt
   card: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="4.5" width="19" height="15" rx="2.5"/><circle cx="8.5" cy="10.5" r="2.2"/><path d="M5.3 16.2c.7-1.7 1.8-2.5 3.2-2.5s2.5.8 3.2 2.5M14 10h4.5M14 13.5h4.5"/></svg>',
-  lockShield: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.8 19.5 6v5.6c0 4.6-3.1 8.4-7.5 9.6-4.4-1.2-7.5-5-7.5-9.6V6Z"/><rect x="9" y="11" width="6" height="4.8" rx="1"/><path d="M10.2 11V9.6a1.8 1.8 0 0 1 3.6 0V11"/></svg>',
   shield: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.8 19.5 6v5.6c0 4.6-3.1 8.4-7.5 9.6-4.4-1.2-7.5-5-7.5-9.6V6Z"/><path d="M12 2.8v18.4"/></svg>',
   bolt: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13.5 2.5 4.5 13.5h6.5l-1 8 9-11h-6.5Z"/></svg>',
 };
@@ -33071,7 +33069,7 @@ const SETUP_ICONS = {
 // The guide's look (K 63daa3ed, owner 2026-12-10: bolder and easier to read): a teal glow behind every step, the steps
 // as dots at the top, a big glowing icon, larger and brighter text, cards with their icon in a badge (ui/setup-guide.css).
 const SETUP_STEPS = [
-  { icon: SETUP_ICONS.wave, title: "Welcome to K", body: "Let's walk through the basics so you're ready to send your first message." },
+  // no Welcome to K step (K a7670f6b, owner 2026-12-10): the guide opens on the language
   { icon: SETUP_ICONS.globe, title: "Choose Your Language", body: "Select the language you'd like to use in K.", extra: "language" },
   { icon: SETUP_ICONS.currency, title: "Choose Your Currency", body: "Select the currency you'd like prices displayed in.", extra: "currency" },
   // No Fund Your Chatting Address step (K 824a30bb, owner 2026-11-26): its line is here, and an
@@ -33080,8 +33078,7 @@ const SETUP_STEPS = [
   // three short cards in place of one long paragraph (K 63daa3ed)
   { icon: SETUP_ICONS.network, title: "How K Uses Kaspa", body: "K lets you send and receive messages on the Kaspa network itself.", extra: "change-address" },
   { icon: SETUP_ICONS.card, title: "Your Chatting Address", body: "Think of it like your phone number on K.", extra: "addresses" },
-  // the rest of the address explainer (K 63daa3ed addressMore): its four cards didn't fit one screen
-  { icon: SETUP_ICONS.lockShield, title: "How Your Address Works", body: "Two things worth knowing about it.", extra: "addresses-more" },
+  // no How Your Address Works follow-up step (K a7670f6b, owner 2026-12-10)
   // The guide's final step (K 824a30bb): share the chatting address so people can reach you.
   { icon: SETUP_ICONS.share, title: "Share Your Chatting Address", body: "Send it to someone so they can find and message you on K.", extra: "share" },
 ];
@@ -33174,7 +33171,8 @@ function renderSetupExtra(kind) {
     for (const card of [
       { icon: SETUP_ICONS.paperplane, title: "Messages Cost a Tiny Fee", caption: "Kaspa is required to pay fees when sending your messages." },
       { icon: SETUP_ICONS.shield, title: "Fees Secure the Network", caption: "The fee you pay goes to miners, who secure the network." },
-      { icon: SETUP_ICONS.bolt, title: "A Little Goes a Long Way", caption: "5 Kaspa lets you send around 2,500 messages." },
+      // the Kaspa logo in the badge's place (K a7670f6b)
+      { icon: SETUP_ICONS.bolt, logo: kaspaLogoUrl, title: "A Little Goes a Long Way", caption: "5 Kaspa lets you send around 2,500 messages." },
     ]) setupExtraEl.appendChild(setupGuideCard(card));
     // INITIAL IMPORT ONBOARDING RUNS ONLY, never Help replays: an imported seed may hold its real
     // identity (a username, a funded chatting balance) at a nonzero derivation index. Opens the
@@ -33217,11 +33215,6 @@ function renderSetupExtra(kind) {
       // a username makes the address easy to find (K 824a30bb)
       { icon: SETUP_ICONS.at, title: "Get a Username", caption: "Claim a username, like @alice, so people can find and message you without your long address. Get one in Usernames." },
     ]) setupExtraEl.appendChild(setupGuideCard(card));
-  } else if (kind === "addresses-more") {
-    for (const card of [
-      { icon: SETUP_ICONS.paperplane, title: "Paying for Messages", caption: "Each message you send takes a tiny amount of Kaspa from this address. 1 Kaspa covers about 500 messages." },
-      { icon: SETUP_ICONS.eye, title: "What Others Can See", caption: "Anyone can see this address and its balance on the Kaspa network, but they can't read your messages. Use it only for chatting and usernames." },
-    ]) setupExtraEl.appendChild(setupGuideCard(card));
   }
 }
 /** A step fits with nothing to scroll (K 63daa3ed fitted): its big icon shrinks, then goes, before anything would.
@@ -33237,11 +33230,12 @@ function fitSetupStep() {
   if (overflows()) card.classList.add("no-hero");
 }
 window.addEventListener("resize", () => { try { fitSetupStep(); } catch { /* not open */ } });
-/** A point on a step (K 63daa3ed guideCard): its icon in a glowing badge, a bold title, the address if any, a short line. */
-function setupGuideCard({ icon, title, value = "", caption }) {
+/** A point on a step (K 63daa3ed guideCard): its icon in a glowing badge (or `logo`, an image in its place: the Kaspa
+ *  logo, K a7670f6b), a bold title, the address if any, a short line. */
+function setupGuideCard({ icon, logo = "", title, value = "", caption }) {
   const box = document.createElement("div");
   box.className = "setup-address-row with-icon setup-guide-card";
-  box.innerHTML = `<span class="setup-address-icon" aria-hidden="true">${icon}</span><span class="setup-guide-card-copy"><strong></strong>${value ? `<span class="setup-address-value"></span>` : ""}<small></small></span>`;
+  box.innerHTML = `<span class="setup-address-icon${logo ? " logo" : ""}" aria-hidden="true">${logo ? `<img src="${escapeHtml(logo)}" alt="" />` : icon}</span><span class="setup-guide-card-copy"><strong></strong>${value ? `<span class="setup-address-value"></span>` : ""}<small></small></span>`;
   box.querySelector("strong").textContent = title;
   if (value) box.querySelector(".setup-address-value").textContent = value;
   box.querySelector("small").textContent = caption;

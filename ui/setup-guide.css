@@ -91,3 +91,6 @@
   background: color-mix(in srgb, var(--text) 8%, transparent); color: var(--text);
   border: 1px solid color-mix(in srgb, var(--text) 12%, transparent);
 }
+/* the Kaspa logo in a card's badge place (K a7670f6b): the logo itself, no teal circle */
+.setup-guide-modal .setup-guide-card > .setup-address-icon.logo { background: none; }
+.setup-guide-modal .setup-guide-card > .setup-address-icon.logo img { display: block; width: 40px; height: 40px; border-radius: 50%; object-fit: contain; }
