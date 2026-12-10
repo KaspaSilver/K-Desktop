@@ -6050,7 +6050,7 @@ function giftRequestCardFor(message) {
   // who asked, as K knows it (K bf7867f7, M5): New Account · @name · Asked Before
   return { kind: "waiting", username: request?.username || null, isNewAccount: request?.isNewAccount ?? null, askedBefore: Boolean(request?.askedBefore) };
 }
-const GIFT_REQUEST_CARD_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11.5h16V20a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1zM3 7.5h18v4H3zM12 7.5V21"/><path d="M12 7.5C9 7.5 7 6.2 7 4.7A2 2 0 0 1 9 2.8c2 0 3 2.2 3 4.7Zm0 0c3 0 5-1.3 5-2.8a2 2 0 0 0-2-1.9c-2 0-3 2.2-3 4.7Z"/></svg>';
+const GIFT_REQUEST_CARD_ICON = '<svg class="filled" viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 7h7.25v4.5H3.5A1 1 0 0 1 2.5 10.5V8a1 1 0 0 1 1-1Zm9.75 0h7.25a1 1 0 0 1 1 1v2.5a1 1 0 0 1-1 1h-7.25ZM4 13h6.75v8.5H5.5A1.5 1.5 0 0 1 4 20Zm9.25 0H20v7a1.5 1.5 0 0 1-1.5 1.5h-5.25Z"/><path d="M12 6.8C11 4.6 9.7 2.8 8.2 2.8A2 2 0 0 0 6.2 4.9C6.2 6.2 8 6.8 12 6.8Zm0 0c1-2.2 2.3-4 3.8-4a2 2 0 0 1 2 2.1c0 1.3-1.8 1.9-5.8 1.9Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>';
 /** A gift or invite between two people (K 68c27b0d giftNoteCard, owner 2026-12-07: like a payment card, with a gift on
  *  it): the emoji in a circle, what happened small and the amount large ("Opened your gift" / "1 KAS"); a line with no
  *  amount large under "Kaspa Gift" or "Invite". */
@@ -6076,23 +6076,23 @@ function buildGiftRequestCard(card, message) {
   el.className = "gift-request-card";
   const bare = message.text === (outgoing ? GIFT_REQUEST_BARE.outgoing : GIFT_REQUEST_BARE.incoming);
   let foot = "";
-  if (card.kind === "sending") foot = `<p class="gift-request-card-line" data-gr-row-at="${Number(card.at) || 0}">${GIFT_REQUEST_LINE_ICONS.hourglass}<span>${escapeHtml(giftRequestSendingText(card.at))}</span></p>`;
-  else if (card.kind === "later") foot = `<p class="gift-request-card-line quiet">${GIFT_REQUEST_LINE_ICONS.clock}<span>Your gift request goes out the next time you open K.</span></p>`;
-  else if (card.kind === "failed") foot = `<p class="gift-request-card-line quiet">${GIFT_REQUEST_LINE_ICONS.alert}<span>${escapeHtml(card.why)}</span></p>`;
+  if (card.kind === "sending") foot = `<div class="gift-request-card-line" data-gr-row-at="${Number(card.at) || 0}">${GIFT_REQUEST_LINE_ICONS.hourglass}<span>${escapeHtml(giftRequestSendingText(card.at))}</span></div>`;
+  else if (card.kind === "later") foot = `<div class="gift-request-card-line quiet">${GIFT_REQUEST_LINE_ICONS.clock}<span>Your gift request goes out the next time you open K.</span></div>`;
+  else if (card.kind === "failed") foot = `<div class="gift-request-card-line quiet">${GIFT_REQUEST_LINE_ICONS.alert}<span>${escapeHtml(card.why)}</span></div>`;
   else if (card.kind === "waiting") {
     const rowId = escapeHtml(String(message.txid || "").toLowerCase());
     const facts = [card.isNewAccount === true ? "New Account" : card.isNewAccount === false ? "Has History" : null, card.username ? `@${card.username}` : null, card.askedBefore ? "Asked Before" : null].filter(Boolean);
-    foot = `${facts.length ? `<p class="gift-request-card-facts">${escapeHtml(facts.join(" · "))}</p>` : ""}
+    foot = `${facts.length ? `<div class="gift-request-card-facts">${escapeHtml(facts.join(" · "))}</div>` : ""}
       <span class="gift-request-card-actions"><button type="button" class="gift-request-card-send" data-gift-request-send="${rowId}">${GIFT_REQUEST_LINE_ICONS.send}<span>Send a Gift</span></button><button type="button" class="gift-request-card-ignore" data-gift-request-ignore="${rowId}">Ignore</button></span>`;
   }
   else if (card.kind === "gifted") {
     const sompi = (() => { try { return BigInt(card.sompi || 0); } catch { return 0n; } })();
-    foot = `<p class="gift-request-card-line done">${GIFT_REQUEST_LINE_ICONS.check}<span>${escapeHtml(sompi > 0n ? `Gifted ${formatSompiPlain(sompi)} ${KAS_UNIT}` : "Gifted")}</span></p>`;
-  } else if (card.kind === "ignored") foot = '<p class="gift-request-card-line quiet"><span>Ignored</span></p>';
+    foot = `<div class="gift-request-card-line done">${GIFT_REQUEST_LINE_ICONS.check}<span>${escapeHtml(sompi > 0n ? `Gifted ${formatSompiPlain(sompi)} ${KAS_UNIT}` : "Gifted")}</span></div>`;
+  } else if (card.kind === "ignored") foot = '<div class="gift-request-card-line quiet"><span>Ignored</span></div>';
   // a gift or invite between two people: its symbol and the line saying what happened (K 0e2946a6)
   if (card.kind === "note") el.innerHTML = giftNoteCardHtml(card.icon, message.text);
-  else el.innerHTML = `<p class="gift-request-card-head">${GIFT_REQUEST_CARD_ICON}<span>${outgoing ? "You asked for a gift" : "Asked you for a gift"}</span></p>
-    ${bare ? "" : `<p class="gift-request-card-text">${escapeHtml(message.text)}</p>`}${foot}`;
+  else el.innerHTML = `<div class="gift-request-card-head">${GIFT_REQUEST_CARD_ICON}<span>${outgoing ? "You asked for a gift" : "Asked you for a gift"}</span></div>
+    ${bare ? "" : `<div class="gift-request-card-text">${escapeHtml(message.text)}</div>`}${foot}`;
   // Ignore: they aren't told, and the card says Ignored (K bf7867f7, M5)
   el.querySelector("[data-gift-request-ignore]")?.addEventListener("click", (event) => {
     event.stopPropagation();
@@ -6111,9 +6111,10 @@ function buildGiftRequestCard(card, message) {
 const GIFT_REQUEST_LINE_ICONS = {
   hourglass: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3.5h10M7 20.5h10M8 3.5v3a4 4 0 0 0 1.5 3.1L12 12l-2.5 2.4A4 4 0 0 0 8 17.5v3M16 3.5v3a4 4 0 0 1-1.5 3.1L12 12l2.5 2.4a4 4 0 0 1 1.5 3.1v3"/></svg>',
   clock: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>',
-  alert: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5v5.5M12 16.5v.1"/></svg>',
-  check: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="m8.5 12.2 2.4 2.4 4.6-4.8"/></svg>',
-  send: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 3 10 14M21 3l-7 18-4-7-7-4z"/></svg>',
+  // filled, as K's exclamationmark.circle.fill, checkmark.circle.fill and paperplane.fill
+  alert: '<svg class="filled" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path class="cut" d="M12 7v6M12 16.6v.1"/></svg>',
+  check: '<svg class="filled" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path class="cut" d="m7.8 12.3 2.9 2.9 5.5-5.7"/></svg>',
+  send: '<svg class="filled" viewBox="0 0 24 24" aria-hidden="true"><path d="M21.6 2.4 2.9 9.6c-.9.3-.9 1.6 0 1.9l7 2.6 2.6 7c.3.9 1.6.9 1.9 0z"/><path class="cut" d="M21.6 2.4 9.9 14.1"/></svg>',
 };
 /** The request a Send a Gift opened the chat's Send KAS for: Gifted once that payment goes out. */
 let giftingRequestId = null;
@@ -16990,10 +16991,10 @@ document.querySelector("[data-help-kusdt]")?.addEventListener("click", () => { o
 const APP_VERSION = "5.5.1";
 // The build shown: "5.5.1 (1)". Bumped by one on every push, so About says exactly which build is
 // running; it starts over at 1 with each new version (5.5 ran from 1 to 65).
-const APP_DISPLAY_BUILD = 11;
+const APP_DISPLAY_BUILD = 12;
 // Never shown, never reset: bumped by one on every push too, so an open K compares builds in order
 // (ui/app-update.js reads version.json's build) - a reset count would leave everyone behind.
-const APP_BUILD = 466;
+const APP_BUILD = 467;
 // "5.2.2 (194)", as iOS AppVersion.display writes it.
 const APP_VERSION_LABEL = `${APP_VERSION} (${APP_DISPLAY_BUILD})`;
 // The log across reloads starts with this page load's "Launch K …" line (iOS 8e1c3500).

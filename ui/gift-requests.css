@@ -108,10 +108,12 @@
    Gift while it waits; on the asker's side, its countdown or why it couldn't go. */
 .message-bubble.gift-request-bubble { padding: 12px; min-width: 220px; max-width: 300px; }
 .gift-request-card { display: flex; flex-direction: column; gap: 10px; }
-.gift-request-card p { margin: 0; }
-.gift-request-card-head { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 600; color: var(--muted); }
+/* divs, not <p>s: the chat's own <p> rule (.conversation-view p) is small grey monospace. Body text as K's .body,
+   the rest as its .subheadline. */
+.gift-request-card > div { margin: 0; max-width: 100%; font-family: inherit; }
+.gift-request-card-head { display: flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 600; color: var(--muted); }
 .message-bubble.local .gift-request-card-head { color: rgba(255, 255, 255, .85); }
-.gift-request-card-head svg { flex: none; width: 17px; height: 17px; color: var(--kaspa-ink, #70c7ba); }
+.gift-request-card-head svg { flex: none; width: 18px; height: 18px; color: var(--kaspa-ink, #70c7ba); }
 .message-bubble.local .gift-request-card-head svg { color: #fff; }
 /* A gift or invite between two people (K 68c27b0d giftNoteCard): a payment card with a gift on it, the emoji in a circle,
    what happened small and the amount large. */
@@ -123,12 +125,17 @@
 .gift-note-head { font-size: 12px; font-weight: 600; color: var(--muted); }
 .gift-note-copy strong { font-size: 17px; font-weight: 600; line-height: 1.3; color: var(--text); overflow-wrap: anywhere; }
 .gift-note-copy strong.amount { font-size: 20px; font-weight: 700; white-space: nowrap; font-variant-numeric: tabular-nums; }
-.gift-request-card-text { font-size: 16px; line-height: 1.35; white-space: pre-wrap; overflow-wrap: anywhere; }
-.gift-request-card-line { display: flex; align-items: flex-start; gap: 6px; font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.gift-request-card-text { font-size: 16px; line-height: 1.35; color: inherit; white-space: pre-wrap; overflow-wrap: anywhere; }
+.gift-request-card-line { display: flex; align-items: flex-start; gap: 6px; font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .gift-request-card-line.quiet { font-weight: 500; opacity: .85; }
 .gift-request-card-line.done { color: var(--kaspa-ink, #70c7ba); }
-.gift-request-card-line svg, .gift-request-card-send svg { flex: none; width: 16px; height: 16px; margin-top: 1px; }
+.gift-request-card-line svg, .gift-request-card-send svg { flex: none; width: 18px; height: 18px; margin-top: 0; }
 .gift-request-card svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+/* K's .fill symbols (gift.fill, checkmark.circle.fill, paperplane.fill): solid, the mark cut out in the bubble's colour */
+.gift-request-card svg.filled { fill: currentColor; stroke: none; }
+.gift-request-card svg.filled .cut { fill: none; stroke: var(--bubble-in, #1c1c1e); stroke-width: 2.2; }
+.message-bubble.local .gift-request-card svg.filled .cut { stroke: var(--bubble-out, #70c7ba); }
+.gift-request-card-send svg.filled .cut { stroke: var(--kaspa, #70c7ba); }
 .gift-request-card-send {
   display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; padding: 10px; border: 0; border-radius: 12px;
   background: var(--kaspa, #70c7ba); color: #fff; font: inherit; font-size: 14px; font-weight: 600; cursor: pointer;
