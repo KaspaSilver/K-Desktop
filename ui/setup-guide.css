@@ -69,7 +69,11 @@
 .setup-guide-modal .setup-guide-card .setup-address-value { font-size: 13px; color: var(--guide-glow); }
 [data-theme="light"] .setup-guide-modal .setup-guide-card .setup-address-value { color: var(--kaspa-ink); }
 .setup-guide-modal .setup-guide-card small { font-size: 15px; line-height: 21px; color: var(--guide-body); }
-.setup-guide-modal .setup-funding-link { align-self: center; }
+/* An import's Change Chatting Address (K WelcomeGuideView.changeChattingAddressLink): a small person.text.rectangle beside
+   its words, as K's Label. Its old rules were the Fund step's (.setup-funding), gone since K 824a30bb, which left the
+   icon unsized: a 167 px black box (owner 2026-12-10). */
+.setup-guide-modal .setup-funding-link { align-self: center; display: inline-flex; align-items: center; gap: 6px; font-size: 15px; font-weight: 600; }
+.setup-guide-modal .setup-funding-link svg { flex: none; width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 
 /* a language or currency to pick: bigger, the picked one lit in teal with a filled check (K GuideChoiceRow) */
 .setup-guide-modal .setup-choice-list { gap: 8px; }
