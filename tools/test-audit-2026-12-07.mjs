@@ -158,7 +158,8 @@ await test("L5-L9: Take Out and the rebuild wait for each other; equal coins pic
   assert.match(read("ui/gift-request-screens.js"), /deps\.markAskFailed\?\.\(rowId, why, request\.account\);/);
   assert.match(app, /"This request didn't go out\. You asked again\."/);
   assert.match(app, /const othersLink = saved\?\.owner && engine\.address/);
-  assert.match(read("ui/gift-manager.js"), /const wentHome = entry === "takeBack" \|\| String\(largest\?\.script_public_key_address/);
+  // the largest output (and, since K 7aea37ee, a spend taken back on this device)
+  assert.match(read("ui/gift-manager.js"), /const wentHome = entry === "takeBack"[\s\S]{0,160}\|\| String\(largest\?\.script_public_key_address/);
   assert.match(app, /const giftRequestRowCache = \{ key: null, ids: null, failedKey: null, failed: null \};/);
 });
 

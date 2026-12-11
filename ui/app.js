@@ -5727,7 +5727,7 @@ function initGifts() {
     scopedKey: (key) => accountScopedKey(key), readCoins: (addresses) => fetchCoinsOf(engine, addresses),
     history: (address) => fetchAddressHistoryResult(address, { baseUrl: getEndpoint("kaspaApi"), maxTransactions: 1_000 }),
     submit: (spend, label) => submitContractSpend(engine, spend, { label }), sendNote: sendSelfNote, markOwn: (txId) => markOwnTransaction(txId),
-    recordBack: announceGiftReturned, noteTakenBack: noteGiftTakenBack,
+    recordBack: announceGiftReturned, noteTakenBack: noteGiftTakenBack, wasTakenBackHere: giftWasTakenBackHere,
     onOpened: (opened) => { void announceGiftOpened(opened); },
     // its Kaspa left before the history says how: read again over the next minutes (K 68c27b0d)
     onGone: () => followGiftsOpened({ restart: false }),
@@ -5780,6 +5780,8 @@ function giftBannerSilent() { return (accountShellPrefs.notificationSound ?? tru
 async function announceGiftOpened({ kind, txId, opener, sompi, at }) {
   const account = engine.address;
   if (!account || !txId) return;
+  // a gift or invite this device took back is never "opened" (K 7aea37ee)
+  if (giftWasTakenBackHere(txId)) return;
   const name = await giftOpenerName(opener);
   if (engine.address !== account) return; // another account came in while the name was looked up
   const isInvite = kind === "invite";
@@ -17086,10 +17088,10 @@ document.querySelector("[data-help-kusdt]")?.addEventListener("click", () => { o
 const APP_VERSION = "5.5.1";
 // The build shown: "5.5.1 (1)". Bumped by one on every push, so About says exactly which build is
 // running; it starts over at 1 with each new version (5.5 ran from 1 to 65).
-const APP_DISPLAY_BUILD = 17;
+const APP_DISPLAY_BUILD = 18;
 // Never shown, never reset: bumped by one on every push too, so an open K compares builds in order
 // (ui/app-update.js reads version.json's build) - a reset count would leave everyone behind.
-const APP_BUILD = 472;
+const APP_BUILD = 473;
 // "5.2.2 (194)", as iOS AppVersion.display writes it.
 const APP_VERSION_LABEL = `${APP_VERSION} (${APP_DISPLAY_BUILD})`;
 // The log across reloads starts with this page load's "Launch K …" line (iOS 8e1c3500).
@@ -35781,6 +35783,11 @@ function giftLinkKindsForPush() {
 const GIFT_TAKEN_BACK_KEY = "kachat-gift-taken-back-v1";
 function giftTakenBackForPush() {
   try { const list = JSON.parse(localStorage.getItem(accountScopedKey(GIFT_TAKEN_BACK_KEY)) || "[]"); return Array.isArray(list) ? list : []; } catch { return []; }
+}
+/** Whether this device took a gift (or invite) back with that spend (noteGiftTakenBack): never news, never "opened". */
+function giftWasTakenBackHere(txId) {
+  const id = String(txId || "").toLowerCase();
+  return Boolean(id) && giftTakenBackForPush().includes(id);
 }
 function noteGiftTakenBack(txId) {
   const id = String(txId || "").toLowerCase();

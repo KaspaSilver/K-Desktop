@@ -52,6 +52,24 @@ test("a take-back says the gift has returned (K e15d1503); an invite gone back t
   assert.equal(push(INVITE, [{ address: POT, amount: "19990000" }]).suppress, true);
   assert.equal(push(LINK, [{ address: FRIEND, amount: "1" }]).suppress, false);
 });
+test("a gift taken back on this device is never announced as opened (K 7aea37ee)", () => {
+  // the manager counts a spend noted here as gone home, whatever the REST answer names
+  assert.match(read("ui/gift-manager.js"), /const wentHome = entry === "takeBack"\n\s*\|\| Boolean\(deps\.wasTakenBackHere\?\.\(String\(spend\.transaction_id \|\| ""\)\.toLowerCase\(\)\)\)/);
+  assert.match(app, /noteTakenBack: noteGiftTakenBack, wasTakenBackHere: giftWasTakenBackHere,/);
+  // and the announcement itself never says "opened" for one
+  assert.match(fnSource("announceGiftOpened"), /if \(giftWasTakenBackHere\(txId\)\) return;/);
+  // the check reads the same list the push worker is sent
+  const check = fnSource("giftWasTakenBackHere");
+  assert.match(check, /giftTakenBackForPush\(\)\.includes\(id\)/);
+  const list = ["ab12"];
+  const run = new Function("giftTakenBackForPush", `${check}; return giftWasTakenBackHere;`)(() => list);
+  assert.equal(run("AB12"), true);
+  assert.equal(run("cd34"), false);
+  assert.equal(run(""), false);
+  // the push worker already stays silent for it, outputs named or not (K cf8b57dd)
+  const taken = notificationFromPush({ type: "gift_opened", tx_id: "AB12", address: LINK, taken: "500000000", outputs: [] }, { ...mirror, giftTakenBack: ["ab12"] });
+  assert.equal(taken.suppress, true);
+});
 test("the registration carries the waiting links, sorted, at most 100, lower case", () => {
   const many = Array.from({ length: 130 }, (_, i) => `kaspa:PP${String(i).padStart(3, "0")}`);
   const fields = buildRegistrationFields({ endpoint: "https://push.example/x", giftAddresses: many });
