@@ -16991,10 +16991,10 @@ document.querySelector("[data-help-kusdt]")?.addEventListener("click", () => { o
 const APP_VERSION = "5.5.1";
 // The build shown: "5.5.1 (1)". Bumped by one on every push, so About says exactly which build is
 // running; it starts over at 1 with each new version (5.5 ran from 1 to 65).
-const APP_DISPLAY_BUILD = 14;
+const APP_DISPLAY_BUILD = 15;
 // Never shown, never reset: bumped by one on every push too, so an open K compares builds in order
 // (ui/app-update.js reads version.json's build) - a reset count would leave everyone behind.
-const APP_BUILD = 469;
+const APP_BUILD = 470;
 // "5.2.2 (194)", as iOS AppVersion.display writes it.
 const APP_VERSION_LABEL = `${APP_VERSION} (${APP_DISPLAY_BUILD})`;
 // The log across reloads starts with this page load's "Launch K …" line (iOS 8e1c3500).
@@ -27725,8 +27725,15 @@ function paymentExtraFeeSompi() {
   return paymentBaseFeeSompi * ((PAYMENT_FEE_MULTIPLIERS[paymentFeeTier] || 1n) - 1n);
 }
 function paymentTotalFeeSompi() {
-  return paymentBaseFeeSompi == null ? null : paymentBaseFeeSompi + paymentExtraFeeSompi();
+  if (paymentBaseFeeSompi == null) return null;
+  // change too small to stand goes to the fee once, whatever the speed: a faster one only raises the total when the
+  // network's fee times the speed is more (as the Send screen's sendKaspaTotalFeeKas)
+  const sped = paymentBaseFeeSompi + paymentExtraFeeSompi();
+  const least = paymentBaseFeeSompi + paymentFoldedSompi;
+  return sped > least ? sped : least;
 }
+/** Change too small to stand that this payment folds into its fee (its estimate; engine planStorageSafeSend). */
+let paymentFoldedSompi = 0n;
 // The address this payment spends from - what sendKasPayment will use: the From (iOS 6333dd3), the
 // chatting address unless a spending address was picked.
 function paymentFundingAddress() {
@@ -27744,9 +27751,12 @@ function renderPaymentFeeCard() {
 }
 // The base fee from the estimate (BigInt sompi, null = unknown); `estimating` keeps the last base
 // behind the spinner, as iOS does.
-function renderPaymentFeePill(feeSompi, { estimating = false } = {}) {
+function renderPaymentFeePill(feeSompi, { estimating = false, folded = 0n } = {}) {
   paymentFeeEstimating = Boolean(estimating);
-  if (!estimating) paymentBaseFeeSompi = feeSompi == null ? null : BigInt(feeSompi);
+  if (!estimating) {
+    paymentBaseFeeSompi = feeSompi == null ? null : BigInt(feeSompi);
+    paymentFoldedSompi = feeSompi == null ? 0n : BigInt(folded || 0n);
+  }
   renderPaymentFeeCard();
   paySlider.setEnabled(paySwipeCanSend());
 }
@@ -27946,7 +27956,7 @@ function schedulePaymentFee() {
         : await engine.estimateSendFee(amountKas, selection, payloadBytes, recipient);
       if (token !== payFeeToken) return;
       if (detail?.sdkFeeSompi == null) paymentFeeError = "Couldn't work out the network fee.";
-      renderPaymentFeePill(detail?.sdkFeeSompi ?? null);
+      renderPaymentFeePill(detail?.sdkFeeSompi ?? null, { folded: detail?.foldedChangeSompi ?? 0n });
       refreshPaymentSheetState();
     } catch (error) {
       if (token !== payFeeToken) return;

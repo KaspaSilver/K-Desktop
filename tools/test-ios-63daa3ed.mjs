@@ -84,8 +84,9 @@ await test("Received notices name the address, nothing under them; a send's left
   assert.equal((app.match(/title: receivedTitle\(/g) || []).length, 4);
   assert.doesNotMatch(app, /body: describeActivityAddress\(kind, address\)/);
   assert.match(app, /title: `Balance increased by \$\{formatSompiForNotification\(delta - found\.filed\)\} \$\{KAS_UNIT\} on \$\{shortAddress\(address\)\}`/);
-  // noted before each send goes out, both send paths, and handed to the worker
-  assert.equal((engine.match(/tellOwnChange\(/g) || []).length, 3, "the helper and its two calls");
+  // noted before each send goes out, all three send paths (the generator's, a quantum-safe source's, and a payment
+  // the generator refuses for storage mass), and handed to the worker
+  assert.equal((engine.match(/tellOwnChange\(/g) || []).length, 4, "the helper and its three calls");
   assert.ok(engine.indexOf("tellOwnChange(localId, changeElsewhere)") < engine.indexOf("txid = await submitConfirmingAcceptance({ rpc, withRpc, submit: submitSignedTransaction"));
   assert.match(app, /onOwnChange\(noteOwnChange\);/);
   assert.match(app, /ownChange: Object\.keys\(ownChangeLedger\(\)\),/);
