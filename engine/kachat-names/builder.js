@@ -49,6 +49,9 @@ import {
   paramsRegisterCost, paramsRenewPrice, paramsRegisterOpen,
 } from "./manifest.js";
 
+/** The most storage mass a kept change output may bring (K KachatNamesCodec.maxChangeStorageMass: the standard limit). */
+const MAX_CHANGE_STORAGE_MASS = 100_000n;
+
 /** The pot's invite() tag (engine/invite-contracts.js INVITE_TAGS.invite). */
 const INVITE_POT_TAG = "715c9f46";
 
@@ -409,10 +412,16 @@ export class Builder {
         }
         const change = fixedIn + have - required;
         const outputs = [...d.outputs];
-        const withChange = change >= minChange;
-        if (withChange) {
-          outputs.push({ output: makeTxOutput({ value: change, script: p2pkScript(env.me) }), label: "change" });
+        const changeOutput = { output: makeTxOutput({ value: change, script: p2pkScript(env.me) }), label: "change" };
+        // Change under minChange (0.2 KAS) stays whenever the storage mass allows it; only what can't stand goes to the
+        // miners, with a note (K 1c54aa68 maxChangeStorageMass, audit 2026-12-10-6 MO8).
+        let withChange = change >= minChange;
+        if (!withChange && change > 0n) {
+          const { tx: trial, entries: trialEntries } = this._assemble(inputs, [...outputs, changeOutput], d.lockTime, d.payload, env);
+          const m = storageMass(trial, trialEntries);
+          if (m != null && BigInt(m) <= MAX_CHANGE_STORAGE_MASS) withChange = true;
         }
+        if (withChange) outputs.push(changeOutput);
         const { tx } = this._assemble(inputs, outputs, d.lockTime, d.payload, env);
         const feeNow = massNetworkFee(tx, env.feerate);
         if (feeNow <= est) {

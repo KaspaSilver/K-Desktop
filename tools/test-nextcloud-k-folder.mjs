@@ -264,7 +264,7 @@ test("two callers at once share one run: one root look, one MOVE", async () => {
   ]);
   assert.equal(dav.moves().length, 1);
   assert.equal(rootListings(), 1, "the root was looked at once");
-  assert.ok(dav.log.some((r) => r.method === "PUT" && /^K\/Media\/[a-z0-9]+_photo\.jpg$/.test(r.path)), "the media went to K/Media");
+  assert.ok(dav.log.some((r) => r.method === "PUT" && /^K\/Media\/[a-z0-9]+_photo_\d+\.jpg$/.test(r.path)), "the media went to K/Media, under a neutral name (K 1c54aa68)");
   assert.ok(!dav.log.some((r) => r.method === "PUT" && r.path.startsWith("KaChat/")), "nothing written to KaChat");
 });
 

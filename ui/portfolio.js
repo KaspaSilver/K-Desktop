@@ -27,6 +27,7 @@ import {
   PRICE_REQUEST_SPACING_MS,
 } from "../engine/prices.js";
 import { getEndpoint } from "../engine/endpoints.js";
+import { chatStorageGetSync, chatStorageSetSync, chatStorageIsDurable } from "./storage.js";
 import { ADDRESS_PREFIX, ADDRESS_HRP, KAS_UNIT, isValidKaspaAddress } from "../engine/network.js";
 import { looksLikeName, notFoundMessage } from "../engine/name-services.js";
 import { closeActiveScanner, scanKaspaAddress } from "./qr-scan.js";
@@ -305,7 +306,7 @@ function loadState() {
   state = { activeId: null, portfolios: [] };
   hasSavedList = false;
   try {
-    const parsed = JSON.parse(localStorage.getItem(deps.accountScopedKey(PORTFOLIO_KEY)) || "null");
+    const parsed = JSON.parse(readPortfolioBlob() || "null");
     // An empty saved list is real: every portfolio was deleted (K 5213b7a2, owner 2026-12-01).
     if (Array.isArray(parsed?.portfolios)) {
       state = { ...parsed, activeId: parsed.activeId ?? null, portfolios: parsed.portfolios };
@@ -373,8 +374,30 @@ function snapshotPortfolios() {
   return JSON.parse(JSON.stringify(state.portfolios));
 }
 
+// The ledger lives in the IndexedDB chat storage (K 1c54aa68 moved it to a file per account, audit 2026-12-10 M12):
+// in localStorage, an import of thousands of rows filled the origin's ~5 MB, and then saved accounts and settings
+// couldn't be written either. A copy still in localStorage moves over the first time it's read.
+function readPortfolioBlob() {
+  const key = deps.accountScopedKey(PORTFOLIO_KEY);
+  const stored = chatStorageGetSync(key);
+  if (stored != null || !chatStorageIsDurable()) return stored;
+  let legacy = null;
+  try { legacy = localStorage.getItem(key); } catch { legacy = null; }
+  if (legacy == null) return null;
+  try {
+    chatStorageSetSync(key, legacy);
+    if (chatStorageGetSync(key) === legacy) localStorage.removeItem(key);
+  } catch { /* read from localStorage again next time */ }
+  return legacy;
+}
 function writeState() {
-  localStorage.setItem(deps.accountScopedKey(PORTFOLIO_KEY), JSON.stringify(state));
+  try {
+    chatStorageSetSync(deps.accountScopedKey(PORTFOLIO_KEY), JSON.stringify(state));
+  } catch (error) {
+    // the localStorage fallback is full: the edit stays on screen, and says it couldn't be kept
+    deps.log?.(`Portfolio couldn't be saved: ${error?.message || error}`);
+    return;
+  }
   hasSavedList = true;
 }
 

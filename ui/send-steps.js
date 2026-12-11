@@ -5,6 +5,7 @@
 // KeypadAmountText, SendFeeEditorScreen) live here; the Review is the swipe-up screen itself
 // (send-kaspa-components.js createSwipeUpScreen).
 
+import { confirmDialog } from "./dialogs.js";
 import { escapeSendHtml as esc, formatSompiPlain, shortSendAddress } from "./send-kaspa-components.js";
 import { groupedAmountText, sompiFromUserText } from "../engine/amounts.js";
 
@@ -337,6 +338,8 @@ export function createStepFlow(card, { title = "Send Kaspa", onCancel } = {}) {
  * the network's minimum when known and warns at more than ten times it (else the fee it opened
  * with). `open({ feeSompi, minimumSompi, kasUnit })`; `onConfirm(sompi)` gets the typed fee.
  */
+/** 1 KAS: a typed fee past it asks "Use a High Fee?" (K MessageFeeLimit.maxSompi). */
+export const HIGH_FEE_SOMPI = 100_000_000n;
 export function createFeeEditorStep(flow, { onConfirm, reviewId = "review" } = {}) {
   let draft = "";
   let minimum = null;
@@ -349,9 +352,17 @@ export function createFeeEditorStep(flow, { onConfirm, reviewId = "review" } = {
     back: () => null,
     onCancel: () => flow.go(reviewId),
     canContinue: () => draftSompi() != null,
-    onContinue: () => {
+    onContinue: async () => {
       const sompi = draftSompi();
       if (sompi == null) return;
+      // past 1 KAS it asks first; Cancel keeps the fee it had (K 1c54aa68, audit 2026-12-10-6 MO4): a slip of the
+      // decimal point could otherwise pay a whole balance to the miners
+      if (sompi > HIGH_FEE_SOMPI && !(await confirmDialog({
+        title: "Use a High Fee?",
+        message: "This is much more than the network needs.",
+        confirmLabel: "Use It",
+        cancelLabel: "Cancel",
+      }))) { flow.go(reviewId); return; }
       flow.go(reviewId);
       onConfirm?.(sompi);
     },

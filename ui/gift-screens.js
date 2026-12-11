@@ -64,11 +64,17 @@ export function paintGiftQr(root) {
 /** Follows a screen's gift: asks every few seconds until it's over. */
 function follow(screen, gift) {
   let timer = 0;
+  let looks = 0;
   const ask = async () => {
+    // a window out of sight asks nothing; it looks again once it's back
+    if (typeof document !== "undefined" && document.hidden) { if (screen.open) timer = window.setTimeout(ask, 5_000); return; }
+    looks += 1;
     const state = await manager.refresh(gift);
     if (!screen.open) return;
     screen.update();
-    if (!isGiftOver(state)) timer = window.setTimeout(ask, state.kind === "unknown" || state.kind === "empty" ? 3_000 : 15_000);
+    // unknown or not yet funded: every 3 s at first, then slower, at most once a minute, as an invite's screen (K
+    // 1c54aa68, audit 2026-12-10 M11: it asked every 3 s for as long as it stayed open)
+    if (!isGiftOver(state)) timer = window.setTimeout(ask, state.kind === "unknown" || state.kind === "empty" ? Math.min(60, looks < 10 ? 3 : looks * 2) * 1000 : 15_000);
   };
   const unsubscribe = manager.subscribe(() => screen.update());
   ask();
@@ -250,6 +256,14 @@ export function openGiftLink(link, { onDone = null } = {}) {
     },
     on: {
       open: async () => {
+        // your own gift's link: Take It Back asks first, as the gift's own screen does (K 1c54aa68, audit 2026-12-10-4 M4)
+        if (isOwn) {
+          const answer = await askInPanel({
+            title: "Take This Gift Back?", note: "Its link and QR code stop working, and the Kaspa goes to your Chatting Address.",
+            choices: [{ id: "yes", title: "Take It Back", icon: ICONS.back }, { id: "no", title: "Cancel", icon: ICONS.close }],
+          });
+          if (answer !== "yes" || !screen.open) return;
+        }
         problem = "";
         try { await manager.open(link); } catch (error) { problem = userFacingError(error); await manager.refresh(gift); }
         screen.update();

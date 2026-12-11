@@ -3023,6 +3023,19 @@ function openClaimSheet({ name, gap, owner = "market" }) {
       }) ?? null;
       return;
     } catch (error) {
+      // The node may still have taken the commit: the claim's record was kept and its driver started, so its progress
+      // shows, never Failed while it runs (K 1c54aa68, audit 2026-12-10-5 M1)
+      const kept = !closed ? [...(rt.actions.pending || [])].reverse().find((x) => x.name === name && isOpen(x)) : null;
+      if (kept) {
+        starting = false;
+        swipe?.setSucceeded(outcomeHtml(kept));
+        swipe?.setBusy(false);
+        unsubscribe = rt.actions.subscribe?.(() => {
+          const p = rt.actions.pending.find((x) => x.id === kept.id);
+          if (p && !closed) swipe?.setOutcome(outcomeHtml(p));
+        }) ?? null;
+        return;
+      }
       fail(errorText(error));
     }
   };
@@ -3997,6 +4010,9 @@ export function renderKachatLiveDomainsTab(containerEl, walletAddress, { variant
         again = false;
         let names = [];
         let offers = [];
+        // nothing could be read and nothing was shown before: "Couldn't load", never "No usernames yet" (K 1c54aa68,
+        // audit 2026-12-10-3 L13)
+        let readFailed = false;
         const key = keyOf(address);
         if (key) {
           try {
@@ -4019,9 +4035,10 @@ export function renderKachatLiveDomainsTab(containerEl, walletAddress, { variant
             let answer = null;
             if (isOwn) {
               if (own) answer = { names: own.names, offers: own.offers };
+              else readFailed = true;
             } else {
               let held = null;
-              try { held = await rt.registry.heldNames(key); } catch { held = null; }
+              try { held = await rt.registry.heldNames(key); } catch { held = null; readFailed = true; }
               if (held) {
                 let mine = shownOffers;
                 try { mine = await rt.registry.myOffers(key); } catch { /* the offers shown stay */ }
@@ -4038,11 +4055,22 @@ export function renderKachatLiveDomainsTab(containerEl, walletAddress, { variant
           } else if (own) {
             names = own.names;
           } else {
-            try { names = await rt.registry.heldNames(key); } catch { names = []; /* none read */ }
+            try { names = await rt.registry.heldNames(key); } catch { names = []; readFailed = true; }
           }
         }
         const root = current();
         if (!root) return;
+        if (readFailed && !names.length && !offers.length) {
+          root.innerHTML = `
+            <div class="kl-domains-empty">
+              <strong>Couldn't load usernames</strong>
+              <p>Check your connection and try again.</p>
+              <button type="button" class="secondary-button" data-kl-domains-retry>Try Again</button>
+            </div>`;
+          root.querySelector("[data-kl-domains-retry]")?.addEventListener("click", () => { void load(); });
+          loaded({ upgrading: false });
+          continue;
+        }
         // The manifest is for the previous registry (v1): calm, no error (iOS d2e0673) - "Setting
         // up" on Your Usernames; an address's tab just shows its empty note (iOS
         // KachatAddressLiveNamesList).
@@ -4994,6 +5022,8 @@ export function openLiveProfileEditor(owner = "profile") {
   const form = { linktree: "", primary: "" };
   let activeNames = [];
   let loaded = false;
+  // the profile couldn't be read: Try Again, never an empty form that saves blanks
+  let readFailed = false;
   let layer = null;
   let closed = false;
   const rendered = new Map(); // container selector -> last html, so unchanged parts (images) stay
@@ -5176,7 +5206,14 @@ export function openLiveProfileEditor(owner = "profile") {
     const body = layer.el.querySelector("[data-kl-profile-body]");
     if (!body) return;
     rendered.clear();
-    body.innerHTML = loaded ? formHtml() : `<div class="kl-domains-loading">${spinner()}</div>`;
+    body.innerHTML = loaded ? formHtml()
+      : readFailed ? `<div class="kl-profile-read-failed"><p>Couldn't load your profile. Check your connection and try again.</p><button type="button" class="secondary-button" data-kl-profile-retry>Try Again</button></div>`
+      : `<div class="kl-domains-loading">${spinner()}</div>`;
+    body.querySelector("[data-kl-profile-retry]")?.addEventListener("click", () => {
+      readFailed = false;
+      renderBody();
+      void load();
+    });
     syncSave();
     hydrateSocialImages(body);
   };
@@ -5271,8 +5308,17 @@ export function openLiveProfileEditor(owner = "profile") {
       // 5d4ce87), so a save here never overwrites it with an older one.
       try { await registry.syncOwnProfile?.(address); } catch { /* the device copy stays */ }
       let p = null;
+      // A read that failed isn't "no profile": the fields stay off with Retry, or Save would write blanks over the real
+      // profile (K 1c54aa68, audit 2026-12-10-3 M5). An answer with no profile is fine.
       try { p = (await registry.ownProfile(address))?.profile ?? null; } catch { p = null; }
-      if (!p) { try { p = (await registry.identity(address))?.profile ?? null; } catch { p = null; } }
+      if (!p) {
+        try { p = (await registry.identity(address))?.profile ?? null; } catch {
+          if (closed) return;
+          readFailed = true;
+          renderBody();
+          return;
+        }
+      }
       if (p && !closed) {
         for (const k of SOCIAL_KINDS) {
           const s = SocialSource.fromLink(p[k] ?? "", k);
@@ -5288,6 +5334,7 @@ export function openLiveProfileEditor(owner = "profile") {
       if (p?.primaryName && activeNames.includes(p.primaryName)) form.primary = p.primaryName;
     }
     if (closed) return;
+    readFailed = false;
     loaded = true;
     renderBody();
     for (const k of SOCIAL_KINDS) lookUp(k);

@@ -341,3 +341,7 @@ button.kmkt-row:active { background-color: var(--row-pressed); }
 .kmkt-fees-note { margin: 4px 12px 0; font-size: 13px; color: var(--muted); text-align: center; }
 .kmkt-fees-failed, .kmkt-fees-loading { display: flex; flex-direction: column; align-items: center; gap: 12px; padding-top: 80px; color: var(--muted); }
 .kmkt-fees-failed p { margin: 0; }
+
+/* Edit KaChat Profile's read failed (K 1c54aa68, audit 2026-12-10-3 M5): Try Again, never an empty form */
+.kl-profile-read-failed { display: grid; justify-items: center; gap: 12px; padding: 40px 20px; text-align: center; color: var(--muted); }
+.kl-profile-read-failed p { margin: 0; }

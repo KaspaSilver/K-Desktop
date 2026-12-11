@@ -1,3 +1,4 @@
+import { withoutLocation, neutralMediaName } from "./media-privacy.js";
 import { confirmDialog, alertDialog } from "./dialogs.js";
 import { IS_TESTNET, reencodeAddress } from "../engine/network.js";
 import { cssUrlValue } from "./css-url.js";
@@ -1165,6 +1166,14 @@ export async function uploadNextcloudMedia(blob, filename, contentType) {
   if (!nc) throw new Error("Nextcloud is not connected.");
   await migrateLegacyFolderIfNeeded();
   if (!nc) throw new Error("Nextcloud is not connected.");
+  // a public link: no location in the photo or video, and never the file's own name (K 1c54aa68, audit 2026-12-10-4
+  // M5); a voice note's name is already K's own
+  const type = String(contentType || blob?.type || "").toLowerCase();
+  const visual = type.startsWith("image/") || type.startsWith("video/");
+  if (visual) {
+    blob = await withoutLocation(blob, type);
+    filename = neutralMediaName(type.startsWith("video/") ? "video" : "photo", type, filename);
+  }
   const safeName = String(filename || "file").replace(/[^\w.\-]+/g, "_");
   const unique = `${Math.random().toString(36).slice(2, 10)}_${safeName}`;
   const davRoot = `${apiBase()}/remote.php/dav/files/${davUser()}`;

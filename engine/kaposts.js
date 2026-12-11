@@ -731,10 +731,8 @@ export async function submitKaPost({ engine, text, mentionedPubkeys = [], postsO
   refuseWhenPostsOff(postsOn);
   const b64 = utf8ToBase64(KACHAT_MARKER + String(text || ""));
   const me = requesterPubkeyFor(engine);
-  const clean = [...new Set((Array.isArray(mentionedPubkeys) ? mentionedPubkeys : [])
-    .map((p) => String(p || "").toLowerCase())
-    .filter((p) => /^0[23][0-9a-f]{64}$/.test(p) && p !== me))];
-  const mentions = JSON.stringify(clean);
+  // once per x-only key, never yourself under either prefix (K 1c54aa68, audit 2026-12-10-5: 02 and 03 of one key were two)
+  const mentions = cleanMentions(engine, mentionedPubkeys);
   const signature = signKaPostString(engine, KAPOSTS_PROTOCOL.postSigningString(b64, mentions));
   return submitKaPostPayload(engine, KAPOSTS_PROTOCOL.postPayload(me, signature, b64, mentions));
 }
@@ -751,10 +749,8 @@ export async function submitKaPostReply({ engine, text, postId, parentAuthorPubk
   if (!/^[0-9a-f]{64}$/i.test(String(postId || ""))) throw new Error("The post you're replying to isn't on the network yet.");
   const b64 = utf8ToBase64(KACHAT_MARKER + String(text || ""));
   const me = requesterPubkeyFor(engine);
-  const clean = [...new Set([parentAuthorPubkey, ...(Array.isArray(mentionedPubkeys) ? mentionedPubkeys : [])]
-    .map((p) => String(p || "").toLowerCase())
-    .filter((p) => /^0[23][0-9a-f]{64}$/.test(p) && p !== me))];
-  const mentions = JSON.stringify(clean);
+  // once per x-only key, never yourself under either prefix (K 1c54aa68, audit 2026-12-10-5)
+  const mentions = cleanMentions(engine, [parentAuthorPubkey, ...(Array.isArray(mentionedPubkeys) ? mentionedPubkeys : [])]);
   const signature = signKaPostString(engine, KAPOSTS_PROTOCOL.replySigningString(postId, b64, mentions));
   return submitKaPostPayload(engine, KAPOSTS_PROTOCOL.replyPayload(me, signature, postId, b64, mentions));
 }
@@ -1186,10 +1182,8 @@ export async function submitKaPostQuote({ engine, text = "", contentId, quotedAu
 export async function submitKaPostEdit({ engine, postId, text, mentionedPubkeys = [] }) {
   const b64 = utf8ToBase64(KACHAT_MARKER + String(text || ""));
   const me = requesterPubkeyFor(engine);
-  const clean = [...new Set((Array.isArray(mentionedPubkeys) ? mentionedPubkeys : [])
-    .map((p) => String(p || "").toLowerCase())
-    .filter((p) => /^0[23][0-9a-f]{64}$/.test(p) && p !== me))];
-  const mentions = JSON.stringify(clean);
+  // once per x-only key, never yourself under either prefix (K 1c54aa68, audit 2026-12-10-5: 02 and 03 of one key were two)
+  const mentions = cleanMentions(engine, mentionedPubkeys);
   const signature = signKaPostString(engine, KAPOSTS_PROTOCOL.editSigningString(postId, b64, mentions));
   return submitKaPostPayload(engine, KAPOSTS_PROTOCOL.editPayload(me, signature, postId, b64, mentions));
 }

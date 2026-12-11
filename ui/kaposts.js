@@ -2764,14 +2764,22 @@ function renderFeed({ resetScroll = false } = {}) {
     const loading = Boolean(feedPager?.loading) || feedLoading;
     const canLoadOlder = feedPager && !loading && feedPager.hasMore && feedPager.cursor;
     clearPagerSentinel("feed");
-    feedEl.innerHTML = `
+    // a feed that couldn't be read says so, with Try Again, never "No posts yet" (K 1c54aa68, audit 2026-12-10-5 M9)
+    const failed = !loading && Boolean(feedError);
+    feedEl.innerHTML = failed ? `
+      <div class="no-results-card kaposts-empty">
+        <strong>Couldn't load posts</strong>
+        <span>${deps.escapeHtml(feedError)}</span>
+        <button class="kaposts-load-older" type="button" data-kaposts-feed-retry>Try Again</button>
+      </div>` : `
       <div class="no-results-card kaposts-empty">
         ${FEED_EMPTY_STATES[activeFeedTab].icon}
         <strong>${FEED_EMPTY_STATES[activeFeedTab].title}</strong>
         <span>${FEED_EMPTY_STATES[activeFeedTab].body}</span>
       </div>
-      ${canLoadOlder ? `<button class="kaposts-load-older" type="button" data-kaposts-load-older>Load older posts</button>` : ""}
+      ${canLoadOlder && !failed ? `<button class="kaposts-load-older" type="button" data-kaposts-load-older>Load older posts</button>` : ""}
       ${loading ? `<div class="kaposts-empty-loading"><span class="kaposts-pager-spinner" aria-label="Loading"></span></div>` : ""}`;
+    feedEl.querySelector("[data-kaposts-feed-retry]")?.addEventListener("click", () => { void loadFeed(); });
   } else {
     const cells = posts.map((post) => [post.id, postCellHtml(post)]);
     if (!patchFeedCells(cells)) {

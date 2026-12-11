@@ -33,12 +33,14 @@ export const WALLET_BUY_TEXT = Object.freeze({
 /** What the Wallet's Swap opens (K SwapView.Start .swapKusdt / .swapOther). */
 export const WALLET_SWAP_STARTS = Object.freeze({ kusdt: "swapKusdt", other: "swapOther" });
 
-/** Swap's choices: `{ id, title, subtitle, icon }`, `icon` "kusdt" or "kaspa" (K customIcon). */
-export function walletSwapChoices() {
+/** Swap's choices: `{ id, title, subtitle, icon }`, `icon` "kusdt" or "kaspa" (K customIcon). Other Cryptos is
+ *  ChangeNOW, mainnet only: on testnet it would pay out to and refund a kaspatest: address (K 1c54aa68, audit
+ *  2026-12-10-5 M2). */
+export function walletSwapChoices(testnet = false) {
   return [
     { id: "kusdt", title: WALLET_SWAP_TEXT.kusdtTitle, subtitle: WALLET_SWAP_TEXT.kusdtSubtitle, icon: "kusdt" },
-    { id: "other", title: WALLET_SWAP_TEXT.otherTitle, subtitle: WALLET_SWAP_TEXT.otherSubtitle, icon: "kaspa" },
-  ];
+    testnet ? null : { id: "other", title: WALLET_SWAP_TEXT.otherTitle, subtitle: WALLET_SWAP_TEXT.otherSubtitle, icon: "kaspa" },
+  ].filter(Boolean);
 }
 
 /** Buy's choices where the card is offered (mainnet, K DebitCardBuy.isOffered); none elsewhere,

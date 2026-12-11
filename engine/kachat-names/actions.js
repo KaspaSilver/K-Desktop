@@ -1005,10 +1005,14 @@ export class KachatNamesActions {
     return { builder, env, wallet: funding };
   }
 
-  /** Reads the virtual DAA score (for "refundable now" on offers). */
+  /** Reads the virtual DAA score (for "refundable now" on offers, and an offer's refund time). Null when the node
+   *  doesn't answer: a cached score of any age could set an offer's refund time in the past (K 1c54aa68, audit
+   *  2026-12-10-4 M3). */
   async refreshVirtualDaa() {
-    const daa = await this.engine.currentVirtualDaaScore();
-    if (daa != null) this._setVirtualDaa(daa);
+    let daa = null;
+    try { daa = await this.engine.currentVirtualDaaScore(); } catch { daa = null; }
+    if (daa == null) return null;
+    this._setVirtualDaa(daa);
     return this.virtualDaa;
   }
 
@@ -1400,7 +1404,7 @@ export class KachatNamesActions {
   async returnExpiredOffers(offers) {
     if (!KachatNamesService.isLaunched || !Array.isArray(offers) || offers.length === 0) return;
     let daa = null;
-    try { daa = await this.refreshVirtualDaa(); } catch { daa = this.virtualDaa; }
+    try { daa = await this.refreshVirtualDaa(); } catch { daa = null; }
     if (daa == null) return;
     for (const o of offers) {
       if (!o?.refundable?.(daa) || this.returningOffers.has(o.id)) continue;

@@ -594,7 +594,9 @@ export async function submitPrepared(prepared, {
   try { markOwnTransaction?.(prepared.txid); } catch { /* the watch's own problem */ }
   let txid;
   try {
-    txid = String(await engine.submitRpcTransaction(wasmTx, { expectedTxId: prepared.txid, spends: prepared.inputKeys }) ?? "").toLowerCase();
+    // Combine Coins pays its own holding address: an unknown outcome there moves no money out, so it doesn't steer the
+    // next KAS send's coins (K 1c54aa68, audit 2026-12-10-2 L7)
+    txid = String(await engine.submitRpcTransaction(wasmTx, { expectedTxId: prepared.txid, spends: prepared.inputKeys, marksUnknownOutcome: prepared.kind !== "combine" }) ?? "").toLowerCase();
   } catch (error) {
     if (error?.code === SEND_OUTCOME_UNKNOWN) {
       // It may have landed. Its coins stay where they are (not dropped as if sent): the next send

@@ -256,6 +256,8 @@ export function pauseChatStorageWrites() {
   return flushed;
 }
 export function chatStorageWritesPaused() { return writesPaused; }
+/** Whether the chat storage is IndexedDB (true) or the localStorage fallback (false). */
+export function chatStorageIsDurable() { return durable; }
 
 function queueWrite(key, value) {
   nextWriteSeq += 1;

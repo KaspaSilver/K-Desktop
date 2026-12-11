@@ -97,6 +97,8 @@ await test("chat voice: a failed Nextcloud upload goes on chain to the chat it w
     CHAT_VOICE_MAX_BYTES: 31000,
     chatAudioMode: true,
     uploadNextcloudMedia: () => upload.promise,
+    // "Send on Chain Instead?" answered yes (K 1c54aa68: it asks before a failed upload goes on chain)
+    confirmDialog: async () => true,
     queueConversationMessage: (id, text) => queued.push({ id, text }),
     userFacingError: (e) => e.message,
     FileReader: FakeFileReader,
@@ -110,6 +112,33 @@ await test("chat voice: a failed Nextcloud upload goes on chain to the chat it w
   assert.equal(queued.length, 1);
   assert.equal(queued[0].id, "chat-A", "not the chat open now");
   assert.match(queued[0].text, /"type":"file"/);
+});
+
+await test("chat voice: a failed Nextcloud upload asks first; Cancel sends nothing and puts the recording back (K 1c54aa68)", async () => {
+  const panel = {};
+  const queued = [];
+  const restored = [];
+  const previews = new Map([[panel, { blob: { size: 2000 }, mimeType: "audio/webm", seconds: 3 }]]);
+  const ctx = sandbox([extractFunction(app, "sendChatVoicePreview"), voiceFileName], {
+    voiceRecordingPanel: panel,
+    voicePreviews: previews,
+    clearVoicePreview: (p) => previews.delete(p),
+    activeConversationId: "chat-A",
+    voiceViaNextcloud: true,
+    isNextcloudConnected: () => true,
+    CHAT_VOICE_MAX_BYTES: 31000,
+    chatAudioMode: true,
+    uploadNextcloudMedia: () => Promise.reject(new Error("offline")),
+    confirmDialog: async () => false,
+    setVoicePreview: (p, entry) => restored.push(entry),
+    queueConversationMessage: (id, text) => queued.push({ id, text }),
+    userFacingError: (e) => e.message,
+    FileReader: FakeFileReader,
+    VoiceNotes: { longVoiceNotesSupported: () => false },
+  });
+  await ctx.fns.sendChatVoicePreview();
+  assert.equal(queued.length, 0, "nothing on chain");
+  assert.equal(restored.length, 1, "the recording is back to send again");
 });
 
 await test("chat voice: with the long-note encoder, a failed Nextcloud upload goes on chain as the parts", async () => {
@@ -126,6 +155,8 @@ await test("chat voice: with the long-note encoder, a failed Nextcloud upload go
     CHAT_VOICE_MAX_BYTES: 31000,
     chatAudioMode: true,
     uploadNextcloudMedia: () => upload.promise,
+    // "Send on Chain Instead?" answered yes (K 1c54aa68: it asks before a failed upload goes on chain)
+    confirmDialog: async () => true,
     queueConversationMessage: (id, text) => queued.push({ id, text }),
     queueOneToOneParts: (id, texts) => partsQueued.push({ id, texts }),
     userFacingError: (e) => e.message,
@@ -156,6 +187,8 @@ function groupVoiceCtx({ via = true } = {}) {
     groupVoiceViaNextcloud: via,
     isNextcloudConnected: () => true,
     uploadNextcloudMedia: () => upload.promise,
+    // "Send on Chain Instead?" answered yes (K 1c54aa68: it asks before a failed upload goes on chain)
+    confirmDialog: async () => true,
     sendGroupWire: async (text, options) => { wires.push({ text, options }); return true; },
     userFacingError: (e) => e.message,
     FileReader: FakeFileReader,

@@ -4966,6 +4966,16 @@ body.session-logged-out [data-account-rename-modal] {
 .delete-account-warning-icon { color: var(--ios-red); }
 .delete-account-warning-icon svg { display: block; width: 34px; height: 34px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .delete-account-warning-strong { font-weight: 600; color: var(--ios-red); }
+/* Total Balance (K 1c54aa68 DeleteAccountSheet.totalBalanceCard): what the account holds, above Delete */
+.delete-account-balance { display: flex; align-items: center; gap: 12px; align-self: stretch; margin-top: 4px; padding: 16px; border: 1px solid var(--line); border-radius: 16px; background: color-mix(in srgb, var(--text) 5%, transparent); text-align: left; }
+.delete-account-balance-icon { flex: none; width: 28px; color: var(--kaspa-ink, #70c7ba); }
+.delete-account-balance-icon svg { display: block; width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+.delete-account-balance-copy { display: grid; gap: 2px; min-width: 0; }
+.delete-account-balance-copy > span { font-size: 14px; color: var(--muted); }
+.delete-account-balance-copy strong { font-size: 20px; font-weight: 600; color: var(--text); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.delete-account-balance.empty strong { color: var(--muted); }
+.delete-account-balance.unknown strong { font-size: 16px; font-weight: 400; color: var(--muted); }
+.delete-account-balance-spinner { display: inline-block; width: 18px; height: 18px; border: 2px solid color-mix(in srgb, var(--text) 25%, transparent); border-top-color: var(--text); border-radius: 50%; animation: initial-sync-spin .8s linear infinite; vertical-align: middle; }
 
 /* Backing up an account (iOS d063b897 AccountBackupView, BackupHygieneView). */
 .account-backup-modal { display: flex; flex-direction: column; gap: 12px; width: min(100%, 460px); max-height: calc(100dvh - 44px); }
@@ -5137,6 +5147,9 @@ body.session-logged-out [data-account-rename-modal] {
 .chess-waiting[hidden] { display: none; }
 .chess-waiting span { background: rgba(0,0,0,.6); color: #fff; font-size: 14px; font-weight: 650; padding: 10px 16px; border-radius: 12px; }
 .chess-board-frame { display: inline-flex; flex-direction: column; }
+/* a board reads left to right in every language: a right-to-left page mirrored the files and squares (K 1c54aa68, audit
+   2026-12-10-3 M8) */
+.chess-board-frame, .chess-files, .chess-ranks, .chess-mid, .chess-board, .chess-thumb-board { direction: ltr; }
 .chess-files { display: grid; grid-template-columns: repeat(8, 1fr); padding: 0 18px; height: 18px; }
 .chess-files span, .chess-ranks span { display: grid; place-items: center; font-size: 11px; font-weight: 700; color: var(--muted); }
 .chess-mid { display: flex; align-items: stretch; }
@@ -5791,8 +5804,9 @@ body.session-logged-out [data-account-rename-modal] {
 .kaposts-reply-bar.gated .broadcast-voice-btn { pointer-events: none; }
 .broadcast-message .message-reply-quote.clickable { cursor: pointer; }
 /* A room reply whose original isn't loaded: nobody named, and its claimed text in italics (K 428a797b). */
-.broadcast-message .message-reply-quote.unverified strong { text-transform: none; letter-spacing: 0; }
-.broadcast-message .message-reply-quote.unverified span { font-style: italic; }
+/* a reply whose original isn't loaded names nobody (rooms; 1:1 and groups since K 1c54aa68, audit 2026-12-10-3 M2) */
+.message-reply-quote.unverified strong { text-transform: none; letter-spacing: 0; color: var(--muted); }
+.message-reply-quote.unverified span { font-style: italic; }
 .broadcast-room { position: relative; }
 /* Group select mode (iOS enterSelectMode): the same toolbar and row checks as 1:1. */
 .group-message-area.selection-mode .message-row { cursor: pointer; }
@@ -11777,6 +11791,10 @@ button.kl-tile:focus-visible, .kl-tile-open:focus-visible { outline: 2px solid v
 /* ==== Message rows (iOS MessageBubbleView / group bubble) ==== */
 /* The time under every message, your own message's delivery status after it. */
 .message-time-line { display: inline-flex; align-items: center; gap: 6px; margin-top: 3px; padding: 0 4px; font-size: 11px; line-height: 1.2; color: var(--muted); font-variant-numeric: tabular-nums; }
+/* Who sent it (K 1c54aa68 UnverifiedSenders): "Checking sender…" muted, "Sender not verified" orange; a tag only */
+.message-sender-tag { font-weight: 600; }
+.message-sender-tag.checking { color: var(--muted); }
+.message-sender-tag.not-verified { color: var(--ios-orange, #ff9500); }
 .message-time-line .message-delivery-icon { margin: 0; font-size: 11px; }
 .message-edited-line { padding: 0 4px; font-size: 11px; color: var(--muted); }
 .message-reaction-retry { border: 0; background: transparent; padding: 1px 4px; color: var(--ios-red); font: inherit; font-size: 11px; font-weight: 600; cursor: pointer; }

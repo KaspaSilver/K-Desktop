@@ -37,6 +37,7 @@
 // Styles: ui/swaps.css.
 
 import "./swaps.css";
+import { IS_TESTNET } from "../engine/network.js";
 import { cycleChanged } from "./cycle-button.js";
 import kaspaLogoUrl from "./assets/kaspa-logo.png";
 import coinAda from "./assets/coins/coin_ada.png";
@@ -1768,6 +1769,15 @@ async function executeSwap() {
       render();
       return;
     }
+    // ChangeNOW pays Kaspa out to, and refunds to, mainnet addresses only: a kaspatest: one would lose the coins
+    // (K 1c54aa68, audit 2026-12-10-5 M2)
+    const kaspaSide = [to.ticker === "kas" ? payoutAddress : null, from.ticker === "kas" ? refundAddress : null].filter((value) => value != null);
+    if (IS_TESTNET || kaspaSide.some((value) => !/^kaspa:/i.test(String(value || "").trim()))) {
+      changeNowSession = null;
+      createState = { status: "failed", result: null, errorMessage: "Swaps with other cryptos are only available on mainnet." };
+      render();
+      return;
+    }
     const response = await client.create(from, to, amountStr, payoutAddress, extraId, refundAddress);
     const payin = String(response?.payinAddress ?? "").trim();
     // ChangeNOW's answer must be the exchange asked for: its payout address, both coins and the
@@ -2150,7 +2160,7 @@ function openStepChoiceSheet({ title, question, choices, note = "" }) {
 }
 /** The Wallet's Swap: "kusdt" (Kaspa with kUSDT) or "other" (Kaspa with Other Cryptos), or null. */
 export function chooseWalletSwap() {
-  return openStepChoiceSheet({ title: WALLET_SWAP_TEXT.title, question: WALLET_SWAP_TEXT.question, choices: walletSwapChoices() });
+  return openStepChoiceSheet({ title: WALLET_SWAP_TEXT.title, question: WALLET_SWAP_TEXT.question, choices: walletSwapChoices(IS_TESTNET) });
 }
 /** The Wallet's Buy: "kaspaCard" or "kusdtCard", or null. On testnet nothing to pick: it says why. */
 export function chooseWalletBuy({ cardOffered = false } = {}) {

@@ -236,7 +236,9 @@ test("Delete for Everyone: own delivered non-voice messages, K's words, gone onl
   assert.ok(send > 0);
   assert.ok(fn.indexOf("recordRoomDelete(channel, m.txId, me);") > send, "remembered only after the send");
   assert.ok(fn.indexOf("removeRoomRows(") > send, "removed only after the send");
-  assert.match(fn, /if \(error\?\.code !== SEND_OUTCOME_UNKNOWN\) deps\.showToast\?\.\("Couldn't delete the message\. Try again\."\);\n\s*return false;/);
+  // a failure says so; an unknown outcome says it isn't confirmed, and isn't offered again for a while (K 1c54aa68)
+  assert.match(fn, /if \(error\?\.code === SEND_OUTCOME_UNKNOWN\) \{[\s\S]*?held = 120_000;[\s\S]*?\} else deps\.showToast\?\.\("Couldn't delete the message\. Try again\."\);\n\s*return false;/);
+  assert.match(fn, /if \(roomDeletesInFlight\.has\(key\)\)/, "never sent twice");
 });
 
 test("the push worker rings nothing for a delete", () => {

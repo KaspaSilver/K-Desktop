@@ -198,17 +198,50 @@ export function clearJustSpentOutpoints() { justSpent.clear(); }
 // lead, a coin that arrived meanwhile (largest first) let both pay. Remembered as long as a send
 // holds its coins. Cold Storage keeps its own (ui/kspt.js markColdUnknownOutcome).
 const unknownOutcome = new Map(); // "txid:index" (lower case) -> remembered until (ms)
+// Saved for a day, so a reload doesn't forget them (K 1c54aa68 kachat_unknown_outcome_coins, audit 2026-12-10-6): a
+// resend after a reload could otherwise pick other coins and pay twice. Outpoints name coins, not accounts.
+const UNKNOWN_OUTCOME_KEY = "kachat-unknown-outcome-coins-v1";
+const UNKNOWN_OUTCOME_HOLD_MS = 24 * 60 * 60 * 1000;
+let unknownOutcomeLoaded = false;
+function unknownOutcomeStorage() {
+  try { return typeof localStorage !== "undefined" ? localStorage : null; } catch { return null; }
+}
+function loadUnknownOutcome(now = Date.now()) {
+  if (unknownOutcomeLoaded) return;
+  unknownOutcomeLoaded = true;
+  const storage = unknownOutcomeStorage();
+  if (!storage) return;
+  try {
+    const saved = JSON.parse(storage.getItem(UNKNOWN_OUTCOME_KEY) || "{}") || {};
+    for (const [key, until] of Object.entries(saved)) if (Number(until) > now && !unknownOutcome.has(key)) unknownOutcome.set(key, Number(until));
+  } catch { /* nothing saved */ }
+}
+function saveUnknownOutcome() {
+  const storage = unknownOutcomeStorage();
+  if (!storage) return;
+  try {
+    if (unknownOutcome.size) storage.setItem(UNKNOWN_OUTCOME_KEY, JSON.stringify(Object.fromEntries([...unknownOutcome].slice(-500))));
+    else storage.removeItem(UNKNOWN_OUTCOME_KEY);
+  } catch { /* best-effort */ }
+}
 /** Remembers the coins ("txid:index" keys) of a send whose outcome is unknown. */
 export function markUnknownOutcome(keys, now = Date.now()) {
+  loadUnknownOutcome(now);
+  let changed = false;
   for (const key of keys || []) {
     if (!heldKey(key)) continue;
-    unknownOutcome.set(String(key).toLowerCase(), now + JUST_SPENT_HOLD_MS);
+    unknownOutcome.set(String(key).toLowerCase(), now + UNKNOWN_OUTCOME_HOLD_MS);
+    changed = true;
   }
+  if (changed) saveUnknownOutcome();
 }
 /** The largest of `entries` an unknown-outcome send spent, as its "txid:index" key; null when none
  *  (K 5d9bb760 UnknownOutcomeCoins.leading). */
 export function unknownOutcomeLead(entries, now = Date.now()) {
-  for (const [key, until] of unknownOutcome) if (until <= now) unknownOutcome.delete(key);
+  loadUnknownOutcome(now);
+  let expired = false;
+  for (const [key, until] of unknownOutcome) if (until <= now) { unknownOutcome.delete(key); expired = true; }
+  if (expired) saveUnknownOutcome();
   if (!unknownOutcome.size) return null;
   let best = null;
   for (const entry of entries || []) {
@@ -231,7 +264,7 @@ function ledByUnknownOutcome(entries) {
   return leadingWith(unknownOutcomeLead(entries), entries);
 }
 /** Test hook: forgets every unknown-outcome coin. */
-export function clearUnknownOutcomeCoins() { unknownOutcome.clear(); }
+export function clearUnknownOutcomeCoins() { unknownOutcome.clear(); unknownOutcomeLoaded = true; saveUnknownOutcome(); }
 /** The "txid:index" keys (lower case) still held back now (K 01f71184 heldOutpointKeys): what this
  *  page's own sends and trades reserved. Empty after a reload. */
 export function heldOutpointKeys(now = Date.now()) {

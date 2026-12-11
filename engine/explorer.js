@@ -69,7 +69,7 @@ export function isKKind(kind) {
  */
 const HISTORY_TITLES = { kachatMessage: "K Message", paymentNotice: "K Message", handshake: "Handshake", kapost: "Post", publicChat: "Public Chat", kachatName: "Username", kusdtTransfer: "kUSDT Transfer", kusdtSwap: "Swap", chessMove: "Chess Move", arcadeStamp: "Arcade Score", coinbase: "Mining Reward", giftSent: "Kaspa Gift Sent", giftOpened: "Kaspa Gift Opened", giftReturned: "Kaspa Gift Returned", giftRequest: "Gift Request", giftRequestTakenOut: "Taken Out of a Request Pot", waitingAdded: "Waiting Period", waitingHeld: "Waiting Period", waitingCancelled: "Waiting Period", inviteAdded: "Added to the Invite Pot", inviteMade: "Invites", inviteReturned: "Invites", inviteOpened: "Invite Opened" };
 /** What classifyTransaction needs of a transaction as the REST servers tell it, to know K's own covenants. */
-const covenantPieces = (tx) => ({ signatureScripts: (tx?.inputs || []).map((input) => input?.signature_script).filter(Boolean), outputs: (tx?.outputs || []).map((output) => output?.script_public_key_address).filter(Boolean) });
+const covenantPieces = (tx) => ({ signatureScripts: (tx?.inputs || []).map((input) => input?.signature_script).filter(Boolean), outputs: (tx?.outputs || []).filter((output) => output?.script_public_key_address).map((output) => ({ address: output.script_public_key_address, amount: output.amount ?? null })) });
 export function historyKind(tx, { isOutgoing = null, moved = false, network = "mainnet" } = {}) {
   const covenants = [...(tx?.inputs || []), ...(tx?.outputs || [])].map((piece) => piece?.covenant_id).filter(Boolean);
   const { kind } = classifyTransaction({ payloadHex: tx?.payload, subnetwork: tx?.subnetwork_id, covenants, ...covenantPieces(tx), network });
@@ -285,7 +285,7 @@ export function blockFromNode(block, { network = "mainnet", addressOf = null } =
     }));
     const covenants = (Array.isArray(tx?.outputs) ? tx.outputs : []).map((o) => o?.covenantId || o?.covenant_id).filter(Boolean);
     const signatureScripts = (Array.isArray(tx?.inputs) ? tx.inputs : []).map((input) => payloadHexOf(input?.signatureScript ?? input?.signature_script)).filter(Boolean);
-    const { kind, decoded } = classifyTransaction({ payloadHex: payloadHexOf(tx?.payload), subnetwork: String(tx?.subnetworkId ?? tx?.subnetwork_id ?? ""), covenants, signatureScripts, outputs: outputs.map((output) => output.address), network });
+    const { kind, decoded } = classifyTransaction({ payloadHex: payloadHexOf(tx?.payload), subnetwork: String(tx?.subnetworkId ?? tx?.subnetwork_id ?? ""), covenants, signatureScripts, outputs: outputs.filter((output) => output.address).map((output) => ({ address: output.address, amount: output.amount ?? null })), network });
     return {
       id: String(txVerbose?.transactionId || txVerbose?.transaction_id || ids[offset] || ""),
       kind,

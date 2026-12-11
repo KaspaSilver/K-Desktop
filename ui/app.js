@@ -93,6 +93,7 @@ import { kaPostTermsHtml } from "./kapost-moderation.js";
 // requires it of apps with posts and rooms; Desktop doesn't, so nothing asks before signing in,
 // KaPost, Profile or a public room. The terms are still there to read, in Settings.
 import { expectSend, landed as flightLanded } from "./send-flight.js";
+import { createSenderCheck, SENDER_CHECK_KEY, SENDER_TAG, RECENT_WINDOW_MS as SENDER_CHECK_WINDOW_MS } from "./sender-check.js";
 import { isKachatBot, kachatBotFor, kachatBotName, kachatBotIconHtml, KACHAT_BOTS } from "./kachat-bots.js";
 import {
   configureAddressBook, addressBookName, addressBookEntry, addressBookEntries, addressBookPhoto, addressBookIsEmpty, archiveAddressBook,
@@ -116,7 +117,7 @@ import {
   createSwipeUpScreen, SWIPE_UP_LABELS, NOT_CONFIRMED_ON_DEVICE,
 } from "./send-kaspa-components.js";
 import {
-  createStepFlow, createFeeEditorStep, keypadHtml, wireKeypad, applyKeypadKey, stepChipHtml, stepQuestionHtml, reviewRowHtml, reviewAddressHtml, reviewPartyHtml,
+  createStepFlow, createFeeEditorStep, HIGH_FEE_SOMPI, keypadHtml, wireKeypad, applyKeypadKey, stepChipHtml, stepQuestionHtml, reviewRowHtml, reviewAddressHtml, reviewPartyHtml,
 } from "./send-steps.js";
 import "./send-steps.css";
 import "./cycle-button.css";
@@ -1992,13 +1993,82 @@ function hideLoggedOutScreen() {
 /// it says that first. `notBackedUp`: it hasn't finished the backup steps, which never blocks
 /// deleting (an empty account someone doesn't want shouldn't have to be backed up first). Fixed
 /// strings only: this goes in as markup.
-function deleteAccountWarningHtml({ notBackedUp, canBackUpHere }) {
+function deleteAccountWarningHtml({ notBackedUp, canBackUpHere, withBalance = false }) {
   return `<span class="delete-account-warning">
     <span class="delete-account-warning-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 4 21 19.5H3z"/><path d="M12 10v4.2"/><circle cx="12" cy="16.6" r=".3"/></svg></span>
     ${notBackedUp ? `<span class="delete-account-warning-strong">This account isn't backed up. If you delete it now, it and its funds can never be recovered.</span>` : ""}
-    ${notBackedUp && !canBackUpHere ? "<span>To back it up first, sign in to it and tap the backup banner under the balance.</span>" : ""}
+    ${notBackedUp && !canBackUpHere ? "<span>To back it up first, sign in to it and click the backup banner at the top of the window.</span>" : ""}
     <span>Make sure your 12 or 24 words are backed up, and your passphrase too if you have one. They are the only way to recover this account and its funds.</span>
+    ${withBalance ? `<span class="delete-account-balance" data-delete-account-balance>
+      <span class="delete-account-balance-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="13" rx="2.5"/><path d="M3 10h18M16 14.5h2"/></svg></span>
+      <span class="delete-account-balance-copy"><span>Total Balance</span><strong data-delete-account-balance-value><span class="delete-account-balance-spinner" aria-label="Checking"></span></strong></span>
+    </span>` : ""}
   </span>`;
+}
+
+/** Delete Account's Total Balance (K 1c54aa68 DeleteAccountSheet.totalBalanceCard, owner 2026-12-10): what the account's
+ *  chatting address and every spending address it has listed hold, so what's on it is seen before it goes. Read once as
+ *  the warning opens, from a node, else the REST API, 35 s at most; works for a signed-out account (no key needed). An
+ *  empty answer only the REST API gave is "Couldn't check", never 0 KAS. Resolves to sompi, or null. */
+async function readDeleteAccountTotal(accountAddress) {
+  const prefix = IS_TESTNET ? "kaspatest:" : "kaspa:";
+  const seen = new Set();
+  const addresses = [];
+  const add = (value) => {
+    const address = String(value || "").trim().toLowerCase();
+    // this network's only (an account saved on the other one keeps its own encoding)
+    if (!address.startsWith(prefix) || seen.has(address)) return;
+    seen.add(address);
+    addresses.push(address);
+  };
+  add(accountAddress);
+  add(reencodeAddress(String(accountAddress || ""), IS_TESTNET ? "kaspatest" : "kaspa"));
+  try { for (const spending of Object.keys(loadSpendingBalCache(accountAddress) || {})) add(spending); } catch { /* none listed */ }
+  try {
+    const record = loadSavedAccounts().find((entry) => sameStoredAccountAddress(entry?.address, accountAddress));
+    if (record) for (const spending of savedAccountSpendingAddresses(record)) add(spending);
+  } catch { /* locked: what Manage Addresses listed */ }
+  if (!addresses.length) return null;
+  const fromNode = async () => {
+    await ensureRuntimes({ quiet: true });
+    await engine.connect();
+    let total = 0n;
+    for (let start = 0; start < addresses.length; start += 500) {
+      for (const coin of await engine.getUtxosWithCovenants(addresses.slice(start, start + 500), { includeJustSpent: true })) total += BigInt(coin.amount || 0n);
+    }
+    return total;
+  };
+  const fromRest = async () => {
+    let total = 0n;
+    for (const address of addresses.slice(0, 200)) {
+      const response = await fetch(`${getEndpoint("kaspaApi")}/addresses/${encodeURIComponent(address)}/balance`, { headers: { Accept: "application/json" }, cache: "no-store" });
+      if (!response.ok) throw new Error(`REST ${response.status}`);
+      const body = await response.json();
+      total += BigInt(body?.balance ?? 0);
+    }
+    // the REST API alone saying "nothing" says nothing
+    if (total === 0n || addresses.length > 200) throw new Error("No Kaspa node answered");
+    return total;
+  };
+  const within = (promise, ms) => Promise.race([promise, new Promise((_, reject) => window.setTimeout(() => reject(new Error("timeout")), ms))]);
+  const started = Date.now();
+  try { return await within(fromNode(), 20_000); } catch { /* the REST API next */ }
+  try { return await within(fromRest(), Math.max(1_000, 35_000 - (Date.now() - started))); } catch { return null; }
+}
+/** Fills the open warning's Total Balance card once the read answers (the warning may have closed meanwhile). */
+function paintDeleteAccountTotal(accountAddress) {
+  readDeleteAccountTotal(accountAddress).then((sompi) => {
+    const card = document.querySelector("[data-delete-account-balance]");
+    const value = card?.querySelector("[data-delete-account-balance-value]");
+    if (!value) return;
+    if (sompi == null) {
+      value.textContent = "Couldn't check";
+      card.classList.add("unknown");
+    } else {
+      value.textContent = `${formatSompiPlain(sompi)} ${KAS_UNIT}`;
+      card.classList.toggle("empty", sompi === 0n);
+    }
+  }).catch(() => {});
 }
 
 // The sign-in screen's Delete: the same warning, without a way to the seed phrase (a signed-out
@@ -2009,14 +2079,16 @@ async function openSavedAccountDelete(account) {
   pendingSavedAccountRemoval = account;
   let choice = null;
   try {
-    choice = await chooseDialog({
+    const asked = chooseDialog({
       title: "Delete Account",
-      messageHtml: deleteAccountWarningHtml({ notBackedUp: accountBackupStatus.isPending(account.address), canBackUpHere: false }),
+      messageHtml: deleteAccountWarningHtml({ notBackedUp: accountBackupStatus.isPending(account.address), canBackUpHere: false, withBalance: true }),
       options: [
         { id: "remove", title: "Delete Account", subtitle: `Deletes ${account.name} (${savedAccountShortAddress(account.address)}) and its local data from this device.`, destructive: true },
         { id: "cancel", title: "Cancel", subtitle: "Leave everything as it is." },
       ],
     });
+    paintDeleteAccountTotal(account.address);
+    choice = await asked;
   } finally {
     pendingSavedAccountRemoval = null;
   }
@@ -2215,7 +2287,8 @@ function removeAccountScopedLocalData(address, { spendingAddresses = [], keepCoi
 
   // The chats themselves live in IndexedDB once it is available (ui/storage.js), not under the
   // localStorage prefix above - without this, re-importing the seed brought every chat back.
-  for (const baseKey of [STORAGE_KEY, MESSAGE_HISTORY_KEY, STATE_BACKUP_KEY, DELETED_GROUP_MESSAGES_KEY]) {
+  // its Portfolio too, kept there since K 1c54aa68 (audit 2026-12-10 M12)
+  for (const baseKey of [STORAGE_KEY, MESSAGE_HISTORY_KEY, STATE_BACKUP_KEY, DELETED_GROUP_MESSAGES_KEY, "kachat-portfolios-v1"]) {
     try { chatStorageRemoveSync(accountScopedKey(baseKey, cleanAddress)); } catch { /* not stored */ }
   }
   // Groups (records with their keys, messages, reactions, edits, unread, hidden members) are kept
@@ -7510,23 +7583,45 @@ function openGroupInvitePreview(inviteId) {
         <button class="message-request-accept" type="button" data-group-invite-accept>Accept</button>
       </footer>
     </div>`;
+  // one answer at a time: a second click can't send it twice (K 1c54aa68, audit 2026-12-10-4 M7)
+  let answering = false;
   el.addEventListener("click", async (event) => {
-    if (event.target === el || event.target.closest("[data-group-invite-back]")) { el.remove(); return; }
+    if (event.target === el || event.target.closest("[data-group-invite-back]")) { if (!answering) el.remove(); return; }
     const mgr = getGroupManager();
-    if (!mgr) return;
+    if (!mgr || answering) return;
     if (event.target.closest("[data-group-invite-reject]")) {
+      // Reject asks first: it's final, and its members see you declined (K 1c54aa68, audit 2026-12-10-4 M7)
+      answering = true;
+      const sure = await confirmDialog({
+        title: "Reject This Invite?",
+        message: `You won't join "${invite.name}", and its members see that you declined.`,
+        confirmLabel: "Reject",
+        cancelLabel: "Cancel",
+        destructive: true,
+      });
+      answering = false;
+      if (!sure || !el.isConnected) return;
       el.remove();
       mgr.rejectGroupInvite(inviteId);
       refreshMessageRequestsSheet();
       return;
     }
     if (event.target.closest("[data-group-invite-accept]")) {
+      answering = true;
       el.remove();
       const joined = await mgr.acceptGroupInvite(inviteId);
       if (joined) applyGroupSyncResult({ controls: [joined], messages: [] }, { catchUp: true });
       refreshMessageRequestsSheet();
       syncGroupsNow().catch(() => {});
       try { scheduleWebPushSync(); } catch { /* not started yet */ }
+      // Accept opens the group you joined (K 1c54aa68, audit 2026-12-10-4 M7)
+      const groupId = joined?.groupId || invite.groupId;
+      if (joined && groupId && getGroupManager()?.getGroup?.(groupId)) {
+        const sheet = document.querySelector("[data-message-requests-modal]");
+        if (sheet) sheet.hidden = true;
+        setActiveAppTab("chats");
+        openGroupChat(groupId);
+      }
     }
   });
   document.body.appendChild(el);
@@ -16991,10 +17086,10 @@ document.querySelector("[data-help-kusdt]")?.addEventListener("click", () => { o
 const APP_VERSION = "5.5.1";
 // The build shown: "5.5.1 (1)". Bumped by one on every push, so About says exactly which build is
 // running; it starts over at 1 with each new version (5.5 ran from 1 to 65).
-const APP_DISPLAY_BUILD = 16;
+const APP_DISPLAY_BUILD = 17;
 // Never shown, never reset: bumped by one on every push too, so an open K compares builds in order
 // (ui/app-update.js reads version.json's build) - a reset count would leave everyone behind.
-const APP_BUILD = 471;
+const APP_BUILD = 472;
 // "5.2.2 (194)", as iOS AppVersion.display writes it.
 const APP_VERSION_LABEL = `${APP_VERSION} (${APP_DISPLAY_BUILD})`;
 // The log across reloads starts with this page load's "Launch K …" line (iOS 8e1c3500).
@@ -18047,9 +18142,16 @@ sendKaspaFeeCustom?.addEventListener("input", () => {
 });
 // Click the fee amount to type a custom fee; ✓ or Return uses it (iOS commitCustomFee): under the
 // Normal fee it is the Normal fee, an unreadable entry changes nothing.
-function commitSendKaspaCustomFee() {
-  const typed = sompiFromUserText(String(sendKaspaFeeCustom?.value || ""));
+/** A typed wallet fee past 1 KAS asks "Use a High Fee?" first; Cancel keeps the fee it had (K 1c54aa68, audit
+ *  2026-12-10-6 MO4). The keypad editors ask in ui/send-steps.js. */
+async function walletFeeAllowed(sompi) {
+  if (sompi == null || sompi <= HIGH_FEE_SOMPI) return true;
+  return Boolean(await confirmDialog({ title: "Use a High Fee?", message: "This is much more than the network needs.", confirmLabel: "Use It", cancelLabel: "Cancel" }));
+}
+async function commitSendKaspaCustomFee() {
+  let typed = sompiFromUserText(String(sendKaspaFeeCustom?.value || ""));
   sendKaspaFeeCtl.setEditing(false);
+  if (!(await walletFeeAllowed(typed))) typed = null;
   if (sendKaspaBaseFeeKas != null && typed != null) sendKaspaCustomFeeKas = Number(typed) / 1e8;
   updateSendKaspaFeeSummary();
   refillSendKaspaMaxIfActive();
@@ -18568,7 +18670,8 @@ function resetSendKaspaExtras() {
   sendKaspaUtxos = [];
   renderSendKaspaCoinControl();
   renderSendKaspaSourcePill("…");
-  fetchKasPrice(selectedCurrency).then((price) => { sendKaspaPrice = price; updateSendKaspaFiatHint(); }).catch(() => {});
+  // testnet coins have no price: the mainnet one would show a worth they don't have (K 1c54aa68, audit 2026-12-10-5 L4)
+  if (!IS_TESTNET) fetchKasPrice(selectedCurrency).then((price) => { sendKaspaPrice = price; updateSendKaspaFiatHint(); }).catch(() => {});
   const source = sendKaspaSourceIndex;
   sendKaspaLoadBalance().then((loaded) => {
     if (source !== sendKaspaSourceIndex) return; // another source was picked meanwhile
@@ -22011,6 +22114,86 @@ function flightTail(area, idOf) {
     .map((row) => ({ id: idOf(row) || "", row, bubble: row.querySelector(".message-bubble"), incoming: row.classList.contains("incoming") }));
 }
 
+// --- Who sent it (K 1c54aa68 UnverifiedSenders; ui/sender-check.js) ------------------------------------------------
+// An incoming 1:1 row from the last day whose sender the message indexer named is checked afterwards against the
+// transaction's inputs: "Checking sender…" until settled, "Sender not verified" when settled unproven. A tag only.
+/** The rows to check: incoming messages and payments from the last day that name the chat's own contact as sender
+ *  (a payment a notice filed from someone's spending address isn't checked against their chatting address). */
+function senderCheckRows() {
+  const out = [];
+  const me = String(engine.address || "").toLowerCase();
+  const cutoff = Date.now() - SENDER_CHECK_WINDOW_MS;
+  for (const entry of state.conversations || []) {
+    const contact = String(contactForConversation(entry)?.address || "").toLowerCase();
+    if (!contact || contact === me) continue;
+    const list = entry.messages || [];
+    for (let i = list.length - 1; i >= 0; i -= 1) {
+      const m = list[i];
+      const at = Number(m?.createdAt || 0);
+      if (at && at < cutoff) break;
+      if (m?.direction !== "incoming" || m.messageType === "handshake" || !/^[0-9a-f]{64}$/i.test(String(m.txid || ""))) continue;
+      if (["phone-backup", "manual-import", "incoming-preview"].includes(m.transport)) continue;
+      if (m.sender && String(m.sender).toLowerCase() !== contact) continue;
+      out.push({ txid: m.txid, contact, timeMs: at || Date.now() });
+    }
+  }
+  return out;
+}
+const senderCheck = createSenderCheck({
+  storage: localStorage,
+  account: () => engine.address,
+  rows: senderCheckRows,
+  prove: ({ txId, expected }) => engine.provenChainSender({ txId, expected }),
+  isActive: () => document.visibilityState === "visible" && Boolean(engine.address),
+  storageKey: () => accountScopedKey(SENDER_CHECK_KEY),
+  onChange: (txids) => {
+    const active = activeConversationId ? state.conversations.find((entry) => entry.id === activeConversationId) : null;
+    if (!active) return;
+    const changed = new Set(txids.map((t) => String(t).toLowerCase()));
+    if ((active.messages || []).some((m) => changed.has(String(m.txid || "").toLowerCase()))) renderMessages(active);
+  },
+});
+window.setInterval(() => { void senderCheck.pass(); }, 15_000);
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState !== "visible") return;
+  senderCheck.retryFreshRows();
+  window.setTimeout(() => { void senderCheck.pass(); }, 3_000);
+});
+/** The line under an incoming bubble while its sender is checked, or once settled unproven; null otherwise. */
+function senderTagElement(message) {
+  if (message?.direction !== "incoming") return null;
+  const tag = senderCheck.tag(message.txid);
+  if (!tag) return null;
+  const el = document.createElement("span");
+  el.className = `message-sender-tag ${tag === SENDER_TAG.notVerified ? "not-verified" : "checking"}`;
+  el.textContent = tag === SENDER_TAG.notVerified ? "Sender not verified" : "Checking sender…";
+  el.title = tag === SENDER_TAG.notVerified
+    ? "K couldn't confirm on the Kaspa network that this contact sent this message."
+    : "K is confirming on the Kaspa network that this contact sent this message.";
+  return el;
+}
+
+/** A 1:1 chat's stored message with this txid (or id), for a reply's quote; null when it isn't loaded. Indexed once per
+ *  message list. */
+const oneToOneTxidIndex = new WeakMap();
+function oneToOneMessageByTxid(conversationEntry, txid) {
+  const key = String(txid || "").toLowerCase();
+  const list = conversationEntry?.messages;
+  if (!key || !Array.isArray(list)) return null;
+  // the list grows in place (and a row's txid can change once it's on chain): built again when its length changes, and
+  // looked for by a plain pass when the index misses
+  let cached = oneToOneTxidIndex.get(list);
+  if (!cached || cached.length !== list.length) {
+    const index = new Map();
+    for (const m of list) {
+      if (m?.txid) index.set(String(m.txid).toLowerCase(), m);
+      if (m?.id) index.set(String(m.id).toLowerCase(), m);
+    }
+    cached = { length: list.length, index };
+    oneToOneTxidIndex.set(list, cached);
+  }
+  return cached.index.get(key) || list.find((m) => String(m?.txid || "").toLowerCase() === key) || null;
+}
 function renderMessages(conversationEntry) {
   // The header's name and bio were written just before this; re-measure so the thread's top inset
   // matches whatever height they came out at.
@@ -22117,6 +22300,7 @@ function renderMessages(conversationEntry) {
     const giftCard = giftRequestCardFor(message);
     const rowExtras = JSON.stringify([
       giftCard,
+      message.direction === "incoming" ? senderCheck.tag(message.txid) : null,
       selectedMessageIds.has(message.id),
       conversationEntry.reactionsByTxId?.[message.txid || message.id] || null,
       localReactionStatusFor(`dm|${message.txid || message.id}|`) || null,
@@ -22271,11 +22455,14 @@ function renderMessages(conversationEntry) {
       quote.className = "message-reply-quote";
       // The quoted message's sender in accent, as iOS shows it - "Reply" said nothing about
       // whose words these were.
+      // The stored original's sender and words, found by replyToId, never the name the envelope claims: a contact could
+      // quote "You: <anything>" (K 1c54aa68, audit 2026-12-10-3 M2, as rooms do). Not loaded: nobody named.
+      const original = oneToOneMessageByTxid(conversationEntry, replyEnvelope.replyToId);
       const label = document.createElement("strong");
-      const quotedIsMine = replyEnvelope.replyToSender && replyEnvelope.replyToSender === engine.address;
-      label.textContent = quotedIsMine ? "You" : peerName;
+      label.textContent = original ? (original.direction === "outgoing" ? "You" : peerName) : "Original message not loaded";
       const preview = document.createElement("span");
-      preview.textContent = replyEnvelope.replyToPreview || "Message";
+      preview.textContent = (original ? replyPreviewTextFor(original) : "") || replyEnvelope.replyToPreview || "Message";
+      if (!original) quote.classList.add("unverified");
       quote.append(label, preview);
       quote.addEventListener("click", (event) => {
         event.stopPropagation();
@@ -22420,6 +22607,8 @@ function renderMessages(conversationEntry) {
       if (bubble.paymentOpenTimer) { window.clearTimeout(bubble.paymentOpenTimer); bubble.paymentOpenTimer = 0; }
       // no reactions on a gift request's row: it isn't a message on chain (audit 2026-12-07 M9)
       if (messageSelectionMode || isPendingHandshakeRequest || giftCard) return;
+      // not on chain yet: a reaction or reply would point at an id the other side never has (K 1c54aa68)
+      if (!hasChainTxid(message)) return;
       event.preventDefault();
       openQuickReactionBar(conversationEntry, message, bubble);
     });
@@ -22451,7 +22640,7 @@ function renderMessages(conversationEntry) {
     // retry" is itself the retry); then "edited"; then a failed reaction's red "Retry".
     stack.append(...buildMessageTimeLines({
       createdAt: message.createdAt,
-      statusEl: deliveryIcon,
+      statusEl: deliveryIcon || senderTagElement(message),
       edited: message.edit?.text != null,
       failedReaction: localReaction?.status === "failed" ? localReaction : null,
     }));
@@ -24373,10 +24562,11 @@ function tipOpenCoinControl() {
 
 // A typed total fee below the base is raised to it; an empty or unreadable entry leaves the fee
 // as it was (the chat sheet's commitPaymentCustomFee).
-function commitTipCustomFee() {
+async function commitTipCustomFee() {
   const tip = tipState;
-  const total = sompiFromUserText(String(tipQ("[data-tip-kas-fee-custom]")?.value || ""));
-  if (tip && tip.baseFeeSompi != null && total != null) {
+  let total = sompiFromUserText(String(tipQ("[data-tip-kas-fee-custom]")?.value || ""));
+  if (!(await walletFeeAllowed(total))) total = null;
+  if (tip && tip === tipState && tip.baseFeeSompi != null && total != null) {
     tip.customExtraFeeSompi = total > tip.baseFeeSompi ? total - tip.baseFeeSompi : 0n;
   }
   tipFeeCtl.setEditing(false);
@@ -27775,9 +27965,10 @@ function selectPaymentFeeTier(tier) {
 }
 // A typed total fee below the base is raised to it (a transaction can't go out under it); an empty
 // or unreadable entry leaves the fee as it was (iOS commitPaymentCustomFee).
-function commitPaymentCustomFee() {
+async function commitPaymentCustomFee() {
   // The one exact parser (iOS IOS-010): "0,002" is a fee, not NaN.
-  const total = sompiFromUserText(String(payFeeCustomInput?.value || ""));
+  let total = sompiFromUserText(String(payFeeCustomInput?.value || ""));
+  if (!(await walletFeeAllowed(total))) total = null;
   if (paymentBaseFeeSompi != null && total != null) {
     paymentCustomExtraFeeSompi = total > paymentBaseFeeSompi ? total - paymentBaseFeeSompi : 0n;
   }
@@ -30734,8 +30925,24 @@ async function sendChatVoicePreview() {
       setStatus("Voice note sent via Nextcloud.");
       return;
     } catch (error) {
-      appendEngineLog(`Nextcloud voice upload failed, sending on-chain: ${userFacingError(error)}`);
-      showCopyToast("Nextcloud upload failed - sending on-chain instead");
+      appendEngineLog(`Nextcloud voice upload failed: ${userFacingError(error)}`);
+      // On chain only when asked: it goes as several paid parts (K 1c54aa68, audit 2026-12-10-5 M10). Cancel puts the
+      // recording back, and Send tries Nextcloud again.
+      const onChain = await confirmDialog({
+        title: "Send on Chain Instead?",
+        message: "Nextcloud couldn't take this voice note. It can go on the Kaspa network instead, as several messages, each with a small network fee.",
+        confirmLabel: "Send on Chain",
+        cancelLabel: "Cancel",
+      });
+      if (!onChain) {
+        if (activeConversationId === conversationId && !voicePreviews.get(voiceRecordingPanel)) {
+          chatAudioMode = true;
+          voiceViaNextcloud = true;
+          setVoicePreview(voiceRecordingPanel, { blob: entry.blob, mimeType: entry.mimeType, seconds: entry.seconds, parts: entry.parts, recording: entry.recording, recordingMime: entry.recordingMime }, entry.prefix);
+          renderChatVoiceField();
+        }
+        return;
+      }
     }
   }
   // A Nextcloud note whose upload failed goes on chain as the long-note parts, not as the raw
@@ -30900,17 +31107,45 @@ const REPLY_PREVIEW_MAX_LENGTH = 80;
 // level of nesting (a reply-to-a-reply quotes the original reply's own typed
 // text, not raw JSON) and substituting friendly placeholders for media —
 // matches iOS's MessageReplyCodec.previewText.
+/** At most `max` characters, never cut inside an emoji or a combined letter (K 1c54aa68, audit 2026-12-10-5): a cut
+ *  surrogate pair made the quote invalid text, and iOS showed the reply as raw JSON. */
+function cutGraphemes(text, max) {
+  const value = String(text || "");
+  if (value.length <= max) return value;
+  try {
+    let out = "";
+    for (const { segment } of new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(value)) {
+      if (out.length + segment.length > max) break;
+      out += segment;
+    }
+    return out;
+  } catch {
+    const chars = [...value];
+    let out = "";
+    for (const ch of chars) { if (out.length + ch.length > max) break; out += ch; }
+    return out;
+  }
+}
+/** A Nextcloud share quoted as what it is, never its server's address (K NextcloudShareSniff.previewLabel): the caption
+ *  sent with it, else "📎 Shared a file". Null when the text holds no share link. */
+function nextcloudSharePreviewLabel(text) {
+  const value = String(text || "");
+  const url = (value.match(/https?:\/\/\S+/gi) || []).find((candidate) => nextcloudShareDownloadUrl(candidate) != null);
+  if (!url) return null;
+  const caption = value.replace(url, "").trim();
+  return caption || "📎 Shared a file";
+}
 function replyPreviewTextFor(message) {
   if (!message) return "";
   if (message.edit?.text != null) message = { ...message, text: messageContent(message) };
   // Chess envelopes are JSON in the message text — without this branch, replying to a chess
   // message quoted the raw envelope JSON straight into the composer preview and onto the wire.
   const chessPreview = Chess.chessPreviewText(message.text, message.direction === "outgoing");
-  if (chessPreview) return chessPreview.slice(0, REPLY_PREVIEW_MAX_LENGTH);
+  if (chessPreview) return cutGraphemes(chessPreview, REPLY_PREVIEW_MAX_LENGTH);
   const asReply = parseReplyEnvelope(message.text);
   // a gift link's text is what opens it: never quoted (K 7d1617b9)
   if (hasGiftLink(asReply?.text ?? message.text)) return giftLinkPreview(asReply?.text ?? message.text);
-  if (asReply) return asReply.text.slice(0, REPLY_PREVIEW_MAX_LENGTH);
+  if (asReply) return cutGraphemes(nextcloudSharePreviewLabel(asReply.text) ?? asReply.text, REPLY_PREVIEW_MAX_LENGTH);
   const fileMime = sniffInlineFileMime(message.text);
   if (fileMime != null) {
     if (fileMime.toLowerCase() === "image/gif") return "GIF";
@@ -30919,7 +31154,7 @@ function replyPreviewTextFor(message) {
     if (fileMime.startsWith("video/")) return "🎬 Video";
     return "📎 File";
   }
-  return String(message.text || "").slice(0, REPLY_PREVIEW_MAX_LENGTH);
+  return cutGraphemes(nextcloudSharePreviewLabel(message.text) ?? String(message.text || ""), REPLY_PREVIEW_MAX_LENGTH);
 }
 
 // Message edits (MESSAGING.md "Message Edits", iOS 913e95f / 125e5ab / a55b79a): an edit is a
@@ -30943,7 +31178,7 @@ function parseEditEnvelope(text) {
   } catch { return null; }
 }
 function encodeEditEnvelope(targetTxId, text) {
-  return JSON.stringify({ type: "edit", targetTxId, text: String(text).slice(0, MESSAGE_EDIT_MAX_LENGTH) });
+  return JSON.stringify({ type: "edit", targetTxId, text: cutGraphemes(String(text), MESSAGE_EDIT_MAX_LENGTH) });
 }
 /** The message's content as it reads after the edit: a reply keeps its quote and gets the new
  *  text; plain text is simply replaced. */
@@ -33635,8 +33870,8 @@ async function scanChattingAddressBatch() {
     }
     const addresses = derived.map((entry) => entry.address);
 
-    // One batched balance call for the whole batch; a network failure just
-    // leaves this batch's balances at zero rather than sinking the scan.
+    // One batched balance call for the whole batch. A failure isn't zero (K 1c54aa68, audit 2026-12-10-3 M18): a funded
+    // address would read as empty and the scan move past it. It says so, with Try Again, and nothing is added.
     const balances = new Map();
     try {
       await engine.connect();
@@ -33649,7 +33884,12 @@ async function scanChattingAddressBatch() {
         if (!address) continue;
         balances.set(address, (balances.get(address) || 0n) + BigInt(entry.amount ?? entry.entry?.amount ?? 0));
       }
-    } catch { /* balances stay at zero for this batch */ }
+    } catch (error) {
+      appendEngineLog(`Chatting address scan balances failed: ${error?.message || error}`);
+      if (token !== chattingPickerToken) return;
+      setChattingPickerError("Couldn't check these addresses' balances. Check your connection and try again.");
+      return;
+    }
 
     if (token !== chattingPickerToken) return;
     // .kachat names (active or in grace) where the registry is live: an identity can live at an
@@ -33746,6 +33986,48 @@ function openChattingPickerDetail(index) {
 // through the ordinary import path so every consumer (data scope, saved
 // account record, subscriptions, sync) switches exactly like an account import
 // does. Nothing is deleted — the old address's chats stay in their own scope.
+/** One seed's spending data, from its old chatting address to its new one (K 1c54aa68 moveSpendingData, audit
+ *  2026-12-10-2 M3): merged, never overwritten, so nothing either side knew is lost. The spending state's bounds grow
+ *  to the larger, its hidden indices, spent marks and labels join (the new side's label wins); the waiting and
+ *  handed-out receive slots join; listed balances fill in what the new side hasn't; the receive pointer, the tidy and
+ *  notify flags are copied where the new side has none. */
+function carrySpendingData(from, to) {
+  if (!from || !to || from === to) return;
+  try {
+    const all = loadAllSpendingState();
+    if (all[from]) {
+      const old = getSpendingState(from);
+      const now = all[to] ? getSpendingState(to) : null;
+      const merged = now ? {
+        ...now,
+        maxIndex: Math.max(old.maxIndex, now.maxIndex),
+        qMaxIndex: Math.max(old.qMaxIndex, now.qMaxIndex),
+        hidden: [...new Set([...old.hidden, ...now.hidden])],
+        labels: { ...old.labels, ...now.labels },
+        qSpent: [...new Set([...old.qSpent, ...now.qSpent])],
+      } : old;
+      saveSpendingState(merged, to);
+    }
+  } catch (error) { appendEngineLog(`Spending state carry: ${error.message}`); }
+  for (const key of [RECEIVE_WAITING_KEY, RECEIVE_HANDED_OUT_KEY]) {
+    try {
+      const joined = new Set([...readWaitingSet(localStorage, accountScopedKey(key, from)), ...readWaitingSet(localStorage, accountScopedKey(key, to))]);
+      if (joined.size) writeWaitingSet(localStorage, accountScopedKey(key, to), joined);
+    } catch { /* best-effort */ }
+  }
+  try {
+    const listed = loadSpendingBalCache(from) || {};
+    const have = loadSpendingBalCache(to) || {};
+    const missing = Object.fromEntries(Object.entries(listed).filter(([address]) => !(address in have)));
+    if (Object.keys(missing).length) saveSpendingBalCacheEntries(missing, to);
+  } catch { /* best-effort */ }
+  for (const key of [RECEIVE_INDEX_KEY, SPENDING_TIDY_KEY, "kachat-spending-receive-notify-v1"]) {
+    try {
+      const value = localStorage.getItem(accountScopedKey(key, from));
+      if (value != null && localStorage.getItem(accountScopedKey(key, to)) == null) localStorage.setItem(accountScopedKey(key, to), value);
+    } catch { /* best-effort */ }
+  }
+}
 async function performChattingAddressSwitch() {
   const candidate = chattingPickerCandidateAt(chattingPickerDetailIndex);
   if (!candidate || chattingPickerSwitching) return;
@@ -33782,6 +34064,14 @@ async function performChattingAddressSwitch() {
     // lands — the account IS this seed, now living at the new address. Its own
     // chat scope is deliberately left in place.
     if (previousAddress && previousAddress !== engine.address) {
+      // the seed's spending addresses go with it: their hidden and spent marks, labels, handed-out receive slots and
+      // listed balances were filed under the old address, so a slot handed out could go to a second payer and Wallet
+      // lost them (K 1c54aa68, audit 2026-12-10-2 M3); then a Discover, as an import runs
+      carrySpendingData(previousAddress, engine.address);
+      const carriedTo = engine.address;
+      void discoverSpendingAddressesFor(carriedTo)
+        .then((count) => appendEngineLog(`Chatting address switch: Discover Addresses found ${count} address${count === 1 ? "" : "es"} with a balance or username.`))
+        .catch((error) => appendEngineLog(`Chatting address switch: Discover Addresses failed: ${error?.message || error}`));
       movePreviousChattingAddresses(previousAddress, engine.address);
       persistSavedAccounts(loadSavedAccounts().filter((entry) => entry.address !== previousAddress));
       accountBackupStatus.carry(previousAddress, engine.address);
@@ -34783,9 +35073,9 @@ async function openDeleteAccountSheet() {
   while (engine.address) {
     const record = activeSavedAccountRecord();
     const notBackedUp = accountBackupStatus.isPending(engine.address);
-    const choice = await chooseDialog({
+    const asked = chooseDialog({
       title: "Delete Account",
-      messageHtml: deleteAccountWarningHtml({ notBackedUp, canBackUpHere: true }),
+      messageHtml: deleteAccountWarningHtml({ notBackedUp, canBackUpHere: true, withBalance: true }),
       options: [
         notBackedUp && record?.mnemonic ? { id: "backup", title: "Back Up Account", subtitle: "Write down your 12 or 24 words before you delete." } : null,
         !notBackedUp && record?.mnemonic ? { id: "seed", title: "View 12 or 24 Words and Passphrase", subtitle: "The passphrase shows too, if this account has one." } : null,
@@ -34793,6 +35083,8 @@ async function openDeleteAccountSheet() {
         { id: "cancel", title: "Cancel", subtitle: "Leave everything as it is." },
       ],
     });
+    paintDeleteAccountTotal(engine.address);
+    const choice = await asked;
     if (choice === "backup") {
       if (await unlockForSeedPhrase()) await openAccountBackup();
       continue;
@@ -36994,11 +37286,15 @@ function textMentionsMe(text) {
 // it is a reply to one of YOUR messages. Mirrors iOS GroupChatService.isPersonalGroupMessage
 // (reply-to-me OR mention). Reactions are not covered here: desktop never notifies for group
 // reactions on any path, so there is nothing to gate.
-function isReplyToMyGroupMessage(text) {
+function isReplyToMyGroupMessage(text, groupId = null) {
   const me = engine.address || "";
   if (!me) return false;
   const reply = parseReplyEnvelope(text);
-  return Boolean(reply && reply.replyToSender && reply.replyToSender === me);
+  if (!reply) return false;
+  // the stored original's sender, never the one the envelope names: naming you got past "Only Notify if I'm Mentioned"
+  // (K 1c54aa68, audit 2026-12-10-3 M2)
+  const original = groupMessageByKey(groupId, reply.replyToId);
+  return Boolean(original && (original.direction !== "incoming" || original.senderAddress === me));
 }
 
 // Shared gate for every OS-level group ping: the Settings > Notifications > Chats master
@@ -37043,7 +37339,7 @@ function maybeNotifyGroupIncoming(groupId, senderAddress, text, id, createdAt) {
   // recordMentionIfAny); the setting decides only whether it rings.
   if (GROUP_MENTIONS_ENABLED && textMentionsMe(text)) { maybeRecordGroupMention(groupId, senderAddress, text, id, createdAt, { ring: mode !== "muted" }); return; }
   if (mode === "muted") return;
-  if (GROUP_MENTIONS_ENABLED && mode !== "all" && !isReplyToMyGroupMessage(text)) return;
+  if (GROUP_MENTIONS_ENABLED && mode !== "all" && !isReplyToMyGroupMessage(text, groupId)) return;
   if (!groupOsPingAllowed(groupId)) return;
   // Only news rings: a message more than three minutes old is listed, not rung (K 961fc05a).
   if (!isRecentForBanner(createdAt)) return;
@@ -37424,6 +37720,22 @@ function appendGroupSystemMessage(groupId, text, createdAt, key) {
 // Stable per-message reaction/reply target key (prefer the on-chain txId so it matches
 // across clients; fall back to msgId/local id before the tx confirms).
 function groupMsgKey(message) { return message?.txId || message?.msgIdHex || message?.id || ""; }
+/** A group's stored message with this key (txId, msgIdHex or id), for a reply's quote; null when it isn't loaded. */
+function groupMessageByKey(groupId, key) {
+  const want = String(key || "").toLowerCase();
+  if (!groupId || !want) return null;
+  return groupMessages(groupId).find((m) => [m?.txId, m?.msgIdHex, m?.id].some((k) => k && String(k).toLowerCase() === want)) || null;
+}
+/** What a group reply's quote shows (K 1c54aa68, audit 2026-12-10-3 M2, as rooms do): the stored original's sender
+ *  ("You" on your own) and words, never what the envelope claims, since a member could quote "Alice: <anything>".
+ *  Not loaded: nobody named, the claimed words in italics. */
+function groupReplyQuote(groupId, reply) {
+  const original = groupMessageByKey(groupId, reply?.replyToId);
+  if (!original) return { found: false, label: "Original message not loaded", preview: decodeGroupMentions(reply?.replyToPreview) || "Message" };
+  const mine = original.direction !== "incoming" || original.senderAddress === engine.address;
+  const words = replyPreviewTextFor({ ...original, text: groupMessageContent(groupId, original) });
+  return { found: true, mine, label: mine ? "You" : groupSenderLabel(original.senderAddress), preview: decodeGroupMentions(words) || "Message" };
+}
 
 // --- group reactions store (per wallet, per group, keyed by target message key) ---
 // Reactions ride the SAME {type:"reaction",...} envelope as 1:1 chats — a normal group
@@ -38243,6 +38555,8 @@ function openMessageMenu({ press, reaction, items }) {
   });
 }
 
+/** Whether a 1:1 row has its transaction id: what a reply or reaction names, the only id both sides share. */
+function hasChainTxid(message) { return /^[0-9a-f]{64}$/i.test(String(message?.txid || "")); }
 function openQuickReactionBar(conversationEntry, message, bubble) {
   const targetTxId = message.txid || message.id;
   const myAddress = engine.address || "";
@@ -38524,7 +38838,8 @@ function openOneToOneMessageMenu(messageId, press, kindOverride = null) {
     txid: giftRow ? null : message.txid,
     kindInfo,
     copyText,
-    onReply: giftRow ? null : () => startReplyTo(message.id),
+    // a reply only once the message is on chain: before, it named a local id the other side never has (K 1c54aa68)
+    onReply: giftRow || !hasChainTxid(message) ? null : () => startReplyTo(message.id),
     onSelect: () => enterMessageSelection(message.id),
     onRetry: failed && partCluster ? () => retryOneToOneParts(conversationEntry.id, partCluster)
       : failed && chessRetryFits(conversationEntry, message) ? () => runEngineSendPipeline(conversationEntry.id, message.id) : null,
@@ -38773,6 +39088,8 @@ function renderGroupMessages() {
       groupReactionsFor(activeGroupId, rowKey, message.msgIdHex),
       localReactionStatusFor(`grp|${rowKey}|`) || null,
       rowCluster ? [rowCluster.kind, rowCluster.status, rowCluster.isComplete, rowCluster.count, rowCluster.members.map((m) => `${groupMsgKey(m)}:${m.status}`)] : null,
+      // a reply's quote, drawn from its stored original: drawn again once that arrives or changes
+      (() => { const reply = parseReplyEnvelope(rowShown); return reply ? groupReplyQuote(activeGroupId, reply) : null; })(),
     ]);
     const rowAvatar = rowIncoming ? memberAvatarHtml(message.senderAddress, "message-avatar") : ownGroupAvatarHtml;
     const cachedRow = groupRowCache.rows.get(rowKey);
@@ -38830,12 +39147,12 @@ function renderGroupMessages() {
     if (replyEnvelope) {
       const quote = document.createElement("div");
       quote.className = "message-reply-quote";
+      const shownQuote = groupReplyQuote(activeGroupId, replyEnvelope);
       const label = document.createElement("strong");
-      label.textContent = replyEnvelope.replyToSender
-        ? (replyEnvelope.replyToSender === engine.address ? "You" : groupSenderLabel(replyEnvelope.replyToSender))
-        : "Reply";
+      label.textContent = shownQuote.label;
       const preview = document.createElement("span");
-      preview.textContent = decodeGroupMentions(replyEnvelope.replyToPreview) || "Message";
+      preview.textContent = shownQuote.preview;
+      if (!shownQuote.found) quote.classList.add("unverified");
       quote.append(label, preview);
       quote.addEventListener("click", (event) => { event.stopPropagation(); jumpToGroupMessage(replyEnvelope.replyToId); });
       groupReplyQuoteEl = quote; // above the bubble, as in 1:1
@@ -39891,9 +40208,13 @@ function applyGroupSyncResult(result, { catchUp = false } = {}) {
   for (const { decoded, editEnvelope } of pendingGroupEdits) {
     // The editor's own row, in the edit's epoch for a msg id, filed under the row's key (audit 2026-11-25).
     const target = findGroupTargetRow(decoded.groupId, editEnvelope.targetTxId, { senderAddress: decoded.senderAddress, epoch: groupRowEpoch(decoded) });
-    if (!target || target.senderAddress !== decoded.senderAddress || !isEditableContent(target.text)) continue;
     const bt = Number(decoded.blockTime || 0);
-    if (applyGroupEdit(decoded.groupId, groupMsgKey(target), decoded.senderAddress, editEnvelope.text, bt > 1e12 ? bt : bt > 0 ? bt * 1000 : Date.now()) && decoded.groupId === activeGroupId) changed++;
+    const editAt = bt > 1e12 ? bt : bt > 0 ? bt * 1000 : Date.now();
+    // Its message not here yet: kept under the id it names, and shown once that message arrives (K 1c54aa68, audit
+    // 2026-12-10-5). The render shows an edit only from the message's own sender, on editable content.
+    if (!target) { applyGroupEdit(decoded.groupId, editEnvelope.targetTxId, decoded.senderAddress, editEnvelope.text, editAt); continue; }
+    if (target.senderAddress !== decoded.senderAddress || !isEditableContent(target.text)) continue;
+    if (applyGroupEdit(decoded.groupId, groupMsgKey(target), decoded.senderAddress, editEnvelope.text, editAt) && decoded.groupId === activeGroupId) changed++;
   }
   // iMessage-style membership lines for members who received a key rotation: the engine reports
   // which addresses were added/removed on each root update (see _applyRoot). The acting admin
@@ -40846,7 +41167,21 @@ groupComposerInput?.addEventListener("keydown", (event) => {
   }
   groupComposer?.requestSubmit();
 });
-groupComposerInput?.addEventListener("input", () => { autoGrowGroupComposer(); });
+groupComposerInput?.addEventListener("input", () => { autoGrowGroupComposer(); scheduleGroupDraftSave(); });
+// The group's draft, saved as you type (K 1c54aa68, audit 2026-12-10-2 M12): it was saved only on leaving the group,
+// so closing the page lost it. Kept for the group and account it was typed in.
+let groupDraftTimer = null;
+function scheduleGroupDraftSave() {
+  if (groupDraftTimer) window.clearTimeout(groupDraftTimer);
+  const groupId = activeGroupId;
+  const owner = engine.address || "";
+  groupDraftTimer = window.setTimeout(() => {
+    groupDraftTimer = null;
+    if (!groupId || groupId !== activeGroupId || !groupComposerInput || (engine.address || "") !== owner) return;
+    if ((openGroupChat.draftOwner ?? owner) !== owner) return;
+    saveDraft(`group:${groupId}`, groupComposerInput.value);
+  }, 800);
+}
 // Cmd+V of an image stages it as the pending photo (iOS handlePastedImageData), on chain.
 groupComposerInput?.addEventListener("paste", async (event) => {
   const file = Array.from(event.clipboardData?.items || []).find((item) => item.type?.startsWith("image/"))?.getAsFile();
@@ -41309,8 +41644,15 @@ async function sendGroupVoiceBlob(blob, durationSec, groupId = activeGroupId, { 
       if (stillOwner()) await sendGroupWire(url, { errorPrefix: "Failed to send voice message: ", groupId });
       return;
     } catch (error) {
-      appendEngineLog(`Nextcloud voice upload failed, sending on-chain: ${userFacingError(error)}`);
-      showCopyToast("Nextcloud upload failed - sending on-chain instead");
+      appendEngineLog(`Nextcloud voice upload failed: ${userFacingError(error)}`);
+      // On chain only when asked: it goes as several paid parts (K 1c54aa68, audit 2026-12-10-5 M10)
+      const onChain = await confirmDialog({
+        title: "Send on Chain Instead?",
+        message: "Nextcloud couldn't take this voice note. It can go on the Kaspa network instead, as several messages, each with a small network fee.",
+        confirmLabel: "Send on Chain",
+        cancelLabel: "Cancel",
+      });
+      if (!onChain || !stillOwner()) return;
     }
   }
   // On chain: 16 kbps Opus parts, sealed as the binary media frame (iOS 7c5c22e3). A Nextcloud

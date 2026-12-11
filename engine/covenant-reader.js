@@ -30,7 +30,7 @@ function lastPushes(script) {
   }
   return before?.length === 4 ? { tag: hex(before), redeem: last } : null;
 }
-/** A TX_KINDS name, or null. `outputs`: addresses. */
+/** A TX_KINDS name, or null. `outputs`: addresses, or `{ address, amount }`. */
 export function covenantKind({ signatureScripts = [], outputs = [], payloadHex = "" } = {}) {
   for (const script of signatureScripts) {
     // a gift request (K b4ca4a7b) is its tag and its script alone, shorter than the rest
@@ -42,8 +42,22 @@ export function covenantKind({ signatureScripts = [], outputs = [], payloadHex =
       continue;
     }
     const gift = KaspaGift.fromRedeem(pushes.redeem), entry = gift && Object.keys(GIFT_TAGS).find((name) => GIFT_TAGS[name] === pushes.tag);
-    // the giver opening their own link took it back
-    if (entry) return entry === "takeBack" || outputs.some((address) => { try { return hex(keyOf(String(address).toLowerCase()) || []) === hex(gift.sender); } catch { return false; } }) ? "giftReturned" : "giftOpened";
+    // the giver opening their own link took it back: told by the largest output (K 1c54aa68, audit 2026-12-10-2 L8, as
+    // the gift manager tells it), since an opening can pay the giver a little too; with no amounts known, any output
+    if (entry) {
+      const paysGiver = (address) => { try { return hex(keyOf(String(address).toLowerCase()) || []) === hex(gift.sender); } catch { return false; } };
+      const rows = outputs.map((output) => (typeof output === "string" ? { address: output, amount: null } : { address: output?.address, amount: output?.amount }));
+      const amounts = rows.map((row) => { try { return row.amount == null ? null : BigInt(row.amount); } catch { return null; } });
+      let returned;
+      if (rows.length && amounts.every((amount) => amount != null)) {
+        let largest = 0;
+        amounts.forEach((amount, index) => { if (amount > amounts[largest]) largest = index; });
+        returned = paysGiver(rows[largest].address);
+      } else {
+        returned = rows.some((row) => paysGiver(row.address));
+      }
+      return entry === "takeBack" || returned ? "giftReturned" : "giftOpened";
+    }
     const move = waitingMove(pushes.redeem, pushes.tag, payloadHex);
     if (move) return move;
     const invite = inviteMove(pushes.redeem, pushes.tag);
@@ -53,7 +67,7 @@ export function covenantKind({ signatureScripts = [], outputs = [], payloadHex =
       if (invite.move === "merged") return "inviteAdded";
       // cancelled by whoever made it: opened to the pot
       const pot = invite.contracts.potAddress;
-      return outputs.some((address) => String(address).toLowerCase() === pot) ? "inviteReturned" : "inviteOpened";
+      return outputs.some((output) => String(typeof output === "string" ? output : output?.address).toLowerCase() === pot) ? "inviteReturned" : "inviteOpened";
     }
   }
   return null;
@@ -72,7 +86,7 @@ const own = { gifts: new Set(), rules: new Set(), pot: new Set() };
 export function setOwnCovenants(name, addresses) { own[name] = new Set([...addresses].map((address) => String(address).toLowerCase())); }
 export function ownCovenantKind(outputs) {
   for (const output of outputs || []) {
-    const address = String(output || "").toLowerCase();
+    const address = String((typeof output === "string" ? output : output?.address) || "").toLowerCase();
     if (own.gifts.has(address)) return "giftSent";
     if (own.rules.has(address)) return "waitingAdded";
     // everyone's invite pot: the same for every account (K 7e0a520b)

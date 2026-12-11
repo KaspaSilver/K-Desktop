@@ -1432,7 +1432,7 @@ export class KaspaEngine {
    *  else the SDK transaction's own id (iOS 9139e88 `submitRpcTransaction(_:expectedTxId:)`).
    *  `spends`: the "txid:index" coins it spends; by default read from its inputs. Once it went out,
    *  they stay out of the next build for a while (iOS 3942a5b7). */
-  async submitRpcTransaction(transaction, { expectedTxId = null, spends = null } = {}) {
+  async submitRpcTransaction(transaction, { expectedTxId = null, spends = null, marksUnknownOutcome = true } = {}) {
     this.requireSdk();
     // A submit whose answer was lost but whose transaction the network has is a send that went
     // out (iOS IOS-014), not a failure to retry.
@@ -1447,6 +1447,7 @@ export class KaspaEngine {
       spends: Array.isArray(spends) ? spends : transactionSpends(transaction),
       label: "Transaction submit",
       log: this.log,
+      marksUnknownOutcome,
     });
   }
 
@@ -1950,7 +1951,9 @@ export class KaspaEngine {
   /** The same payment record sealed to `receiver`'s chat key, as lowercase hex (iOS a6bd60a
    *  sealedPaymentHex) - the last field of a KaPosts tip. Returns { sealedHex, clearText }. */
   async sealPaymentRecord({ receiver, note = "", amountSompi }) {
-    return sealPaymentRecord({ receiver, note, amountSompi, encryptMessage: encryptKasiaMessage });
+    // With our key, so the seed can read a tip's memo back, as a chat payment's (K 1c54aa68 sealedPaymentHex(
+    // senderPrivateKey:), audit 2026-12-10-5): a random key left it readable by the author alone, forever.
+    return sealPaymentRecord({ receiver, note, amountSompi, encryptMessage: (address, text) => encryptKasiaContextualMessage(address, text, this.privateKeyHex) });
   }
 
   async createEncryptedHandshakeEnvelope(details) {

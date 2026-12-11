@@ -242,7 +242,7 @@ async function identify(id) {
   let unreachable = null;
   try {
     const tx = await apiGet(`/transactions/${id}`, { inputs: true, outputs: true });
-    const covenants = (tx?.outputs || []).map((o) => o?.covenant_id).filter(Boolean), outputs = (tx?.outputs || []).map((o) => o?.script_public_key_address).filter(Boolean);
+    const covenants = (tx?.outputs || []).map((o) => o?.covenant_id).filter(Boolean), outputs = (tx?.outputs || []).filter((o) => o?.script_public_key_address).map((o) => ({ address: o.script_public_key_address, amount: o.amount ?? null }));
     return { type: "transaction", kind: classifyTransaction({ payloadHex: tx?.payload, subnetwork: tx?.subnetwork_id, covenants, signatureScripts: (tx?.inputs || []).map((i) => i?.signature_script).filter(Boolean), outputs, network: NETWORK_ID }).kind };
   } catch (error) { if (error?.code !== "notFound") unreachable = error; }
   const seenTx = liveTransaction(id);

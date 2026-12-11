@@ -111,11 +111,13 @@ await test("M1: a submit whose answer is lost remembers its coins; a refusal doe
   } finally { globalThis.fetch = saved; }
 });
 
-await test("M1: remembered as long as a send holds its coins, then forgotten", () => {
+await test("M1: remembered for a day (K 1c54aa68, saved across a reload), then forgotten", () => {
   const entry = coin(legacy.address, KAS);
+  const DAY = 24 * 60 * 60 * 1000;
   markUnknownOutcome([keyOf(entry)], 1_000);
-  assert.equal(unknownOutcomeLead([entry], 1_000 + JUST_SPENT_HOLD_MS - 1), keyOf(entry));
-  assert.equal(unknownOutcomeLead([entry], 1_000 + JUST_SPENT_HOLD_MS), null);
+  assert.equal(unknownOutcomeLead([entry], 1_000 + JUST_SPENT_HOLD_MS), keyOf(entry), "past the old 10-minute hold");
+  assert.equal(unknownOutcomeLead([entry], 1_000 + DAY - 1), keyOf(entry));
+  assert.equal(unknownOutcomeLead([entry], 1_000 + DAY), null);
   const a = coin(legacy.address, KAS); const b = coin(legacy.address, 2n * KAS); const c = coin(legacy.address, 3n * KAS);
   assert.deepEqual(leadingWith(keyOf(c), [a, b, c]).map(keyOf), [c, a, b].map(keyOf), "moved to the front, order otherwise kept");
   assert.deepEqual(leadingWith(null, [a, b]).map(keyOf), [a, b].map(keyOf));

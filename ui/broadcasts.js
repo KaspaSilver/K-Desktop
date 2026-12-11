@@ -1696,6 +1696,14 @@ function backfillChannel(channel, options = {}) {
   backfillsGoing.set(channel, run);
   return run;
 }
+// Each room's read state, for an empty room's words (K 1c54aa68, audit 2026-12-10-5 M9): "ok" once a read answered,
+// "failed" when the last one didn't; none yet while the first is on its way.
+const roomReadState = new Map();
+function markRoomRead(channel, state) {
+  const before = roomReadState.get(channel);
+  roomReadState.set(channel, state);
+  if (before !== state && activeChannel === channel && !(messageCache[channel] || []).length) renderRoom();
+}
 async function backfillChannelNow(channel, { quiet = true } = {}) {
   const generation = roomAccountGeneration;
   try {
@@ -1746,9 +1754,11 @@ async function backfillChannelNow(channel, { quiet = true } = {}) {
       if (activeChannel === channel) renderRoom();
       renderChannelList();
     }
+    markRoomRead(channel, "ok");
     return added;
   } catch (error) {
     if (generation !== roomAccountGeneration) return 0; // the last account's failure
+    markRoomRead(channel, "failed");
     if (!quiet) deps.showToast?.(userFacingError(error));
     deps.appendEngineLog?.(`Broadcast backfill failed for #${channel}: ${error.message}`);
     // With the indexer confirmed down no history is coming to match them against, so the rows an
@@ -2713,17 +2723,31 @@ async function confirmDeleteForEveryone(m) {
  *  delete goes out as one transaction, like an edit, and once it has the message goes from here and
  *  is remembered as deleted. A failed send changes nothing; one whose outcome is unknown leaves it
  *  too: if it landed, its own delete comes back through the room's reads and removes it then. */
+// Deletes on their way, by txId: one at a time, never paid twice (K 1c54aa68, audit 2026-12-10-4 M8)
+const roomDeletesInFlight = new Set();
 async function deleteBroadcastMessageForEveryone(channel, m) {
   const me = deps.engine.address || "";
   if (!me || isServiceBroadcastChannel(channel) || m.status || m.senderAddress !== me
       || !/^[0-9a-f]{64}$/i.test(String(m.txId || ""))) return false;
   if (deps.isChattingBalanceZero?.()) { deps.showFundingGate?.(); return false; }
+  const key = String(m.txId).toLowerCase();
+  if (roomDeletesInFlight.has(key)) { deps.showToast?.("This message is already being deleted."); return false; }
+  roomDeletesInFlight.add(key);
+  let held = 0;
   try {
     await sendBroadcastText(channel, encodeRoomDelete(m.txId), { showBubble: false });
   } catch (error) {
     deps.appendEngineLog?.(`Broadcast delete send failed: ${error.message}`);
-    if (error?.code !== SEND_OUTCOME_UNKNOWN) deps.showToast?.("Couldn't delete the message. Try again.");
+    // its outcome unknown: it may have gone, so it isn't offered again for two minutes; if it landed, the message goes
+    // once the room reads it
+    if (error?.code === SEND_OUTCOME_UNKNOWN) {
+      held = 120_000;
+      deps.showToast?.("The delete isn't confirmed yet. If it went out, the message goes from the room shortly.");
+    } else deps.showToast?.("Couldn't delete the message. Try again.");
     return false;
+  } finally {
+    if (held) setTimeout(() => roomDeletesInFlight.delete(key), held);
+    else roomDeletesInFlight.delete(key);
   }
   if (broadcastReplyTarget?.txId === m.txId) cancelBroadcastReply();
   if (broadcastEditTarget?.txId === m.txId) cancelBroadcastComposeBanner();
@@ -2918,7 +2942,17 @@ function renderRoom() {
       empty.className = "no-results-card";
       // The same words in every room (iOS emptyState); a room you made says what "public" means
       // behind its info button instead.
-      empty.innerHTML = `<strong>No messages yet</strong><span>Be the first to post in #${deps.escapeHtml(activeChannel)}.</span>`;
+      // loading or failed isn't empty (K 1c54aa68, audit 2026-12-10-5 M9)
+      const readState = roomReadState.get(activeChannel);
+      if (readState === "failed") {
+        empty.innerHTML = `<strong>Couldn't load messages</strong><span>Check your connection and try again.</span><button type="button" class="secondary-button" data-room-read-retry>Try Again</button>`;
+        const channel = activeChannel;
+        empty.querySelector("[data-room-read-retry]")?.addEventListener("click", () => { roomReadState.delete(channel); renderRoom(); void backfillChannelNow(channel, { quiet: false }); });
+      } else if (!readState) {
+        empty.innerHTML = `<span class="kaposts-pager-spinner" aria-label="Loading"></span><span>Loading messages…</span>`;
+      } else {
+        empty.innerHTML = `<strong>No messages yet</strong><span>Be the first to post in #${deps.escapeHtml(activeChannel)}.</span>`;
+      }
       roomBodyEl.append(empty);
     } else {
       // "Today"/"Yesterday"/date pill whenever the calendar day changes (iOS parity;
@@ -3362,6 +3396,19 @@ function cancelVoiceRecordingIfActive() {
 // Actions
 // ---------------------------------------------------------------------------
 
+// The room's draft, saved as you type (K 1c54aa68, audit 2026-12-10-2 M12): closing the page lost it. Kept for the room
+// and account it was typed in.
+let roomDraftTimer = null;
+function scheduleRoomDraftSave() {
+  if (roomDraftTimer) clearTimeout(roomDraftTimer);
+  const channel = activeChannel;
+  const owner = String(deps.engine?.address || "");
+  roomDraftTimer = setTimeout(() => {
+    roomDraftTimer = null;
+    if (!channel || channel !== activeChannel || !composerInput || String(deps.engine?.address || "") !== owner) return;
+    deps.saveDraft?.(`room:${channel}`, composerInput.value);
+  }, 800);
+}
 function openRoom(channel) {
   if (normalizeBroadcastChannel(channel) !== activeChannel) {
     // Room A open and room B asked for in place (its row, a link, a notification): A's typed text
@@ -3891,6 +3938,7 @@ export function repaintBroadcastIdentities() {
 export function resetBroadcastsForAccount() {
   // every answer still on its way belongs to the last account (KaPost b78fdb0)
   roomAccountGeneration += 1;
+  roomReadState.clear();
   cancelVoiceRecordingIfActive();
   stopPolling();
   // Each wallet has its own store: rows the last wallet applied are not applied for this one.
@@ -4190,7 +4238,7 @@ export function initBroadcasts(dependencies) {
   // and hourly while the app stays open (K 961fc05a: rooms added on the indexer, asked hourly)
   window.setInterval(() => { if (!document.hidden) refreshIndexerTrackedRooms().catch(() => {}); }, 60 * 60_000);
 
-  composerInput?.addEventListener("input", () => { syncComposerButtons(); scheduleBroadcastFeeEstimate({ typing: true }); });
+  composerInput?.addEventListener("input", () => { syncComposerButtons(); scheduleBroadcastFeeEstimate({ typing: true }); scheduleRoomDraftSave(); });
   document.querySelector("[data-broadcast-fee]")?.addEventListener("click", editBroadcastFee);
   // The room's header chip opens Room Info; the dead space beside it jumps to the first message.
   document.querySelector("[data-broadcast-room-info]")?.addEventListener("click", () => { indexerCheck = { state: "idle" }; renderRoomInfoPanel(); });
