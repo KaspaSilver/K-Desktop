@@ -2187,7 +2187,8 @@ function messageTimeLineText(ms) {
   const yesterday = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1);
   const day = date.toDateString() === yesterday.toDateString()
     ? "Yesterday"
-    : date.toLocaleDateString([], { month: "short", day: "numeric" });
+    // the year on another year's date, so an old one never reads as one still to come (K 04cbe8d9)
+    : date.toLocaleDateString([], { month: "short", day: "numeric", ...(date.getFullYear() === today.getFullYear() ? {} : { year: "numeric" }) });
   return `${day}, ${time}`;
 }
 

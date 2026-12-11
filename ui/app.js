@@ -8493,7 +8493,15 @@ function formatChatListDate(timestamp) {
   const days = Math.round((midnight(now) - midnight(date)) / 86400000);
   if (days === 0) return formatTime(timestamp);
   if (days === 1) return "Yesterday";
-  return dateFormatter("monthDay", { month: "short", day: "numeric" }).format(date);
+  return chatDayLabel(date, now);
+}
+
+// "Dec 31" this year, "Dec 31, 2025" any other: without the year an old date read as one still to
+// come (K 04cbe8d9). Chats, Groups and Rooms rows.
+function chatDayLabel(date, now = new Date()) {
+  return date.getFullYear() === now.getFullYear()
+    ? dateFormatter("monthDay", { month: "short", day: "numeric" }).format(date)
+    : dateFormatter("monthDayYear", { month: "short", day: "numeric", year: "numeric" }).format(date);
 }
 
 function formatTime(timestamp) {
@@ -17088,10 +17096,10 @@ document.querySelector("[data-help-kusdt]")?.addEventListener("click", () => { o
 const APP_VERSION = "5.5.1";
 // The build shown: "5.5.1 (1)". Bumped by one on every push, so About says exactly which build is
 // running; it starts over at 1 with each new version (5.5 ran from 1 to 65).
-const APP_DISPLAY_BUILD = 18;
+const APP_DISPLAY_BUILD = 19;
 // Never shown, never reset: bumped by one on every push too, so an open K compares builds in order
 // (ui/app-update.js reads version.json's build) - a reset count would leave everyone behind.
-const APP_BUILD = 473;
+const APP_BUILD = 474;
 // "5.2.2 (194)", as iOS AppVersion.display writes it.
 const APP_VERSION_LABEL = `${APP_VERSION} (${APP_DISPLAY_BUILD})`;
 // The log across reloads starts with this page load's "Launch K …" line (iOS 8e1c3500).
