@@ -3685,6 +3685,9 @@ body.session-logged-out [data-account-rename-modal] {
   animation: initial-sync-spin 0.9s linear infinite;
 }
 .chatting-address-status-spinner[hidden] { display: none; }
+/* Receive > Kaspa's Try Again (K 4ae506da) */
+.chatting-address-status-retry { margin-top: 4px; }
+.chatting-address-status-retry[hidden] { display: none; }
 
 /* Manage Address screen (Transaction History / UTXOs).
    Unlike the other address overlays, this one is NOT a full-window

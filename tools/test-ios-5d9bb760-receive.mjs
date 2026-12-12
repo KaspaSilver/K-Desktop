@@ -37,12 +37,13 @@ function test(name, fn) {
 
 // MARK: - Receive
 
-test("Receive's pages: Fresh Address first (left), Chatting Address (right); no words, the Chatting Address alone", () => {
+// K 4ae506da (owner 2026-12-12) replaced the two buttons with a choice first: Chatting Address, Kaspa (quantum), kUSDT.
+test("Receive's pages: Chatting Address, Kaspa, kUSDT; no words, the Chatting Address alone", () => {
   assert.equal(RECEIVE_SWITCHER.title, "Receive");
   assert.equal(RECEIVE_SWITCHER.done, "Done");
-  assert.deepEqual(RECEIVE_SWITCHER.pages.map((p) => p.id), ["fresh", "chatting"]);
-  assert.deepEqual(RECEIVE_SWITCHER.pages.map((p) => p.title), ["Fresh Address", "Chatting Address"]);
-  assert.deepEqual(receiveSwitcherPages(true).map((p) => p.id), ["fresh", "chatting"]);
+  assert.deepEqual(RECEIVE_SWITCHER.pages.map((p) => p.id), ["chatting", "kaspa", "kusdt"]);
+  assert.deepEqual(RECEIVE_SWITCHER.pages.map((p) => p.title), ["Chatting Address", "Kaspa", "kUSDT"]);
+  assert.deepEqual(receiveSwitcherPages(true).map((p) => p.id), ["chatting", "kaspa", "kusdt"]);
   assert.deepEqual(receiveSwitcherPages(false).map((p) => p.id), ["chatting"]);
 });
 
@@ -56,18 +57,20 @@ test("the QR takes the space left, up to 240, never under the floor", () => {
   assert.equal(receiveQrFitSize(Number.NaN), 240);
 });
 
-test("app.js: Receive opens its first page at once, no half sheet asking first", () => {
+test("app.js: Receive asks first (K 4ae506da), no words straight to the Chatting Address", () => {
   const open = fnOf(app, "openWalletReceive");
   assert.doesNotMatch(open, /chooseDialog/);
-  assert.match(open, /walletReceivePages = receiveSwitcherPages\(Boolean\(activeAccountMnemonic\(\)\)\);/);
-  assert.match(open, /showWalletReceivePage\(walletReceivePages\[0\]\.id\);/);
+  assert.match(open, /walletReceivePages = receiveSwitcherPages\(hasWords\);/);
+  assert.match(open, /if \(!hasWords\) \{ showWalletReceivePage\("chatting"\); return; \}/);
+  assert.match(open, /pick = await chooseWalletReceive\(\{ gifts: giftsOpen\(\) \}\);/);
+  assert.match(open, /if \(pick === "gift"\) \{ receiveGift\(\); return; \}/);
   const page = fnOf(app, "showWalletReceivePage");
-  assert.match(page, /if \(page === "fresh"\) \{ openReceiveKaspaScreen\(\{ switcher: "fresh" \}\); return; \}/);
+  assert.match(page, /if \(page === "kusdt"\) \{ openReceiveKaspaScreen\(\{ switcher: "kusdt" \}\); return; \}/);
+  assert.match(page, /if \(page === "kaspa"\) \{ openQuantumReceiveScreen\(\); return; \}/);
   // switching away stops a fresh address still being decided from painting over the page
   assert.match(page, /receiveScreenRun \+= 1;[\s\S]*const balance = kasExact8Label\(currentBalanceKas\);\n\s+openChattingAddressScreen\(\{ title: RECEIVE_SWITCHER\.title, switcher: "chatting", label: balance === "--" \? null : balance \}\);/);
-  // the pills switch, Done closes
-  assert.match(app, /querySelector\("\[data-receive-switcher-pills\]"\)\?\.addEventListener\("click"/);
-  assert.match(app, /if \(pill && !pill\.classList\.contains\("selected"\)\) showWalletReceivePage\(pill\.dataset\.receivePage\);/);
+  // no pills any more; Done closes
+  assert.doesNotMatch(app, /data-receive-switcher-pills|data-receive-page/);
   assert.match(app, /querySelector\("\[data-receive-switcher-done\]"\)\?\.addEventListener\("click", \(\) => closeChattingAddressScreen\(\)\);/);
 });
 
@@ -79,13 +82,13 @@ test("app.js: the fresh page is Receive Kaspa's, titled Receive, with the addres
   assert.doesNotMatch(fresh, /\.\.\.RECEIVE_SCREEN_OPTIONS \}/);
 });
 
-test("app.js: the switcher chrome - title alone up top, pills when there are two pages, Done at the bottom", () => {
+test("app.js: the switcher chrome - title up top with Back to the choice, Done at the bottom", () => {
   const chrome = fnOf(app, "setChattingAddressChrome");
   assert.match(chrome, /header\.querySelector\("\[data-chatting-address-done\]"\)\.hidden = !title \|\| Boolean\(switcher\);/);
   assert.match(chrome, /chattingAddressScreen\.classList\.toggle\("receive-switcher", Boolean\(switcher\)\);/);
-  assert.match(chrome, /pills\.hidden = !switcher \|\| walletReceivePages\.length < 2;/);
-  assert.match(chrome, /setSelectedPill\(pills, "receive-page", switcher\);/);
-  assert.match(chrome, /if \(bar\) \{ bar\.hidden = !switcher;/);
+  assert.match(chrome, /const backToChoice = Boolean\(switcher\) && walletReceivePages\.length > 1;/);
+  assert.match(chrome, /header\.querySelector\("\[data-close-chatting-address\]"\)\.hidden = Boolean\(title\) && !backToChoice;/);
+  assert.match(chrome, /if \(bar\) bar\.hidden = !switcher;/);
   // any other opening (Profile's row, the fund button) clears it
   assert.match(chrome, /if \(!switcher\) chattingAddressScreen\.querySelector\("\.chatting-address-card"\)\?\.style\.removeProperty\("--receive-qr-size"\);/);
 });
@@ -104,20 +107,17 @@ test("app.js: the label line and the QR fitted after every paint", () => {
   assert.match(app, /window\.addEventListener\("resize", \(\) => fitReceiveSwitcherQr\(\), \{ passive: true \}\);/);
 });
 
-test("index.html: pills Fresh then Chatting under the header, the label above the QR, Done after the body", () => {
+test("index.html: no pills, the label above the QR, Done after the body, no gift button", () => {
   const start = html.indexOf("data-chatting-address-screen");
   const screen = html.slice(start, html.indexOf("<!-- Profile > Apps", start));
   const header = screen.indexOf("</header>");
-  const pills = screen.indexOf("data-receive-switcher-pills");
   const body = screen.indexOf('class="chatting-address-body"');
-  assert.ok(header < pills && pills < body, "pills between the header and the body");
-  assert.ok(screen.indexOf('data-receive-page="fresh"') < screen.indexOf('data-receive-page="chatting"'), "Fresh Address on the left");
-  assert.match(screen, /<button type="button" class="sk-select-pill" data-receive-page="fresh" aria-pressed="false">Fresh Address<\/button>/);
-  assert.match(screen, /<button type="button" class="sk-select-pill" data-receive-page="chatting" aria-pressed="false">Chatting Address<\/button>/);
+  assert.ok(header < body);
+  assert.ok(!screen.includes("data-receive-switcher-pills") && !screen.includes("data-receive-page") && !screen.includes("data-receive-gift"), "K 4ae506da: no pills, no gift button");
   assert.ok(screen.indexOf("data-chatting-address-label") < screen.indexOf("chatting-address-qr-frame"), "label above the QR");
   assert.ok(screen.indexOf("data-receive-switcher-bar") > screen.indexOf("data-chatting-address-status"), "Done at the bottom");
   assert.match(screen, /<button type="button" class="receive-switcher-done" data-receive-switcher-done>Done<\/button>/);
-  for (const marker of ["data-receive-switcher-pills hidden", "data-chatting-address-label hidden", "data-receive-switcher-bar hidden"]) {
+  for (const marker of ["data-chatting-address-label hidden", "data-receive-switcher-bar hidden"]) {
     assert.ok(screen.includes(marker), `${marker}: off until Wallet's Receive`);
   }
 });

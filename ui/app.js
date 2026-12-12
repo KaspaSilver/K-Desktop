@@ -162,7 +162,7 @@ import { growField } from "./grow-field.js";
 import { isLocalHostname } from "./nextcloud-availability.js";
 import { initNextcloud, noteContactActivity, resetNextcloudForAccount, uploadNextcloudMedia, isNextcloudConnected, nextcloudHostname, openNextcloudMediaPicker, nextcloudDirectOnly, storedNextcloudLoginsFor, revokeNextcloudLogins } from "./nextcloud.js";
 // Swap (K 5.4 SwapView): ChangeNOW for other coins and kUSDT through Trestly's pool; the Wallet's Swap button and the dock.
-import { initSwaps, refreshSwaps, resetSwapsForAccount, selectSwapCoin, openSwapFlow, chooseCardBuyAddress, chooseWalletSwap, chooseWalletBuy } from "./swaps.js";
+import { initSwaps, refreshSwaps, resetSwapsForAccount, selectSwapCoin, openSwapFlow, chooseCardBuyAddress, chooseWalletSwap, chooseWalletBuy, chooseWalletReceive } from "./swaps.js";
 import { WALLET_SWAP_STARTS } from "./swap-start.js";
 import { kusdtWalletCore } from "../engine/kusdt-wallet-core.js";
 import { kusdtDeployment, formatKusdt } from "../engine/kusdt.js";
@@ -13643,36 +13643,50 @@ covenantsTabEl?.addEventListener("click", (event) => {
   if (row.dataset.covenantRow === "gifts") openGiftsGiven();
   else if (row.dataset.covenantRow === "waiting") openWaitingPeriods();
 });
-// Receive (K 5d9bb760 ReceiveSwitcherSheet, owner 2026-12-01; it replaced K 09c9e601's half sheet
-// asking which address first): a full-height sheet with the QR at once. A fresh address first (it
-// waits off Manage Addresses until it's paid), two buttons to switch - Fresh Address on the left,
-// Chatting Address on the right - and Done at the bottom; one screen that never scrolls (no title
-// row, the QR shrinks to the space left, up to 240). Without words there's no fresh address: the
-// Chatting Address alone, no buttons (audit 2026-11-29 wallet 4).
+// Receive (K 4ae506da ReceiveSwitcherSheet, owner 2026-12-12; it replaced 2026-12-01's QR at once with Fresh Address /
+// Chatting Address buttons): "What do you want to receive?" first, as Swap and Buy ask (ui/swaps.js
+// chooseWalletReceive): the Chatting Address; Kaspa on a fresh quantum-resistant address (openQuantumReceiveScreen);
+// kUSDT on a fresh regular one, which takes Kaspa too (openReceiveKaspaScreen); or a Kaspa Gift (the camera, or its
+// link pasted, K 7d1617b9). Then that QR in a full-height sheet, Back to the choice in its header and Done at the
+// bottom; one screen that never scrolls (no title row, the QR shrinks to the space left, up to 240). Without words
+// there's no fresh address: straight to the Chatting Address, no choice and no Back (audit 2026-11-29 wallet 4).
 let walletReceivePages = [];
-function openWalletReceive() {
+async function openWalletReceive() {
   if (!engine.address) return;
-  walletReceiveFresh = null; // each opening works its fresh address out once (K 46bde0ad D5)
-  walletReceivePages = receiveSwitcherPages(Boolean(activeAccountMnemonic()));
-  showWalletReceivePage(walletReceivePages[0].id);
+  const owner = engine.address;
+  // each opening works its fresh addresses out once (K 46bde0ad D5)
+  walletReceiveFresh = null;
+  walletReceiveQuantum = null;
+  const hasWords = Boolean(activeAccountMnemonic());
+  walletReceivePages = receiveSwitcherPages(hasWords);
+  if (!hasWords) { showWalletReceivePage("chatting"); return; }
+  let pick = null;
+  try { pick = await chooseWalletReceive({ gifts: giftsOpen() }); } catch { pick = null; }
+  if (!pick || engine.address !== owner) return;
+  if (pick === "gift") { receiveGift(); return; }
+  showWalletReceivePage(pick);
 }
 /** One of Receive's pages, in the same sheet. */
 function showWalletReceivePage(page) {
   if (!engine.address || !walletReceivePages.some((p) => p.id === page)) return;
-  if (page === "fresh") { openReceiveKaspaScreen({ switcher: "fresh" }); return; }
+  if (page === "kusdt") { openReceiveKaspaScreen({ switcher: "kusdt" }); return; }
+  if (page === "kaspa") { openQuantumReceiveScreen(); return; }
   receiveScreenRun += 1; // a fresh address still being decided no longer paints over this page
   // the Chatting Address's balance above its QR (K ChattingAddressQRView balanceLine), none while
   // it isn't known
   const balance = kasExact8Label(currentBalanceKas);
   openChattingAddressScreen({ title: RECEIVE_SWITCHER.title, switcher: "chatting", label: balance === "--" ? null : balance });
 }
-document.querySelector("[data-receive-switcher-pills]")?.addEventListener("click", (event) => {
-  const pill = event.target.closest("[data-receive-page]");
-  if (pill && !pill.classList.contains("selected")) showWalletReceivePage(pill.dataset.receivePage);
-});
+/** Receive's Back (K SendStepHeader onBack): to "What do you want to receive?". */
+function receiveBackToChoice() {
+  closeChattingAddressScreen();
+  openWalletReceive();
+}
 document.querySelector("[data-receive-switcher-done]")?.addEventListener("click", () => closeChattingAddressScreen());
-// Receive Kaspa Gift (K 7d1617b9): the camera on the gift's QR code, or its link pasted.
-document.querySelector("[data-receive-gift]")?.addEventListener("click", () => { closeChattingAddressScreen(); receiveGift(); });
+document.querySelector("[data-chatting-address-status-retry]")?.addEventListener("click", (event) => {
+  event.stopPropagation();
+  openQuantumReceiveScreen();
+});
 // Swap and Buy (K 5d9bb760, owner 2026-12-01; they replaced Buy and Sell), and the Buy/Sell History
 // square: the Buy/Sell steps (ui/swaps.js). Each asks first in a full-height step sheet, as Send's
 // "What are you sending?" (ui/swap-start.js); the pick opens its screen.
@@ -16618,7 +16632,7 @@ function warmReceiveAddressOnShow() {
 
 // The Receive screen's in-place states (iOS ReceiveKaspaQRView): the spinner while the fresh
 // address is decided, the unlocking line when it can't be. null puts the QR back.
-function setChattingAddressStatus(text, { spinner = false } = {}) {
+function setChattingAddressStatus(text, { spinner = false, retry = false } = {}) {
   const body = chattingAddressScreen?.querySelector(".chatting-address-body");
   const status = chattingAddressScreen?.querySelector("[data-chatting-address-status]");
   if (!body || !status) return;
@@ -16626,6 +16640,8 @@ function setChattingAddressStatus(text, { spinner = false } = {}) {
   status.hidden = text == null;
   const spinnerEl = status.querySelector("[data-chatting-address-status-spinner]");
   if (spinnerEl) spinnerEl.hidden = !spinner;
+  const retryEl = status.querySelector("[data-chatting-address-status-retry]");
+  if (retryEl) retryEl.hidden = !retry;
   const textEl = status.querySelector("[data-chatting-address-status-text]");
   if (textEl) textEl.textContent = text ?? "";
   if (text != null) {
@@ -16642,8 +16658,8 @@ function setChattingAddressStatus(text, { spinner = false } = {}) {
 // welcome, and that it lands in this account - so no subtitle under the address.
 const RECEIVE_SCREEN_OPTIONS = { balanceText: "--", subtitle: null, notes: "wallet", title: "Receive Kaspa", showsBalance: false };
 let receiveScreenRun = 0;
-// `switcher: "fresh"`: Wallet's Receive sheet (K 5d9bb760), titled "Receive", with the address's
-// name above its QR (K ReceiveKaspaQRView addressLabel).
+// `switcher: "kusdt"`: Wallet's Receive > kUSDT (K 4ae506da FreshReceivePage(quantum: false)), titled "Receive", with
+// the address's name above its QR (K ReceiveKaspaQRView addressLabel).
 async function openReceiveKaspaScreen({ switcher = null } = {}) {
   if (!engine.address || !chattingAddressScreen) return;
   const screenOptions = switcher
@@ -16715,16 +16731,156 @@ async function revealWalletReceiveFresh(sheet = walletReceiveFresh) {
     sheet.address = resolved;
     if (chattingAddressScreen && !chattingAddressScreen.hidden && chattingAddressScreen.classList.contains("receive-switcher")
       && chattingAddressScreenAddress && chattingAddressScreenAddress !== engine.address) {
-      await openChattingAddressScreen({ address: resolved, ...RECEIVE_SCREEN_OPTIONS, title: RECEIVE_SWITCHER.title, switcher: "fresh", label: (address) => ownAddressLabelFor(address) });
+      await openChattingAddressScreen({ address: resolved, ...RECEIVE_SCREEN_OPTIONS, title: RECEIVE_SWITCHER.title, switcher: "kusdt", label: (address) => ownAddressLabelFor(address) });
     }
   }
 }
 
+// Receive > Kaspa (K 4ae506da FreshReceivePage(quantum: true), owner 2026-12-12): a fresh quantum-resistant address, for
+// Kaspa only (kUSDT can't be traded from one; Receive > kUSDT gives a regular address). Its own pointer, never the
+// retired one of the 2026-12-07 build: the address handed out last time while it's still unused and no send's change,
+// else a fresh slot past the quantum chain's end, checked on chain, so opening Receive doesn't use up an address each
+// time. Shown first, nothing written; handed out exactly as shown after a second on screen or a copy.
+const QUANTUM_RECEIVE_INDEX_KEY = "kachat-quantum-receive-index-v1";
+const QUANTUM_RECEIVE_FAILED = "Couldn't prepare the next address. Try again.";
+function quantumReceiveIndexOf(owner) {
+  try {
+    const stored = JSON.parse(localStorage.getItem(accountScopedKey(QUANTUM_RECEIVE_INDEX_KEY, owner)) || "null");
+    return Number.isInteger(stored) && isQuantumIndex(stored) ? stored : null;
+  } catch { return null; }
+}
+/** A send still going out was given this slot for its change (K isFreshChangeInFlight). */
+function changeSlotClaimedNow(owner, index) {
+  const until = changeSlotClaims.get(owner)?.get(chainLocalIndex(index));
+  return Number(until) > Date.now();
+}
+/** The fresh slot a probe found, confirmed unused by an answered check: a slot that couldn't be checked is never
+ *  handed out to be paid (K verifiedFreshQuantumSlot for Receive). In line with the change picks and payment
+ *  requests, which probe the same chain. */
+async function probedQuantumReceiveSlot(account) {
+  const pick = changeSlotPicks.then(() => freshQuantumSlotFor(account));
+  changeSlotPicks = pick.catch(() => {});
+  let slot = null;
+  try { slot = await pick; } catch { slot = null; }
+  if (!slot?.address || !Number.isInteger(slot.index)) return null;
+  const used = await spendingAddressUsedState(slot.address, account.owner).catch(() => null);
+  return used === false ? { index: slot.index, address: slot.address } : null;
+}
+/** Receive > Kaspa's slot for the account active now: `{ index, address }`, or null when none could be worked out or
+ *  checked. Writes nothing (K freshQuantumReceiveSlot). */
+async function freshQuantumReceiveSlot() {
+  if (!activeAccountMnemonic()) return null;
+  const account = captureActiveSpendingAccount();
+  if (!account) return null;
+  const owner = account.owner;
+  // Rule 1: last time's, while untouched
+  const pointer = quantumReceiveIndexOf(owner);
+  if (pointer != null && !changeSlotClaimedNow(owner, pointer)) {
+    const address = deriveSpendingAddressFor(account, pointer);
+    if (address && (await spendingAddressUsedState(address, owner).catch(() => null)) !== true) {
+      return engine.address === owner ? { index: pointer, address } : null;
+    }
+  }
+  // Rule 2: a fresh slot, checked on chain
+  const slot = await probedQuantumReceiveSlot(account);
+  return slot && engine.address === owner ? slot : null;
+}
+/** Hands out the slot Receive > Kaspa showed (K handOutQuantumReceive): exactly that one, remembered for next time,
+ *  watched for payments and off Manage Addresses until one lands (revealWaitingReceiveAddress). Only if something else
+ *  took it meanwhile (a payment request, a send's change) or it turned out used is another handed out instead.
+ *  An unanswered used-check keeps the one shown. Answers `{ kind: "handedOut", slot }`, `{ kind: "shownLost" }`
+ *  (taken or used, and no other could be checked: it must leave the screen) or `{ kind: "notNow" }` (an account
+ *  switch, no keys: the one shown stays, tried again on the next copy). */
+async function handOutQuantumReceive(slot) {
+  const account = captureActiveSpendingAccount();
+  if (!account || !slot || !isQuantumIndex(slot.index)) return { kind: "notNow" };
+  const owner = account.owner;
+  if (String(deriveSpendingAddressFor(account, slot.index) || "").toLowerCase() !== String(slot.address || "").toLowerCase()) return { kind: "notNow" };
+  const stillOurs = () => {
+    const local = chainLocalIndex(slot.index);
+    const free = slot.index === quantumReceiveIndexOf(owner)
+      || (local > getSpendingState(owner).qMaxIndex && local > claimedChangeBound(owner) && !handedOutReceiveIndices(owner).has(slot.index));
+    return free && !changeSlotClaimedNow(owner, slot.index);
+  };
+  let keep = stillOurs() && loadSpendingBalCache(owner)[slot.address]?.used !== true;
+  if (keep) {
+    const used = await spendingAddressHasHistory(slot.address, { timeoutMs: 8000 }).catch(() => null);
+    // checked again after the await: a payment request or a send's change may have taken it meanwhile
+    keep = used !== true && stillOurs();
+  }
+  let chosen = slot;
+  if (!keep) {
+    if (engine.address !== owner) return { kind: "notNow" };
+    const next = await probedQuantumReceiveSlot(account);
+    if (!next) return { kind: engine.address === owner ? "shownLost" : "notNow" };
+    chosen = next;
+  }
+  if (engine.address !== owner || !spendingAccountStillSaved(owner)) return { kind: "notNow" };
+  try { localStorage.setItem(accountScopedKey(QUANTUM_RECEIVE_INDEX_KEY, owner), String(chosen.index)); } catch { /* full */ }
+  revealWaitingReceiveAddress(chosen.index, owner);
+  return { kind: "handedOut", slot: chosen };
+}
+let walletReceiveQuantum = null; // { account, slot, revealed }
+function quantumReceiveScreenOptions() {
+  return { balanceText: "--", subtitle: null, notes: "wallet-quantum", title: RECEIVE_SWITCHER.title, showsBalance: false, switcher: "kaspa", label: (address) => ownAddressLabelFor(address) };
+}
+async function openQuantumReceiveScreen() {
+  if (!engine.address || !chattingAddressScreen) return;
+  const options = quantumReceiveScreenOptions();
+  const run = ++receiveScreenRun;
+  const account = engine.address;
+  const live = () => run === receiveScreenRun && engine.address === account && !chattingAddressScreen.hidden;
+  setChattingAddressChrome(options);
+  chattingAddressScreen.hidden = false;
+  setChattingAddressStatus("Preparing a fresh address", { spinner: true });
+  const slot = await freshQuantumReceiveSlot().catch(() => null);
+  if (!live()) return;
+  if (!slot) { setChattingAddressStatus(QUANTUM_RECEIVE_FAILED, { retry: true }); return; }
+  walletReceiveQuantum = { account, slot, revealed: false };
+  await openChattingAddressScreen({ address: slot.address, ...options });
+  scheduleQuantumReceiveHandOut(walletReceiveQuantum, run);
+}
+/// Handed out once it has been on screen a second; leaving it sooner reveals nothing.
+function scheduleQuantumReceiveHandOut(sheet, run) {
+  if (!sheet?.slot || sheet.revealed) return;
+  window.setTimeout(() => {
+    if (run !== receiveScreenRun || walletReceiveQuantum !== sheet || engine.address !== sheet.account) return;
+    if (!chattingAddressScreen || chattingAddressScreen.hidden || chattingAddressScreenAddress !== sheet.slot?.address) return;
+    handOutWalletReceiveQuantum(sheet);
+  }, WALLET_RECEIVE_REVEAL_MS);
+}
+async function handOutWalletReceiveQuantum(sheet = walletReceiveQuantum) {
+  if (!sheet?.slot || sheet.revealed) return;
+  sheet.revealed = true;
+  const shown = sheet.slot.address;
+  const result = await handOutQuantumReceive(sheet.slot).catch(() => ({ kind: "notNow" }));
+  if (walletReceiveQuantum !== sheet || engine.address !== sheet.account) return;
+  const showing = () => chattingAddressScreen && !chattingAddressScreen.hidden
+    && chattingAddressScreen.classList.contains("receive-switcher") && chattingAddressScreenAddress === shown;
+  if (result.kind === "handedOut") {
+    const wasShowing = showing();
+    sheet.slot = result.slot;
+    // the QR changes to the one handed out in its place; the same one gets its name ("Address Q5") now it's listed
+    if (wasShowing && result.slot.address !== shown) await openChattingAddressScreen({ address: result.slot.address, ...quantumReceiveScreenOptions() });
+    else if (wasShowing) setChattingAddressLabel(quantumReceiveScreenOptions().label, shown);
+    return;
+  }
+  if (result.kind === "shownLost") {
+    // taken or used meanwhile, and no other could be checked: off the screen, never left to be scanned
+    const wasShowing = showing();
+    sheet.slot = null;
+    sheet.revealed = false;
+    if (wasShowing) setChattingAddressStatus(QUANTUM_RECEIVE_FAILED, { retry: true });
+    return;
+  }
+  sheet.revealed = false; // not handed out: tried again on the next copy
+}
+
 // The QR screen's bar: the balance and a back button, or (Profile's row, Receive) no balance, or
 // (Receive) a title and Done in place of the back button (iOS bfe9f022 showsBalance).
-// `switcher` ("fresh" | "chatting"): Wallet's Receive sheet (K 5d9bb760 ReceiveSwitcherSheet) - the
-// title alone up top, the Fresh Address / Chatting Address buttons under it (when there are two
-// pages), Done at the bottom, and one screen that never scrolls. Any other opening clears it.
+// `switcher` ("chatting" | "kaspa" | "kusdt"): Wallet's Receive sheet (K 4ae506da ReceiveSwitcherSheet) - the title up
+// top with Back to the choice (none when there was no choice: no words here), Done at the bottom, and one screen that
+// never scrolls. Any other opening clears it.
 function setChattingAddressChrome({ title = "", showsBalance = true, switcher = null } = {}) {
   if (chattingAddressBalance) chattingAddressBalance.hidden = Boolean(title) || !showsBalance;
   const header = chattingAddressScreen?.querySelector(".chatting-address-header");
@@ -16732,17 +16888,14 @@ function setChattingAddressChrome({ title = "", showsBalance = true, switcher = 
   const titleEl = header.querySelector("[data-chatting-address-title]");
   titleEl.hidden = !title;
   titleEl.textContent = title;
-  header.querySelector("[data-close-chatting-address]").hidden = Boolean(title);
-  header.querySelector("[data-chatting-address-spacer]").hidden = Boolean(title);
+  // Receive's Back goes to its choice; the spacer across from it keeps the title centred
+  const backToChoice = Boolean(switcher) && walletReceivePages.length > 1;
+  header.querySelector("[data-close-chatting-address]").hidden = Boolean(title) && !backToChoice;
+  header.querySelector("[data-chatting-address-spacer]").hidden = Boolean(title) && !backToChoice;
   header.querySelector("[data-chatting-address-done]").hidden = !title || Boolean(switcher);
   chattingAddressScreen.classList.toggle("receive-switcher", Boolean(switcher));
-  const pills = chattingAddressScreen.querySelector("[data-receive-switcher-pills]");
-  if (pills) {
-    pills.hidden = !switcher || walletReceivePages.length < 2;
-    setSelectedPill(pills, "receive-page", switcher);
-  }
   const bar = chattingAddressScreen.querySelector("[data-receive-switcher-bar]");
-  if (bar) { bar.hidden = !switcher; bar.querySelector("[data-receive-gift]").hidden = !giftsOpen(); }
+  if (bar) bar.hidden = !switcher;
   if (!switcher) chattingAddressScreen.querySelector(".chatting-address-card")?.style.removeProperty("--receive-qr-size");
 }
 
@@ -16826,7 +16979,11 @@ function closeChattingAddressScreen() {
   try { if (fundFlow.screen === "receive") renderToolbarBalance(); } catch { /* not set up yet */ }
 }
 
-document.querySelector("[data-close-chatting-address]")?.addEventListener("click", closeChattingAddressScreen);
+document.querySelector("[data-close-chatting-address]")?.addEventListener("click", () => {
+  // Receive's Back: to its choice (K 4ae506da)
+  if (chattingAddressScreen?.classList.contains("receive-switcher") && walletReceivePages.length > 1) receiveBackToChoice();
+  else closeChattingAddressScreen();
+});
 document.querySelector("[data-chatting-address-done]")?.addEventListener("click", closeChattingAddressScreen);
 
 // Tap anywhere on the chatting-address card to copy it (iOS ChattingAddressQRView, which has no
@@ -16838,6 +16995,7 @@ document.querySelector("[data-chatting-address-screen] .chatting-address-body")?
   if (!target) return;
   // Receive's fresh address copied: handed out now (K 46bde0ad onHandedOut)
   if (walletReceiveFresh?.address === target) revealWalletReceiveFresh(walletReceiveFresh);
+  if (walletReceiveQuantum?.slot?.address === target) handOutWalletReceiveQuantum(walletReceiveQuantum);
   try {
     await copyTextToClipboard(target);
     showCopyToast(addressCopiedToastText(target));
@@ -17096,10 +17254,10 @@ document.querySelector("[data-help-kusdt]")?.addEventListener("click", () => { o
 const APP_VERSION = "5.5.1";
 // The build shown: "5.5.1 (1)". Bumped by one on every push, so About says exactly which build is
 // running; it starts over at 1 with each new version (5.5 ran from 1 to 65).
-const APP_DISPLAY_BUILD = 19;
+const APP_DISPLAY_BUILD = 20;
 // Never shown, never reset: bumped by one on every push too, so an open K compares builds in order
 // (ui/app-update.js reads version.json's build) - a reset count would leave everyone behind.
-const APP_BUILD = 474;
+const APP_BUILD = 475;
 // "5.2.2 (194)", as iOS AppVersion.display writes it.
 const APP_VERSION_LABEL = `${APP_VERSION} (${APP_DISPLAY_BUILD})`;
 // The log across reloads starts with this page load's "Launch K …" line (iOS 8e1c3500).
@@ -20780,31 +20938,37 @@ function renderConnectionStatus() {
 // No "Recover Conversations from Blockchain" in Settings > Chat History (owner, iOS
 // chatHistoryPage has only Export and Import).
 
+// Saved to the account the field was filled for, and only when its name was changed here (K 4ae506da, owner
+// 2026-12-12): leaving the page after a switch wrote this account's name onto the next one. `dataset.account` and
+// `dataset.openedWith` are set where the field is filled (updateWalletUi).
 function saveProfileAccountName() {
-  if (!profileAccountName || !engine.address) return;
+  if (!profileAccountName) return;
+  const account = profileAccountName.dataset.account || "";
+  const openedWith = String(profileAccountName.dataset.openedWith || "").trim();
+  if (!account) return;
   const cleanName = String(profileAccountName.value || "").trim();
-  const current = activeAccountMetadata();
   if (!cleanName) {
-    profileAccountName.value = current?.name || "Current Account";
+    // empty: back to the name it had, if the field is still this account's
+    if (account === engine.address) profileAccountName.value = openedWith || "Current Account";
     return;
   }
-  if (cleanName === (current?.name || "Current Account")) return;
+  if (cleanName === openedWith) return;
+  const accounts = loadSavedAccounts();
+  const index = accounts.findIndex((entry) => entry.address === account);
+  // an account removed meanwhile is never written back
+  if (index < 0) return;
 
   let metadata = {};
   try { metadata = loadAccountMetaMap(); } catch {}
-  metadata[engine.address] = {
-    ...(metadata[engine.address] || {}),
+  metadata[account] = {
+    ...(metadata[account] || {}),
     name: cleanName,
-    createdAt: metadata[engine.address]?.createdAt || current?.createdAt || new Date().toISOString(),
+    createdAt: metadata[account]?.createdAt || (account === engine.address ? activeAccountMetadata()?.createdAt : null) || new Date().toISOString(),
   };
   saveAccountMetaMap(metadata);
-
-  const accounts = loadSavedAccounts();
-  const index = accounts.findIndex((entry) => entry.address === engine.address);
-  if (index >= 0) {
-    accounts[index] = { ...accounts[index], name: cleanName };
-    persistSavedAccounts(accounts);
-  }
+  accounts[index] = { ...accounts[index], name: cleanName };
+  persistSavedAccounts(accounts);
+  profileAccountName.dataset.openedWith = cleanName;
 
   updateWalletUi();
   renderSavedAccountsScreen();
@@ -20976,7 +21140,12 @@ function updateWalletUi() {
   if (chattingAddressBalance && chattingAddressScreenAddress === address) {
     chattingAddressBalance.textContent = kasExact8Label(currentBalanceKas);
   }
-  if (profileAccountName && document.activeElement !== profileAccountName) profileAccountName.value = accountName;
+  if (profileAccountName && document.activeElement !== profileAccountName) {
+    profileAccountName.value = accountName;
+    // the account this field now holds the name of, and that name (saveProfileAccountName)
+    profileAccountName.dataset.account = address || "";
+    profileAccountName.dataset.openedWith = address ? accountName : "";
+  }
   // iOS SharedFormatting.mediumDateShortTime: medium date, short time.
   if (profileCreated) profileCreated.textContent = meta?.createdAt ? new Date(meta.createdAt).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "--";
   if (accountModalName) accountModalName.textContent = accountName;

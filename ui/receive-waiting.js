@@ -143,24 +143,25 @@ export function showsFundButton(balanceKas, flowOpen = false) {
   return Number(text) === 0;
 }
 
-/** Wallet's Receive (K 5d9bb760 ReceiveSwitcherSheet, owner 2026-12-01; it replaced 2026-11-28's
- *  half sheet asking which address first): a full-height sheet with the QR at once, a fresh address
- *  first, two buttons to switch - Fresh Address on the left, Chatting Address on the right - and
- *  Done at the bottom. */
+/** Wallet's Receive (K 4ae506da ReceiveSwitcherSheet, owner 2026-12-12; it replaced 2026-12-01's QR at once with
+ *  Fresh Address / Chatting Address buttons): "What do you want to receive?" first (ui/swap-start.js
+ *  walletReceiveChoices), then that address's QR in a full-height sheet, Back to the choice in its header and Done
+ *  at the bottom. The pages: the Chatting Address, Kaspa (a fresh quantum-resistant address, Kaspa only) and kUSDT
+ *  (a fresh regular address, which takes Kaspa too). */
 export const RECEIVE_SWITCHER = Object.freeze({
   title: "Receive",
   pages: Object.freeze([
-    Object.freeze({ id: "fresh", title: "Fresh Address" }),
     Object.freeze({ id: "chatting", title: "Chatting Address" }),
+    Object.freeze({ id: "kaspa", title: "Kaspa" }),
+    Object.freeze({ id: "kusdt", title: "kUSDT" }),
   ]),
   done: "Done",
 });
 
 /** Receive's pages for this account (audit 2026-11-29 wallet 4): without 12 or 24 words there is no
- *  fresh address to make, so only the Chatting Address, with no buttons to switch. The first page
- *  is the one Receive opens on. */
+ *  fresh address to make, so only the Chatting Address, with no choice and no Back. */
 export function receiveSwitcherPages(hasWords) {
-  return hasWords ? RECEIVE_SWITCHER.pages : RECEIVE_SWITCHER.pages.filter((p) => p.id !== "fresh");
+  return hasWords ? RECEIVE_SWITCHER.pages : RECEIVE_SWITCHER.pages.filter((p) => p.id === "chatting");
 }
 
 /** Receive is one screen (K 5d9bb760 receiveFitsScreen): the QR takes the space left, up to the

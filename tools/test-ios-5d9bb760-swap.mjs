@@ -532,7 +532,7 @@ await check("the Wallet's actions, out of Transact (K a512e744): Send, Receive, 
   assert.match(html, /data-wallet-swap-history aria-label="Buy\/Sell History"/);
 });
 await check("app.js: Swap and Buy ask first, then open what was picked", () => {
-  assert.match(app, /import \{ initSwaps, refreshSwaps, resetSwapsForAccount, selectSwapCoin, openSwapFlow, chooseCardBuyAddress, chooseWalletSwap, chooseWalletBuy \} from "\.\/swaps\.js";/);
+  assert.match(app, /import \{ initSwaps, refreshSwaps, resetSwapsForAccount, selectSwapCoin, openSwapFlow, chooseCardBuyAddress, chooseWalletSwap, chooseWalletBuy, chooseWalletReceive \} from "\.\/swaps\.js";/);
   assert.match(app, /pick = await chooseWalletSwap\(\);[\s\S]{0,120}if \(!pick \|\| engine\.address !== owner \|\| !WALLET_SWAP_STARTS\[pick\]\) return;\n\s+openBuySell\(WALLET_SWAP_STARTS\[pick\]\);/);
   assert.match(app, /pick = await chooseWalletBuy\(\{ cardOffered: debitCardBuyOffered\(\) \}\);/);
   assert.match(app, /if \(pick === "kaspaCard"\) openDebitCardBuy\(\{\}\);\n\s+else if \(pick === "kusdtCard"\) openDebitCardBuy\(\{ kusdtOnly: true \}\);/);

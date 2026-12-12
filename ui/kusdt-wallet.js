@@ -90,13 +90,15 @@ export const RECEIVE_NOTES = Object.freeze({
 });
 
 /** What a receive screen says (iOS's callers of AddressReceiveView): `{ privacy, notes }`.
- *  "wallet" (Wallet's Receive, a fresh regular address), "chatting" (the Chatting Address QR),
+ *  "wallet" (Wallet's Receive > kUSDT, a fresh regular address), "wallet-quantum" (Receive > Kaspa), "chatting" (the Chatting Address QR),
  *  "spending" / "quantum" (a spending address's QR), "kusdt-fresh" / "kusdt-chatting" /
  *  "kusdt-spending" (Receive kUSDT). */
 export function receiveNotesFor(screen) {
   const N = RECEIVE_NOTES;
   switch (screen) {
     case "wallet": return { privacy: N.fresh, notes: [N.kaspaAndKusdt, N.walletReceive] };
+    // Receive > Kaspa (K 4ae506da FreshReceivePage(quantum: true)): fresh, quantum-resistant, Kaspa only
+    case "wallet-quantum": return { privacy: N.fresh, notes: [N.quantum, N.kaspaOnly] };
     case "chatting": return { privacy: N.chatting, notes: [N.kaspaAndKusdt, N.chattingUse] };
     case "spending": return { privacy: N.spending, notes: [N.kaspaAndKusdt] };
     case "quantum": return { privacy: N.quantum, notes: [N.kaspaOnly, N.noKusdtOnQuantum] };

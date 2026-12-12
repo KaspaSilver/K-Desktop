@@ -164,15 +164,17 @@ test("app.js: the top bar swaps in the button; Buy Kaspa offers Receive Kaspa; t
 // MARK: - The Wallet tab (balance list, Receive)
 
 // K 5d9bb760 replaced the half sheet with the QR at once (tools/test-ios-5d9bb760-receive.mjs).
-test("Receive offers Fresh Address and Chatting Address, in K's words", () => {
+// K 4ae506da: a choice first, then Chatting Address, Kaspa (quantum) or kUSDT (tools/test-ios-4ae506da.mjs).
+test("Receive offers Chatting Address, Kaspa and kUSDT, in K's words", () => {
   assert.equal(RECEIVE_SWITCHER.title, "Receive");
   assert.deepEqual(RECEIVE_SWITCHER.pages.map((o) => ({ ...o })), [
-    { id: "fresh", title: "Fresh Address" },
     { id: "chatting", title: "Chatting Address" },
+    { id: "kaspa", title: "Kaspa" },
+    { id: "kusdt", title: "kUSDT" },
   ]);
   assert.match(app, /title: "Receive", icon: [^\n]*action: openWalletReceive \}/);
-  const receive = app.slice(app.indexOf("function showWalletReceivePage("), app.indexOf('document.querySelector("[data-receive-switcher-pills]")'));
-  assert.match(receive, /if \(page === "fresh"\) \{ openReceiveKaspaScreen\(\{ switcher: "fresh" \}\); return; \}/);
+  const receive = app.slice(app.indexOf("function showWalletReceivePage("), app.indexOf("function receiveBackToChoice("));
+  assert.match(receive, /if \(page === "kusdt"\) \{ openReceiveKaspaScreen\(\{ switcher: "kusdt" \}\); return; \}/);
   assert.match(receive, /openChattingAddressScreen\(\{ title: RECEIVE_SWITCHER\.title, switcher: "chatting",/);
 });
 
