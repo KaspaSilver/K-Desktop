@@ -438,7 +438,7 @@
 .swap-step-sheet-rows { gap: 10px; }
 .swap-step-sheet-icon { min-width: 34px; }
 .swap-step-sheet-icon > img, .swap-step-sheet-icon > .swap-coin-icon { width: 30px; height: 30px; }
-/* Receive's Chatting Address and Kaspa Gift rows (K 4ae506da) */
+/* Receive's Kaspa Gift row (K 4ae506da) */
 .swap-step-sheet-icon > svg { width: 28px; height: 28px; }
 .swap-step-sheet-note { margin-top: 12px; text-align: center; font-size: 14px; }
 .swap-step-sheet-foot { flex: 0 0 auto; padding-top: 8px; border-top: .5px solid var(--line); }

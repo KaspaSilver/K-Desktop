@@ -166,7 +166,6 @@ const ICONS = {
   circle: svg('<circle cx="12" cy="12" r="9"/>'),
   checkCircle: svg('<circle cx="12" cy="12" r="9"/><path d="m8 12.5 3 3 5-6"/>'),
   lock: svg('<rect x="5" y="10.5" width="14" height="10" rx="2"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/>'),
-  personCircle: svg('<circle cx="12" cy="12" r="9.5"/><circle cx="12" cy="10" r="3.2"/><path d="M6.2 18.6c1.3-2.3 3.4-3.6 5.8-3.6s4.5 1.3 5.8 3.6"/>'),
   gift: svg('<path d="M4 11.5h16V20a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1zM3 7.5h18v4H3zM12 7.5V21"/><path d="M12 7.5C9 7.5 7 6.2 7 4.7A2 2 0 0 1 9 2.8c2 0 3 2.2 3 4.7Zm0 0c3 0 5-1.3 5-2.8a2 2 0 0 0-2-1.9c-2 0-3 2.2-3 4.7Z"/>'),
 };
 
@@ -2135,8 +2134,8 @@ function renderCoinPicker({ keepSearchFocus = false } = {}) {
 // Full height, as Send's "What are you sending?": the title in the step header, the big question,
 // the choices, Cancel at the bottom. Resolves the picked choice's id, or null when closed.
 function stepChoiceIcon(icon) {
-  // Receive's Chatting Address and Kaspa Gift (K 4ae506da: person.crop.circle, gift.fill)
-  if (icon === "chatting" || icon === "gift") return `<span class="kusdt-choice-icon swap-step-sheet-icon">${icon === "gift" ? ICONS.gift : ICONS.personCircle}</span>`;
+  // Receive's Kaspa Gift (K 4ae506da: gift.fill)
+  if (icon === "gift") return `<span class="kusdt-choice-icon swap-step-sheet-icon">${ICONS.gift}</span>`;
   return icon === "kusdt"
     ? `<span class="kusdt-choice-icon swap-step-sheet-icon">${kusdtCoinIconHtml(30)}</span>`
     : `<span class="kusdt-choice-icon swap-step-sheet-icon"><img class="swap-coin-icon" src="${kaspaLogoUrl}" alt="" /></span>`;
@@ -2166,7 +2165,7 @@ function openStepChoiceSheet({ title, question, choices, note = "" }) {
 export function chooseWalletSwap() {
   return openStepChoiceSheet({ title: WALLET_SWAP_TEXT.title, question: WALLET_SWAP_TEXT.question, choices: walletSwapChoices(IS_TESTNET) });
 }
-/** The Wallet's Receive (K 4ae506da): "chatting", "kaspa", "kusdt" or "gift", or null when closed. */
+/** The Wallet's Receive (K 4ae506da, 95e4fc40): "kaspa", "kusdt" or "gift", or null when closed. */
 export function chooseWalletReceive({ gifts = true } = {}) {
   return openStepChoiceSheet({ title: WALLET_RECEIVE_TEXT.title, question: WALLET_RECEIVE_TEXT.question, choices: walletReceiveChoices({ gifts }) });
 }

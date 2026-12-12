@@ -16623,6 +16623,8 @@ function warmReceiveAddressOnShow() {
   if (st.key === account && Date.now() - (st.at || 0) < 30_000) return;
   st.key = account;
   st.at = Date.now();
+  // Receive > Kaspa's quantum-resistant one too, so it opens at once (K 95e4fc40)
+  freshQuantumReceiveSlot().catch(() => null);
   freshReceiveAddress({ revealing: false }).then((address) => {
     if (engine.address !== account) return;
     if (address) receiveAddressWarm = { account, address };
@@ -16738,9 +16740,10 @@ async function revealWalletReceiveFresh(sheet = walletReceiveFresh) {
 
 // Receive > Kaspa (K 4ae506da FreshReceivePage(quantum: true), owner 2026-12-12): a fresh quantum-resistant address, for
 // Kaspa only (kUSDT can't be traded from one; Receive > kUSDT gives a regular address). Its own pointer, never the
-// retired one of the 2026-12-07 build: the address handed out last time while it's still unused and no send's change,
-// else a fresh slot past the quantum chain's end, checked on chain, so opening Receive doesn't use up an address each
-// time. Shown first, nothing written; handed out exactly as shown after a second on screen or a copy.
+// retired one of the 2026-12-07 build: the address handed out last time while no use of it is known here and it's no
+// send's change, else a fresh slot past the quantum chain's end, so opening Receive doesn't use up an address each time.
+// Shown at once (K 95e4fc40, owner 2026-12-12: it waited on a check every open, and a failed check showed no address at
+// all): the network is asked when it's handed out, exactly as shown, after a second on screen or a copy.
 const QUANTUM_RECEIVE_INDEX_KEY = "kachat-quantum-receive-index-v1";
 const QUANTUM_RECEIVE_FAILED = "Couldn't prepare the next address. Try again.";
 function quantumReceiveIndexOf(owner) {
@@ -16754,36 +16757,45 @@ function changeSlotClaimedNow(owner, index) {
   const until = changeSlotClaims.get(owner)?.get(chainLocalIndex(index));
   return Number(until) > Date.now();
 }
-/** The fresh slot a probe found, confirmed unused by an answered check: a slot that couldn't be checked is never
- *  handed out to be paid (K verifiedFreshQuantumSlot for Receive). In line with the change picks and payment
- *  requests, which probe the same chain. */
+/** A fresh slot past the quantum chain's end, checked on chain; an unanswered check doesn't stop it (K 95e4fc40
+ *  verifiedFreshQuantumSlot(unknownIsTaken: false)), and the hand-out asks again. In line with the change picks and
+ *  payment requests, which probe the same chain. */
 async function probedQuantumReceiveSlot(account) {
   const pick = changeSlotPicks.then(() => freshQuantumSlotFor(account));
   changeSlotPicks = pick.catch(() => {});
   let slot = null;
   try { slot = await pick; } catch { slot = null; }
-  if (!slot?.address || !Number.isInteger(slot.index)) return null;
-  const used = await spendingAddressUsedState(slot.address, account.owner).catch(() => null);
-  return used === false ? { index: slot.index, address: slot.address } : null;
+  return slot?.address && Number.isInteger(slot.index) ? { index: slot.index, address: slot.address } : null;
 }
-/** Receive > Kaspa's slot for the account active now: `{ index, address }`, or null when none could be worked out or
- *  checked. Writes nothing (K freshQuantumReceiveSlot). */
+/** A slot past every one this account handed out, revealed or gave a send's change: still free to show. */
+function quantumSlotStillFree(owner, index) {
+  const local = chainLocalIndex(index);
+  return local > getSpendingState(owner).qMaxIndex && local > claimedChangeBound(owner)
+    && !handedOutReceiveIndices(owner).has(index) && !changeSlotClaimedNow(owner, index);
+}
+/** Receive > Kaspa's fresh slot worked out ahead (the Wallet tab warms it), so the page opens at once; by account. */
+const quantumReceiveWarm = new Map(); // owner -> { index, address }
+/** Receive > Kaspa's slot for the account active now: `{ index, address }`, or null when none could be worked out.
+ *  Writes nothing but the probe's raised chain end (K freshQuantumReceiveSlot). */
 async function freshQuantumReceiveSlot() {
   if (!activeAccountMnemonic()) return null;
   const account = captureActiveSpendingAccount();
   if (!account) return null;
   const owner = account.owner;
-  // Rule 1: last time's, while untouched
+  // Rule 1: last time's, at once, nothing asked of the network: only a use already known here moves it on
   const pointer = quantumReceiveIndexOf(owner);
   if (pointer != null && !changeSlotClaimedNow(owner, pointer)) {
     const address = deriveSpendingAddressFor(account, pointer);
-    if (address && (await spendingAddressUsedState(address, owner).catch(() => null)) !== true) {
-      return engine.address === owner ? { index: pointer, address } : null;
-    }
+    if (address && loadSpendingBalCache(owner)[address]?.used !== true) return { index: pointer, address };
   }
-  // Rule 2: a fresh slot, checked on chain
+  // the one worked out ahead, while nothing has taken it
+  const warm = quantumReceiveWarm.get(owner);
+  if (warm && quantumSlotStillFree(owner, warm.index)) return warm;
+  // Rule 2: a fresh slot past the chain's end
   const slot = await probedQuantumReceiveSlot(account);
-  return slot && engine.address === owner ? slot : null;
+  if (!slot || engine.address !== owner) return null;
+  quantumReceiveWarm.set(owner, slot);
+  return slot;
 }
 /** Hands out the slot Receive > Kaspa showed (K handOutQuantumReceive): exactly that one, remembered for next time,
  *  watched for payments and off Manage Addresses until one lands (revealWaitingReceiveAddress). Only if something else
@@ -16796,12 +16808,8 @@ async function handOutQuantumReceive(slot) {
   if (!account || !slot || !isQuantumIndex(slot.index)) return { kind: "notNow" };
   const owner = account.owner;
   if (String(deriveSpendingAddressFor(account, slot.index) || "").toLowerCase() !== String(slot.address || "").toLowerCase()) return { kind: "notNow" };
-  const stillOurs = () => {
-    const local = chainLocalIndex(slot.index);
-    const free = slot.index === quantumReceiveIndexOf(owner)
-      || (local > getSpendingState(owner).qMaxIndex && local > claimedChangeBound(owner) && !handedOutReceiveIndices(owner).has(slot.index));
-    return free && !changeSlotClaimedNow(owner, slot.index);
-  };
+  const stillOurs = () => (slot.index === quantumReceiveIndexOf(owner) && !changeSlotClaimedNow(owner, slot.index))
+    || quantumSlotStillFree(owner, slot.index);
   let keep = stillOurs() && loadSpendingBalCache(owner)[slot.address]?.used !== true;
   if (keep) {
     const used = await spendingAddressHasHistory(slot.address, { timeoutMs: 8000 }).catch(() => null);
@@ -17254,10 +17262,10 @@ document.querySelector("[data-help-kusdt]")?.addEventListener("click", () => { o
 const APP_VERSION = "5.5.1";
 // The build shown: "5.5.1 (1)". Bumped by one on every push, so About says exactly which build is
 // running; it starts over at 1 with each new version (5.5 ran from 1 to 65).
-const APP_DISPLAY_BUILD = 20;
+const APP_DISPLAY_BUILD = 21;
 // Never shown, never reset: bumped by one on every push too, so an open K compares builds in order
 // (ui/app-update.js reads version.json's build) - a reset count would leave everyone behind.
-const APP_BUILD = 475;
+const APP_BUILD = 476;
 // "5.2.2 (194)", as iOS AppVersion.display writes it.
 const APP_VERSION_LABEL = `${APP_VERSION} (${APP_DISPLAY_BUILD})`;
 // The log across reloads starts with this page load's "Launch K …" line (iOS 8e1c3500).

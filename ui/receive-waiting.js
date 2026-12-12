@@ -159,9 +159,10 @@ export const RECEIVE_SWITCHER = Object.freeze({
 });
 
 /** Receive's pages for this account (audit 2026-11-29 wallet 4): without 12 or 24 words there is no
- *  fresh address to make, so only the Chatting Address, with no choice and no Back. */
+ *  fresh address to make, so only the Chatting Address, with no choice and no Back; with them, Kaspa and kUSDT
+ *  (the Chatting Address left the choices, K 95e4fc40). */
 export function receiveSwitcherPages(hasWords) {
-  return hasWords ? RECEIVE_SWITCHER.pages : RECEIVE_SWITCHER.pages.filter((p) => p.id === "chatting");
+  return RECEIVE_SWITCHER.pages.filter((p) => (p.id === "chatting") !== Boolean(hasWords));
 }
 
 /** Receive is one screen (K 5d9bb760 receiveFitsScreen): the QR takes the space left, up to the

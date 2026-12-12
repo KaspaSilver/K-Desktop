@@ -35,8 +35,6 @@ export const WALLET_BUY_TEXT = Object.freeze({
 export const WALLET_RECEIVE_TEXT = Object.freeze({
   title: "Receive",
   question: "What do you want to receive?",
-  chattingTitle: "Chatting Address",
-  chattingSubtitle: "Your public address: whoever pays here can see it's you.",
   kaspaTitle: "Kaspa",
   kaspaSubtitle: "A fresh quantum-resistant address, for Kaspa only.",
   kusdtTitle: "kUSDT",
@@ -45,14 +43,14 @@ export const WALLET_RECEIVE_TEXT = Object.freeze({
   giftSubtitle: "Scan the gift's QR code, or paste its link",
 });
 
-/** Receive's choices (K 4ae506da): the Chatting Address; Kaspa on a fresh quantum-resistant address; kUSDT on a fresh
- *  regular one (it takes Kaspa too); a Kaspa Gift (the camera, or its link pasted), where gifts are open. An account
- *  with no words here has no fresh address to make: Receive goes straight to its Chatting Address (`null`). */
+/** Receive's choices (K 4ae506da, 95e4fc40): Kaspa on a fresh quantum-resistant address; kUSDT on a fresh regular one
+ *  (it takes Kaspa too); a Kaspa Gift (the camera, or its link pasted), where gifts are open. The Chatting Address isn't
+ *  a choice (K 95e4fc40): an account with no words here has no fresh address to make, and Receive goes straight to its
+ *  Chatting Address (`null`). */
 export function walletReceiveChoices({ hasWords = true, gifts = true } = {}) {
   if (!hasWords) return null;
   const T = WALLET_RECEIVE_TEXT;
   return [
-    { id: "chatting", title: T.chattingTitle, subtitle: T.chattingSubtitle, icon: "chatting" },
     { id: "kaspa", title: T.kaspaTitle, subtitle: T.kaspaSubtitle, icon: "kaspa" },
     { id: "kusdt", title: T.kusdtTitle, subtitle: T.kusdtSubtitle, icon: "kusdt" },
     gifts ? { id: "gift", title: T.giftTitle, subtitle: T.giftSubtitle, icon: "gift" } : null,

@@ -43,7 +43,8 @@ test("Receive's pages: Chatting Address, Kaspa, kUSDT; no words, the Chatting Ad
   assert.equal(RECEIVE_SWITCHER.done, "Done");
   assert.deepEqual(RECEIVE_SWITCHER.pages.map((p) => p.id), ["chatting", "kaspa", "kusdt"]);
   assert.deepEqual(RECEIVE_SWITCHER.pages.map((p) => p.title), ["Chatting Address", "Kaspa", "kUSDT"]);
-  assert.deepEqual(receiveSwitcherPages(true).map((p) => p.id), ["chatting", "kaspa", "kusdt"]);
+  // the Chatting Address left the choices (K 95e4fc40): only an account with no words here shows it
+  assert.deepEqual(receiveSwitcherPages(true).map((p) => p.id), ["kaspa", "kusdt"]);
   assert.deepEqual(receiveSwitcherPages(false).map((p) => p.id), ["chatting"]);
 });
 

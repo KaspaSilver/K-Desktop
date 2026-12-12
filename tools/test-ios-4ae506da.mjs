@@ -1,7 +1,9 @@
 // K 4ae506da (owner 2026-12-12): Receive asks first - Chatting Address, Kaspa (a fresh quantum-resistant address),
 // kUSDT (a fresh regular one) or Kaspa Gift - then that QR with Back to the choice; and Account Name saves only to
 // the account it was opened for. (K's Profile hold over Posts is the phone's dock; Desktop's amount entries already
-// fetch the price each time they open.) Plain node, from the repo root: node tools/test-ios-4ae506da.mjs
+// fetch the price each time they open.) K 95e4fc40: the Chatting Address left the choices, and Receive > Kaspa opens at
+// once (no network ask until it's handed out, a slot warmed by the Wallet tab). Plain node, from the repo root:
+//   node tools/test-ios-4ae506da.mjs
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { WALLET_RECEIVE_TEXT, walletReceiveChoices } from "../ui/swap-start.js";
@@ -26,15 +28,14 @@ function test(name, fn) {
   try { fn(); passed += 1; console.log(`ok - ${name}`); } catch (error) { console.error(`not ok - ${name}`); throw error; }
 }
 
-test("the choice, in K's words and order; Kaspa Gift only where gifts are open; no words, no choice", () => {
+test("the choice, in K's words and order (no Chatting Address); Kaspa Gift only where gifts are open; no words, no choice", () => {
   assert.equal(WALLET_RECEIVE_TEXT.question, "What do you want to receive?");
   assert.deepEqual(walletReceiveChoices().map((c) => [c.id, c.title, c.subtitle, c.icon]), [
-    ["chatting", "Chatting Address", "Your public address: whoever pays here can see it's you.", "chatting"],
     ["kaspa", "Kaspa", "A fresh quantum-resistant address, for Kaspa only.", "kaspa"],
     ["kusdt", "kUSDT", "A fresh regular address, for kUSDT and Kaspa.", "kusdt"],
     ["gift", "Kaspa Gift", "Scan the gift's QR code, or paste its link", "gift"],
   ]);
-  assert.deepEqual(walletReceiveChoices({ gifts: false }).map((c) => c.id), ["chatting", "kaspa", "kusdt"]);
+  assert.deepEqual(walletReceiveChoices({ gifts: false }).map((c) => c.id), ["kaspa", "kusdt"]);
   assert.equal(walletReceiveChoices({ hasWords: false }), null);
   assert.match(swaps, /export function chooseWalletReceive\(\{ gifts = true \} = \{\}\) \{\n\s+return openStepChoiceSheet\(\{ title: WALLET_RECEIVE_TEXT\.title, question: WALLET_RECEIVE_TEXT\.question, choices: walletReceiveChoices\(\{ gifts \}\) \}\);/);
 });
@@ -51,21 +52,26 @@ test("Back goes to the choice; the gift button and pills are gone", () => {
   assert.match(html, /data-chatting-address-status-retry hidden>Try Again<\/button>/);
 });
 
-test("Kaspa's slot: its own pointer, last time's while unused, else a probed slot confirmed unused", () => {
+test("Kaspa's slot at once: its own pointer unless a use is known here, else the warmed slot, else a probe", () => {
   assert.match(app, /const QUANTUM_RECEIVE_INDEX_KEY = "kachat-quantum-receive-index-v1";/);
   const fresh = fnOf(app, "freshQuantumReceiveSlot");
   assert.match(fresh, /const pointer = quantumReceiveIndexOf\(owner\);\n\s+if \(pointer != null && !changeSlotClaimedNow\(owner, pointer\)\)/);
-  assert.match(fresh, /!== true\) \{\n\s+return engine\.address === owner \? \{ index: pointer, address \} : null;/);
-  assert.match(fresh, /const slot = await probedQuantumReceiveSlot\(account\);/);
-  // an unanswered check never hands a slot out to be paid
-  assert.match(fnOf(app, "probedQuantumReceiveSlot"), /return used === false \? \{ index: slot\.index, address: slot\.address \} : null;/);
+  assert.match(fresh, /if \(address && loadSpendingBalCache\(owner\)\[address\]\?\.used !== true\) return \{ index: pointer, address \};/);
+  assert.doesNotMatch(fresh, /spendingAddressUsedState|spendingAddressHasHistory/, "nothing asked of the network to show it");
+  assert.match(fresh, /const warm = quantumReceiveWarm\.get\(owner\);\n\s+if \(warm && quantumSlotStillFree\(owner, warm\.index\)\) return warm;/);
+  assert.match(fresh, /const slot = await probedQuantumReceiveSlot\(account\);\n\s+if \(!slot \|\| engine\.address !== owner\) return null;\n\s+quantumReceiveWarm\.set\(owner, slot\);/);
+  // an unanswered check doesn't stop the probe; the hand-out asks again
+  assert.doesNotMatch(fnOf(app, "probedQuantumReceiveSlot"), /used === false/);
+  assert.match(fnOf(app, "quantumSlotStillFree"), /local > getSpendingState\(owner\)\.qMaxIndex && local > claimedChangeBound\(owner\)\n\s+&& !handedOutReceiveIndices\(owner\)\.has\(index\) && !changeSlotClaimedNow\(owner, index\);/);
+  // the Wallet tab warms it
+  assert.match(fnOf(app, "warmReceiveAddressOnShow"), /freshQuantumReceiveSlot\(\)\.catch\(\(\) => null\);/);
   assert.match(fnOf(app, "probedQuantumReceiveSlot"), /const pick = changeSlotPicks\.then\(\(\) => freshQuantumSlotFor\(account\)\);/);
   assert.match(fnOf(app, "quantumReceiveIndexOf"), /Number\.isInteger\(stored\) && isQuantumIndex\(stored\)/);
 });
 
 test("Kaspa's hand-out: the one shown, unless taken or used; then another, or off the screen", () => {
   const hand = fnOf(app, "handOutQuantumReceive");
-  assert.match(hand, /slot\.index === quantumReceiveIndexOf\(owner\)\n\s+\|\| \(local > getSpendingState\(owner\)\.qMaxIndex && local > claimedChangeBound\(owner\) && !handedOutReceiveIndices\(owner\)\.has\(slot\.index\)\)/);
+  assert.match(hand, /const stillOurs = \(\) => \(slot\.index === quantumReceiveIndexOf\(owner\) && !changeSlotClaimedNow\(owner, slot\.index\)\)\n\s+\|\| quantumSlotStillFree\(owner, slot\.index\);/);
   assert.match(hand, /keep = used !== true && stillOurs\(\);/);
   assert.match(hand, /if \(!next\) return \{ kind: engine\.address === owner \? "shownLost" : "notNow" \};/);
   assert.match(hand, /localStorage\.setItem\(accountScopedKey\(QUANTUM_RECEIVE_INDEX_KEY, owner\), String\(chosen\.index\)\);[^\n]*\n\s+revealWaitingReceiveAddress\(chosen\.index, owner\);/);
