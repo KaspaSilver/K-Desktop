@@ -3008,7 +3008,8 @@ function openClaimSheet({ name, gap, owner = "market" }) {
     if (closed) return;
     if (quote !== q) { fail(priceChanged); return; }
     try {
-      const commitTxId = await rt.actions.startRegistration({ name, years: q.years, maxPrice: q.price, feeTier: tier, wallet: claimWallet });
+      // never a commit fee above the one shown (K Extension audit 2026-12-13 K4)
+      const commitTxId = await rt.actions.startRegistration({ name, years: q.years, maxPrice: q.price, feeTier: tier, maxFeerate: q.feerate, wallet: claimWallet });
       starting = false;
       const started = rt.actions.pending.find((x) => x.commitTxId === commitTxId)
         ?? [...rt.actions.pending].reverse().find((x) => x.name === name && isOpen(x));

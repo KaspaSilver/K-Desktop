@@ -347,12 +347,17 @@ export function createTrestlyTrade(deps) {
               ? { kasOut: prepared.kasOut ?? null, tokensOut: prepared.tokensOut ?? null }
               : (prepared.quote ?? null),
           };
+          // Held before it's sent, as if it may have gone out (K Extension audit 2026-12-13 W1): a window closed
+          // or reloaded while execute runs would otherwise leave no hold, and the next trade could send the
+          // same coins again. Its answer clears it, or keeps it when it may have gone out.
+          hold(address, coinsBefore);
           try {
             const answer = await call("execute", request);
-            // the coins it spent are held like a send's own (10 minutes), before the queue lets the
-            // next send pick
+            // answered: the coins it spent are held like a send's own (10 minutes), before the queue
+            // lets the next send pick, and the address may trade again
             const spent = (Array.isArray(answer?.inputs) ? answer.inputs : []).map(String).filter((o) => o.length > 65 && o.length < 80);
             if (spent.length) { try { deps.noteSpentOutpoints?.(spent); } catch { /* best effort */ } }
+            release(address);
             return answer;
           } catch (error) {
             if (error instanceof TradeError && error.maybeSent) {
@@ -360,6 +365,9 @@ export function createTrestlyTrade(deps) {
               hold(address, coinsBefore);
               if (coinsBefore.length) { try { deps.noteSpentOutpoints?.(coinsBefore); } catch { /* best effort */ } }
               try { deps.afterTrade?.({ txid: null, address }); } catch { /* the screen's */ }
+            } else {
+              // refused before anything went out: no hold
+              release(address);
             }
             throw error;
           } finally {

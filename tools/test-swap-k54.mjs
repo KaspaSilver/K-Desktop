@@ -367,7 +367,7 @@ function harness({ execute = () => ({ result: { txid: "a".repeat(64), amountOut:
   let present = [`${"b".repeat(64)}:1`, `${"b".repeat(64)}:2`];
   const executeRequests = [];
   const h = {
-    log, executeRequests,
+    log, executeRequests, holdsStore,
     spent: [],
     advance(ms) { clock += ms; },
     setPresent(list) { present = list; },
@@ -488,6 +488,33 @@ await check("an unknown outcome holds the address for 10 minutes, its coins rese
   assert.equal(await h.trade.heldMinutes(addrA), 6);
   h.setPresent([`${"b".repeat(64)}:2`]);
   assert.equal(await h.trade.heldMinutes(addrA), null, "a coin it had is gone: the trade landed, the hold ends");
+});
+
+// K Extension audit 2026-12-13 W1: the hold is written before execute, so a window closed mid-trade leaves one; the
+// answer clears it, or keeps it when the trade may have gone out.
+await check("the hold is written before execute and cleared by its answer", async () => {
+  let heldDuringExecute = null;
+  let h = null;
+  h = harness({ execute: () => {
+    heldDuringExecute = JSON.parse(h.holdsStore.get(TR.TRADE_HOLDS_KEY) || "{}")[addrA] ?? null;
+    return { result: { txid: "a".repeat(64), amountOut: "260000", confirmed: true }, fee: "2000", steps: [], inputs: [`${"c".repeat(64)}:0`] };
+  } });
+  await h.trade.run({ method: "kusdt_swap", params, target: targetA, ask: async () => true });
+  assert.ok(heldDuringExecute, "held while execute runs");
+  assert.deepEqual(heldDuringExecute.outpoints, [`${"b".repeat(64)}:1`, `${"b".repeat(64)}:2`]);
+  assert.equal(h.holdsStore.has(TR.TRADE_HOLDS_KEY), false, "answered: no hold left");
+  assert.equal(await h.trade.heldMinutes(addrA), null);
+});
+
+await check("a refused execute leaves no hold; a window closed during execute leaves one", async () => {
+  const refused = harness({ execute: () => ({ error: "The node refused it." }) });
+  await assert.rejects(refused.trade.run({ method: "kusdt_swap", params, target: targetA, ask: async () => true }), (e) => !e.maybeSent);
+  assert.equal(refused.holdsStore.has(TR.TRADE_HOLDS_KEY), false);
+  // execute never answers (the window closed): the hold is already there
+  const h = harness({ execute: () => new Promise(() => {}) });
+  h.trade.run({ method: "kusdt_swap", params, target: targetA, ask: async () => true }).catch(() => {});
+  for (let i = 0; i < 50 && !h.holdsStore.has(TR.TRADE_HOLDS_KEY); i += 1) await new Promise((r) => setTimeout(r, 1));
+  assert.ok(JSON.parse(h.holdsStore.get(TR.TRADE_HOLDS_KEY) || "{}")[addrA], "held before any answer");
 });
 
 await check("the hold runs out after 10 minutes, and their own maybeSent answer holds too", async () => {

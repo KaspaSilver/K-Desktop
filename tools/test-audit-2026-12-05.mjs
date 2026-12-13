@@ -145,7 +145,7 @@ test("username actions: the Review's account signs or nothing does; an unlanded 
   assert.match(actions, /if \(r\.kind !== "registered"\) continue;\s*try \{ await this\.registry\.confirmOnChain\(r\.info, this\.service\); \} catch \{ continue; \}/);
   const live = read("ui/kachat-names-live.js");
   assert.match(live, /wallet: sheet\.wallet \}\)/);
-  assert.match(live, /feeTier: tier, wallet: claimWallet \}\)/);
+  assert.match(live, /feeTier: tier, maxFeerate: q\.feerate, wallet: claimWallet \}\)/);
 });
 test("Select is on the bar's own row, never pushed down by the page's top padding", () => {
   const css = read("ui/styles.css");

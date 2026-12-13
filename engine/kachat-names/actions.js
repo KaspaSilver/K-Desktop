@@ -152,6 +152,38 @@ export function claimInFlight(p) {
  *  One key for both networks (the name predates mainnet): records are kept per wallet address, whose
  *  prefix (`kaspa:` / `kaspatest:`) names the network, so they never mix. */
 export const registrationsStorageKey = "kachat-names-registrations-testnet-v1";
+/** Claims dismissed or cancelled, by id -> when (unix ms), so another window's copy never brings one back (K Extension
+ *  audit 2026-12-13 K1). Kept 30 days, the newest 500. */
+export const registrationsRemovedKey = "kachat-names-registrations-removed-v1";
+const REMOVED_KEEP_MS = 30 * 24 * 3600 * 1000;
+const REMOVED_KEEP_COUNT = 500;
+
+/**
+ * One wallet's claims, this window's merged with the stored ones (K Extension audit 2026-12-13 K1): two windows (or a
+ * popup and a tab) each hold their own copy, and writing one whole over the other dropped a claim the other had just
+ * started - its salt with it, so its commit could only sit there - or a resend's txid. By claim id: a claim only one
+ * side has is kept, unless it was removed (`removed`: id -> when); one both have keeps the newer `updatedAt` (this
+ * window's on a tie). In creation order. Pure, for the test.
+ */
+export function mergeRegistrations(stored, mine, removed = {}) {
+  const valid = (r) => r && typeof r.id === "string" && typeof r.name === "string";
+  const byId = new Map();
+  for (const r of Array.isArray(stored) ? stored : []) if (valid(r) && !removed[r.id]) byId.set(r.id, r);
+  for (const r of Array.isArray(mine) ? mine : []) {
+    if (!valid(r) || removed[r.id]) continue;
+    const other = byId.get(r.id);
+    if (!other || Number(r.updatedAt || 0) >= Number(other.updatedAt || 0)) byId.set(r.id, r);
+  }
+  return [...byId.values()].sort((a, b) => Number(a.createdAt || 0) - Number(b.createdAt || 0));
+}
+
+/** Runs `fn` holding a lock on `name`'s claim across every window of this browser (Web Locks), so two can't each check
+ *  "already claiming" before either has filed its claim and both send a commit (audit 2026-12-13 K1). Where there are
+ *  no Web Locks, `fn` runs as it is. */
+function withClaimLock(name, fn) {
+  const locks = globalThis.navigator?.locks;
+  return typeof locks?.request === "function" ? locks.request(`kachat-names-claim:${name}`, fn) : fn();
+}
 
 /** The storage key of the spending addresses an earlier build's marketplace bought with (the
  *  retired Buy From), per wallet (a JSON array of lowercased addresses). Swift
@@ -539,6 +571,13 @@ export class KachatNamesActions {
     this._ownKeyCache = null;
     this._nameKeysCache = null;
     this._sessionUnused = new Set();
+    // another window wrote the claims: this one's list takes its changes (audit 2026-12-13 K1). An adapter that isn't
+    // localStorage (the extension's) calls `reloadPending()` itself.
+    try {
+      globalThis.addEventListener?.("storage", (event) => {
+        if (event?.key === registrationsStorageKey || event?.key === registrationsRemovedKey || event?.key === null) this.reloadPending();
+      });
+    } catch { /* no window */ }
   }
 
   // MARK: Addresses an earlier build bought with (iOS eb9b027, read-only since iOS 6e938ff)
@@ -1533,7 +1572,8 @@ export class KachatNamesActions {
     years = BigInt(years);
     const m = await this.registry.prepare();
     requireRegistrationOpen(m);
-    const { builder: b, env, wallet } = await this._context(s, await this.feerateForTier(feeTier));
+    const feerate = await this.feerateForTier(feeTier);
+    const { builder: b, env, wallet } = await this._context(s, feerate);
     const salt = newSalt();
     const spendable = wallet.reduce((a, u) => a + u.entry.amount, 0n);
     const price = paramsRegisterCost(m.params, utf8(name).length, years);
@@ -1576,6 +1616,8 @@ export class KachatNamesActions {
       networkFee: fee, total, spendable, affordable: spendable >= total + minChange,
       // the claim sheet says up front that the coins get combined (`combineCoins`, iOS f1c16ec)
       combinesCoins,
+      // the rate the fee shown was priced at: `startRegistration({ maxFeerate })` never sends the commit above it
+      feerate,
     };
   }
 
@@ -1586,8 +1628,10 @@ export class KachatNamesActions {
    *  (iOS 4f5d95e, IOS-054). Several claims can run side by side (iOS b219bb0). A name past its
    *  grace can be claimed: the driver frees the old record first (iOS eea52b2). `feeTier`
    *  (FeeTier, default normal): the fee speed of the commit now and - at the network's rate then -
-   *  of the register (and a reclaim); kept on the record (iOS e426432). */
-  async startRegistration({ name: raw, years, maxPrice, feeTier = FeeTier.normal, wallet = null }) {
+   *  of the register (and a reclaim); kept on the record (iOS e426432). `maxFeerate` (the quote's `feerate`): the
+   *  commit goes out at the speed's rate now, never above the rate whose fee was shown (K Extension audit
+   *  2026-12-13 K4: a busier network since the quote charged more than the person saw). */
+  async startRegistration({ name: raw, years, maxPrice, feeTier = FeeTier.normal, maxFeerate = null, wallet = null }) {
     if (wallet != null && String(wallet).toLowerCase() !== String(this.myAddress ?? "").toLowerCase()) throw ActionError.keyMismatch();
     // paid by, and the name belonging to, the chatting address (iOS 6e938ff)
     const s = this.buyerSigner();
@@ -1604,7 +1648,14 @@ export class KachatNamesActions {
     // never a commit that couldn't be registered: v5 opens register at its migration deadline
     const manifest = await this.registry.prepare();
     requireRegistrationOpen(manifest);
+    return withClaimLock(name, () => this._startRegistrationLocked({ s, walletAddress, years, cap, tier, name, manifest, maxFeerate }));
+  }
+
+  /** `startRegistration` from its check on, holding the name's lock until the commit is filed and sent. */
+  async _startRegistrationLocked({ s, walletAddress, years, cap, tier, name, manifest, maxFeerate }) {
     this._loadPending(walletAddress);
+    // what another window started too (audit 2026-12-13 K1)
+    this.reloadPending();
     // One claim per name at a time: a second one's commit could only be cancelled, after it has
     // cost a fee (audit 2026-11-25 #17).
     if (this._pending.some((q) => q.name === name && claimInFlight(q))) {
@@ -1616,7 +1667,9 @@ export class KachatNamesActions {
     const lapsed = await this._claimable(name, manifest);
     let record = null;
     try {
-      const rate = await this.feerateForTier(tier);
+      const current = await this.feerateForTier(tier);
+      const quoted = Number(maxFeerate);
+      const rate = Number.isFinite(quoted) && quoted > 0 ? Math.min(current, quoted) : current;
       await enqueueSend(s.address, async () => {
         // the registry and fee waits above can be long: a claim never goes out for an account
         // that is no longer the open one (K 428a797b, audit #13)
@@ -2189,6 +2242,8 @@ export class KachatNamesActions {
   _find(id) { return this._pending.find((x) => x.id === id) ?? null; }
 
   _set(p, change) {
+    // the stored copy first: another window may have changed it (a resend's txid; audit 2026-12-13 K1)
+    this.reloadPending({ quiet: true });
     const current = this._find(p.id);
     // Not in the loaded wallet's list: a step of another wallet's claim that was still running
     // when the wallet switched (the driver, a cancel). Upserting it would file that claim - salt
@@ -2259,15 +2314,49 @@ export class KachatNamesActions {
     this._emit();
   }
 
+  /** Merged with what's stored, by claim id (`mergeRegistrations`), never written whole over another window's
+   *  claims; this window's list becomes the merged one. */
   _save() {
     const a = this._pendingWallet;
     if (!a) return;
     const all = this._readAll();
-    if (this._pending.length) all[a] = this._pending;
+    const merged = mergeRegistrations(all[a], this._pending, this._readRemoved()).map(migrateRecord);
+    this._pending = merged;
+    if (merged.length) all[a] = merged;
     else delete all[a];
     try { this.storage.set(registrationsStorageKey, JSON.stringify(all)); } catch (e) {
       this.engine?.log?.("[KachatNames] could not save the registrations:", errorMessage(e));
     }
+  }
+
+  /** This wallet's claims again from storage, merged with this window's (audit 2026-12-13 K1): another window's new
+   *  claim shows here, one it removed goes, one it changed takes the change. Writes nothing. Called when another
+   *  window writes (the `storage` event, or the extension's adapter), before a claim starts and before a step's
+   *  change. `quiet`: no listeners told. */
+  reloadPending({ quiet = false } = {}) {
+    const a = this._pendingWallet;
+    if (!a) return;
+    const before = JSON.stringify(this._pending);
+    this._pending = mergeRegistrations(this._readAll()[a], this._pending, this._readRemoved()).map(migrateRecord);
+    if (!quiet && JSON.stringify(this._pending) !== before) this._emit();
+  }
+
+  _readRemoved() {
+    let text = null;
+    try { text = this.storage.get(registrationsRemovedKey); } catch { text = null; }
+    try {
+      const j = text ? JSON.parse(text) : null;
+      return j && typeof j === "object" && !Array.isArray(j) ? j : {};
+    } catch { return {}; }
+  }
+
+  _noteRemoved(id) {
+    const t = nowMs();
+    const kept = Object.entries({ ...this._readRemoved(), [id]: t })
+      .filter(([, at]) => t - Number(at) < REMOVED_KEEP_MS)
+      .sort((x, y) => Number(y[1]) - Number(x[1]))
+      .slice(0, REMOVED_KEEP_COUNT);
+    try { this.storage.set(registrationsRemovedKey, JSON.stringify(Object.fromEntries(kept))); } catch { /* full */ }
   }
 
   _upsert(p) {
@@ -2279,6 +2368,8 @@ export class KachatNamesActions {
   }
 
   _remove(id) {
+    // remembered as removed, so another window's copy doesn't bring it back
+    this._noteRemoved(id);
     this._pending = this._pending.filter((x) => x.id !== id);
     this._save();
     this._emit();
