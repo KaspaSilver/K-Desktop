@@ -219,3 +219,7 @@
 .inh-step-toggle svg { width: 16px; height: 16px; }
 .covenant-progress.inh-step-progress i { background: var(--kaspa-ink); }
 .covenant-progress.inh-step-progress.failed i { background: var(--ios-orange); }
+/* Details as K's: the Reset Address card's symbol and the Vault Backup link's stand on their own, in the accent, no circle */
+.inh-reset-card .inh-party-icon { width: 22px; height: 22px; background: none; color: var(--kaspa-ink); }
+.inh-backup-link .gift-row-icon { width: 26px; height: 26px; background: none; color: var(--kaspa-ink); }
+.inh-backup-link .gift-row-icon svg { width: 24px; height: 24px; }

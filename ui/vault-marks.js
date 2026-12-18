@@ -8,6 +8,7 @@ export const FILLED_MARKS = {
   x: filled(disc, "m8.6 8.6 6.8 6.8M15.4 8.6l-6.8 6.8"),
   question: filled(disc, "M9.6 9.4a2.5 2.5 0 1 1 3.4 2.4c-.6.3-1 .8-1 1.4v.6M12 17.1v.1"),
   info: filled(disc, "M12 11v5.6M12 7.7v.1"),
+  exclamation: filled(disc, "M12 7v6.2M12 16.6v.1"),
   down: filled(disc, "M12 6.8v10M7.8 12.8l4.2 4.2 4.2-4.2"),
   up: filled(disc, "M12 17.2v-10M7.8 11.2 12 7l4.2 4.2"),
   hourglass: filled(disc, "M8.6 7h6.8M8.6 17h6.8M9.4 7c0 3 5.2 3.4 5.2 5s-5.2 2-5.2 5M14.6 7c0 3-5.2 3.4-5.2 5s5.2 2 5.2 5"),

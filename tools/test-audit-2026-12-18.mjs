@@ -246,4 +246,18 @@ await test("Timed Vaults as K draws them: History rows in a card with their symb
   assert.match(timed, /<span class="tv-detail-head">\$\{ICONS\.trustedFill\}<strong>Trusted Address<\/strong>/);
 });
 
+await test("Reset Timed Vaults as K's VaultResetView: Cancel on top, filled marks, the red loss card, Back on its Review, then its own Start a New Timed Vault? step", () => {
+  const reset = timed.slice(timed.indexOf("function openReset("), timed.indexOf("function openReset(") + 4000);
+  assert.match(reset, /title: "Reset Timed Vaults", continueTitle: "Continue", canContinue: isClear\(\) && understands,/);
+  assert.match(reset, /\$\{place\.isClear \? FILLED_MARKS\.check : FILLED_MARKS\.exclamation\}/);
+  assert.match(reset, /onBack: \(\) => openReset\(manager, deps\),/);
+  assert.match(reset, /onDone: \(_, allSent\) => \{ if \(allSent\) openResetDone\(manager, deps\); \},/);
+  assert.match(timed, /<h3>Start a New Timed Vault\?<\/h3>/);
+  assert.match(timedCss, /\.sk-card\.tv-loss \{ background: rgba\(255,69,58,\.14\);/);
+  assert.match(timedCss, /\.tv-reset-done \.ss-bar \{ flex-direction: column;/);
+  assert.match(timed, /const PARTY_ICONS = \{ vault: ICONS\.sweep, lock: ICONS\.sweep, wallet: ICONS\.walletFill,/);
+  assert.match(timed, /title: "Cancel", icon: ICONS\.xmark, startsGroup: true \}/);
+  assert.match(inheritance, /const ICON_OF = \{ hourglass: "hourglass", trusted: "trustedFill", back: "back", wallet: "walletFill", lock: "shieldLockFill" \};/);
+});
+
 console.log(`audit 2026-12-18: ${passed} passed`);

@@ -280,3 +280,19 @@
 .tv-past-icon svg { width: 18px; height: 18px; }
 .tv-link svg { width: 15px; height: 15px; margin-right: 6px; vertical-align: -2px; }
 .tv-link-row > svg:first-child { color: var(--kaspa-ink); }
+/* Reset, as K's VaultResetView: grey amounts once clear, the accent's symbols on the points, the loss card on red */
+.tv-reset-row.clear b { color: var(--muted); font-weight: 400; }
+.tv-points svg { color: var(--kaspa-ink); }
+.sk-card.tv-loss { background: rgba(255,69,58,.14); border-color: transparent; }
+.tv-loss small { color: var(--text); font-size: 14px; }
+.tv-loss strong { font-size: 17px; }
+.tv-understand { font-weight: 600; }
+.tv-reset-done .ss-body { display: flex; align-items: center; justify-content: center; }
+.tv-reset-done-body { display: grid; justify-items: center; gap: 16px; padding: 0 32px; text-align: center; }
+.tv-reset-done-body svg { width: 72px; height: 72px; color: var(--kaspa-ink); }
+.tv-reset-done-body h3 { margin: 0; font-size: 22px; font-weight: 700; }
+.tv-reset-done-body p { margin: 0; font-size: 15px; line-height: 1.4; color: var(--muted); }
+/* K's SendContinueButton with a secondary: the main button, then Not Now under it in the accent */
+.tv-reset-done .ss-bar { flex-direction: column; align-items: stretch; gap: 10px; }
+.tv-reset-done .ss-bar > button { width: 100%; }
+.tv-reset-done .ss-bar-cancel { color: var(--kaspa-ink); }

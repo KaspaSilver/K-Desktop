@@ -56,6 +56,11 @@ export const INHERITANCE_ICONS = {
   octagonX: icon('<path d="M8.2 3h7.6L21 8.2v7.6L15.8 21H8.2L3 15.8V8.2z"/><path d="m9.5 9.5 5 5M14.5 9.5l-5 5"/>'),
   // person.badge.shield.checkmark.fill
   trustedFill: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="7.5" r="3.6" style="fill:currentColor;stroke:none"/><path d="M2.5 19.5c.5-4 3.2-6.3 6.5-6.3 1.4 0 2.7.4 3.7 1.1v5.2z" style="fill:currentColor;stroke:none"/><path d="M18 11.5 14 13v3.2c0 2.6 1.7 4.4 4 5.2 2.3-.8 4-2.6 4-5.2V13z" style="fill:currentColor;stroke:none"/><path d="m16.3 16.4 1.3 1.3 2.3-2.4" style="fill:none;stroke:var(--bg, #000);stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round"/></svg>',
+  // K's wallet.pass.fill and lock.shield.fill, filled as K draws them in a Review
+  walletFill: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="2.8" width="14" height="18.4" rx="2.6" style="fill:currentColor;stroke:none"/><path d="M8.6 8.2h6.8M8.6 11.6h6.8" style="fill:none;stroke:var(--bg, #000);stroke-width:1.6;stroke-linecap:round"/></svg>',
+  shieldLockFill: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.6 4.3 5.7v5.8c0 4.8 3.3 8.8 7.7 9.9 4.4-1.1 7.7-5.1 7.7-9.9V5.7z" style="fill:currentColor;stroke:none"/><rect x="9" y="10.6" width="6" height="4.8" rx="1" style="fill:var(--bg, #000);stroke:none"/><path d="M10.3 10.6V9.3a1.7 1.7 0 0 1 3.4 0v1.3" style="fill:none;stroke:var(--bg, #000);stroke-width:1.4"/></svg>',
+  // K's externaldrive.fill.badge.checkmark (VaultBackupLink)
+  driveCheck: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.2 8h11.6l3 5.2v3.3a1.5 1.5 0 0 1-1.5 1.5H3.7a1.5 1.5 0 0 1-1.5-1.5v-3.3z" style="fill:currentColor;stroke:none"/><circle cx="7" cy="15.2" r="2.9" style="fill:currentColor;stroke:var(--bg, #000);stroke-width:1.2"/><path d="m5.7 15.2.9.9 1.7-1.8" style="fill:none;stroke:var(--bg, #000);stroke-width:1.3;stroke-linecap:round;stroke-linejoin:round"/></svg>',
   // K's list.number
   numberedList: icon('<path d="M10 6.5h10M10 12h10M10 17.5h10M4.6 4.8 5.6 4.2v4.3M4.3 10.6c.3-.5.8-.8 1.3-.8.7 0 1.2.5 1.2 1.1 0 .9-1.1 1.6-2.5 2.9h2.5M4.4 15.9c.3-.4.8-.6 1.3-.6.7 0 1.1.4 1.1 1 0 .5-.5.9-1.1.9.7 0 1.2.4 1.2 1s-.5 1.1-1.3 1.1c-.5 0-1-.3-1.3-.7"/>'),
   xmark: icon('<path d="m6.5 6.5 11 11M17.5 6.5l-11 11"/>'),
@@ -68,7 +73,7 @@ export const INHERITANCE_ICONS = {
   x: icon('<circle cx="12" cy="12" r="9"/><path d="m9 9 6 6M15 9l-6 6"/>'), up: icon('<circle cx="12" cy="12" r="9"/><path d="M12 16V8M8.5 11.5 12 8l3.5 3.5"/>'),
   backup: icon('<rect x="4" y="5" width="16" height="14" rx="2.5"/><path d="M4 12h16M8.5 15.5l2 2 4-4"/>'),
 };
-const ICON_OF = { hourglass: "hourglass", trusted: "trustedFill", back: "back", wallet: "wallet", lock: "shieldLock" };
+const ICON_OF = { hourglass: "hourglass", trusted: "trustedFill", back: "back", wallet: "walletFill", lock: "shieldLockFill" };
 
 /** K's words, in one place. */
 export const INHERITANCE_SCREEN_TEXT = Object.freeze({
@@ -663,7 +668,7 @@ export function inheritanceDetailsHtml() {
   return stepScreenHtml({
     title: "Inheritance Vault Details", back: "close", cancelTitle: null, bar: "", className: "inh-details",
     body: `${manager.needsBackup() ? backupCardHtml() : ""}${reset ? `<div class="sk-card inh-reset-card"><span class="address-card-head"><span class="inh-party-icon">${INHERITANCE_ICONS.back}</span><strong>Reset Address</strong><button type="button" class="inh-icon-button" data-step="copy" data-address="${esc(reset)}" aria-label="Copy Address">${INHERITANCE_ICONS.copy}</button></span><code class="inh-address">${esc(reset)}</code><small>${esc(T.resetCardNote)}</small></div>` : ""}
-      ${manager.hasSetup() ? `<button type="button" class="gift-row inh-backup-link" data-step="backup"><span class="gift-row-icon">${INHERITANCE_ICONS.backup}</span><span class="gift-row-copy"><strong>Vault Backup</strong><small>${esc(T.backupLinkNote)}</small></span>${INHERITANCE_ICONS.chevron}</button>` : ""}
+      ${manager.hasSetup() ? `<button type="button" class="gift-row inh-backup-link" data-step="backup"><span class="gift-row-icon">${INHERITANCE_ICONS.driveCheck}</span><span class="gift-row-copy"><strong>Vault Backup</strong><small>${esc(T.backupLinkNote)}</small></span>${INHERITANCE_ICONS.chevron}</button>` : ""}
       <h3 class="covenant-heading">History</h3>${moves.length ? `<div class="sk-card inh-moves">${moves.map((move) => inheritanceMoveRowHtml(move, true)).join("")}</div>` : '<p class="inh-explain">No history yet.</p>'}`,
   });
 }

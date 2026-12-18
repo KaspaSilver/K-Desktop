@@ -61,6 +61,13 @@ const ICONS = {
   driveCheck: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.2 8h11.6l3 5.2v3.3a1.5 1.5 0 0 1-1.5 1.5H3.7a1.5 1.5 0 0 1-1.5-1.5v-3.3z" style="fill:currentColor;stroke:none"/><circle cx="7" cy="15.2" r="2.9" style="fill:currentColor;stroke:var(--bg, #000);stroke-width:1.2"/><path d="m5.7 15.2.9.9 1.7-1.8" style="fill:none;stroke:var(--bg, #000);stroke-width:1.3;stroke-linecap:round;stroke-linejoin:round"/></svg>',
   arrowUpRight: icon('<path d="M7 17 17 7M8.5 7H17v8.5"/>'), arrowUpForward: icon('<path d="M12 19V5M6 11l6-6 6 6"/>'),
   check2: icon('<path d="m5 12.5 4.5 4.5L19 7.5"/>'),
+  // K's wallet.pass.fill: the pass filled, its lines cut out
+  walletFill: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="2.8" width="14" height="18.4" rx="2.6" style="fill:currentColor;stroke:none"/><path d="M8.6 8.2h6.8M8.6 11.6h6.8" style="fill:none;stroke:var(--bg, #000);stroke-width:1.6;stroke-linecap:round"/></svg>',
+  // K's checkmark.shield.fill
+  shieldCheck: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.6 4.3 5.7v5.8c0 4.8 3.3 8.8 7.7 9.9 4.4-1.1 7.7-5.1 7.7-9.9V5.7z" style="fill:currentColor;stroke:none"/><path d="m8.4 12.2 2.6 2.6 4.8-5" style="fill:none;stroke:var(--bg, #000);stroke-width:2;stroke-linecap:round;stroke-linejoin:round"/></svg>',
+  // K's key.fill and exclamationmark.triangle.fill
+  keyFill: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="7.5" r="4.8" style="fill:currentColor;stroke:none"/><path d="M10.6 11.6h2.8v9.2l-1.4 1.4-1.4-1.4v-1.4l1-1-1-1v-1l1-1-1-1z" style="fill:currentColor;stroke:none"/><circle cx="12" cy="6.2" r="1.4" style="fill:var(--bg, #000);stroke:none"/></svg>',
+  warnFill: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10.3 3.7a2 2 0 0 1 3.4 0l8.3 14.4a2 2 0 0 1-1.7 3H3.7a2 2 0 0 1-1.7-3z" style="fill:currentColor;stroke:none"/><path d="M12 9v5M12 17.3v.1" style="fill:none;stroke:var(--bg, #fff);stroke-width:2.2;stroke-linecap:round"/></svg>',
   pasteDoc: icon('<rect x="6" y="5" width="12" height="15" rx="2"/><path d="M9.5 5V3.8h5V5M9.5 10h5M9.5 13.5h5"/>'),
   chevronDown: icon('<path d="m6 9 6 6 6-6"/>'), chevronUp: icon('<path d="m6 15 6-6 6 6"/>'),
   octagonX: icon('<path d="M8.2 3h7.6L21 8.2v7.6L15.8 21H8.2L3 15.8V8.2z"/><path d="m9.5 9.5 5 5M14.5 9.5l-5 5"/>'),
@@ -68,7 +75,8 @@ const ICONS = {
   unsure: icon('<circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .8-1 1.5V14M12 17v.1"/>'),
 };
 // K's wallet.pass for an address of yours, arrow.triangle.branch for the temporary address between (audit 2026-12-18)
-const PARTY_ICONS = { vault: ICONS.vault, lock: ICONS.vault, wallet: ICONS.wallet, hourglass: ICONS.hourglass, person: ICONS.person, trusted: ICONS.trusted, branch: ICONS.branch, back: ICONS.back };
+// K fills them: lock.shield.fill for the vault, person.badge.shield.checkmark.fill for the Trusted Address, wallet.pass.fill
+const PARTY_ICONS = { vault: ICONS.sweep, lock: ICONS.sweep, wallet: ICONS.walletFill, hourglass: ICONS.hourglass, person: ICONS.person, trusted: ICONS.trustedFill, branch: ICONS.branch, back: ICONS.back };
 let stylesLoaded = false;
 /** The page's styles, the first time a screen opens (never in node). */
 function ensureStyles() { if (!stylesLoaded) { stylesLoaded = true; import("./timed-vaults.css").catch(() => {}); } }
@@ -385,7 +393,7 @@ export function openTimedVaultsScreen(host, manager, deps = {}) {
       sweep: async (button) => {
         const vault = vaultOf(button);
         if (!vault) return;
-        const answer = await askInPanel({ title: "Sweep Everything to Your Safe Address?", note: "Every withdrawal on hold is cancelled and everything in the vault goes to your Safe Address. Do this if your account's words may have leaked.", choices: [{ id: "sweep", title: "Sweep to Safe Address", icon: ICONS.sweep, destructive: true }, { id: "no", title: "Cancel", icon: ICONS.xmark }] });
+        const answer = await askInPanel({ title: "Sweep Everything to Your Safe Address?", note: "Every withdrawal on hold is cancelled and everything in the vault goes to your Safe Address. Do this if your account's words may have leaked.", choices: [{ id: "sweep", title: "Sweep to Safe Address", icon: ICONS.sweep, destructive: true }, { id: "no", title: "Cancel", icon: ICONS.xmark, startsGroup: true }] });
         if (answer === "sweep") openPhraseAction(manager, deps, { title: "Sweep to Safe Address", make: (words) => manager.planSweep(vault, words) });
       },
       escape: (button) => { const vault = vaultOf(button); if (vault) openPlanReview(manager, deps, { make: () => manager.planEscape(vault) }); },
@@ -393,7 +401,7 @@ export function openTimedVaultsScreen(host, manager, deps = {}) {
       "send-it": async (button) => {
         const hold = holdOf(button);
         if (!hold) return;
-        const answer = await askInPanel({ title: "Send This Now?", note: `${vaultAmount(hold.sompi)} goes to ${manager.titleOf(hold)} and can't be cancelled after that. It wasn't started on this device.`, choices: [{ id: "send", title: "Send It", icon: ICONS.up }, { id: "no", title: "Cancel", icon: ICONS.xmark }] });
+        const answer = await askInPanel({ title: "Send This Now?", note: `${vaultAmount(hold.sompi)} goes to ${manager.titleOf(hold)} and can't be cancelled after that. It wasn't started on this device.`, choices: [{ id: "send", title: "Send It", icon: ICONS.up }, { id: "no", title: "Cancel", icon: ICONS.xmark, startsGroup: true }] });
         if (answer !== "send") return;
         const problem = await manager.sendNow(hold);
         if (problem) noticeInPanel("Not Sent Yet", problem);
@@ -920,19 +928,33 @@ function openMoveFromSafe(manager, deps) {
 
 // MARK: - Reset (K VaultResetView, VaultLossWarning)
 
+/** After a reset (K VaultResetView `done`): the shield, "Start a New Timed Vault?", Create a Timed Vault or Not Now. */
+function openResetDone(manager, deps) {
+  ensureStyles();
+  const screen = presentStep("tv-reset-done", {
+    label: "Reset Timed Vaults",
+    html: () => stepScreenHtml({
+      title: "Reset Timed Vaults", cancelTitle: null, className: "tv-reset-done",
+      body: `<div class="tv-reset-done-body">${ICONS.shieldCheck}<h3>Start a New Timed Vault?</h3><p>Your new vault gets its own Recovery Phrase and Trusted Address. You can also do this later.</p></div>`,
+      bar: '<button type="button" class="ss-continue" data-step="create">Create a Timed Vault</button><button type="button" class="ss-bar-cancel" data-step="close">Not Now</button>',
+    }),
+    on: { create: () => { screen.close(); openCreate(manager, deps); } },
+  });
+}
 function openReset(manager, deps) {
   ensureStyles();
   let places = null, failed = false, understands = false;
   const isClear = () => Boolean(places?.length) && places.every((place) => place.isClear);
-  const row = (place) => `<div class="tv-reset-row${place.isClear ? " clear" : ""}">${place.isClear ? ICONS.done : ICONS.warn}<span><strong>${esc(place.title)}</strong>${place.isClear ? "" : `<small>${esc(place.kind === "safe" ? "Use Move from Safe Address in Timed Vault Details." : place.isWaiting ? "A withdrawal is waiting. It leaves once its wait is over." : "Use Take Out on this vault.")}</small>`}</span><b>${esc(vaultAmount(place.sompi))}</b></div>`;
+  const row = (place) => `<div class="tv-reset-row${place.isClear ? " clear" : ""}">${place.isClear ? FILLED_MARKS.check : FILLED_MARKS.exclamation}<span><strong>${esc(place.title)}</strong>${place.isClear ? "" : `<small>${esc(place.kind === "safe" ? "Use Move from Safe Address in Timed Vault Details." : place.isWaiting ? "A withdrawal is waiting. It leaves once its wait is over." : "Use Take Out on this vault.")}</small>`}</span><b>${esc(vaultAmount(place.sompi))}</b></div>`;
   const screen = presentStep("tv-reset", {
     label: "Reset Timed Vaults",
     html: () => stepScreenHtml({
-      title: "Reset Timed Vaults", back: "close", cancelTitle: null, continueTitle: "Continue", canContinue: isClear() && understands,
+      // K VaultResetView: Cancel at the top, its rows with K's filled marks and the amounts in grey once clear, the red loss card
+      title: "Reset Timed Vaults", continueTitle: "Continue", canContinue: isClear() && understands,
       body: `<h3 class="ss-question">${isClear() ? "Ready to Reset" : "Move All Kaspa Out First"}</h3>
         ${places ? `<div class="sk-card">${places.map(row).join("")}</div>` : `<p class="tv-sub">${failed ? "" : '<span class="sk-spinner" aria-hidden="true"></span>'}${esc(failed ? FAILURES.noNode : "Checking…")}</p>`}
-        <ul class="sk-card tv-points"><li>${ICONS.back}<span>The Kaspa used for your backup comes back to you, about 10 KAS.</span></li><li>${ICONS.key}<span>Then you write down a new Recovery Phrase and pick a Trusted Address for your next vault.</span></li></ul>
-        <div class="sk-card tv-loss">${ICONS.warn}<span><strong>You Can't Recover These Vaults After This</strong><small>K and your account's words can't find them again. Kaspa sent to one of their addresses later can be lost for good.</small></span>
+        <ul class="sk-card tv-points"><li>${ICONS.back}<span>The Kaspa used for your backup comes back to you, about 10 KAS.</span></li><li>${ICONS.keyFill}<span>Then you write down a new Recovery Phrase and pick a Trusted Address for your next vault.</span></li></ul>
+        <div class="sk-card tv-loss">${ICONS.warnFill}<span><strong>You Can't Recover These Vaults After This</strong><small>K and your account's words can't find them again. Kaspa sent to one of their addresses later can be lost for good.</small></span>
           ${isClear() ? `<label class="tv-understand"><input type="checkbox" data-tv-understand${understands ? " checked" : ""}> I understand that I can't recover these vaults.</label>` : ""}</div>`,
     }),
     onInput: (event) => { if (event.target.closest("[data-tv-understand]")) { understands = event.target.checked; screen.update(); } },
@@ -942,11 +964,10 @@ function openReset(manager, deps) {
         screen.close();
         openPlanReview(manager, deps, {
           make: () => manager.planReset(),
-          onDone: async (_, allSent) => {
-            if (!allSent) return;
-            const answer = await askInPanel({ title: "Start a New Timed Vault?", note: "Your new vault gets its own Recovery Phrase and Trusted Address. You can also do this later.", choices: [{ id: "create", title: "Create a Timed Vault", icon: ICONS.plus }, { id: "later", title: "Not Now", icon: ICONS.stop }] });
-            if (answer === "create") openCreate(manager, deps);
-          },
+          // Back to the check (K VaultResetView's review step), until it has started
+          onBack: () => openReset(manager, deps),
+          // the old setup gone: K's own step, on to the new one or later (VaultResetView `done`)
+          onDone: (_, allSent) => { if (allSent) openResetDone(manager, deps); },
         });
       },
     },
