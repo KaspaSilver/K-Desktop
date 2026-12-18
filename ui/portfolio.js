@@ -1307,7 +1307,8 @@ export function portfolioActionsIntercept() {
   createFirstPortfolio();
   return true;
 }
-registerActionMenu("[data-portfolio-actions]", { label: "Add, import or export", width: 272, items: portfolioActionItems, intercept: portfolioActionsIntercept });
+// Portfolio Actions, a pill at the bottom center (K 5.6, owner 2026-12-17)
+registerActionMenu("[data-portfolio-actions]", { label: "Portfolio Actions", width: 272, placement: "pill", items: portfolioActionItems, intercept: portfolioActionsIntercept });
 
 /// One stat: label on the left, value on the right, with a divider between rows (iOS `statRow`).
 /// A two-column grid squeezed four figures into two lines and left the reader matching labels to
@@ -1924,7 +1925,7 @@ function render() {
     <!-- The floating glass + (iOS 59593af actionsButton; Contacts' + here), hidden while
          selecting. Fixed to the window, so the screen keeps room to scroll the last row out from
          under it (ui/portfolio-actions.css). -->
-    ${selecting ? "" : `<button class="new-chat-fab ab-fab portfolio-fab" type="button" data-portfolio-actions data-action-menu-button aria-haspopup="menu" aria-label="Add, import or export" title="Add, import or export">${FAB_PLUS_SVG}</button>`}`;
+    ${selecting ? "" : `<button class="new-chat-fab ab-fab portfolio-fab k-action-pill" type="button" data-portfolio-actions data-action-menu-button aria-haspopup="menu" aria-label="Portfolio Actions">${FAB_PLUS_SVG}<span>Portfolio Actions</span></button>`}`;
 }
 
 /// iOS ChartRangeSummary: the span's two dates ("Oct 1, 2026 → Oct 9, 2026", times when both

@@ -128,7 +128,7 @@ test("5: a card's ⋮, in the panel beside it (K e36493c5)", () => {
 test("6: New Address, K's words and warning, in the action button's panel", () => {
   const at = app.indexOf('registerActionMenu("[data-spending-actions-toggle]"');
   const menu = app.slice(at, app.indexOf("\n});\n", at));
-  for (const words of ['label: "New Address"', "Works with everything: Kaspa and kUSDT.", "Keeps its key hidden until it spends. Kaspa only.", "kUSDT can't be sent to or received on a quantum-protected address."]) assert.ok(menu.includes(words), words);
+  for (const words of ['label: "Address Actions"', "Works with everything: Kaspa and kUSDT.", "Keeps its key hidden until it spends. Kaspa only.", "kUSDT can't be sent to or received on a quantum-protected address."]) assert.ok(menu.includes(words), words);
 });
 
 test("7: Discover's progress under the Total, the + faded meanwhile", () => {

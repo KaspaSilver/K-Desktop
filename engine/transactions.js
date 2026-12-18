@@ -1869,3 +1869,167 @@ export async function sendPayloadTransaction({
     log,
   });
 }
+
+// --- Multi Send (K 5.6 01fb2214 / 47463893 ChatService+MultiSend, KasiaTransactionBuilder.planMultiSend) -------------
+// Kaspa from several of your own addresses to one place, in one transaction. Only as many of the picked addresses as the
+// amount needs: quantum-protected ones first, each whole (its first spend puts its key on chain), then regular ones coin
+// by coin, the Chatting Address last so it stays funded. The change is what's left of the last address, and goes back
+// to it; a quantum one's goes to a fresh quantum slot (`changeGoesToFresh`). A coin of an earlier send whose outcome is
+// unknown goes in first, so at most one of the two lands. The Review prices this plan and the swipe builds it again from
+// the coins of that moment, refused when it would pay more.
+
+/**
+ * `sources`: `[{ address, isQuantum, isChatting, entries, unspendable }]` (each address's spendable coins now).
+ * `amountSompi` null is Max. Returns `{ amount, coins: [{ entry, address }], change, changeOwner, changeGoesToFresh,
+ * feeSompi (inputs - outputs), foldedSompi, isCapped, coinsLeftBehind, spentOutpoints }`.
+ * `freshChangeAddress`: an address shaped as the fresh quantum slot, for pricing before one is claimed.
+ */
+export function planMultiSend({ kaspa, sources, amountSompi = null, recipientAddress, extraFeeSompi = 0n, freshChangeAddress }) {
+  const sum = (entries) => entries.reduce((all, entry) => all + (utxoAmountSompi(entry) ?? 0n), 0n);
+  const funded = (sources || []).filter((source) => source.entries?.length);
+  if (!funded.length) throw new Error("No spendable UTXOs available");
+  const extra = BigInt(extraFeeSompi || 0n);
+  const amount = amountSompi == null ? null : BigInt(amountSompi);
+  if (amount != null && amount <= 0n) throw new Error("Amount must be greater than 0.");
+  const quantum = funded.filter((s) => s.isQuantum).sort((a, b) => (sum(b.entries) > sum(a.entries) ? 1 : sum(b.entries) < sum(a.entries) ? -1 : 0));
+  const regular = funded.filter((s) => !s.isQuantum).sort((a, b) => (a.isChatting ? 1 : 0) - (b.isChatting ? 1 : 0) || (sum(b.entries) > sum(a.entries) ? 1 : sum(b.entries) < sum(a.entries) ? -1 : 0));
+  let units = quantum.map((source) => ({ source, entries: quantumSourceEntries(source.entries) }));
+  for (const source of regular) units.push(...[...source.entries].sort(bySompiDesc).map((entry) => ({ source, entries: [entry] })));
+  const lead = unknownOutcomeLead(funded.flatMap((s) => s.entries));
+  if (lead) {
+    const at = units.findIndex((unit) => unit.entries.some((entry) => outpointKeyOf(entry).toLowerCase() === lead.toLowerCase()));
+    if (at > 0) units.unshift(...units.splice(at, 1));
+  }
+
+  const used = [];
+  let coinCount = 0;
+  let total = 0n;
+  let leftOut = false;
+  const allEntries = () => used.flatMap((unit) => unit.entries);
+  const feeFor = (amountOut, changeAddress) => {
+    const outputs = [{ address: recipientAddress, amount: PRICING_OUTPUT_SOMPI }];
+    if (changeAddress) outputs.push({ address: changeAddress, amount: PRICING_OUTPUT_SOMPI });
+    const draft = kaspa.createTransaction(allEntries(), outputs, 0n, undefined);
+    const floor = floorFeeSompiFor(kaspa, draft);
+    return floor == null ? null : floor + extra;
+  };
+  // Whose the change is: the last address spent from, or, when the change is more than that one put in, one that put in
+  // enough.
+  const ownerOf = (change) => {
+    const spent = new Map();
+    for (const unit of used) spent.set(unit.source.address, (spent.get(unit.source.address) ?? 0n) + sum(unit.entries));
+    const covers = (source) => (spent.get(source.address) ?? 0n) >= change;
+    const last = used.at(-1)?.source;
+    if (last && covers(last)) return last;
+    const sourcesUsed = used.map((unit) => unit.source);
+    return [...sourcesUsed].reverse().find((s) => !s.isQuantum && covers(s)) || [...sourcesUsed].reverse().find(covers) || null;
+  };
+  const changeAddressOf = (owner) => (owner && !owner.isQuantum ? owner.address : freshChangeAddress);
+  const plan = (amountOut, change, owner, fee, folded) => {
+    const quantumUsed = new Map(used.filter((u) => u.source.isQuantum).map((u) => [u.source.address, u.source]));
+    const quantumSpent = used.filter((u) => u.source.isQuantum).reduce((n, u) => n + u.entries.length, 0);
+    const behind = [...quantumUsed.values()].reduce((n, s) => n + s.entries.length + (s.unspendable || 0), 0) - quantumSpent;
+    const coins = used.flatMap((unit) => unit.entries.map((entry) => ({ entry, address: unit.source.address })));
+    return {
+      amount: amountOut, coins, change,
+      changeOwner: change > 0n ? owner?.address ?? null : null,
+      changeGoesToFresh: change > 0n && owner?.isQuantum !== false,
+      feeSompi: fee + folded, foldedSompi: folded, isCapped: leftOut,
+      coinsLeftBehind: Math.max(0, behind),
+      spentOutpoints: coins.map((coin) => outpointKeyOf(coin.entry)),
+    };
+  };
+
+  let folded = null;
+  let blockedByMass = false;
+  for (const unit of units) {
+    // enough already but for a little dust: never another quantum key on chain just to keep that
+    if (folded && unit.source.isQuantum) continue;
+    if (coinCount + unit.entries.length > MAX_SEND_INPUT_LIMIT) { leftOut = true; continue; }
+    used.push(unit);
+    coinCount += unit.entries.length;
+    total += sum(unit.entries);
+    if (amount == null || total <= amount) continue;
+    const inputs = allEntries().map((entry) => utxoAmountSompi(entry) ?? 0n);
+    // the change kept, whenever the network allows it
+    const payer = ownerOf(total - amount) || used.at(-1)?.source;
+    const withChange = feeFor(amount, changeAddressOf(payer));
+    if (withChange != null && total - amount >= withChange) {
+      const change = total - amount - withChange;
+      if (change > 0n && fitsStorageMassOf(inputs, [amount, change])) {
+        if (folded && folded.feeSompi <= withChange) return folded;
+        return plan(amount, change, payer, withChange, 0n);
+      }
+    }
+    // else only dust goes to the fee: another coin is tried first
+    const noChange = feeFor(amount, null);
+    if (noChange != null && total - amount >= noChange) {
+      const rest = total - amount - noChange;
+      if (rest <= QUANTUM_MAX_FOLDED_CHANGE_SOMPI && fitsStorageMassOf(inputs, [amount])) folded ??= plan(amount, 0n, null, noChange, rest);
+      else blockedByMass = true;
+    }
+  }
+  if (amount == null) {
+    const fee = feeFor(0n, null);
+    if (fee == null || total <= fee) throw new Error("Balance too low to cover fee");
+    return plan(total - fee, 0n, null, fee, 0n);
+  }
+  if (folded) return folded;
+  if (blockedByMass) throw new Error(SMALL_SEND_MASS_MESSAGE);
+  if (leftOut) throw new Error(`One transaction can carry ${MAX_SEND_INPUT_LIMIT} coins, and this needs more. Send a smaller amount, then send again for the rest.`);
+  if (total > amount) throw new Error("The addresses you picked don't hold enough for this and its network fee.");
+  throw new Error("This is more than the addresses you picked hold.");
+}
+
+/** What leaves each address, fee included, in the order they're spent: adds up to the amount plus the fee. */
+export function multiSendLeaving(plan) {
+  const order = [];
+  const sums = new Map();
+  for (const coin of plan.coins) {
+    if (!sums.has(coin.address)) order.push(coin.address);
+    sums.set(coin.address, (sums.get(coin.address) ?? 0n) + (utxoAmountSompi(coin.entry) ?? 0n));
+  }
+  return order.map((address) => {
+    const spent = sums.get(address) ?? 0n;
+    return { address, sompi: address === plan.changeOwner ? spent - (plan.change < spent ? plan.change : spent) : spent };
+  });
+}
+
+/**
+ * The signed transaction of a plan. `signers`: `{ [address]: { privateKey, redeemScript } }`, a quantum address's redeem
+ * script with it. A coin is only ever signed as the address it sits on.
+ */
+export function buildMultiSendTx(kaspa, plan, { recipientAddress, changeAddress = null, signers }) {
+  const outputs = [{ address: recipientAddress, amount: plan.amount }];
+  if (plan.change > 0n) {
+    if (!changeAddress) throw new Error("Couldn't prepare the next address. Try again.");
+    outputs.push({ address: changeAddress, amount: plan.change });
+  }
+  const entries = plan.coins.map((coin) => coin.entry);
+  const tx = kaspa.createTransaction(entries, outputs, 0n, undefined);
+  const scripts = plan.coins.map((coin, i) => {
+    const signer = signers?.[coin.address];
+    if (!signer) throw new Error("Could not derive this spending address");
+    const spk = coin.entry?.scriptPublicKey;
+    const script = String(typeof spk === "string" ? spk : spk?.script ?? "").toLowerCase();
+    const key = sdkPrivateKey(kaspa, signer.privateKey);
+    if (signer.redeemScript) {
+      if (script !== hex(quantumScriptPublicKey(signer.redeemScript))) throw new Error("A coin at this address does not belong to its quantum-safe script.");
+      return hex(kip22SignatureScript(kaspa.createInputSignature(tx, i, key, kaspa.SighashType.All), signer.redeemScript));
+    }
+    let own = "";
+    try { const p = kaspa.payToAddressScript(coin.address); own = String(typeof p === "string" ? p : p?.script ?? "").toLowerCase(); } catch { own = ""; }
+    if (!own || script !== own) throw new Error("A coin isn't on the address it was picked from.");
+    return String(kaspa.createInputSignature(tx, i, key, kaspa.SighashType.All));
+  });
+  tx.inputs = [...tx.inputs].map((input, i) => { input.signatureScript = scripts[i]; return input; });
+  if (typeof tx.finalize === "function") tx.finalize();
+  // the quantum inputs checked offline, each against its own address's script, as a single quantum source's are
+  for (const [address, signer] of Object.entries(signers || {})) {
+    if (!signer.redeemScript) continue;
+    const only = plan.coins.map((coin, i) => (coin.address === address ? i : -1)).filter((i) => i >= 0);
+    if (only.length) verifyKip22Spend(tx, signer.redeemScript, { only });
+  }
+  if (plan.coins.some((coin) => signers?.[coin.address]?.redeemScript)) assertKip22FeeCovers(tx);
+  return tx;
+}

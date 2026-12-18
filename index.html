@@ -195,11 +195,12 @@
           </button>
         </div>
 
-        <!-- The glass + raises New Chat, New Group Chat and Add Public Chat (K db9dc228, ui/action-menu.js). -->
-        <button class="new-chat-fab" type="button" data-new-chat-fab data-action-menu-button aria-haspopup="menu" aria-expanded="false" aria-label="New" title="New">
+        <!-- Chat Actions, a pill at the bottom center (K 5.6, owner 2026-12-17; the glass + of K db9dc228 before): New
+             Chat, New Group Chat and Add Public Chat rise out of it (ui/action-menu.js). -->
+        <button class="new-chat-fab k-action-pill" type="button" data-new-chat-fab data-action-menu-button aria-haspopup="menu" aria-expanded="false" aria-label="Chat Actions">
           <svg class="new-chat-fab-plus" viewBox="0 0 24 24" focusable="false" aria-hidden="true">
             <path d="M12 5v14M5 12h14"/>
-          </svg>
+          </svg><span data-new-chat-fab-title>Chat Actions</span>
         </button>
       </aside>
 
@@ -600,8 +601,8 @@
           </div>
           <!-- The action button (K createPostButton), on Posts and on Profile: New Post, Bookmarks, Drafts,
                Scheduled (ui/kaposts.js postsActionItems). -->
-          <button class="new-chat-fab ab-fab kaposts-fab" type="button" data-kaposts-compose data-action-menu-button aria-haspopup="menu" aria-label="New Post" title="New Post">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16.862 4.487l1.687-1.688a1.875 1.875 0 1 1 2.652 2.652L10.582 16.07a4.5 4.5 0 0 1-1.897 1.13L6 18l.8-2.685a4.5 4.5 0 0 1 1.13-1.897l8.932-8.931Zm0 0L19.5 7.125M18 14v4.75A2.25 2.25 0 0 1 15.75 21H5.25A2.25 2.25 0 0 1 3 18.75V8.25A2.25 2.25 0 0 1 5.25 6H10"/></svg>
+          <button class="new-chat-fab ab-fab kaposts-fab k-action-pill" type="button" data-kaposts-compose data-action-menu-button aria-haspopup="menu" aria-label="Post Actions">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16.862 4.487l1.687-1.688a1.875 1.875 0 1 1 2.652 2.652L10.582 16.07a4.5 4.5 0 0 1-1.897 1.13L6 18l.8-2.685a4.5 4.5 0 0 1 1.13-1.897l8.932-8.931Zm0 0L19.5 7.125M18 14v4.75A2.25 2.25 0 0 1 15.75 21H5.25A2.25 2.25 0 0 1 3 18.75V8.25A2.25 2.25 0 0 1 5.25 6H10"/></svg><span>Post Actions</span>
           </button>
           <div class="kaposts-content">
           <div class="kaposts-feed-status" data-kaposts-status hidden></div>
@@ -2381,13 +2382,13 @@
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5 8 12l7 7"/></svg>
         </button>
         <span class="chatting-address-balance">Manage Addresses</span>
-        <!-- Address Visibility at the top right (K 824a30bb), and Discover Addresses beside it (K pulls
-             the list for it). -->
+        <!-- Discover Addresses at the top right (K pulls the list for it). Address Visibility is in Address Actions since
+             K 5.6 (owner 2026-12-17); its button stays here hidden, what that choice clicks. -->
         <div class="manage-address-toolbar">
           <button type="button" class="manage-address-icon-button" data-spending-discover aria-label="Discover Addresses" title="Discover Addresses">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 5v6h-6"/></svg>
           </button>
-          <button type="button" class="manage-address-icon-button" data-open-spending-visibility aria-label="Address Visibility" title="Address Visibility">
+          <button type="button" class="manage-address-icon-button" data-open-spending-visibility aria-label="Address Visibility" hidden>
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3.5 6 1.6 1.6L8 4.8M3.5 12l1.6 1.6L8 10.8M3.5 18l1.6 1.6L8 16.8M11 6.2h9.5M11 12.2h9.5M11 18.2h9.5"/></svg>
           </button>
         </div>
@@ -2419,9 +2420,10 @@
         <button type="button" data-spending-generate hidden></button>
         <button type="button" data-spending-scan hidden></button>
       </div>
-      <!-- The floating +: a Regular or a Quantum-Protected address (K 824a30bb). -->
-      <button type="button" class="spending-actions-fab" data-spending-actions-toggle aria-label="New Address" title="New Address">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+      <!-- Address Actions, a pill at the bottom center (K 5.6, owner 2026-12-17; a + in the corner before): a Regular or a
+           Quantum-Protected address, Hide Empty Used Addresses and Address Visibility. -->
+      <button type="button" class="spending-actions-fab k-action-pill" data-spending-actions-toggle aria-label="Address Actions">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span>Address Actions</span>
       </button>
     </div>
   </div>

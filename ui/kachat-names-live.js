@@ -26,6 +26,8 @@
 
 import "./kachat-names-live.css";
 import { KAS_UNIT, kasLabel, isNetworkAddress, NETWORK } from "../engine/network.js";
+import { groupedAmountText } from "../engine/amounts.js";
+import { cycleBarHtml } from "./cycle-button.js";
 import { kachatNames, kachatNamesLaunched, kachatProfiles } from "./kachat-names-runtime.js";
 import { profileMissPauseMs } from "../engine/kachat-names/registry.js";
 import { addressNumber } from "../engine/quantum.js";
@@ -97,8 +99,8 @@ export function plainAmount(sompi) {
   return negative ? `-${out}` : out;
 }
 
-/** "35 TKAS". */
-export function amountText(sompi) { return `${plainAmount(sompi)} ${KAS_UNIT}`; }
+/** "35 TKAS", thousands grouped: "12,000 TKAS" (K 5.6 KaspaUnit.groupedAmount, owner 2026-12-16). */
+export function amountText(sompi) { return `${groupedAmountText(plainAmount(sompi))} ${KAS_UNIT}`; }
 
 /** "+1.99 TKAS" / "-36.002 TKAS". */
 function signedAmount(delta) { return delta >= 0n ? `+${amountText(delta)}` : `-${amountText(-delta)}`; }
@@ -689,7 +691,8 @@ async function hubReloadOnce() {
   const loadingRevision = registry.revision;
   const loadingFor = hubWalletKey();
   try {
-    hub.listings = await registry.listings();
+    // cheapest first everywhere (K 5.6, owner 2026-12-16)
+    hub.listings = sortListingsCheapestFirst(await registry.listings());
     hub.lapsed = await registry.lapsed();
     hub.grace = await registry.inGrace().catch(() => []);
     // the chatting address and every used address of this wallet (iOS d1026de, IOS-085)
@@ -1153,13 +1156,29 @@ export function kachatNameGridHtml(tilesHtml) {
  *  under it, when the name expires - "Expires soon" when less than expiresSoonMs is left (30 days
  *  on mainnet, the renewal window on testnet), so a buyer sees what they get before opening it
  *  (iOS ad184c3). */
+/** Names for sale, cheapest first, then by name (K 5.6 KachatHubModel). Pure. */
+export function sortListingsCheapestFirst(listings) {
+  return [...(listings || [])].sort((a, b) => {
+    const pa = BigInt(a?.price ?? 0n), pb = BigInt(b?.price ?? 0n);
+    if (pa !== pb) return pa < pb ? -1 : 1;
+    return String(a?.display ?? "").localeCompare(String(b?.display ?? ""));
+  });
+}
+/** See All's order: cheapest first to start with, as the row it was opened from; the switch turns it round. */
+export const MARKET_ORDERS = Object.freeze([
+  Object.freeze({ id: "lowToHigh", title: "Price: Low to High" }),
+  Object.freeze({ id: "highToLow", title: "Price: High to Low" }),
+]);
+let marketOrder = "lowToHigh";
 function marketPageHtml() {
+  const shown = marketOrder === "highToLow" ? [...hub.listings].reverse() : hub.listings;
   const listings = hub.listings.length
-    ? kachatNameGridHtml(hub.listings.map(listingTileHtml).join(""))
+    ? kachatNameGridHtml(shown.map(listingTileHtml).join(""))
     : emptyCard(hubLoaded() ? "No names are listed right now." : null);
   return `
     <div class="kmkt-page">
       ${kit.sectionHeader("For sale")}
+      ${hub.listings.length > 1 ? cycleBarHtml({ name: "kl-market-order", options: MARKET_ORDERS, value: marketOrder, hint: "Changes the order" }) : ""}
       ${listings}
     </div>`;
 }
@@ -1342,6 +1361,13 @@ export function liveHubSectionsHtml() {
 /** Clicks on the live hub (search result, registrations, pages). True when handled. */
 export function liveHubClick(event) {
   const target = event.target;
+  // For sale's order (K 5.6 PriceOrder)
+  const order = target.closest("button.cycle-button[data-cycle='kl-market-order']");
+  if (order) {
+    marketOrder = MARKET_ORDERS.some((o) => o.id === order.dataset.cycleNext) ? order.dataset.cycleNext : "lowToHigh";
+    hubChanged("order");
+    return true;
+  }
   // first: an Available tile's Claim button keeps its own click (the tile opens the name)
   const claimButton = target.closest("[data-kl-claim-expired]");
   if (claimButton) {

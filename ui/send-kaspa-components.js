@@ -710,6 +710,87 @@ export function mountOwnAddressList(list, { selectedAddress = null, loadEntries,
   };
 }
 
+/**
+ * Send Kaspa's From as one list (K 5.6 47463893 OwnAddressList(isOneList:, picks:), owner 2026-12-17): the addresses
+ * holding Kaspa, the Chatting Address among them, each tickable. One ticked is an ordinary send from it; two or more are
+ * a Multi Send (several of your own addresses to one place in one transaction). Nothing is ticked to start with: a
+ * second tap would spend from both and link them. Select All on top and what the ticked ones hold together. `exclude`:
+ * an address that can't be picked (a quantum-protected address being paid can't pay itself). `onChange(picks)` gets
+ * the ticked rows' sources (`{ kind, index?, address, label?, balanceSompi }`). Returns `{ picks(), setPicks(list) }`.
+ */
+export function multiPickRows(loaded, { exclude = null } = {}) {
+  const { chatting, spending } = ownAddressListRows(loaded);
+  const funded = (r) => { try { return BigInt(r.balanceSompi || 0) > 0n; } catch { return false; } };
+  const out = (r) => String(r.address || "").toLowerCase() !== String(exclude || "").toLowerCase();
+  return [...chatting, ...spending].filter((r) => funded(r) && out(r));
+}
+export function mountMultiPickList(list, { loadEntries, savedEntries = null, kasUnit = "KAS", picks = [], exclude = null, onChange, unreadNote = null } = {}) {
+  if (!list) return { picks: () => [], setPicks() {} };
+  let rows = [];
+  let picked = new Set((picks || []).map((p) => String(p.address)));
+  const generation = (Number(list.dataset.skListGeneration) || 0) + 1;
+  list.dataset.skListGeneration = String(generation);
+  const alive = () => list.isConnected && list.dataset.skListGeneration === String(generation);
+  const current = () => rows.filter((r) => picked.has(r.address)).map((r) => ({ ...r.source, balanceSompi: r.balanceSompi }));
+  const total = () => rows.filter((r) => picked.has(r.address)).reduce((all, r) => all + BigInt(r.balanceSompi || 0), 0n);
+  const paint = () => {
+    const every = rows.length > 0 && rows.every((r) => picked.has(r.address));
+    list.innerHTML = rows.length ? `
+      <div class="sk-pick-bar">
+        <span class="sk-pick-total">${picked.size ? `${esc(formatSompiPlain(total()))} ${esc(kasUnit)}` : ""}</span>
+        <button type="button" class="cold-inline-link" data-sk-pick-all>${every ? "Deselect All" : "Select All"}</button>
+      </div>
+      ${rows.map((r) => {
+        const on = picked.has(r.address);
+        return `<button type="button" class="sk-source-row sk-pick-row${on ? " current" : ""}" role="checkbox" aria-checked="${on}" data-sk-pick="${esc(r.address)}">
+          <span class="sk-source-copy">
+            <span class="sk-source-name">${esc(r.title)}</span>
+            ${r.quantumTag || ""}
+            <code class="sk-source-address">${esc(shortSendAddress(r.address))}</code>
+          </span>
+          <span class="sk-source-balance">${esc(formatSompiPlain(r.balanceSompi))} ${esc(kasUnit)}</span>
+          <span class="sk-source-check sk-pick-box" aria-hidden="true">${on ? SEND_ICONS.check : ""}</span>
+        </button>`;
+      }).join("")}
+      ${unreadNote ? `<p class="ss-note">${esc(unreadNote)}</p>` : ""}`
+      : '<p class="sk-source-empty">None of your addresses holds Kaspa.</p>';
+  };
+  const changed = () => { paint(); onChange?.(current()); };
+  list.onclick = (event) => {
+    if (event.target.closest("[data-sk-pick-all]")) {
+      const every = rows.every((r) => picked.has(r.address));
+      picked = every ? new Set() : new Set(rows.map((r) => r.address));
+      changed();
+      return;
+    }
+    const row = event.target.closest("[data-sk-pick]");
+    if (!row) return;
+    const address = row.getAttribute("data-sk-pick");
+    if (picked.has(address)) picked.delete(address); else picked.add(address);
+    changed();
+  };
+  const take = (loaded) => {
+    rows = multiPickRows(loaded, { exclude });
+    // a pick whose address no longer holds anything (or is excluded) is dropped
+    const before = picked.size;
+    picked = new Set([...picked].filter((address) => rows.some((r) => r.address === address)));
+    paint();
+    if (picked.size !== before) onChange?.(current());
+  };
+  list.innerHTML = '<p class="sk-source-empty"><span class="sk-spinner" aria-hidden="true"></span>Loading addresses…</p>';
+  let saved = null;
+  try { saved = savedEntries?.() || null; } catch { saved = null; }
+  if (saved?.chatting?.address || saved?.spending?.length) take(saved);
+  Promise.resolve().then(() => loadEntries?.()).then((loaded) => { if (alive()) take(loaded); }).catch((error) => {
+    if (!alive() || rows.length) return;
+    list.innerHTML = `<p class="sk-source-empty bad">${esc(error?.message || "Couldn't load your addresses.")}</p>`;
+  });
+  return {
+    picks: current,
+    setPicks(next) { picked = new Set((next || []).map((p) => String(p.address))); paint(); },
+  };
+}
+
 // --- Coin Control (which coins pay) -------------------------------------------------------------
 
 /** "txid:index" for a UTXO entry ({ outpoint: { transactionId, index } } or a flat one). */

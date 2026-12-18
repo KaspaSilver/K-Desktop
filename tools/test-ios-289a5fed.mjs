@@ -24,8 +24,9 @@ function test(name, fn) {
 
 // sendKaspaQuantumPaysItself as it ships, against stand-ins
 function paysItself({ index, from, to, compound = false, rule = null }) {
-  return new Function("sendKaspaCompound", "sendKaspaRecipient", "sendKaspaRule", "sendKaspaSourceIndex", "isQuantumIndex", "sendKaspaSourceAddress",
-    `${fnSource("sendKaspaQuantumPaysItself")}; return sendKaspaQuantumPaysItself();`)(compound, to, rule, index, isQuantumIndex, () => from);
+  // (not a Multi Send: K 5.6's several-address case is tools/test-ios-5-6-multi-send.mjs)
+  return new Function("sendKaspaCompound", "sendKaspaRecipient", "sendKaspaRule", "sendKaspaSourceIndex", "isQuantumIndex", "sendKaspaSourceAddress", "sendKaspaIsMulti",
+    `${fnSource("sendKaspaQuantumPaysItself")}; return sendKaspaQuantumPaysItself();`)(compound, to, rule, index, isQuantumIndex, () => from, () => false);
 }
 
 test("the Chatting Address paying itself is allowed", () => {
@@ -42,7 +43,7 @@ test("a quantum-protected address paying anyone else is allowed", () => {
 });
 test("Review and the From step use it, and say why", () => {
   assert.match(fnSource("sendKaspaCanReview"), /&& !sendKaspaQuantumPaysItself\(\)/);
-  assert.match(app, /canContinue: \(\) => !\(sendKaspaChoosingFrom && sendKaspaSourceIndex == null\) && !sendKaspaQuantumPaysItself\(\),/);
+  assert.match(app, /canContinue: \(\) => \(sendKaspaOneList \? sendKaspaPicks\.length > 0 : !\(sendKaspaChoosingFrom && sendKaspaSourceIndex == null\)\) && !sendKaspaQuantumPaysItself\(\),/);
   assert.match(app, /data-send-kaspa-self-note hidden>A quantum-protected address can't pay itself: this send puts its key on chain\. Pick another one to send from\.<\/p>/);
   assert.doesNotMatch(app, /sendKaspaSendsToItself/);
 });

@@ -150,7 +150,7 @@ test("what each floating button raises", () => {
   const posts = fnSource(kaposts, "postsActionItems");
   assert.deepEqual([...posts.matchAll(/title: "([^"]+)"/g)].map((m) => m[1]), ["New Post", "Bookmarks", "Drafts", "Scheduled"]);
   // on the feed only, at every width: Profile has none since Posts is on the dock (K 1de489f0)
-  assert.match(kaposts, /registerActionMenu\("\[data-kaposts-compose\]", \{ label: "New Post", items: postsActionItems \}\);/);
+  assert.match(kaposts, /registerActionMenu\("\[data-kaposts-compose\]", \{ label: "Post Actions", placement: "pill", items: postsActionItems \}\);/);
   const shown = (over) => {
     const button = {};
     vm.runInNewContext(`${fnSource(kaposts, "syncComposeButton")}; syncComposeButton();`, { document: { querySelector: () => button }, postsFeatureOn: () => true, feedEl: { hidden: false }  , ...over });

@@ -1,0 +1,17 @@
+/* Named pills at the bottom center, as Wallet's Transact (K 5.6, owner 2026-12-17): Chat Actions (or New Group Chat /
+   Add Public Chat with that filter on), Contact Actions, Portfolio Actions, Post Actions and Address Actions. Each keeps
+   its own bottom; it moves to the middle of what it floats over and shows its name. */
+.new-chat-fab.k-action-pill, .spending-actions-fab.k-action-pill {
+  left: 50%; right: auto !important; transform: translateX(-50%);
+  width: auto; min-width: 190px; height: 52px; padding: 0 22px;
+  display: inline-flex; align-items: center; justify-content: center; gap: 9px;
+  border: .8px solid var(--glass-stroke, var(--line)); border-radius: 999px;
+  background: var(--sheet-bg, var(--panel)); box-shadow: 0 5px 18px rgba(0,0,0,.25);
+  color: var(--kaspa-ink); font: inherit; font-size: 17px; font-weight: 600; white-space: nowrap;
+}
+.new-chat-fab.k-action-pill:hover { filter: none; background: var(--sheet-bg, var(--panel)); }
+.new-chat-fab.k-action-pill:active, .spending-actions-fab.k-action-pill:active { transform: translateX(-50%) scale(.95); }
+.new-chat-fab.k-action-pill svg, .spending-actions-fab.k-action-pill svg { width: 20px; height: 20px; flex: 0 0 20px; }
+.new-chat-fab.k-action-pill[hidden], .spending-actions-fab.k-action-pill[hidden] { display: none; }
+/* a list under one keeps about 80 px clear at its bottom */
+.spending-manage-screen .manage-address-body { padding-bottom: 88px; }

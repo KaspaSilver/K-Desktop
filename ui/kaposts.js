@@ -8535,7 +8535,8 @@ function postsActionItems() {
     { id: "scheduled", title: "Scheduled", icon: actionIcon(PANEL_ICONS.clock), action: open("scheduled") },
   ];
 }
-registerActionMenu("[data-kaposts-compose]", { label: "New Post", items: postsActionItems });
+// Post Actions, a pill at the bottom center (K 5.6, owner 2026-12-17)
+registerActionMenu("[data-kaposts-compose]", { label: "Post Actions", placement: "pill", items: postsActionItems });
 
 /** The notification settings, behind the cog at the top left of Notifications (iOS d37f64d
  *  NotificationsHubPage): Settings > Notifications, Posts' switches with the rest. */

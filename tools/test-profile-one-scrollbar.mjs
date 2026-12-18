@@ -22,7 +22,7 @@ test("the action button is fixed to the window, outside what scrolls", () => {
   const html = readFileSync(new URL("../index.html", import.meta.url), "utf8");
   const at = html.indexOf("data-kaposts-compose ");
   assert.ok(at > html.indexOf('data-app-tab-screen="kaposts"') && at < html.indexOf('class="kaposts-content"'), "beside the content, not in it");
-  assert.match(html, /<button class="new-chat-fab ab-fab kaposts-fab" type="button" data-kaposts-compose data-action-menu-button/);
+  assert.match(html, /<button class="new-chat-fab ab-fab kaposts-fab k-action-pill" type="button" data-kaposts-compose data-action-menu-button/);
   assert.match(styles, /\.ab-fab \{ position: fixed;/);
 });
 

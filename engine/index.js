@@ -5,7 +5,7 @@ import { borshEndpoint, clearNodeRegistry, connectRpc, createStandbyRpc, disconn
 import { keepaliveIntervalMs, keepaliveProbeDue, browserOffline, blockAddedSuspended, BLOCK_ADDED_HIDDEN_GRACE_MS } from "./node-keepalive.js";
 import { QUANTUM_CHANGE_UNAVAILABLE } from "./quantum.js";
 import { generateWallet, generateMnemonicWallet, generateMnemonicPhrase, importMnemonic, importMnemonicWithFamily, deriveIdentityAddressRange, importPrivateKey, deriveSpendingWallet, deriveSpendingAddressRange, spendingDerivationPath, normalizeSourceFamily, sourceFamilyPathDescription, WALLET_SOURCE_FAMILIES } from "./wallet.js";
-import { getBalance, sendKaspa, sendMaxKaspa, estimateMaxSend, sweepAllToSelf, estimateOnchainFee, estimateSendFeeDetail, sendPayloadTransaction , estimateOnchainFeeDetail, submitConfirmingAcceptance, excludeJustSpentUtxos, transactionSpends, SEND_OUTCOME_UNKNOWN } from "./transactions.js";
+import { getBalance, sendKaspa, sendMaxKaspa, estimateMaxSend, sweepAllToSelf, estimateOnchainFee, estimateSendFeeDetail, sendPayloadTransaction , estimateOnchainFeeDetail, submitConfirmingAcceptance, excludeJustSpentUtxos, transactionSpends, SEND_OUTCOME_UNKNOWN, planMultiSend, buildMultiSendTx, multiSendLeaving, sanitizeUtxoEntries, excludeCovenantUtxos, excludeReservedUtxos, checkFeeAgainstReview, sendFeeChangedError } from "./transactions.js";
 import { kasToSompi, checkedUtxoAnswer, clampMessageFeeKas } from "./amounts.js";
 import { makeQrPayload, drawKaspaQr } from "./qr.js";
 import { createMessageEnvelope, createEncryptedMessageEnvelope, createEncryptedHandshakeEnvelope, createSelfStashEnvelope, sendMessagePreview, sendMessageOnchain, sendHandshakeOnchain, sendSelfStashOnchain, SELF_STASH_ACCOUNT_CHANGED, SEND_ACCOUNT_CHANGED, sendAccountMismatch } from "./messages.js";
@@ -1647,6 +1647,86 @@ export class KaspaEngine {
     }).catch((error) => this.noteSpendingOutcomeUnknown(error, spending, owner));
     this.noteSpendingSpent(spending, owner);
     return result;
+  }
+
+  // --- Multi Send (K 5.6 ChatService+MultiSend): several of the account's own addresses to one place, in one transaction.
+  // `picks`: `[{ index }]`, index null for the Chatting Address. The picked addresses' coins come from one node read.
+  async multiSendSources({ mnemonic, passphrase = "", passphraseForm = "nfkd", picks }) {
+    this.requireSdk();
+    await this.connect();
+    const wallets = (picks || []).map((pick) => (pick.index == null
+      ? { index: null, address: this.address, isChatting: true, isQuantum: false }
+      : (() => { const w = deriveSpendingWallet(this.kaspa, mnemonic, pick.index, passphrase, { passphraseForm }); return { index: pick.index, address: w.address, isChatting: false, isQuantum: Boolean(w.quantum), wallet: w }; })()));
+    if (!wallets.length || wallets.some((w) => !w.address)) throw new Error("Could not derive this spending address");
+    const addresses = wallets.map((w) => w.address);
+    const response = await this.withRpc(async (rpc) => checkedUtxoAnswer(await rpc.getUtxosByAddresses(addresses)), { retries: 1, label: "Multi send coins" });
+    const listed = excludeJustSpentUtxos(sanitizeUtxoEntries(response?.entries));
+    const usable = excludeReservedUtxos(excludeCovenantUtxos(listed));
+    const sources = wallets.map((w) => ({ ...w, entries: usable.filter((entry) => String(entry.address ?? entry.entry?.address ?? "") === w.address) }));
+    return { sources, listed };
+  }
+
+  /** The plan for the Review (`amountSompi` null is Max): what leaves each address, the fee, where the rest goes. */
+  async planMultiSend({ mnemonic, passphrase = "", passphraseForm = "nfkd", picks, recipientAddress, amountSompi = null, extraFeeSompi = 0n, freshChangeAddress }) {
+    const { sources } = await this.multiSendSources({ mnemonic, passphrase, passphraseForm, picks });
+    const plan = planMultiSend({ kaspa: this.kaspa, sources, amountSompi, recipientAddress, extraFeeSompi: BigInt(extraFeeSompi || 0n), freshChangeAddress });
+    return { ...plan, leaving: multiSendLeaving(plan) };
+  }
+
+  /** What the picked addresses can spend now, together. */
+  async multiSendBalance({ mnemonic, passphrase = "", passphraseForm = "nfkd", picks }) {
+    const { sources } = await this.multiSendSources({ mnemonic, passphrase, passphraseForm, picks });
+    return sources.flatMap((s) => s.entries).reduce((all, entry) => all + BigInt(entry.amount ?? 0), 0n);
+  }
+
+  /**
+   * Sends it: the plan built again from the coins of this moment, refused when it would pay more than the Review said
+   * (`expectedFeeSompi`) or spend from other addresses (`expectedFrom`). `claimFreshChange()` gives the fresh quantum
+   * slot when the change can't go back to the address it came from. Never anything back onto a quantum key this send
+   * puts on chain, and such an address can't pay itself.
+   */
+  async sendMulti({ mnemonic, passphrase = "", passphraseForm = "nfkd", picks, recipientAddress, amountSompi, extraFeeSompi = 0n, expectedFeeSompi = null, expectedFrom = null, claimFreshChange, freshChangeAddress, owner = this.address }) {
+    const amount = BigInt(amountSompi);
+    if (amount <= 0n) throw new Error("Amount must be greater than 0.");
+    const { sources, listed } = await this.multiSendSources({ mnemonic, passphrase, passphraseForm, picks });
+    if (this.address !== owner) throw new Error("Not sent: you switched accounts before this went out.");
+    const plan = planMultiSend({ kaspa: this.kaspa, sources, amountSompi: amount, recipientAddress, extraFeeSompi: BigInt(extraFeeSompi || 0n), freshChangeAddress });
+    const used = new Set(plan.coins.map((coin) => coin.address));
+    // the Review lists who pays: other addresses than those, and it's shown again first (K audit 2026-12-17 M3)
+    if (expectedFrom && (expectedFrom.size !== used.size || [...used].some((a) => !expectedFrom.has(a)))) throw sendFeeChangedError(plan.feeSompi);
+    checkFeeAgainstReview(plan.feeSompi, expectedFeeSompi);
+    const revealed = sources.filter((s) => s.isQuantum && used.has(s.address));
+    if (revealed.some((s) => s.address.toLowerCase() === String(recipientAddress).toLowerCase())) {
+      throw new Error("A quantum-protected address can't pay itself: this send puts its key on chain. Pick another one to send from.");
+    }
+    let changeAddress = plan.change > 0n ? plan.changeOwner : null;
+    if (plan.changeGoesToFresh) {
+      const fresh = await claimFreshChange?.();
+      if (!fresh?.address) throw new Error("Couldn't prepare the next address. Try again.");
+      changeAddress = fresh.address;
+    }
+    const signers = {};
+    for (const source of sources) {
+      if (!used.has(source.address)) continue;
+      signers[source.address] = source.index == null
+        ? { privateKey: this.privateKeyHex }
+        : { privateKey: source.wallet.privateKeyHex, redeemScript: source.wallet.redeemScript || null };
+    }
+    const tx = buildMultiSendTx(this.kaspa, plan, { recipientAddress, changeAddress, signers });
+    if (this.address !== owner) throw new Error("Not sent: you switched accounts before this went out.");
+    const spends = plan.spentOutpoints;
+    const submit = (activeRpc, { allowOrphan = false } = {}) => activeRpc.submitTransaction({ transaction: tx, allowOrphan });
+    let txid;
+    try {
+      txid = await submitConfirmingAcceptance({ rpc: this.rpc, withRpc: this.withRpc.bind(this), submit, txid: tx.id, spends, label: "Multi send", log: this.log, escalateOrphan: false,
+        marksUnknownOutcome: !used.has(String(recipientAddress)) });
+    } catch (error) {
+      // it may have landed: the keys on chain
+      if (error?.code === SEND_OUTCOME_UNKNOWN) for (const s of revealed) this.noteSpendingSpent(s.wallet, owner);
+      throw error;
+    }
+    for (const s of revealed) this.noteSpendingSpent(s.wallet, owner);
+    return { txids: [txid], amountSompi: plan.amount, plan, listed, changeAddress, used: [...used] };
   }
 
   // Fee estimate ({ sdkFeeKas, policyFeeKas }) for a send FROM an arbitrary address (spending

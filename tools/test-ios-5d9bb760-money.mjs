@@ -298,7 +298,7 @@ await test("M2: the app sends a quantum Compound and a send to itself to a fresh
 });
 
 await test("M2: Coin Control is hidden and the Review names coins left behind (source)", () => {
-  assert.match(app, /if \(sendKaspaCoinToggle\) sendKaspaCoinToggle\.hidden = sendKaspaSourceIsQuantum\(\);/);
+  assert.match(app, /if \(sendKaspaCoinToggle\) sendKaspaCoinToggle\.hidden = sendKaspaSourceIsQuantum\(\) \|\| sendKaspaIsMulti\(\);/);
   assert.match(app, /sendKaspaCoinsLeftBehind = leftBehind;/);
   assert.match(app, /sendKaspaCoinsLeftBehind = Number\(plan\.coinsLeftBehind\) \|\| 0;/);
   assert.match(app, /stay behind the key this send puts on chain\. Send them on in another transaction right after\./);

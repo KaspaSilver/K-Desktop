@@ -422,13 +422,15 @@ export function sighashModelOfSdkTransaction(tx) {
  * signature verifies under the redeem script's key over the sighash computed independently here -
  * with the spent UTXO's P2SH scriptPublicKey, never the redeem script. Throws on the first mismatch.
  */
-export function verifyKip22Spend(tx, redeemScript) {
+export function verifyKip22Spend(tx, redeemScript, { only = null } = {}) {
   const expectedSpk = p2shScript(redeemScript);
   const xOnly = redeemScript.slice(1, 33);
   const tail = pushData(redeemScript);
   const model = sighashModelOfSdkTransaction(tx);
   const inputs = [...tx.inputs];
+  // `only`: the input indexes that are this script's (a Multi Send's other inputs are other addresses')
   inputs.forEach((input, i) => {
+    if (only && !only.includes(i)) return;
     const utxoScript = scriptBytes(input?.utxo?.scriptPublicKey);
     if (hex(utxoScript) !== hex(expectedSpk)) throw new Error(`Input ${i} is not this quantum-safe address's coin.`);
     const sigScript = scriptBytes(input.signatureScript);

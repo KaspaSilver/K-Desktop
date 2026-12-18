@@ -20,6 +20,8 @@ const r = {
 };
 
 // --- The page around the modules ------------------------------------------------------------------
+// online chess is off in the app (K 5.6 ChessOnline); its code is what this tests
+globalThis.KACHAT_CHESS_ONLINE = true;
 const store = new Map();
 globalThis.localStorage = {
   getItem: (k) => (store.has(k) ? store.get(k) : null),

@@ -62,7 +62,7 @@ let lastIndexerLeaderboardFetch = 0;
 let indexerLeaderboardSerial = 0;
 const INDEXER_LEADERBOARD_MIN_MS = 20_000;
 /** The leaderboard's stop on Chess's screen (K ChessHomeView `board`): "<kind>:<period>". */
-let boardId = "duel:month";
+let boardId = "duel:month"; // a board not offered (online chess off) reads as the first one there is
 let active = false;            // the Chess screen is on
 let pollTimer = null;
 let fastPollTimer = null;
@@ -1274,7 +1274,7 @@ function renderGames() {
     <div class="chess-t-body chess-t-home">
       <button class="chess-t-game-card" type="button" data-chess-t-chess>
         <span class="chess-t-game-card-icon">${ICON_CHESS}</span>
-        <span class="chess-t-row-main"><strong>Chess</strong><small>1v1, tournaments and five bots. Online moves and bot results go on Kaspa.</small></span>
+        <span class="chess-t-row-main"><strong>Chess</strong><small>${CHESS_ONLINE_ON ? "1v1, tournaments and five bots. Online moves and bot results go on Kaspa." : "Five bots, level 1 to 5. Beat one to unlock the next."}</small></span>
         <span class="chess-t-row-chevron">${ICON_CHEVRON}</span>
       </button>
       ${/* The arcade (K 518fdc8c GamesView, ARCADE.md): Snake and 2048 beside Chess. */ ""}
@@ -1299,9 +1299,9 @@ function myRecord() {
 }
 
 function renderHome() {
-  const mine = myActiveTournament();
+  const mine = CHESS_ONLINE_ON ? myActiveTournament() : null;
   const waiting = mine && T.tournamentStatus(mine) === "open";
-  const record = myRecord();
+  const record = CHESS_ONLINE_ON ? myRecord() : null;
   return `
     ${headerHtml("Chess", { back: true })}
     <div class="chess-t-body chess-t-home arcade-home">
@@ -1313,10 +1313,10 @@ function renderHome() {
         </button>` : ""}
       <div class="arcade-hero chess-t-play-card">
         <span class="arcade-hero-icon chess-t-play-icon">${ICON_CHESS}</span>
-        <p>1v1, tournaments and five bots. Online moves and bot results go on Kaspa.</p>
+        <p>${CHESS_ONLINE_ON ? "1v1, tournaments and five bots. Online moves and bot results go on Kaspa." : "Five bots, level 1 to 5. Beat one to unlock the next. Each game's result is stamped on Kaspa when it ends."}</p>
         ${record ? `<strong class="arcade-best">Your record: ${record.wins.toLocaleString()} won, ${record.losses.toLocaleString()} lost</strong>` : ""}
         <button class="primary-button arcade-play-button" type="button" data-chess-t-play>Play</button>
-        <small>Online, five minutes a side and every move is a Kaspa transaction. Bot games stamp their result on Kaspa when they end.</small>
+        ${CHESS_ONLINE_ON ? "<small>Online, five minutes a side and every move is a Kaspa transaction. Bot games stamp their result on Kaspa when they end.</small>" : ""}
       </div>
       ${boardHtml()}
       ${errorHtml()}
@@ -1359,14 +1359,19 @@ function openBots() {
 /** The chess screen came up: fresh boards asked for (at most every 20 s each). */
 function openChessHome() {
   view = { ...view, name: "home", tournamentId: null, gameId: null };
-  refreshIndexerLeaderboards();
+  if (CHESS_ONLINE_ON) refreshIndexerLeaderboards();
   refreshChessBotBoards();
   render();
 }
 
 // The leaderboard's stops (K boardChoices): 1v1, Tournaments, then each bot; each this month and
 // all time. Fourteen, so the button shows "3/14".
-const BOARD_CHOICES = chessBoardChoices();
+// Online chess is off (K 5.6 ChessOnline.isOn, owner 2026-12-17: people only play the bots), its code kept: Play opens
+// the bots, the boards are the bots' alone, and the arena isn't joined or polled. A bot challenge never waits on
+// isBusyOnline while it's off. A 1:1 chat's Play Chess is unchanged.
+// The tests of the online code (and a debug run) turn it on with globalThis.KACHAT_CHESS_ONLINE before this loads.
+export const CHESS_ONLINE_ON = globalThis.KACHAT_CHESS_ONLINE === true;
+const BOARD_CHOICES = CHESS_ONLINE_ON ? chessBoardChoices() : chessBoardChoices().filter((c) => c.kind === "bot");
 const boardChoice = () => BOARD_CHOICES.find((c) => c.id === boardId) || BOARD_CHOICES[0];
 
 /** "Counted from October 22, 2026." - the fresh-start cutoff in the long month format. */
@@ -2096,7 +2101,7 @@ function goBack() {
   else {
     view = { ...view, name: "home", tournamentId: null, gameId: null };
     // back on Chess's screen: its boards asked for again (each at most every 20 s)
-    refreshIndexerLeaderboards();
+    if (CHESS_ONLINE_ON) refreshIndexerLeaderboards();
     refreshChessBotBoards();
   }
   selectedSquare = null;
@@ -2190,12 +2195,12 @@ function onClick(event) {
     return;
   }
   if (event.target.closest("[data-chess-t-chess]")) { openChessHome(); return; }
-  if (event.target.closest("[data-chess-t-play]")) { openPlaySheet().catch(() => {}); return; }
+  if (event.target.closest("[data-chess-t-play]")) { if (CHESS_ONLINE_ON) openPlaySheet().catch(() => {}); else openBots(); return; }
   const boardCycle = event.target.closest("[data-chess-t-board-cycle]");
   if (boardCycle) {
     // The next board, with its boards asked for again (K onChange(of: board); 20 s apart at most).
     boardId = BOARD_CHOICES.some((c) => c.id === boardCycle.dataset.cycleNext) ? boardCycle.dataset.cycleNext : BOARD_CHOICES[0].id;
-    refreshIndexerLeaderboards();
+    if (CHESS_ONLINE_ON) refreshIndexerLeaderboards();
     refreshChessBotBoards();
     render();
     return;
@@ -2357,17 +2362,20 @@ export function showChessTournaments() {
   now = Date.now();
   // Our rows still unseen are looked up on the chain once the history is in (iOS 4922804): a row
   // that landed while Chess was off is found there, never dropped blind.
-  historyReady = !hasBroadcastIndexer();
+  historyReady = !CHESS_ONLINE_ON || !hasBroadcastIndexer();
   historyDeadline = Date.now() + HISTORY_WAIT_MS;
   render();
-  setServiceScanWanted([T.ARENA_CHANNEL]);
-  unsubscribeHits = deps.engine.onBroadcastBlockHits?.(handleHits) || null;
-  backfill({ full: true }).catch(() => {});
-  refreshIndexerLeaderboards();
-  estimateJoinFee().catch(() => {});
-  pollTimer = window.setInterval(() => { if (!document.hidden) backfill().catch(() => {}); }, POLL_MS);
-  // Only while it matters: a seat held or a game on. Idle in the lobby, the poll is plenty.
-  fastPollTimer = window.setInterval(() => { if (!document.hidden && myActiveTournament()) backfill().catch(() => {}); }, FAST_POLL_MS);
+  // online chess off: the arena isn't joined, scanned or polled (K 5.6)
+  if (CHESS_ONLINE_ON) {
+    setServiceScanWanted([T.ARENA_CHANNEL]);
+    unsubscribeHits = deps.engine.onBroadcastBlockHits?.(handleHits) || null;
+    backfill({ full: true }).catch(() => {});
+    refreshIndexerLeaderboards();
+    estimateJoinFee().catch(() => {});
+    pollTimer = window.setInterval(() => { if (!document.hidden) backfill().catch(() => {}); }, POLL_MS);
+    // Only while it matters: a seat held or a game on. Idle in the lobby, the poll is plenty.
+    fastPollTimer = window.setInterval(() => { if (!document.hidden && myActiveTournament()) backfill().catch(() => {}); }, FAST_POLL_MS);
+  }
   tickTimer = window.setInterval(() => {
     now = Date.now();
     if (!historyReady && Date.now() > historyDeadline) { historyReady = true; render(); }
@@ -2442,6 +2450,7 @@ function takeHeldBotChallengeIfReady() {
  *  playing, or a game of theirs was decided on the clock lately with the claim not on chain yet -
  *  its winner is still on the board to claim it. */
 function isBusyOnline() {
+  if (!CHESS_ONLINE_ON) return false;
   if (!historyReady) return true;
   if (myActiveTournament()) return true;
   return T.hasRecentUnclaimedFlag(tournaments, me(), now);

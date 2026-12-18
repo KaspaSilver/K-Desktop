@@ -111,7 +111,7 @@ import { scanKaspaAddress, scanQrCode } from "./qr-scan.js";
 import {
   mountSendPieces, recipientCardHtml, recipientStatusHtml, setRecipientLocked, amountEntryHtml, layoutAmountEntry,
   sanitizeAmountText, availablePillInnerHtml, infoPillHtml, feeControlsHtml, feeControls,
-  mountOwnAddressList, lockedSourceMismatch, LOCKED_SOURCE_NOT_IN_ACCOUNT,
+  mountOwnAddressList, mountMultiPickList, lockedSourceMismatch, LOCKED_SOURCE_NOT_IN_ACCOUNT,
   sendFromSectionHtml, sendFromControls, selectablePillHtml, setSelectedPill,
   nameNotFoundText,
   configureSendAddressBook, refreshRecipientAddressBook, coinControlSummaryText, openCoinControlPicker, closeCoinControlPicker, formatSompiPlain, utxoEntryKey, utxoEntrySompi,
@@ -122,6 +122,7 @@ import {
   createStepFlow, createFeeEditorStep, HIGH_FEE_SOMPI, keypadHtml, wireKeypad, applyKeypadKey, stepChipHtml, stepQuestionHtml, reviewRowHtml, reviewAddressHtml, reviewPartyHtml,
 } from "./send-steps.js";
 import "./send-steps.css";
+import "./action-pills.css";
 import "./cycle-button.css";
 // Every page switch inside a screen (K 518fdc8c CycleCapsuleButton / PageCycleBar).
 import { updateCycleButton, restartFade } from "./cycle-button.js";
@@ -3415,6 +3416,15 @@ function renderSendKaspaPaymentRequest() {
 function applyPaymentRequestToSendKaspa(request) {
   if (!request || sendKaspaCompound) return;
   sendKaspaPaymentRequest = request;
+  // a request is paid from one address, the Chatting Address to start with (K 5.6)
+  if (sendKaspaOneList) {
+    const wasMulti = sendKaspaIsMulti();
+    sendKaspaOneList = false;
+    sendKaspaPicks = [];
+    sendKaspaMultiPlan = null;
+    if (wasMulti || sendKaspaSourceIndex != null) switchSendKaspaSource(null, null, { force: true });
+    paintSendKaspaFromStep();
+  }
   applySendKaspaCompoundUi();
   const recipient = document.querySelector("[data-send-kaspa-recipient]");
   if (recipient) { recipient.value = request.address; recipient.dispatchEvent(new Event("input")); }
@@ -14369,6 +14379,58 @@ async function readKachatOwnersOfNames(addresses) {
   }
   return { owners: new Set(await kachatOwnersOfNames(addresses)), complete: false };
 }
+// --- Manage Addresses starts with just the Chatting Address (K 5.6 47463893, owner 2026-12-17) ---------------------------
+// The regular chain always covers its first slot, so every account listed an Address #1 nobody had added. It's hidden once
+// per account by K itself (not the person), so Kaspa landing on it brings it back by itself; it's left alone once used,
+// named, picked for Tips From, or holding Kaspa. On an account made here since this build it's the first regular address
+// given out (nobody has seen it); on an older or imported one it may have been shared, so it never is (K audit 2026-12-17).
+const SPENDING_FIRST_HIDDEN_KEY = "kachat-spending-first-hidden-v1";
+const SPENDING_AUTO_HIDDEN_KEY = "kachat-spending-auto-hidden-v1";
+const SPENDING_MADE_HERE_KEY = "kachat-spending-made-here-v1";
+function spendingAutoHidden(owner = engine.address) {
+  try { return new Set((JSON.parse(localStorage.getItem(accountScopedKey(SPENDING_AUTO_HIDDEN_KEY, owner)) || "[]") || []).map(Number)); } catch { return new Set(); }
+}
+function setSpendingAutoHidden(set, owner = engine.address) {
+  try { localStorage.setItem(accountScopedKey(SPENDING_AUTO_HIDDEN_KEY, owner), JSON.stringify([...set])); } catch { /* best-effort */ }
+}
+function hideFirstAddressOnce(owner = engine.address) {
+  if (!owner || !activeAccountMnemonic()) return false;
+  const key = accountScopedKey(SPENDING_FIRST_HIDDEN_KEY, owner);
+  try { if (localStorage.getItem(key) === "1") return false; localStorage.setItem(key, "1"); } catch { return false; }
+  const state = getSpendingState(owner);
+  if (state.hidden.map(Number).includes(0) || state.labels?.[0] || state.labels?.["0"]) return false;
+  if (accountShellPrefs.kaPostsTipSources?.[owner] === 0) return false;
+  const first = deriveSpendingAddressAt(0);
+  const cached = first ? loadSpendingBalCache()[first] : null;
+  if (cached?.used === true || Number(cached?.kas) > 0) return false;
+  saveSpendingState({ hidden: [...new Set([...state.hidden, 0])] }, owner);
+  const auto = spendingAutoHidden(owner);
+  auto.add(0);
+  setSpendingAutoHidden(auto, owner);
+  return true;
+}
+/** Address #1 hidden by K and never seen: the first regular address an account made here gives out. */
+function spendingIsUnseenFirst(index, owner = engine.address) {
+  if (index !== 0 || !spendingAutoHidden(owner).has(0)) return false;
+  try { return localStorage.getItem(accountScopedKey(SPENDING_MADE_HERE_KEY, owner)) === "1"; } catch { return false; }
+}
+/** Kaspa landed on a slot K hid by itself: it's back on the list, as a person never hid it. */
+function showAutoHiddenFunded(fundedIndex, owner = engine.address) {
+  const auto = spendingAutoHidden(owner);
+  const back = [...auto].filter((index) => fundedIndex(index));
+  if (!back.length) return false;
+  for (const index of back) auto.delete(index);
+  setSpendingAutoHidden(auto, owner);
+  const state = getSpendingState(owner);
+  saveSpendingState({ hidden: state.hidden.filter((index) => !back.includes(Number(index))) }, owner);
+  return true;
+}
+/** Given out (added or shown): no longer K's own hiding. */
+function forgetAutoHidden(index, owner = engine.address) {
+  const auto = spendingAutoHidden(owner);
+  if (auto.delete(index)) setSpendingAutoHidden(auto, owner);
+}
+
 /// Whether `owner`'s one-time tidy is still to run (K needsEmptyUsedAddressCleanup).
 function spendingTidyDue(owner = engine.address) {
   if (!owner) return false;
@@ -14407,6 +14469,7 @@ async function renderSpendingList() {
     updateSpendingTotalBalance([]);
     return;
   }
+  hideFirstAddressOnce();
   const state = getSpendingState();
   const token = ++spendingListToken;
   const hiddenSet = new Set(state.hidden);
@@ -14445,6 +14508,10 @@ async function renderSpendingList() {
   // A receive address waiting for its first payment comes back once it holds Kaspa (K 09c9e601).
   if (batched) {
     const addressOf = new Map(all.map((it) => [it.index, it.address]));
+    // and one K hid by itself (Address #1, K 5.6)
+    if (showAutoHiddenFunded((index) => addressOf.has(index) && Number(batched.get(addressOf.get(index)) || 0) > 0 && (!batched.liveFunded || batched.liveFunded.has(addressOf.get(index))))) {
+      for (const it of all) if (!getSpendingState().hidden.map(Number).includes(it.index)) it.hidden = false;
+    }
     // only a coin no send from here holds counts (K 46bde0ad S3: not a just-emptied source's own)
     const released = new Set(releaseFundedWaitingReceive((index) => {
       const address = addressOf.get(index);
@@ -15645,11 +15712,13 @@ function renderSpendingDiscoverStatus() {
 // action button's panel, each saying what it's for, and that kUSDT can't go to or from a quantum-protected one; then
 // tidying the list (K 5.6 01fb2214: Hide Empty Used Addresses).
 registerActionMenu("[data-spending-actions-toggle]", {
-  label: "New Address", width: 312, warning: "kUSDT can't be sent to or received on a quantum-protected address.",
+  label: "Address Actions", width: 312, placement: "pill", warning: "kUSDT can't be sent to or received on a quantum-protected address.",
   items: () => [
     { id: "regular", title: "Regular Address", hint: "Works with everything: Kaspa and kUSDT.", showsHint: true, icon: addressMenuIcon("plus"), action() { revealNextSpendingAddress({ quantum: false }); } },
     { id: "quantum", title: "Quantum-Protected Address", hint: "Keeps its key hidden until it spends. Kaspa only.", showsHint: true, icon: addressMenuIcon("shield"), action() { spendingGenerateBtn?.click(); } },
     { id: "hide-empty", title: "Hide Empty Used Addresses", hint: "Takes every used address with nothing on it off this list.", showsHint: true, startsGroup: true, disabled: spendingHidingEmpty, icon: addressMenuIcon("eyeSlash"), action() { void hideEmptyUsedNow(); } },
+    // Address Visibility is in Address Actions (K 5.6, owner 2026-12-17; at the top right before)
+    { id: "visibility", title: "Address Visibility", hint: "Choose which addresses show on this list.", showsHint: true, icon: addressMenuIcon("eyeSlash"), action() { document.querySelector("[data-open-spending-visibility]")?.click(); } },
   ],
 });
 
@@ -15788,7 +15857,9 @@ async function revealNextSpendingAddress({ toast = true, quantum = true } = {}) 
       // Generate reports the same row as "ready" forever. iOS and Android both require it; this
       // port had dropped it.
       if (!alreadyHidden.has(i)) continue;
-      if (i === state.activeIndex) continue;
+      // Address #1 only when nobody has seen it (K 5.6 isUnseenFirst): on an older account it may have been shared
+      if (i === 0 && !quantum && !spendingIsUnseenFirst(0, owner)) continue;
+      if (i === state.activeIndex && !(i === 0 && spendingIsUnseenFirst(0, owner))) continue;
       if (reserved.has(i)) continue; // waiting for its payment, or Receive's QR (audit 2026-11-29 wallet 1)
       if (balances) {
         if ((balances.get(address) || 0) > 0) continue;
@@ -15810,6 +15881,7 @@ async function revealNextSpendingAddress({ toast = true, quantum = true } = {}) 
       const hiddenSet = new Set(getSpendingState(owner).hidden);
       hiddenSet.delete(pick);
       saveSpendingState({ hidden: Array.from(hiddenSet) }, owner);
+      forgetAutoHidden(pick, owner);
       readyIndex = pick;
     } else if (!quantum) {
       // one past the regular chain's end (iOS generateNextSpendingAddress), the owner's
@@ -17367,10 +17439,10 @@ document.querySelector("[data-help-kusdt]")?.addEventListener("click", () => { o
 const APP_VERSION = "5.6";
 // The build shown: "5.5.1 (1)". Bumped by one on every push, so About says exactly which build is
 // running; it starts over at 1 with each new version (5.5 ran from 1 to 65).
-const APP_DISPLAY_BUILD = 2;
+const APP_DISPLAY_BUILD = 3;
 // Never shown, never reset: bumped by one on every push too, so an open K compares builds in order
 // (ui/app-update.js reads version.json's build) - a reset count would leave everyone behind.
-const APP_BUILD = 479;
+const APP_BUILD = 480;
 // "5.2.2 (194)", as iOS AppVersion.display writes it.
 const APP_VERSION_LABEL = `${APP_VERSION} (${APP_DISPLAY_BUILD})`;
 // The log across reloads starts with this page load's "Launch K …" line (iOS 8e1c3500).
@@ -18000,6 +18072,10 @@ function sendKaspaCanReview() {
  *  exposed key. */
 function sendKaspaQuantumPaysItself() {
   if (sendKaspaCompound || !sendKaspaRecipient || sendKaspaRule) return false;
+  if (sendKaspaIsMulti()) {
+    const to = String(sendKaspaRecipient).trim().toLowerCase();
+    return sendKaspaPicks.some((pick) => pick.kind === "spending" && isQuantumIndex(pick.index) && String(pick.address).toLowerCase() === to);
+  }
   if (sendKaspaSourceIndex == null || !isQuantumIndex(sendKaspaSourceIndex)) return false;
   const from = String(sendKaspaSourceAddress() || "").toLowerCase();
   return Boolean(from) && from === String(sendKaspaRecipient).trim().toLowerCase();
@@ -18016,6 +18092,7 @@ function sendKaspaRecipientName() {
 function sendKaspaSourceTitle() {
   if (sendKaspaCompound) return "This address";
   if (sendKaspaRule) return waitTitle(sendKaspaRule);
+  if (sendKaspaIsMulti()) return `${sendKaspaPicks.length} Addresses`;
   return sendKaspaSourceIndex == null ? "Chatting Address" : (sendKaspaSourceLabel || spendingSourceLabel(sendKaspaSourceIndex));
 }
 
@@ -18025,10 +18102,104 @@ const sendKaspaToBody = sendKaspaSteps.addStep("to", {
   back: () => null,
   canContinue: () => Boolean(sendKaspaRecipient),
   onContinue: () => goSendKaspaStep(sendKaspaAfterRecipient()),
-  onShow: () => document.querySelector("[data-send-kaspa-recipient]")?.focus({ preventScroll: true }),
+  onShow: () => {
+    document.querySelector("[data-send-kaspa-recipient]")?.focus({ preventScroll: true });
+    paintSendKaspaOwnPill();
+    // the node's balances for Your Other Addresses, behind the saved ones
+    if (sendKaspaOffersOwn()) loadOwnAddressEntries().then((loaded) => { sendKaspaOwnEntries = loaded; }).catch(() => {});
+  },
 });
 const sendKaspaRecipientCard = sendKaspaModal?.querySelector("[data-send-kaspa-recipient-card]");
 if (sendKaspaRecipientCard) sendKaspaToBody.append(sendKaspaRecipientCard);
+// Your Other Addresses (K 5.6 47463893, owner 2026-12-17): a dropdown of the account's addresses holding Kaspa, the most
+// first, then Fresh Address, a quantum-protected one reserved for a send to yourself (given again until a send uses it).
+sendKaspaToBody.insertAdjacentHTML("beforeend", `
+  <button type="button" class="sk-recipient-pill sk-own-pill" data-send-kaspa-own hidden><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5.5" width="18" height="14" rx="2.5"/><path d="M3 9.5h18M15.5 14.5h2"/></svg><span>Your Other Addresses</span><svg class="sk-own-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
+  <p class="field-error" data-send-kaspa-own-problem role="alert" hidden></p>`);
+var sendKaspaOwnEntries = null;
+var sendKaspaFindingOwn = false;
+/** Whether To offers Your Other Addresses: a send this account makes, not a gift, Compound or a rule's. */
+function sendKaspaOffersOwn() {
+  return Boolean(engine.address && activeAccountMnemonic()) && !sendKaspaGift && !sendKaspaCompound && !sendKaspaRule && !sendKaspaDeposit && !sendKaspaInvitePot && !sendKaspaGiftRequestPot && !sendKaspaPaymentRequest;
+}
+function paintSendKaspaOwnPill() {
+  const pill = sendKaspaToBody.querySelector("[data-send-kaspa-own]");
+  if (pill) { pill.hidden = !sendKaspaOffersOwn(); pill.classList.toggle("busy", sendKaspaFindingOwn); }
+}
+/** Its choices: the ones holding Kaspa (the saved balances at once, the node's when in), then a fresh one. Never the
+ *  address it's sent from when that's fixed; the Chatting Address only then, being what a send leaves from otherwise. */
+function sendKaspaOwnChoices() {
+  const loaded = sendKaspaOwnEntries || savedOwnAddressEntries();
+  const fixedFrom = sendKaspaSourceLocked ? String(sendKaspaSourceAddress() || "").toLowerCase() : null;
+  const held = (sompi) => `${formatSompiPlain(sompi)} ${KAS_UNIT}`;
+  const funded = (sompi) => { try { return BigInt(sompi ?? 0) > 0n; } catch { return false; } };
+  const items = [];
+  const chatting = loaded?.chatting;
+  if (fixedFrom && chatting?.address && chatting.address.toLowerCase() !== fixedFrom && funded(chatting.balanceSompi)) {
+    items.push({ id: `own:${chatting.address}`, title: "Chatting Address", hint: held(chatting.balanceSompi), showsHint: true, icon: addressMenuIcon("plus"), action: () => pickSendKaspaOwn(chatting.address, "Chatting Address") });
+  }
+  const spending = (loaded?.spending || []).filter((e) => funded(e.balanceSompi) && String(e.address).toLowerCase() !== fixedFrom)
+    .sort((a, b) => (BigInt(b.balanceSompi) > BigInt(a.balanceSompi) ? 1 : BigInt(b.balanceSompi) < BigInt(a.balanceSompi) ? -1 : 0));
+  for (const e of spending) {
+    const quantum = isQuantumIndex(e.index);
+    const exposed = quantum && isQuantumAddressSpentLocally(e.address);
+    const label = e.label || spendingSourceLabel(e.index);
+    items.push({ id: `own:${e.address}`, title: label, hint: `${held(e.balanceSompi)}${quantum ? ` · ${exposed ? "Not Quantum Protected" : "Quantum Protected"}` : ""}`, showsHint: true,
+      icon: addressMenuIcon(quantum ? "shield" : "plus"), action: () => pickSendKaspaOwn(e.address, label) });
+  }
+  items.push({ id: "own:fresh", title: "Fresh Address", hint: "Quantum Protected", showsHint: true, startsGroup: items.length > 0, icon: addressMenuIcon("plus"), action: () => { void pickSendKaspaFresh(); } });
+  return items;
+}
+function pickSendKaspaOwn(address, name) {
+  const problem = sendKaspaToBody.querySelector("[data-send-kaspa-own-problem]");
+  if (problem) problem.hidden = true;
+  const recipient = document.querySelector("[data-send-kaspa-recipient]");
+  if (!recipient || recipient.readOnly) return;
+  sendKaspaPrefill = { address, name };
+  recipient.value = address;
+  recipient.dispatchEvent(new Event("input"));
+}
+/** The fresh one: reserved once and given again until a send uses it, so picking it and leaving uses nothing up. */
+const SELF_SEND_FRESH_KEY = "kachat-self-send-fresh-v1";
+async function freshSelfSendAddress() {
+  const owner = engine.address;
+  if (!owner) return null;
+  let saved = null;
+  try { saved = localStorage.getItem(accountScopedKey(SELF_SEND_FRESH_KEY, owner)); } catch { saved = null; }
+  if (saved && loadSpendingBalCache()[saved]?.used !== true) return saved;
+  try { await ensureRuntimes({ quiet: true }); } catch { /* checked below */ }
+  const fresh = (await reserveFreshSpendingAddresses(1))[0]?.address || null;
+  if (!fresh || engine.address !== owner) return null;
+  try { localStorage.setItem(accountScopedKey(SELF_SEND_FRESH_KEY, owner), fresh); } catch { /* given again next time */ }
+  refreshSubscriptionAddresses({ restart: true });
+  return fresh;
+}
+/** A send went to it: the next Fresh Address is another. */
+function usedSelfSendAddress(address) {
+  try {
+    const key = accountScopedKey(SELF_SEND_FRESH_KEY, engine.address);
+    if (String(localStorage.getItem(key) || "").toLowerCase() === String(address || "").toLowerCase()) localStorage.removeItem(key);
+  } catch { /* nothing saved */ }
+}
+async function pickSendKaspaFresh() {
+  if (sendKaspaFindingOwn) return;
+  sendKaspaFindingOwn = true;
+  paintSendKaspaOwnPill();
+  const typed = document.querySelector("[data-send-kaspa-recipient]")?.value || "";
+  let fresh = null;
+  try { fresh = await freshSelfSendAddress(); } catch { fresh = null; }
+  sendKaspaFindingOwn = false;
+  paintSendKaspaOwnPill();
+  // something else typed, or the step left, meanwhile
+  if (sendKaspaSteps.current !== "to" || (document.querySelector("[data-send-kaspa-recipient]")?.value || "") !== typed) return;
+  if (!fresh) {
+    const problem = sendKaspaToBody.querySelector("[data-send-kaspa-own-problem]");
+    if (problem) { problem.textContent = "Couldn't reach the network. Try again in a moment."; problem.hidden = false; }
+    return;
+  }
+  pickSendKaspaOwn(fresh, "Fresh Address");
+}
+registerActionMenu("[data-send-kaspa-own]", { label: "Your Other Addresses", width: 310, placement: "card", intercept: () => sendKaspaFindingOwn, items: sendKaspaOwnChoices });
 document.querySelector("[data-send-kaspa-recipient]")?.addEventListener("keydown", (event) => {
   if (event.key !== "Enter" || event.isComposing || sendKaspaSteps.current !== "to" || !sendKaspaRecipient) return;
   event.preventDefault();
@@ -18040,17 +18211,66 @@ const sendKaspaFromBody = sendKaspaSteps.addStep("from", {
   question: "Where are you sending from?",
   className: "ss-from-step",
   back: () => sendKaspaBackFrom("from"),
-  canContinue: () => !(sendKaspaChoosingFrom && sendKaspaSourceIndex == null) && !sendKaspaQuantumPaysItself(),
+  canContinue: () => (sendKaspaOneList ? sendKaspaPicks.length > 0 : !(sendKaspaChoosingFrom && sendKaspaSourceIndex == null)) && !sendKaspaQuantumPaysItself(),
   onContinue: () => goSendKaspaStep("amount"),
-  onShow: () => { if (sendKaspaChoosingFrom) showSendKaspaAddressList(); else paintSendKaspaFromStep(); },
+  onShow: () => { if (sendKaspaOneList) showSendKaspaPickList(); else if (sendKaspaChoosingFrom) showSendKaspaAddressList(); else paintSendKaspaFromStep(); },
 });
 const sendKaspaFromSection = sendKaspaModal?.querySelector("[data-send-kaspa-from]");
 if (sendKaspaFromSection) sendKaspaFromBody.append(sendKaspaFromSection);
 sendKaspaFromBody.insertAdjacentHTML("beforeend", `
   <p class="ss-note" data-send-kaspa-from-note hidden>Pick which of your addresses the Kaspa leaves from.</p>
   <p class="ss-note warn" data-send-kaspa-self-note hidden>A quantum-protected address can't pay itself: this send puts its key on chain. Pick another one to send from.</p>
-  <div class="sk-source-list ss-address-list" data-send-kaspa-from-list role="listbox" aria-label="Your addresses" hidden></div>`);
+  <div class="sk-source-list ss-address-list" data-send-kaspa-from-list role="listbox" aria-label="Your addresses" hidden></div>
+  <div class="sk-source-list ss-address-list sk-pick-list" data-send-kaspa-pick-list role="group" aria-label="Addresses holding Kaspa" hidden></div>
+  <p class="ss-note" data-send-kaspa-multi-note hidden>Two or more ticked send from all of them in one transaction.</p>`);
 let sendKaspaFromList = null;
+/** The one list (K 5.6): every address holding Kaspa, tick one or several. A quantum-protected address being paid isn't
+ *  in it (it can't pay itself). */
+function showSendKaspaPickList() {
+  const recipient = String(sendKaspaRecipient || "").trim().toLowerCase();
+  sendKaspaMultiList = mountMultiPickList(sendKaspaFromBody.querySelector("[data-send-kaspa-pick-list]"), {
+    loadEntries: async () => { await ensureRuntimes({ quiet: true }); return loadOwnAddressEntries(); },
+    savedEntries: savedOwnAddressEntries,
+    kasUnit: KAS_UNIT,
+    picks: sendKaspaPicks,
+    exclude: /^kaspa(test)?:p/.test(recipient) ? recipient : null,
+    onChange: (picks) => applySendKaspaPicks(picks),
+  });
+  paintSendKaspaFromStep();
+}
+/** The ticks changed: one is an ordinary send from it; two or more a Multi Send; none, nothing to continue with. */
+function applySendKaspaPicks(picks) {
+  if (sendKaspaSlider.busy) { sendKaspaMultiList?.setPicks(sendKaspaPicks); return; }
+  const wasMulti = sendKaspaIsMulti();
+  sendKaspaPicks = [...picks];
+  sendKaspaMultiPlan = null;
+  if (sendKaspaPicks.length === 1) {
+    const pick = sendKaspaPicks[0];
+    switchSendKaspaSource(pick.kind === "spending" ? pick.index : null, pick.kind === "spending" ? pick.label : null, { force: wasMulti });
+  } else if (sendKaspaPicks.length >= 2) {
+    sendKaspaSourceIndex = null;
+    sendKaspaSourceLabel = null;
+    sendKaspaMaxMode = false;
+    sendKaspaCustomFeeKas = null;
+    selectSendKaspaFeeTier(sendKaspaFeeTier);
+    const errorEl = document.querySelector("[data-send-kaspa-error]");
+    if (errorEl) errorEl.hidden = true;
+    // what the list says they hold, until the node's answer
+    const listed = sendKaspaPicks.reduce((all, pick) => all + BigInt(pick.balanceSompi || 0), 0n);
+    sendKaspaAvailableKas = Number(listed) / 1e8;
+    sendKaspaUtxos = [];
+    renderSendKaspaCoinControl();
+    renderSendKaspaSourcePill(kasTextFromSompi(listed));
+    const key = sendKaspaPicks.map((pick) => pick.address).join("|");
+    sendKaspaLoadBalance().then((loaded) => {
+      if (!sendKaspaIsMulti() || sendKaspaPicks.map((pick) => pick.address).join("|") !== key) return;
+      sendKaspaAvailableKas = Number(loaded.totalKas);
+      renderSendKaspaSourcePill(loaded.totalKas);
+    }).catch(() => {});
+    scheduleSendKaspaFeeEstimate();
+  }
+  paintSendKaspaFromStep();
+}
 function showSendKaspaAddressList() {
   sendKaspaFromList = mountOwnAddressListFor(sendKaspaFromBody.querySelector("[data-send-kaspa-from-list]"), {
     selectedAddress: sendKaspaSourceIndex == null ? null : sendKaspaSourceAddress(),
@@ -18066,13 +18286,21 @@ function showSendKaspaAddressList() {
 }
 function paintSendKaspaFromStep() {
   if (!sendKaspaFromSection) return;
-  const choosing = sendKaspaChoosingFrom;
+  // the one list on a plain send (K 5.6): no pills, no card
+  const oneList = sendKaspaOneList;
+  sendKaspaFromSection.hidden = oneList;
+  const pickList = sendKaspaFromBody.querySelector("[data-send-kaspa-pick-list]");
+  if (pickList) pickList.hidden = !oneList;
+  const multiNote = sendKaspaFromBody.querySelector("[data-send-kaspa-multi-note]");
+  if (multiNote) multiNote.hidden = !oneList;
+  const choosing = sendKaspaChoosingFrom && !oneList;
   const card = sendKaspaFromSection.querySelector(".sk-from-card");
   if (card) card.hidden = choosing;
   const note = sendKaspaFromBody.querySelector("[data-send-kaspa-from-note]");
   const list = sendKaspaFromBody.querySelector("[data-send-kaspa-from-list]");
   if (note) note.hidden = !choosing;
   if (list) list.hidden = !choosing;
+  if (oneList) { const card = sendKaspaFromSection.querySelector(".sk-from-card"); if (card) card.hidden = true; }
   const selfNote = sendKaspaFromBody.querySelector("[data-send-kaspa-self-note]");
   if (selfNote) selfNote.hidden = !sendKaspaQuantumPaysItself();
   sendKaspaFromList?.setSelected(sendKaspaSourceIndex == null ? null : sendKaspaSourceAddress());
@@ -18175,6 +18403,21 @@ function sendKaspaReviewAmountHtml() {
   const fiat = sendKaspaPrice ? formatFiatValue(Number(sompi) / 1e8, sendKaspaPrice) : "";
   return `${eyebrow}<strong class="ss-review-big">${escapeHtml(`${formatSompiPlain(sompi)} ${KAS_UNIT}`)}</strong>${fiat ? `<span class="ss-review-fiat">${escapeHtml(fiat)}</span>` : ""}`;
 }
+/** A Multi Send's From on the Review (K 5.6): every address with what leaves it (they add up to Total), and where the
+ *  rest goes. */
+function sendKaspaMultiFromHtml() {
+  const plan = sendKaspaMultiPlan;
+  if (!plan) return reviewRowHtml("From", `<span class="ss-review-address">${escapeHtml(sendKaspaSourceTitle())}</span>`);
+  const name = (address) => {
+    const pick = sendKaspaPicks.find((p) => p.address === address);
+    return pick?.kind === "spending" ? (pick.label || spendingSourceLabel(pick.index)) : "Chatting Address";
+  };
+  const rows = plan.leaving.map((leave) => `<span class="sk-multi-from-row"><span><strong>${escapeHtml(name(leave.address))}</strong><code>${escapeHtml(shortAddress(leave.address))}</code></span><span class="sk-multi-from-amount">${escapeHtml(`${formatSompiPlain(leave.sompi)} ${KAS_UNIT}`)}</span></span>`).join("");
+  const rest = plan.change > 0n
+    ? (plan.changeGoesToFresh ? "What's left goes to a fresh quantum-protected address of yours." : `What's left (${formatSompiPlain(plan.change)} ${KAS_UNIT}) goes back to ${name(plan.changeOwner)}.`)
+    : "";
+  return `${reviewRowHtml("From", `<span class="sk-multi-from">${rows}</span>`)}${rest ? `<p class="sk-caption sk-multi-rest">${escapeHtml(rest)}</p>` : ""}`;
+}
 function renderSendKaspaReview() {
   const host = sendKaspaModal?.querySelector("[data-send-kaspa-review]");
   if (!host || sendKaspaModal.hidden) return;
@@ -18195,7 +18438,7 @@ function renderSendKaspaReview() {
     <div class="ss-review-amount">${sendKaspaReviewAmountHtml()}</div>
     <div class="sk-card ss-review-card">
       ${to ? reviewRowHtml("To", escapeHtml(to)) : sendReviewPartyHtml({ label: "To", address: sendKaspaRecipient || "", name: sendKaspaRecipientName(), isRecipient: true })}
-      ${sendKaspaRule ? reviewRowHtml("From", `<strong>${escapeHtml(waitTitle(sendKaspaRule))}</strong>`) : sendReviewPartyHtml({ label: "From", address: sendKaspaSourceAddress() || "", fallbackName: sendKaspaSourceTitle() })}
+      ${sendKaspaRule ? reviewRowHtml("From", `<strong>${escapeHtml(waitTitle(sendKaspaRule))}</strong>`) : sendKaspaIsMulti() ? sendKaspaMultiFromHtml() : sendReviewPartyHtml({ label: "From", address: sendKaspaSourceAddress() || "", fallbackName: sendKaspaSourceTitle() })}
       ${reviewRowHtml("Total", total)}
     </div>${note ? `<p class="sk-caption" data-send-kaspa-quantum-note>${escapeHtml(note)}</p>` : ""}`;
 }
@@ -18213,10 +18456,47 @@ function sendKaspaSourceAddress() {
   return sendKaspaSourceIndex == null ? engine.address : deriveSpendingAddressAt(sendKaspaSourceIndex);
 }
 function sendKaspaLoadBalance() {
+  if (sendKaspaIsMulti()) {
+    const account = spendingSendAccount();
+    return engine.multiSendBalance({ ...spendingSignerArgs(account), picks: sendKaspaMultiPicksForEngine() })
+      .then((sompi) => ({ totalSompi: sompi, totalKas: kasTextFromSompi(sompi), entries: [] }));
+  }
   if (sendKaspaRule) { const sompi = waitingPeriods.balance(sendKaspaRule) || 0n; return Promise.resolve({ ruleSompi: sompi, totalSompi: sompi, totalKas: kasTextFromSompi(sompi), entries: [] }); }
   return sendKaspaSourceIndex == null ? engine.balance() : engine.balanceForAddress(sendKaspaSourceAddress());
 }
+/** The Review's plan again at the fee picked (a faster speed or a typed fee can take another coin), shortly after. */
+var sendKaspaMultiReplanTimer = 0;
+var sendKaspaMultiReplanToken = 0;
+function replanSendKaspaMulti() {
+  window.clearTimeout(sendKaspaMultiReplanTimer);
+  const extra = sendKaspaMultiExtraSompi();
+  if (sendKaspaMultiPlan && (sendKaspaMultiPlan.extraSompi ?? 0n) === extra) return;
+  const token = ++sendKaspaMultiReplanToken;
+  sendKaspaMultiReplanTimer = window.setTimeout(async () => {
+    const amount = sendKaspaAmountSompi();
+    if (amount == null || !sendKaspaIsMulti()) return;
+    try {
+      const plan = await sendKaspaMultiPlanFor(amount, extra);
+      if (token !== sendKaspaMultiReplanToken || !sendKaspaIsMulti()) return;
+      sendKaspaMultiPlan = { ...plan, extraSompi: extra };
+      renderSendKaspaReview();
+    } catch { /* the send says what's wrong, and works the fee out again */ }
+  }, 150);
+}
+/** A Multi Send's plan for `amountSompi` (null: Max), priced with a fresh quantum slot's address for its change. */
+async function sendKaspaMultiPlanFor(amountSompi, extraFeeSompi = 0n) {
+  const account = spendingSendAccount();
+  return engine.planMultiSend({ ...spendingSignerArgs(account), picks: sendKaspaMultiPicksForEngine(), recipientAddress: sendKaspaRecipient,
+    amountSompi, extraFeeSompi, freshChangeAddress: deriveSpendingAddressAt(QUANTUM_INDEX_BASE) || sendKaspaRecipient });
+}
 function sendKaspaEstimateFee(amountKas, selectedOutpoints) {
+  // a Multi Send: its own plan, the least the network takes (K 5.6)
+  if (sendKaspaIsMulti()) {
+    return sendKaspaMultiPlanFor(kasToSompi(String(amountKas || "0"))).then((plan) => {
+      sendKaspaMultiPlan = { ...plan, extraSompi: 0n };
+      return { policyFeeKas: kasTextFromSompi(plan.feeSompi - plan.foldedSompi), sdkFeeKas: 0, foldedChangeKas: kasTextFromSompi(plan.foldedSompi), coinsLeftBehind: plan.coinsLeftBehind };
+    });
+  }
   // a send from a rule is the transaction itself, with the network's own fee
   if (sendKaspaRule) return waitingPeriods.quote(sendKaspaRule, { amount: sendKaspaAmountSompi(), to: sendKaspaRecipient }).then(({ fee }) => ({ policyFeeKas: kasTextFromSompi(fee), sdkFeeKas: 0 }));
   // Priced with the recipient's own output, as the send builds it (the fee shown is the fee paid).
@@ -18400,6 +18680,8 @@ function sendKaspaGetFeeKas() {
 // The fee card's amount (the shared SendFeeControls): what's paid, "--" before an estimate.
 function updateSendKaspaFeeSummary() {
   sendKaspaFeeCtl.setText(sendKaspaBaseFeeKas == null ? "--" : `${trimKas8(sendKaspaTotalFeeKas())} ${KAS_UNIT}`);
+  // a Multi Send's From rows follow the speed picked: what leaves each address is planned again with it
+  if (sendKaspaIsMulti() && sendKaspaBaseFeeKas != null) replanSendKaspaMulti();
   sendKaspaModal?.querySelector("[data-send-kaspa-fee-card]")?.classList.toggle("ss-fee-unknown", sendKaspaBaseFeeKas == null);
   renderSendKaspaReview();
 }
@@ -18592,7 +18874,7 @@ function renderSendKaspaCoinControl() {
   closeCoinControlPicker();
   updateSendKaspaCoinSummary();
   // A quantum-safe source spends every coin it has, so there's nothing to pick (K 5d9bb760 M2).
-  if (sendKaspaCoinToggle) sendKaspaCoinToggle.hidden = sendKaspaSourceIsQuantum();
+  if (sendKaspaCoinToggle) sendKaspaCoinToggle.hidden = sendKaspaSourceIsQuantum() || sendKaspaIsMulti();
   sendKaspaCoinsLeftBehind = 0;
 }
 sendKaspaCoinToggle?.addEventListener("click", () => {
@@ -18644,6 +18926,60 @@ function sendKaspaSpendableKas() {
 // address now, reserved ones left out, the same fee the send pays) and pins it (audit DSK-043).
 // Max (iOS setMaxAmount): only with a valid recipient, Max spinning meanwhile, its errors in the
 // screen's red line rather than a toast.
+/** A Multi Send's Max (K 5.6): everything the picked addresses can carry in one transaction at the speed picked. */
+async function fillMultiMax() {
+  const token = ++sendKaspaMaxToken;
+  const key = sendKaspaPicks.map((pick) => pick.address).join("|");
+  try {
+    const least = await sendKaspaMultiPlanFor(null);
+    const base = least.feeSompi;
+    const multiplier = sendKaspaCustomFeeKas != null ? null : (SEND_FEE_MULTIPLIERS[sendKaspaFeeTier] || 1);
+    const wanted = sendKaspaCustomFeeKas != null ? (kasToSompi(trimKas8(sendKaspaCustomFeeKas)) ?? base) : BigInt(Math.ceil(Number(base) * multiplier));
+    const plan = wanted > base ? await sendKaspaMultiPlanFor(null, wanted - base) : least;
+    if (token !== sendKaspaMaxToken || sendKaspaPicks.map((pick) => pick.address).join("|") !== key) return;
+    const most = kasTextFromSompi(plan.amount);
+    sendKaspaAmountInput.value = sendKaspaUnit === "fiat" && sendKaspaPrice ? fiatTextFloorFromSompi(plan.amount, sendKaspaPrice, selectedCurrency === "btc" ? 8 : 2) : most;
+    sendKaspaKasPin = { shown: sendKaspaAmountInput.value, kas: most };
+    updateSendKaspaFiatHint();
+    sendKaspaAmountInput.dispatchEvent(new Event("input"));
+    scheduleSendKaspaFeeEstimate();
+  } catch (error) { if (token === sendKaspaMaxToken) setSendKaspaError(userFacingError(error)); }
+}
+/**
+ * Sends a Multi Send (K 5.6 sendMulti): built again from the coins of now, refused when it would pay more than the Review
+ * or spend from other addresses (the Review is worked out again). A fresh quantum slot takes the change when it can't go
+ * back where it came from; once the node has it, that slot takes the emptied quantum address's place.
+ */
+async function sendKaspaMultiNow(destination, amountKas) {
+  const account = spendingSendAccount();
+  const owner = account.owner;
+  const plan = sendKaspaMultiPlan;
+  const expectedFrom = plan ? new Set(plan.leaving.map((leave) => leave.address)) : null;
+  let fresh = null;
+  const claimFreshChange = async () => (fresh ??= await verifiedFreshQuantumSlot(account).catch(() => null));
+  try {
+    const result = await engine.sendMulti({
+      ...spendingSignerArgs(account), picks: sendKaspaMultiPicksForEngine(), recipientAddress: destination,
+      amountSompi: kasToSompi(normalizeKasAmount(amountKas)), extraFeeSompi: sendKaspaMultiExtraSompi(),
+      expectedFeeSompi: kasToSompi(trimKas8(sendKaspaTotalFeeKas())), expectedFrom,
+      claimFreshChange, freshChangeAddress: deriveSpendingAddressAt(QUANTUM_INDEX_BASE) || destination, owner,
+    });
+    const sent = result.plan;
+    const changeOwnerPick = sendKaspaPicks.find((pick) => pick.address === sent.changeOwner);
+    if (fresh && sent.changeGoesToFresh && changeOwnerPick?.kind === "spending") {
+      runPostSubmitStep("Change-address rotation", () => settleSpendingChange({
+        sourceIndex: changeOwnerPick.index, fresh, sourceEmptied: true, owner,
+        primaryFollows: changeOwnerPick.index === getSpendingState(owner).activeIndex,
+        sourceAddress: changeOwnerPick.address, spentOutpoints: sent.spentOutpoints,
+      }));
+    }
+    return result;
+  } catch (error) {
+    if (error?.code === SEND_OUTCOME_UNKNOWN && fresh) runPostSubmitStep("Change-address reveal", () => revealChangeSlotWaiting(fresh, owner));
+    if (error?.code === SEND_FEE_CHANGED) scheduleSendKaspaFeeEstimate();
+    throw error;
+  }
+}
 /** A rule's Max: everything one send can carry from it. */
 async function fillRuleMax() {
   const token = ++sendKaspaMaxToken, wait = sendKaspaRule;
@@ -18664,6 +19000,7 @@ async function fillMaxAmount() {
   updateSendKaspaMaxButton();
   try {
     if (sendKaspaRule) { await fillRuleMax(); return; }
+    if (sendKaspaIsMulti()) { await fillMultiMax(); return; }
     await fillMaxAmountNow();
   } finally {
     sendKaspaMaxBusy = Math.max(0, sendKaspaMaxBusy - 1);
@@ -18980,6 +19317,28 @@ function spendingSourceLabel(index) {
 }
 // On the From step, Choose an Address lists your addresses right there (KaPay 05db583 OwnAddressList).
 let sendKaspaChoosingFrom = false;
+// Send Kaspa's From as one list (K 5.6 47463893, owner 2026-12-17): on a plain send, the addresses holding Kaspa, tick
+// one or several (`sendKaspaPicks`); two or more are a Multi Send (engine planMultiSend / sendMulti). A gift, a payment
+// request, Compound, a rule's send, a deposit and a locked source keep the Chatting Address / Choose an Address pills.
+var sendKaspaOneList = false;
+var sendKaspaPicks = [];
+var sendKaspaMultiPlan = null; // the last estimate's plan: the Review's From rows
+var sendKaspaMultiList = null;
+function sendKaspaIsMulti() { return sendKaspaOneList && sendKaspaPicks.length >= 2; }
+function sendKaspaOneListApplies() {
+  return !sendKaspaGift && !sendKaspaPaymentRequest && !sendKaspaCompound && !sendKaspaRule && !sendKaspaDeposit && !sendKaspaInvitePot
+    && !sendKaspaGiftRequestPot && !sendKaspaSourceLocked && !sendKaspaSwapDeposit && Boolean(activeAccountMnemonic());
+}
+/** A Multi Send's picks as the engine takes them: the Chatting Address is index null. */
+function sendKaspaMultiPicksForEngine() {
+  return sendKaspaPicks.map((pick) => ({ index: pick.kind === "spending" ? pick.index : null }));
+}
+/** What a Multi Send pays beyond the network's least: the speed or typed fee, less the least and any folded change. */
+function sendKaspaMultiExtraSompi() {
+  if (sendKaspaBaseFeeKas == null) return 0n;
+  const extra = (kasToSompi(trimKas8(sendKaspaTotalFeeKas())) ?? 0n) - (kasToSompi(trimKas8(sendKaspaBaseFeeKas + sendKaspaFoldedKas)) ?? 0n);
+  return extra > 0n ? extra : 0n;
+}
 const sendKaspaFrom = sendFromControls(sendKaspaModal, "send-kaspa", {
   onChatting: () => {
     if (sendKaspaSlider.busy || sendKaspaSourceLocked) return;
@@ -19131,6 +19490,7 @@ const sendKaspaController = makeSendController({
       }
       giftManager.willSend(sendKaspaGift.draft, sendKaspaMaxMode && sendKaspaMaxPin ? sendKaspaMaxPin.amountSompi : kasToSompi(normalizeKasAmount(amountKas)));
     }
+    if (sendKaspaIsMulti()) return sendKaspaMultiNow(destination, amountKas);
     if (sendKaspaMaxMode) return sendKaspaPinnedMax(destination, selectedOutpoints);
     // A payment request to someone's chatting address goes as a chat payment, its memo inside,
     // from whichever address From names (iOS 6333dd3 sendPayment(sourceSpendingIndex:)).
@@ -19189,13 +19549,14 @@ const sendKaspaController = makeSendController({
   // compound) surfaces as a chat with the destination holding the payment bubble.
   onSent: ({ txid, destination, amountKas }) => {
     if (txid) { sendKaspaSentThisOpen = true; sendKaspaSentTxIdThisOpen = String(txid); }
+    if (txid) usedSelfSendAddress(destination);
     // the opener records it the moment the node has it, not when the sheet closes (audit 2026-11-29 #2)
     if (txid) { try { sendKaspaSubmitHooks?.onSubmitted?.(String(txid)); } catch { /* the opener's own problem */ } }
     if (sendKaspaGift?.draft) { if (txid) giftManager.didSend(sendKaspaGift.draft, txid); return; } // never a chat
     if (sendKaspaRule || sendKaspaDeposit || sendKaspaInvitePot) return;
     // A request paid as a chat payment already has its bubble in that chat.
     if (sendKaspaPaidAsChatPayment) { sendKaspaPaidAsChatPayment = false; return; }
-    if (sendKaspaCompound || sendKaspaSourceIndex != null) return;
+    if (sendKaspaCompound || sendKaspaSourceIndex != null || sendKaspaIsMulti()) return;
     recordOutgoingPaymentChat({ destination, amountKas, txid });
   },
   // a send the network may have taken without answering: the opener keeps its txid as pending
@@ -19230,6 +19591,11 @@ function openSendKaspaModal(options = {}) {
     if (lockedSourceMismatch({ expectedAddress: expected, derivedAddress: derived })) { showCopyToast(LOCKED_SOURCE_NOT_IN_ACCOUNT); return; }
   }
   sendKaspaSourceExpectedAddress = expected;
+  // the one list is decided below, once the opening's mode is known (K 5.6)
+  sendKaspaOwnEntries = null;
+  sendKaspaOneList = false;
+  sendKaspaPicks = [];
+  sendKaspaMultiPlan = null;
   sendKaspaCompound = Boolean(options?.compound);
   sendKaspaSourceIndex = spendingIndex;
   sendKaspaOnClosed = typeof options?.onClosed === "function" ? options.onClosed : null;
@@ -19273,6 +19639,12 @@ function openSendKaspaModal(options = {}) {
     recipient.value = prefill;
     recipient.dispatchEvent(new Event("input"));
   }
+  // From as one list on a plain send (K 5.6): nothing ticked to start with
+  sendKaspaOneList = sendKaspaOneListApplies();
+  sendKaspaPicks = [];
+  sendKaspaMultiPlan = null;
+  paintSendKaspaFromStep();
+  paintSendKaspaOwnPill();
   if (sendKaspaGift) { makeSendKaspaGift(); goSendKaspaStep("from", { instant: true }); return opened; }
   // The step it opens on (iOS initialStep): Compound UTXOs on the review, a request or a pre-filled
   // recipient past To, everything else on To.
@@ -19420,10 +19792,10 @@ function mountOwnAddressListFor(list, { selectedAddress, onPick, excludeQuantum 
 // From on Send Kaspa (iOS 6333dd3): the chatting address (null) or a spending address. The fee
 // estimate, Max and the send itself follow it; coin control and a custom fee reset (they belong to
 // the address they were set for), and the primary stays where it is.
-function switchSendKaspaSource(pickedIndex, label = null) {
+function switchSendKaspaSource(pickedIndex, label = null, { force = false } = {}) {
   const next = Number.isInteger(pickedIndex) ? pickedIndex : null;
   if (sendKaspaCompound) return;
-  if (next === sendKaspaSourceIndex) return;
+  if (next === sendKaspaSourceIndex && !force) return;
   if (next != null && !deriveSpendingAddressAt(next)) { showCopyToast("That spending address isn't ready yet."); return; }
   sendKaspaSourceIndex = next;
   sendKaspaSourceLabel = next == null ? null : (label || spendingSourceLabel(next));
@@ -21905,9 +22277,14 @@ function syncChatListFilterControls() {
   if (input && input.placeholder !== prompt) input.placeholder = prompt;
   const sidebar = document.querySelector("[data-app-sidebar]");
   if (sidebar) sidebar.dataset.chatListFilter = chatListFilter;
+  // Chat Actions says what it does with only the groups or the public chats showing (K 5.6 newButtonTitle)
   const fab = document.querySelector("[data-new-chat-fab]");
-  const fabLabel = chatListFilter === "groups" ? "New Group Chat" : chatListFilter === "publicChats" ? "Add Public Chat" : "New";
-  if (fab && fab.getAttribute("aria-label") !== fabLabel) { fab.title = fabLabel; fab.setAttribute("aria-label", fabLabel); }
+  const fabLabel = chatListFilter === "groups" ? "New Group Chat" : chatListFilter === "publicChats" ? "Add Public Chat" : "Chat Actions";
+  if (fab && fab.getAttribute("aria-label") !== fabLabel) {
+    fab.setAttribute("aria-label", fabLabel);
+    const title = fab.querySelector("[data-new-chat-fab-title]");
+    if (title) title.textContent = fabLabel;
+  }
 }
 /** Shows what `filter` lets through. Select ends on any change of it (its own selection), the list
  *  fades in, and an open chat, group or room stays in the pane. */
@@ -33480,6 +33857,8 @@ async function finalizeNewAccount({ name, phrase, passphrase, wordCount }) {
   // nobody has seen these words yet: the banner stays until they're backed up (iOS d063b897).
   // Before the keys are saved, so no saved account was ever created without owing one.
   accountBackupStatus.markPending(wallet.address);
+  // made here: its Address #1 has never been seen, so it's the first regular address given out (K 5.6 noteMadeHere)
+  try { localStorage.setItem(accountScopedKey(SPENDING_MADE_HERE_KEY, wallet.address), "1"); } catch { /* an older account's rule then */ }
   try {
     persistTestingWallet({ mnemonic: wallet.mnemonic, passphrase, passphraseForm: "nfkd", derivationPath: wallet.derivationPath, wordCount });
   } catch (error) {
@@ -40757,7 +41136,8 @@ function closeNewChatSheet() {
 // Chats' + raises New Chat, New Group Chat and Add Public Chat out of itself (K db9dc228 newButton); with only
 // the groups or the public chats showing it's New Group Chat or Add Public Chat. Nothing to add to the bots (ui/styles.css hides it).
 registerActionMenu("[data-new-chat-fab]", {
-  label: "New",
+  label: "Chat Actions",
+  placement: "pill",
   intercept: () => { const only = { groups: openGroupCreate, publicChats: openAddRoomSheet }[chatListFilter]; only?.(); return Boolean(only); },
   items: () => [
     { id: "chat", title: "New Chat", hint: "Message someone by their address or name.", icon: newChatSheetIcon("chat"), action: () => showContactModal() },

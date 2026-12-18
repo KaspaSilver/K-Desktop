@@ -215,3 +215,23 @@
 .payreq-any-amount[hidden] { display: none; }
 .payreq-any-amount strong { font-size: 34px; font-weight: 700; }
 .payreq-any-amount span { font-size: 15px; color: var(--muted); }
+
+/* Send Kaspa's From as one list (K 5.6): tick one or several, Select All, what they hold together. */
+.sk-pick-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 0 4px 8px; }
+.sk-pick-total { font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.sk-pick-row .sk-pick-box { width: 24px; height: 24px; border-radius: 7px; border: 2px solid color-mix(in srgb, var(--kaspa-ink) 45%, transparent); display: inline-flex; align-items: center; justify-content: center; }
+.sk-pick-row.current .sk-pick-box { background: var(--kaspa); border-color: var(--kaspa); color: #000; }
+.sk-pick-row .sk-pick-box svg { width: 16px; height: 16px; }
+.sk-pick-list[hidden] { display: none; }
+/* A Multi Send's From on the Review: every address with what leaves it. */
+.sk-multi-from { display: flex; flex-direction: column; gap: 8px; width: 100%; }
+.sk-multi-from-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.sk-multi-from-row > span:first-child { display: flex; flex-direction: column; min-width: 0; }
+.sk-multi-from-row code { font-size: 12px; color: var(--muted); }
+.sk-multi-from-amount { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.sk-multi-rest { margin-top: 8px; }
+/* To's Your Other Addresses (K 5.6): a dropdown pill under Paste, Scan QR and Contacts. */
+.sk-own-pill { align-self: flex-start; margin-top: 10px; background: color-mix(in srgb, var(--kaspa-ink) 15%, transparent); color: var(--kaspa-ink); }
+.sk-own-pill[hidden] { display: none; }
+.sk-own-pill.busy { opacity: .6; pointer-events: none; }
+.sk-own-pill .sk-own-chevron { width: 14px; height: 14px; }

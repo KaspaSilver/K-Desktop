@@ -153,7 +153,7 @@ function listHtml() {
     <div class="kaposts-header ab-header ab-list-header">
       <h1 class="kaposts-title">Contacts</h1>
     </div>
-    <button class="new-chat-fab ab-fab" type="button" data-ab-actions data-action-menu-button aria-haspopup="menu" aria-expanded="false" aria-label="Add, import or export" title="Add, import or export">${ICONS.plus}</button>
+    <button class="new-chat-fab ab-fab k-action-pill" type="button" data-ab-actions data-action-menu-button aria-haspopup="menu" aria-expanded="false" aria-label="Contact Actions">${ICONS.plus}<span>Contact Actions</span></button>
     ${empty ? emptyStateHtml() : `
       <div class="pinned-search ab-pinned-search">
         <span class="ab-search-field">
@@ -389,7 +389,8 @@ export function contactsActionItems() {
     ] : []),
   ];
 }
-registerActionMenu("[data-ab-actions]", { label: "Add, import or export", width: 272, items: contactsActionItems });
+// Contact Actions, a pill at the bottom center (K 5.6, owner 2026-12-17)
+registerActionMenu("[data-ab-actions]", { label: "Contact Actions", width: 272, placement: "pill", items: contactsActionItems });
 
 // iOS shows failures as .error toasts; `style` asks the host for that look.
 const toast = (message, style = "success") => { try { deps?.showToast?.(message, { style }); } catch { /* no toast */ } };
