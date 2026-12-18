@@ -110,7 +110,7 @@ await test("K 47463893 sweep: Add Members stops at 50, words copy numbered, the 
 
 await test("K 47463893 sweep: Send's From list ticks a lone funded address and says when balances couldn't be read", () => {
   const send = read("ui/send-kaspa-components.js");
-  assert.match(send, /if \(sure && !touched && picked\.size === 0 && rows\.length === 1\) \{ picked = new Set\(\[rows\[0\]\.address\]\); ticked = true; \}/);
+  assert.match(send, /if \(!single && sure && !touched && picked\.size === 0 && rows\.length === 1\) \{ picked = new Set\(\[rows\[0\]\.address\]\); ticked = true; \}/);
   assert.match(send, /Some addresses couldn\\'t be checked, so one holding Kaspa may be missing here\./);
   assert.match(send, /None of your addresses hold Kaspa\./);
 });
@@ -203,6 +203,31 @@ await test("K's dates: \"Dec 18 at 3:45 PM\"; vault addresses cut 16…6; filled
   assert.match(inheritance, /const mark = isUnsure \? FILLED_MARKS\.question : failure \? FILLED_MARKS\.x : sent\.length === line\.steps\.length \? FILLED_MARKS\.check :/);
   assert.match(timed, /<i class="tv-step-mark done">\$\{FILLED_MARKS\.check\}<\/i>/);
   assert.match(read("ui/send-kaspa-components.js"), /const keep = \(text\) => esc\(text\)\.replace\(\/\^ \| \$\/g, "\\u00a0"\);/);
+});
+
+await test("every From step is one list (K 5.6 fromStep): one to pick on a gift, a request or a fixed recipient, the Chatting Address in it unless the Kaspa goes to your own vault", async () => {
+  const { multiPickRows } = await import("../ui/send-kaspa-components.js");
+  assert.match(app, /onShow: \(\) => \{ if \(sendKaspaOneList\) showSendKaspaPickList\(\); else showSendKaspaSingleList\(\); \},/);
+  assert.match(app, /exclude: \[ownVault \? chatting : null, \/\^kaspa\(test\)\?:p\/\.test\(recipient\) \? recipient : null\],/);
+  assert.match(app, /Pick every address the Kaspa may leave from\. Sending from several at once shows on chain that they belong to the same person\./);
+  assert.match(app, /sendKaspaFromSection\.hidden = true;/);
+  const loaded = { chatting: { address: "kaspatest:qchat", balanceSompi: 5n }, spending: [{ address: "kaspatest:pone", index: 1, balanceSompi: 7n }] };
+  assert.deepEqual(multiPickRows(loaded, { exclude: ["kaspatest:qchat", null] }).map((r) => r.address), ["kaspatest:pone"]);
+  assert.match(read("ui/send-kaspa-components.js"), /if \(single\) picked = new Set\(\[address\]\);/);
+});
+
+await test("a send spends the fewest coins, largest first, as K's selectUtxosForPayment; a gift's Review says \"You're giving\"", async () => {
+  const { withFewestCoins } = await import("../engine/transactions.js");
+  const coins = [{ amount: 500n }, { amount: 100n }, { amount: 50n }];
+  const tried = [];
+  const build = async (list) => { tried.push(list.length); const total = list.reduce((all, c) => all + c.amount, 0n); if (total < 560n) throw new Error("Insufficient funds"); return total; };
+  assert.deepEqual(await withFewestCoins(coins, 120n, build), { result: 600n, entries: coins.slice(0, 2) });
+  assert.deepEqual(tried, [1, 2], "from the least that add up, one more on Insufficient funds");
+  await assert.rejects(withFewestCoins(coins, 10n, async () => { throw new Error("Storage mass exceeds maximum"); }), /Storage mass/);
+  const tx = read("engine/transactions.js");
+  assert.match(tx, /withFewestCoins\(entries, amountSompi \+ prioritySompi, \(list\) => buildWith\(list, change\)\)/);
+  assert.match(tx, /withFewestCoins\(entries, amountSompi, \(list\) => pricedWith\(list, changeAddress\)\)/);
+  assert.match(app, /sendKaspaCompound \? "Consolidating" : sendKaspaGift \? "You're giving" : "You're sending"/);
 });
 
 console.log(`audit 2026-12-18: ${passed} passed`);

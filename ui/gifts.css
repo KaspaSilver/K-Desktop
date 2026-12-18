@@ -28,6 +28,7 @@
 .gift-row > svg { flex: none; width: 13px; height: 13px; color: var(--muted); stroke-width: 2.4; }
 .gift-empty { display: grid; justify-items: center; gap: 10px; padding: 90px 24px 0; text-align: center; }
 .gift-empty svg { width: 46px; height: 46px; color: var(--kaspa-ink); stroke-width: 1.5; }
+.gift-empty svg.gift-filled { width: 52px; height: 52px; }
 .gift-empty strong { font-size: 17px; }
 .gift-empty p { margin: 0; font-size: 15px; line-height: 1.4; color: var(--muted); }
 

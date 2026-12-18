@@ -223,6 +223,8 @@
 .sk-pick-row .sk-pick-box { width: 24px; height: 24px; border-radius: 7px; border: 2px solid color-mix(in srgb, var(--kaspa-ink) 45%, transparent); display: inline-flex; align-items: center; justify-content: center; }
 .sk-pick-row.current .sk-pick-box { background: var(--kaspa); border-color: var(--kaspa); color: #000; }
 .sk-pick-row .sk-pick-box svg { width: 16px; height: 16px; }
+/* one to pick (a gift, a request, a fixed recipient): K's round tick */
+.sk-pick-single .sk-pick-row .sk-pick-box { border-radius: 50%; }
 .sk-pick-list[hidden] { display: none; }
 /* A Multi Send's From on the Review: every address with what leaves it. */
 .sk-multi-from { display: flex; flex-direction: column; gap: 8px; width: 100%; }
@@ -240,3 +242,6 @@
 .sk-pick-unread { display: flex; align-items: flex-start; gap: 10px; color: var(--ios-orange, #ff9f0a); }
 .sk-pick-unread span { flex: 1; }
 .sk-select-pills[hidden] { display: none; }
+/* a pick row's address cut in the middle to fill its width (K .truncationMode(.middle)) */
+.sk-source-address.sk-mid-cut { display: flex; min-width: 0; max-width: 100%; white-space: nowrap; }
+.sk-pick-row .sk-source-copy { min-width: 0; }

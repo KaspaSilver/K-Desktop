@@ -17754,10 +17754,10 @@ document.querySelector("[data-help-kusdt]")?.addEventListener("click", () => { o
 const APP_VERSION = "5.6";
 // The build shown: "5.5.1 (1)". Bumped by one on every push, so About says exactly which build is
 // running; it starts over at 1 with each new version (5.5 ran from 1 to 65).
-const APP_DISPLAY_BUILD = 16;
+const APP_DISPLAY_BUILD = 17;
 // Never shown, never reset: bumped by one on every push too, so an open K compares builds in order
 // (ui/app-update.js reads version.json's build) - a reset count would leave everyone behind.
-const APP_BUILD = 493;
+const APP_BUILD = 494;
 // "5.2.2 (194)", as iOS AppVersion.display writes it.
 const APP_VERSION_LABEL = `${APP_VERSION} (${APP_DISPLAY_BUILD})`;
 // The log across reloads starts with this page load's "Launch K …" line (iOS 8e1c3500).
@@ -18567,18 +18567,19 @@ const sendKaspaFromBody = sendKaspaSteps.addStep("from", {
   question: "Where are you sending from?",
   className: "ss-from-step",
   back: () => sendKaspaBackFrom("from"),
-  canContinue: () => (sendKaspaOneList ? sendKaspaPicks.length > 0 : !(sendKaspaChoosingFrom && sendKaspaSourceIndex == null)) && !sendKaspaQuantumPaysItself(),
+  // one list always (K 5.6 fromStep, owner 2026-12-17: "no pills"): several may be ticked on a plain send, one otherwise
+  canContinue: () => (sendKaspaOneList ? sendKaspaPicks.length > 0 : sendKaspaSinglePicked && !(sendKaspaPaysOwnVault() && sendKaspaSourceIndex == null)) && !sendKaspaQuantumPaysItself(),
   onContinue: () => goSendKaspaStep("amount"),
-  onShow: () => { if (sendKaspaOneList) showSendKaspaPickList(); else if (sendKaspaChoosingFrom) showSendKaspaAddressList(); else paintSendKaspaFromStep(); },
+  onShow: () => { if (sendKaspaOneList) showSendKaspaPickList(); else showSendKaspaSingleList(); },
 });
 const sendKaspaFromSection = sendKaspaModal?.querySelector("[data-send-kaspa-from]");
 if (sendKaspaFromSection) sendKaspaFromBody.append(sendKaspaFromSection);
 sendKaspaFromBody.insertAdjacentHTML("beforeend", `
   <p class="ss-note" data-send-kaspa-from-note hidden>Pick which of your addresses the Kaspa leaves from.</p>
+  <p class="ss-note" data-send-kaspa-multi-note hidden>Pick every address the Kaspa may leave from. Sending from several at once shows on chain that they belong to the same person.</p>
   <p class="ss-note warn" data-send-kaspa-self-note hidden>A quantum-protected address can't pay itself: this send puts its key on chain. Pick another one to send from.</p>
   <div class="sk-source-list ss-address-list" data-send-kaspa-from-list role="listbox" aria-label="Your addresses" hidden></div>
-  <div class="sk-source-list ss-address-list sk-pick-list" data-send-kaspa-pick-list role="group" aria-label="Addresses holding Kaspa" hidden></div>
-  <p class="ss-note" data-send-kaspa-multi-note hidden>Two or more ticked send from all of them in one transaction.</p>`);
+  <div class="sk-source-list ss-address-list sk-pick-list" data-send-kaspa-pick-list role="group" aria-label="Addresses holding Kaspa" hidden></div>`);
 let sendKaspaFromList = null;
 /** The one list (K 5.6): every address holding Kaspa, tick one or several. A quantum-protected address being paid isn't
  *  in it (it can't pay itself). */
@@ -18591,6 +18592,34 @@ function showSendKaspaPickList() {
     picks: sendKaspaPicks,
     exclude: /^kaspa(test)?:p/.test(recipient) ? recipient : null,
     onChange: (picks) => applySendKaspaPicks(picks),
+  });
+  paintSendKaspaFromStep();
+}
+/** One to pick (K OwnAddressList isOneList, `selected: source.address`): a gift, a payment request, a fixed recipient. The
+ *  addresses holding Kaspa, the Chatting Address among them unless the Kaspa goes to your own vault (K excludeChatting). */
+var sendKaspaSinglePicked = false;
+function showSendKaspaSingleList() {
+  const recipient = String(sendKaspaRecipient || "").trim().toLowerCase();
+  const ownVault = sendKaspaPaysOwnVault();
+  const chatting = engine.address || null;
+  const current = sendKaspaSourceIndex == null ? (ownVault ? null : chatting) : sendKaspaSourceAddress();
+  sendKaspaSinglePicked = Boolean(current);
+  sendKaspaMultiList = mountMultiPickList(sendKaspaFromBody.querySelector("[data-send-kaspa-pick-list]"), {
+    single: true,
+    loadEntries: async () => { await ensureRuntimes({ quiet: true }); return loadOwnAddressEntries(); },
+    savedEntries: savedOwnAddressEntries,
+    kasUnit: KAS_UNIT,
+    picks: current ? [{ address: current }] : [],
+    exclude: [ownVault ? chatting : null, /^kaspa(test)?:p/.test(recipient) ? recipient : null],
+    onChange: (picks) => {
+      const pick = picks[0];
+      if (sendKaspaSlider.busy) return;
+      sendKaspaSinglePicked = Boolean(pick);
+      if (!pick) { sendKaspaSteps.refresh(); return; }
+      sendKaspaChoosingFrom = pick.kind === "spending";
+      switchSendKaspaSource(pick.kind === "spending" ? pick.index : null, pick.kind === "spending" ? pick.label : null);
+      paintSendKaspaFromStep();
+    },
   });
   paintSendKaspaFromStep();
 }
@@ -18643,24 +18672,17 @@ function showSendKaspaAddressList() {
 }
 function paintSendKaspaFromStep() {
   if (!sendKaspaFromSection) return;
-  // the one list on a plain send (K 5.6): no pills, no card
+  // one list, no pills and no card (K 5.6 fromStep): several may be ticked on a plain send, one otherwise
   const oneList = sendKaspaOneList;
-  sendKaspaFromSection.hidden = oneList;
+  sendKaspaFromSection.hidden = true;
   const pickList = sendKaspaFromBody.querySelector("[data-send-kaspa-pick-list]");
-  if (pickList) pickList.hidden = !oneList;
+  if (pickList) pickList.hidden = false;
   const multiNote = sendKaspaFromBody.querySelector("[data-send-kaspa-multi-note]");
   if (multiNote) multiNote.hidden = !oneList;
-  const choosing = sendKaspaChoosingFrom && !oneList;
-  const card = sendKaspaFromSection.querySelector(".sk-from-card");
-  if (card) card.hidden = choosing;
   const note = sendKaspaFromBody.querySelector("[data-send-kaspa-from-note]");
   const list = sendKaspaFromBody.querySelector("[data-send-kaspa-from-list]");
-  if (note) note.hidden = !choosing;
-  if (list) list.hidden = !choosing;
-  if (oneList) { const card = sendKaspaFromSection.querySelector(".sk-from-card"); if (card) card.hidden = true; }
-  // paying your own vault: only the list, no Chatting Address pill to go back to (K Add Kaspa)
-  const choicePills = sendKaspaFromSection.querySelector(".sk-select-pills");
-  if (choicePills) choicePills.hidden = sendKaspaPaysOwnVault();
+  if (note) note.hidden = oneList;
+  if (list) list.hidden = true;
   const selfNote = sendKaspaFromBody.querySelector("[data-send-kaspa-self-note]");
   if (selfNote) selfNote.hidden = !sendKaspaQuantumPaysItself();
   sendKaspaFromList?.setSelected(sendKaspaSourceIndex == null ? null : sendKaspaSourceAddress());
@@ -18758,7 +18780,7 @@ sendKaspaAmountBody.querySelector("[data-send-kaspa-chips]").addEventListener("c
 sendKaspaModal?.querySelector(".sk-screen")?.insertAdjacentHTML("afterbegin", '<div class="ss-review-stack" data-send-kaspa-review></div>');
 function sendKaspaReviewAmountHtml() {
   const sompi = sendKaspaAmountSompi();
-  const eyebrow = `<span class="ss-review-eyebrow">${sendKaspaCompound ? "Consolidating" : "You're sending"}</span>`;
+  const eyebrow = `<span class="ss-review-eyebrow">${sendKaspaCompound ? "Consolidating" : sendKaspaGift ? "You're giving" : "You're sending"}</span>`;
   if (sompi == null) return `${eyebrow}<span class="sk-spinner" aria-hidden="true"></span>`;
   const fiat = sendKaspaPrice ? formatFiatValue(Number(sompi) / 1e8, sendKaspaPrice) : "";
   return `${eyebrow}<strong class="ss-review-big">${escapeHtml(`${formatSompiPlain(sompi)} ${KAS_UNIT}`)}</strong>${fiat ? `<span class="ss-review-fiat">${escapeHtml(fiat)}</span>` : ""}`;

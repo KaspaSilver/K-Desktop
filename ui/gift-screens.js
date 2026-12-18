@@ -13,6 +13,8 @@ import { kDateText } from "./date-text.js";
 
 const icon = (paths) => `<svg viewBox="0 0 24 24" aria-hidden="true">${paths}</svg>`;
 export const GIFT_ICON = icon('<path d="M4 11.5h16V20a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1zM3 7.5h18v4H3zM12 7.5V21"/><path d="M12 7.5C9 7.5 7 6.2 7 4.7A2 2 0 0 1 9 2.8c2 0 3 2.2 3 4.7Zm0 0c3 0 5-1.3 5-2.8a2 2 0 0 0-2-1.9c-2 0-3 2.2-3 4.7Z"/>');
+// K's gift.fill, large, on the empty page (audit 2026-12-18: Desktop drew the outline)
+const GIFT_FILLED = '<svg viewBox="0 0 24 24" aria-hidden="true" class="gift-filled"><path d="M12 7.2C10.4 3.6 6.3 3.8 6.6 6.2c.2 1.5 2.6 1.9 5.4 1z" style="fill:none;stroke:currentColor;stroke-width:1.7"/><path d="M12 7.2c1.6-3.6 5.7-3.4 5.4-1-.2 1.5-2.6 1.9-5.4 1z" style="fill:none;stroke:currentColor;stroke-width:1.7"/><rect x="2.8" y="7.6" width="18.4" height="4.4" rx="1.2" style="fill:currentColor;stroke:none"/><path d="M4.2 13h15.6v6.6a1.6 1.6 0 0 1-1.6 1.6H5.8a1.6 1.6 0 0 1-1.6-1.6z" style="fill:currentColor;stroke:none"/><path d="M12 7.6v13.6" style="fill:none;stroke:var(--bg, #000);stroke-width:1.6"/></svg>';
 const ICONS = {
   gift: GIFT_ICON, check: icon('<path d="m5 12.5 4.5 4.5L19 7.5"/>'), back: icon('<path d="M4 9h10a5 5 0 0 1 0 10H8"/><path d="m8 4.5-4.5 4.5L8 13.5"/>'), close: icon('<path d="m6 6 12 12M18 6 6 18"/>'),
   up: icon('<path d="M12 19V5M6 11l6-6 6 6"/>'), down: icon('<path d="M12 5v14M6 13l6 6 6-6"/>'), copy: icon('<rect x="8" y="8" width="12" height="12" rx="2.5"/><path d="M16 8V6.5A2.5 2.5 0 0 0 13.5 4h-7A2.5 2.5 0 0 0 4 6.5v7A2.5 2.5 0 0 0 6.5 16H8"/>'),
@@ -142,12 +144,12 @@ export function givenGiftsSectionHtml() {
   const rowHtml = (item) => {
     const state = manager.state(item.address), over = isGiftOver(state);
     return `<button type="button" class="gift-row${over ? " over" : ""}" data-step="gift" data-address="${esc(item.address)}">
-      <span class="gift-row-icon">${state.kind === "opened" ? ICONS.check : state.kind === "returned" ? ICONS.back : ICONS.gift}</span>
+      <span class="gift-row-icon">${state.kind === "opened" ? ICONS.check : state.kind === "returned" ? ICONS.back : GIFT_FILLED}</span>
       <span class="gift-row-copy"><strong>${esc(kas(state.sompi ?? item.amountSompi))}</strong><small>${esc(giftLine(item, state))}</small></span>
       <span class="gift-row-date">${esc(dated(item.createdAt, { month: "short", day: "numeric" }))}</span>${ICONS.chevron}</button>`;
   };
   return gifts.length ? `<div class="sk-card gift-total"><span>Waiting to Be Opened</span><strong>${esc(kas(manager.lockedSompi()))}</strong></div>${gifts.map(rowHtml).join("")}`
-    : `<div class="gift-empty">${ICONS.gift}<strong>No Gifts Yet</strong><p>Give one with Send. It shows here until it's opened, or yours again.</p></div>`;
+    : `<div class="gift-empty">${GIFT_FILLED}<strong>No Gifts Yet</strong><p>Give one with Send. It shows here until it's opened, or yours again.</p></div>`;
 }
 
 /** Kaspa Gifts, under Covenants (K 52d9b709 KaspaGiftsView, owner 2026-12-07: a gift is a covenant, so its Kaspa is
@@ -189,7 +191,7 @@ export function openGift(address, { isNew = false } = {}) {
         body: `<strong class="gift-amount">${esc(kas(state.sompi ?? gift.amountSompi))}</strong>
           <p class="gift-line">${esc(isNew && !isGiftOver(state) ? giftReturnsText(gift.expiresAt) : giftLine(gift, state))}</p>
           ${link && !isGiftOver(state) ? `${raiseFeeCardHtml(address)}${qrHtml(link, copy.copied)}` : ""}
-          ${isNew ? '<p class="gift-note">You\'ll find it again in Covenants, Kaspa Gifts.</p>' : ""}
+          ${isNew ? '<p class="gift-note">You\'ll find it again in Wallet > Covenants > Kaspa Gifts.</p>' : ""}
           ${problem ? `<p class="field-error gift-problem" role="alert">${esc(problem)}</p>` : ""}
           ${!isNew && gift.txId ? `<a class="gift-explorer" href="${esc(deps.explorerTxUrl(gift.txId))}" target="_blank" rel="noopener noreferrer">View in Explorer</a>` : ""}`,
         bar: `${canTakeBack ? `<button type="button" class="ss-bar-cancel" data-step="take-back"${isBusy ? " disabled" : ""}>Take It Back</button>` : ""}<button type="button" class="ss-continue" data-step="close"${isBusy ? " disabled" : ""}>${isBusy ? "Taking It Back…" : "Done"}</button>`,
@@ -254,7 +256,7 @@ export function openGiftLink(link, { onDone = null } = {}) {
       return stepScreenHtml({
         title: "Kaspa Gift", cancelTitle: null, className: "gift-open",
         // the giver's picture on the gift, their own or the default one
-        body: `<span class="gift-badge${state.kind === "opened" ? " opened" : ""}">${state.kind === "opened" ? kaspaCoinIconHtml(104) : ICONS.gift}${isOwn ? "" : `<span class="gift-giver">${deps.giverAvatarHtml?.(gift.senderAddress) || ""}</span>`}</span>
+        body: `<span class="gift-badge${state.kind === "opened" ? " opened" : ""}">${state.kind === "opened" ? kaspaCoinIconHtml(104) : GIFT_FILLED}${isOwn ? "" : `<span class="gift-giver">${deps.giverAvatarHtml?.(gift.senderAddress) || ""}</span>`}</span>
           ${sompi == null ? "" : `<strong class="gift-amount big">${esc(kas(sompi))}</strong>`}
           <p class="gift-line${sompi == null ? " alone" : ""}">${esc(line(state))}</p>
           ${problem ? `<p class="field-error gift-problem" role="alert">${esc(problem)}</p>` : ""}`,

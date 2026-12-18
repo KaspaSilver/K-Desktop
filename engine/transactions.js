@@ -1308,9 +1308,11 @@ async function sendKaspaNow({ kaspa, rpc, withRpc = null, privateKey, sourceAddr
       prioritySompi, useAll: Boolean(selectedOutpoints?.length), log,
     });
   }
-  // The generator takes the coins in this order: a coin of an earlier send whose outcome is unknown
-  // goes in first, so this send and that one conflict and at most one lands (K 5d9bb760, M1).
-  entries = ledByUnknownOutcome(entries.sort(bySompiAsc));
+  // The generator takes the coins in this order: largest first, as K's selectUtxosForPayment, so a send
+  // spends as few coins as it can (audit 2026-12-18: a 1 TKAS gift took two small coins, ~1,100 grams more
+  // than K); a coin of an earlier send whose outcome is unknown goes in first, so this send and that one
+  // conflict and at most one lands (K 5d9bb760, M1).
+  entries = ledByUnknownOutcome(entries.sort(bySompiDesc));
 
   if (payload) {
     const payloadKind = payload instanceof Uint8Array ? "Uint8Array" : typeof payload;
@@ -1353,9 +1355,9 @@ async function sendKaspaNow({ kaspa, rpc, withRpc = null, privateKey, sourceAddr
   // QUANTUM_CHANGE_UNAVAILABLE first (iOS da2c8e2, IOS-104).
   let changeTo = changeAddress ? validateMainnetAddress(changeAddress) : sourceAddress;
   log("Creating transaction from", sourceAddress, "to", to, "amount", amount, "KAS", changeTo !== sourceAddress ? `(change to ${changeTo})` : "");
-  const build = (change) => {
+  const buildWith = (list, change) => {
     const settings = {
-      entries,
+      entries: list,
       outputs: [{ address: to, amount: amountSompi }],
       changeAddress: change,
       networkId: NETWORK_ID,
@@ -1365,6 +1367,11 @@ async function sendKaspaNow({ kaspa, rpc, withRpc = null, privateKey, sourceAddr
       ? createKip22Transactions(kaspa, settings, prioritySompi)
       : kaspa.createTransactions({ ...settings, priorityFee: prioritySompi });
   };
+  // the fewest coins that pay it, largest first (K selectUtxosForPayment, withFewestCoins); coin control and a
+  // quantum-safe source spend every coin given
+  const build = (change) => (redeemScript || selectedOutpoints?.length
+    ? buildWith(entries, change)
+    : withFewestCoins(entries, amountSompi + prioritySompi, (list) => buildWith(list, change)).then((picked) => picked.result));
   let result;
   try {
     result = await build(changeTo);
@@ -1786,6 +1793,25 @@ function quantumChangeStandInAddress() {
 // unless the send empties it, then it goes to a fresh quantum-safe slot - the same choice the send
 // makes (sendKaspa changeIfEmptied), so the fee shown is the fee paid. Priced with the change on the
 // source first; when that spends every coin listed there, priced again with the stand-in.
+/**
+ * K's selectUtxosForPayment: the fewest coins that pay a send, largest first (`entries` already in that order, an
+ * unknown-outcome send's coin leading). The SDK's generator takes a second coin even when the first covers the send
+ * (a 0.2 KAS payment from a 5,000 KAS coin spent two, ~1,100 grams more than K; audit 2026-12-18), so it is handed only
+ * as many as it needs: from the least that add up to `needSompi`, one more each time it answers "Insufficient funds".
+ * Returns `{ result, entries }`: what `build(list)` built, and the coins it was given.
+ */
+export async function withFewestCoins(entries, needSompi, build) {
+  let count = 1, sum = 0n;
+  for (const entry of entries) { sum += BigInt(entry?.amount ?? 0n); if (sum >= needSompi || count >= entries.length) break; count += 1; }
+  for (; count < entries.length; count += 1) {
+    const list = entries.slice(0, count);
+    try { return { result: await build(list), entries: list }; } catch (error) {
+      if (!/insufficient funds/i.test(String(error?.message || error))) throw error;
+    }
+  }
+  return { result: await build(entries), entries };
+}
+
 export async function estimateOnchainFeeDetail({ kaspa, rpc, withRpc = null, sourceAddress, destinationAddress = null, amountKas = "0.2", payloadBytes = 0, selectedOutpoints = null, singleInput = false, quantumChange = false }) {
   // An amount that isn't one (or is past the supply) has no estimate, rather than a WASM panic.
   const amountSompi = kasToSompi(amountKas);
@@ -1830,20 +1856,25 @@ export async function estimateOnchainFeeDetail({ kaspa, rpc, withRpc = null, sou
     const one = singleInputFor(entries, amountSompi);
     if (one) entries = one;
   }
-  entries.sort(bySompiAsc);
+  // largest first, as the send takes them (K selectUtxosForPayment)
+  entries = ledByUnknownOutcome(entries.sort(bySompiDesc));
 
   let to = sourceAddress;
   if (destinationAddress) {
     try { to = validateMainnetAddress(destinationAddress); } catch { to = sourceAddress; }
   }
-  const priced = (changeAddress) => kaspa.createTransactions({
-    entries,
+  const pricedWith = (list, changeAddress) => kaspa.createTransactions({
+    entries: list,
     outputs: [{ address: to, amount: amountSompi }],
     priorityFee: 0n,
     changeAddress,
     networkId: NETWORK_ID,
     payload: new Uint8Array(Math.max(0, payloadBytes)),
   });
+  // the fewest coins, as the send takes them (withFewestCoins); coin control prices exactly what was picked
+  const priced = (changeAddress) => (selectedOutpoints?.length
+    ? pricedWith(entries, changeAddress)
+    : withFewestCoins(entries, amountSompi, (list) => pricedWith(list, changeAddress)).then((picked) => picked.result));
   const ifEmptied = quantumChange === "ifEmptied";
   let result;
   try {

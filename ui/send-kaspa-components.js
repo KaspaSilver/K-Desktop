@@ -721,10 +721,12 @@ export function mountOwnAddressList(list, { selectedAddress = null, loadEntries,
 export function multiPickRows(loaded, { exclude = null } = {}) {
   const { chatting, spending } = ownAddressListRows(loaded);
   const funded = (r) => { try { return BigInt(r.balanceSompi || 0) > 0n; } catch { return false; } };
-  const out = (r) => String(r.address || "").toLowerCase() !== String(exclude || "").toLowerCase();
+  // `exclude`: one address or several (a vault's Add Kaspa leaves the Chatting Address out, K excludeChatting)
+  const excluded = new Set((Array.isArray(exclude) ? exclude : [exclude]).filter(Boolean).map((a) => String(a).toLowerCase()));
+  const out = (r) => !excluded.has(String(r.address || "").toLowerCase());
   return [...chatting, ...spending].filter((r) => funded(r) && out(r));
 }
-export function mountMultiPickList(list, { loadEntries, savedEntries = null, kasUnit = "KAS", picks = [], exclude = null, onChange, unreadNote = null } = {}) {
+export function mountMultiPickList(list, { loadEntries, savedEntries = null, kasUnit = "KAS", picks = [], exclude = null, onChange, unreadNote = null, single = false } = {}) {
   if (!list) return { picks: () => [], setPicks() {} };
   let rows = [];
   let picked = new Set((picks || []).map((p) => String(p.address)));
@@ -743,18 +745,20 @@ export function mountMultiPickList(list, { loadEntries, savedEntries = null, kas
     : "");
   const paint = () => {
     const every = rows.length > 0 && rows.every((r) => picked.has(r.address));
+    // `single` (K OwnAddressList isOneList with no picks: a gift, a request, a fixed recipient): one is picked, no Select All
+    list.classList.toggle("sk-pick-single", single);
     list.innerHTML = rows.length ? `
-      <div class="sk-pick-bar">
+      ${single ? "" : `<div class="sk-pick-bar">
         <span class="sk-pick-total">${picked.size ? `${esc(formatSompiPlain(total()))} ${esc(kasUnit)}` : ""}</span>
         <button type="button" class="cold-inline-link" data-sk-pick-all>${every ? "Deselect All" : "Select All"}</button>
-      </div>
+      </div>`}
       ${rows.map((r) => {
         const on = picked.has(r.address);
-        return `<button type="button" class="sk-source-row sk-pick-row${on ? " current" : ""}" role="checkbox" aria-checked="${on}" data-sk-pick="${esc(r.address)}">
+        return `<button type="button" class="sk-source-row sk-pick-row${on ? " current" : ""}" role="${single ? "radio" : "checkbox"}" aria-checked="${on}" data-sk-pick="${esc(r.address)}">
           <span class="sk-source-copy">
             <span class="sk-source-name">${esc(r.title)}</span>
             ${r.quantumTag || ""}
-            <code class="sk-source-address">${esc(shortSendAddress(r.address))}</code>
+            <code class="sk-source-address sk-mid-cut">${middleTruncatedHtml(r.address, 12)}</code>
           </span>
           <span class="sk-source-balance">${esc(formatSompiPlain(r.balanceSompi))} ${esc(kasUnit)}</span>
           <span class="sk-source-check sk-pick-box" aria-hidden="true">${on ? SEND_ICONS.check : ""}</span>
@@ -776,7 +780,8 @@ export function mountMultiPickList(list, { loadEntries, savedEntries = null, kas
     const row = event.target.closest("[data-sk-pick]");
     if (!row) return;
     const address = row.getAttribute("data-sk-pick");
-    if (picked.has(address)) picked.delete(address); else picked.add(address);
+    if (single) picked = new Set([address]);
+    else if (picked.has(address)) picked.delete(address); else picked.add(address);
     touched = true;
     changed();
   };
@@ -790,7 +795,8 @@ export function mountMultiPickList(list, { loadEntries, savedEntries = null, kas
     if (sure) picked = new Set([...picked].filter((address) => rows.some((r) => r.address === address)));
     // nothing ticked to start with and only one holds any: it is (K M1), never from the list kept from before
     let ticked = false;
-    if (sure && !touched && picked.size === 0 && rows.length === 1) { picked = new Set([rows[0].address]); ticked = true; }
+    // (one to pick: nothing is picked for you, as K's Add Kaspa leaves its one address unticked)
+    if (!single && sure && !touched && picked.size === 0 && rows.length === 1) { picked = new Set([rows[0].address]); ticked = true; }
     paint();
     if (picked.size !== before || ticked) onChange?.(current());
   };

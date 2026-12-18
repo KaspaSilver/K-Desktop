@@ -133,13 +133,13 @@ await test("M1: a plain send leads with the unknown-outcome coin, not the coin t
   markUnknownOutcome([keyOf(earlier)]);
   await sendKaspa({ kaspa, rpc, privateKey: legacy.privateKey, sourceAddress: legacy.address, destinationAddress: dest, amountKas: "5", changeAddress: legacy.address });
   assert.equal(spentKeys(rpc.submitted[0])[0], keyOf(earlier), "the resend spends the first send's coin, so at most one lands");
-  // and without the mark the generator takes the small coin
+  // and without the mark the send takes the fewest coins, largest first (K selectUtxosForPayment): the 50 KAS one alone
   clearUnknownOutcomeCoins();
   clearJustSpentOutpoints();
   const rpc2 = stubRpc();
   rpc2.utxos.set(legacy.address, [small, earlier]);
   await sendKaspa({ kaspa, rpc: rpc2, privateKey: legacy.privateKey, sourceAddress: legacy.address, destinationAddress: dest, amountKas: "5", changeAddress: legacy.address });
-  assert.equal(spentKeys(rpc2.submitted[0])[0], keyOf(small));
+  assert.deepEqual(spentKeys(rpc2.submitted[0]), [keyOf(earlier)]);
 });
 
 await test("M1: a message to self leads with it too", async () => {
@@ -164,7 +164,7 @@ await test("M1: Max over more coins than one transaction keeps the unknown-outco
 
 await test("M1: the pick reads the engine's own marks (source)", () => {
   assert.match(engineTx, /if \(error\?\.code === SEND_OUTCOME_UNKNOWN\) \{ releaseHeld\(held\); if \(marksUnknownOutcome\) markUnknownOutcome\(spends\); \}/);
-  assert.match(engineTx, /entries = ledByUnknownOutcome\(entries\.sort\(bySompiAsc\)\);/);
+  assert.match(engineTx, /entries = ledByUnknownOutcome\(entries\.sort\(bySompiDesc\)\);/);
   assert.match(engineTx, /const sorted = ledByUnknownOutcome\(\[\.\.\.entries\]\.sort\(bySompiDesc\)\);/);
 });
 

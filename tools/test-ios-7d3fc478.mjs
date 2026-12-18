@@ -84,7 +84,7 @@ await test("a gift's Expires: one pill, its own step of lengths and Choose a Dat
   assert.match(step, /length: \(button\) => \{ picked = \{ lifetime: Number\(button\.dataset\.giftLength\) \}; screen\.close\(\); \}/);
   assert.match(step, /row\('data-step="date"', "Choose a Date", choosingDate\)/);
   assert.match(app, /const picked = await pickGiftExpiry\(\{ lifetime: gift\.lifetime, day: gift\.day \}\);/);
-  assert.match(gifts, /You\\'ll find it again in Covenants, Kaspa Gifts\./);
+  assert.match(gifts, /You\\'ll find it again in Wallet > Covenants > Kaspa Gifts\./);
 });
 
 await test("Invites: a saved invite gone that this browser didn't spend reads the book's history at once", async () => {

@@ -43,7 +43,7 @@ test("a quantum-protected address paying anyone else is allowed", () => {
 });
 test("Review and the From step use it, and say why", () => {
   assert.match(fnSource("sendKaspaCanReview"), /&& !sendKaspaQuantumPaysItself\(\)/);
-  assert.match(app, /canContinue: \(\) => \(sendKaspaOneList \? sendKaspaPicks\.length > 0 : !\(sendKaspaChoosingFrom && sendKaspaSourceIndex == null\)\) && !sendKaspaQuantumPaysItself\(\),/);
+  assert.match(app, /canContinue: \(\) => \(sendKaspaOneList \? sendKaspaPicks\.length > 0 : sendKaspaSinglePicked && !\(sendKaspaPaysOwnVault\(\) && sendKaspaSourceIndex == null\)\) && !sendKaspaQuantumPaysItself\(\),/);
   assert.match(app, /data-send-kaspa-self-note hidden>A quantum-protected address can't pay itself: this send puts its key on chain\. Pick another one to send from\.<\/p>/);
   assert.doesNotMatch(app, /sendKaspaSendsToItself/);
 });

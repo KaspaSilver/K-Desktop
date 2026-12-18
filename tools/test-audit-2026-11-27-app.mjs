@@ -62,7 +62,7 @@ test("Send Kaspa refuses only a quantum-protected address paying itself, and say
   // K 289a5fed: sending to yourself is allowed again, but a quantum-protected address paying itself still isn't
   assert.match(fnSource("sendKaspaQuantumPaysItself"), /if \(sendKaspaSourceIndex == null \|\| !isQuantumIndex\(sendKaspaSourceIndex\)\) return false;/);
   assert.match(fnSource("sendKaspaCanReview"), /&& !sendKaspaQuantumPaysItself\(\)/);
-  assert.match(app, /canContinue: \(\) => \(sendKaspaOneList \? sendKaspaPicks\.length > 0 : !\(sendKaspaChoosingFrom && sendKaspaSourceIndex == null\)\) && !sendKaspaQuantumPaysItself\(\),/);
+  assert.match(app, /canContinue: \(\) => \(sendKaspaOneList \? sendKaspaPicks\.length > 0 : sendKaspaSinglePicked && !\(sendKaspaPaysOwnVault\(\) && sendKaspaSourceIndex == null\)\) && !sendKaspaQuantumPaysItself\(\),/);
   assert.match(app, /A quantum-protected address can't pay itself: this send puts its key on chain\. Pick another one to send from\./);
 });
 test("a send to one of your own addresses makes no chat with yourself", () => {

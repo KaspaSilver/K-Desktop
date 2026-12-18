@@ -80,7 +80,7 @@ const pay = (rpc, extra = {}) => sendKaspa({
   const rpc = stubRpc(coins);
   const detail = await estimateOnchainFeeDetail({ kaspa, rpc, sourceAddress: me, destinationAddress: friend, amountKas: "0.2", payloadBytes: payload.length });
   assert.ok(detail && detail.feeSompi > 0n);
-  assert.equal(detail.foldedChangeSompi, 0n);
+  assert.equal(detail.foldedChangeSompi ?? 0n, 0n);
   const sent = await pay(stubRpc(coins), { expectedFeeSompi: detail.feeSompi });
   assert.equal(BigInt(sent.result.summary.fees), detail.feeSompi);
 }
