@@ -13965,3 +13965,18 @@ body.guest-explorer .app-detail > :not([data-app-tab-screen="explorer"]) { displ
 .broadcast-recording-bar:not([data-state="recording"]) .broadcast-voice-stop-icon { display: none; }
 .broadcast-voice-stop-icon { fill: currentColor; stroke: none; }
 
+
+/* K 5.6 sign-in page (owner, 2026-12-16): four full-width buttons in one dark teal with white text, Saved Accounts on
+   their own screen, and a Wallet Only tag on those accounts. */
+.logged-out-actions button.logged-out-teal { background: #0f6e65; color: #fff; border: 0; box-shadow: none; }
+.logged-out-actions button.logged-out-teal:hover { background: #128077; filter: none; }
+.logged-out-count { margin-left: 4px; padding: 2px 8px; border-radius: 999px; background: rgba(255,255,255,.2); font-size: 13px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.saved-accounts-section[hidden] { display: none !important; }
+.logged-out-screen.saved-accounts-open .logged-out-content > :not(.saved-accounts-section) { display: none !important; }
+.logged-out-screen.saved-accounts-open .saved-accounts-section { grid-row: 1 / -1; align-self: start; width: 100%; }
+.logged-out-screen.saved-accounts-open .saved-account-list { max-height: none; }
+.saved-accounts-header { display: flex; align-items: center; gap: 8px; margin-bottom: 14px; }
+.saved-accounts-header .logged-out-section-label { margin: 0; font-size: 22px; font-weight: 700; }
+.saved-accounts-back { display: inline-flex; align-items: center; gap: 2px; padding: 6px 8px 6px 0; border: 0; background: none; color: var(--kaspa); font: inherit; font-size: 17px; cursor: pointer; }
+.saved-accounts-back svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+.saved-account-wallet-only { display: inline-block; margin-left: 6px; padding: 3px 8px; border-radius: 999px; background: color-mix(in srgb, var(--kaspa) 15%, transparent); color: var(--kaspa); font-size: 11px; font-weight: 600; vertical-align: middle; }

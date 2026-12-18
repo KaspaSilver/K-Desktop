@@ -25,6 +25,7 @@ import { otherNetworkReason, isValidKaspaAddress as isWellFormedKaspaAddress, lo
 import { addressFromPrivateKey, passphraseFormForRecord, passphraseIsNfkd, normalizePassphraseForm, WALLET_SOURCE_FAMILIES, sourceFamilyDisplayName, sourceFamilyImportSearchDepth, sourceFamilySupportsIndexScan, deriveAccountKpubs } from "../engine/wallet.js";
 import { openAccountKpubScreen } from "./account-kpub.js";
 import { openSeedQrScreen } from "./seedqr-screen.js";
+import { WALLET_ONLY_DOCK, isWalletOnlyAccount, setAccountKind, walletOnlyTabFor, watchWalletOnlyWords } from "./account-kind.js";
 import { createSlowSends, slowSendAmountOf } from "./slow-sends.js";
 import { openRaiseFee } from "./raise-fee.js";
 import { slowSendWaitingText, slowSendSompi, SLOW_SEND_RAISE_TEXT } from "../engine/slow-sends.js";
@@ -1826,7 +1827,7 @@ function endSavedAccountAction(kind) {
 function applySavedAccountActionsEnabled() {
   const running = Boolean(savedAccountActionRunning);
   savedAccountList?.querySelectorAll(".saved-account-signin, .saved-account-edit").forEach((button) => { button.disabled = running; });
-  for (const selector of ["[data-logged-out-create]", "[data-logged-out-import]", "[data-logged-out-create-passphrase]"]) {
+  for (const selector of ["[data-logged-out-create]", "[data-logged-out-import]", "[data-logged-out-advanced]", "[data-logged-out-saved]"]) {
     const button = document.querySelector(selector);
     if (button) button.disabled = running;
   }
@@ -1875,9 +1876,12 @@ function renderSavedAccountsScreen() {
   if (!savedAccountList) return;
   savedAccountList.replaceChildren();
   const accounts = savedAccountSummaries();
-  // iOS OnboardingView: no Saved Accounts section at all until there is one.
-  const section = savedAccountList.closest(".saved-accounts-section");
-  if (section) section.hidden = !accounts.length;
+  // K 5.6: a Saved Accounts button with how many, its own screen behind it; none until there is one.
+  const savedButton = document.querySelector("[data-logged-out-saved]");
+  if (savedButton) savedButton.hidden = !accounts.length;
+  const savedCount = document.querySelector("[data-logged-out-saved-count]");
+  if (savedCount) savedCount.textContent = String(accounts.length);
+  if (!accounts.length) closeSavedAccountsScreen();
   // a smaller K globe when saved accounts share the page (iOS 58cfbf6f hasSavedAccounts)
   savedAccountList.closest(".logged-out-screen")?.classList.toggle("has-saved-accounts", accounts.length > 0);
   if (!accounts.length) { applySavedAccountActionsEnabled(); return; }
@@ -1893,6 +1897,13 @@ function renderSavedAccountsScreen() {
     // the account's own picture, saved while it was signed in (K 8cb4c88e), where the check was
     signInButton.innerHTML = `${savedAccountAvatarHtml(account.address)}<span class="saved-account-copy"><strong></strong><small></small></span><span class="saved-account-chevron" aria-hidden="true">›</span>`;
     signInButton.querySelector("strong").textContent = account.name;
+    // the wallet alone (K 5.6 WalletOnlyTag)
+    if (walletOnlyActive(account.address)) {
+      const tag = document.createElement("span");
+      tag.className = "saved-account-wallet-only";
+      tag.textContent = "Wallet Only";
+      signInButton.querySelector("strong").append(" ", tag);
+    }
     // The full address, truncated in the middle by CSS (iOS formattedPublicAddress, .middle).
     {
       const full = String(account.address || "");
@@ -7474,6 +7485,7 @@ function noteInboxTagged(address) {
  *  rest land in Message Requests. */
 async function syncInbox({ catchUp = false, streamHits = null } = {}) {
   if (syncInbox.inFlight || !engine.address || typeof engine.fetchInboxMessages !== "function") return 0;
+  if (walletOnlyActive()) return 0;
   // With the indexer down nothing can look a tag up: first contacts come from the block scan.
   if (!streamHits && isIndexerDown(currentIndexerUrl())) return 0;
   if (!streamHits && !(await inboxSupported())) return 0;
@@ -10452,6 +10464,7 @@ async function restoreChatsFromPaymentHistory() {
 
 async function refreshAllConversations({ quiet = true } = {}) {
   if (stateWritesPausedForOtherTab) return 0; // another tab has this account (pauseForOtherTab)
+  if (walletOnlyActive()) return 0; // a wallet-only account reads nothing social (K 5.6 WalletOnly)
   if (messageRefreshInFlight || !engine.address || !engine.isKasiaCipherLoaded?.()) return 0;
   messageRefreshInFlight = true;
   const sweepStartedAt = Date.now();
@@ -10960,6 +10973,13 @@ function renderNotifCenter() {
       <span class="notif-center-copy"><strong>${escapeHtml(n.title)}</strong>${n.body ? `<small>${escapeHtml(n.body)}</small>` : ""}</span>
       <span class="notif-center-time">${escapeHtml(formatRelativeTime(n.timestamp))}</span>
     </button>`).join("");
+}
+/** A wallet-only account's Notifications on the dock (K 5.6): the wallet's bell, read once it's open. */
+function openWalletNotificationsBell() {
+  if (!notifOverlay) return;
+  renderNotifCenter();
+  notifOverlay.hidden = false;
+  markWalletNotificationsSeen();
 }
 function closeNotifCenter() {
   if (notifOverlay) notifOverlay.hidden = true;
@@ -13564,6 +13584,8 @@ function walletAmountLabel(sompi) {
   return walletAmountText(sompi, (known) => `${kasTextFromSompi(known)} ${KAS_UNIT}`);
 }
 function renderProfileAccountTotal() {
+  // a wallet-only account's top bar shows this total too
+  if (walletOnlyActive()) { try { renderToolbarBalance(); } catch { /* not drawn yet */ } }
   renderAccountBackupBanner();
   renderBackupHygieneCard();
   const screen = document.querySelector('[data-app-tab-screen="wallet"]');
@@ -16053,7 +16075,7 @@ function restoreLastAppTab() {
 function openNewTabsForSignIn() {
   try { closeAccountOverlay(); } catch { /* not yet initialized */ }
   try { showSettingsCategory(null); } catch { /* not yet initialized */ }
-  setActiveAppTab("chats");
+  setActiveAppTab(walletOnlyActive() ? "wallet" : "chats");
 }
 
 /// The Hub section on screen, or null for the Hub's own grid.
@@ -16112,6 +16134,8 @@ function setActiveAppTab(tab, { fromEntryPoint = false } = {}) {
   if (tab === "leaderboard") tab = "chess";
   // KaChat Stats was replaced by the Explorer (K 961fc05a): anything asking for it opens the Explorer.
   tab = currentTabId(tab);
+  // a wallet-only account has no social screens: Wallet instead, and Settings for Profile (K AppTab.onWalletOnly)
+  if (walletOnlyActive()) tab = walletOnlyTabFor(tab) || "wallet";
   // A Hub section switched off in Settings > Appearance > Kaspa Hub (K 09c9e601 audit M2):
   // nothing opens it - a link, a notification, the restored spot - and you stay where you are.
   // (Posts' own openers refuse too, so nothing is left waiting to open: kaposts.js postsFeatureOn.)
@@ -16235,6 +16259,8 @@ sidebarTabButtons.forEach((button) => {
   button.addEventListener("click", async () => {
     // More (a phone's Kaspa Hub) is a glass menu, not a screen (K bfb902b7 KaspaHubMenu).
     if (button.dataset.appTab === "hub") { hubButtonTapped(); return; }
+    // a wallet-only account's Notifications: the wallet's bell, over whatever is up (K 5.6 walletOnlyDock)
+    if (button.dataset.appTab === "notifications") { openWalletNotificationsBell(); return; }
     const tab = button.dataset.appTab;
     // Chess Online holds the dock while a seat waits (iOS full-screen waiting room) or the
     // player's game is on (leaving means resigning, and it asks first).
@@ -16346,6 +16372,8 @@ function hubSectionSwitchedOff(tab) {
 /** Posts as a feature (K KaPostsFeature.isEnabled). It can't be turned off (K 345a03c3, owner 2026-12-03),
  *  so this is always true; the paths that asked still ask, as K's do. */
 function postsFeatureOn() {
+  // a wallet-only account has no Posts at all: nothing read, polled or shown (K 5.6 WalletOnly)
+  if (walletOnlyActive()) return false;
   return !hubSectionSwitchedOff("kaposts");
 }
 /** A link to a section switched off says why nothing opened. */
@@ -16372,10 +16400,33 @@ function applyDockSettingsName() {
       : "A section switched off leaves More and the dock. With one section on, More opens it straight away; with none, More leaves the bar.";
   }
 }
-/** The dock for this window with the Hub settings applied (ui/dock-arrangement.js). */
+/** The dock for this window with the Hub settings applied (ui/dock-arrangement.js). A wallet-only account has its own:
+ *  Usernames, Contacts, Wallet, Notifications, Settings, and nothing else (K 5.6 AppTab.walletOnlyDock). */
 function currentDockLayout() {
+  if (walletOnlyActive()) return { dock: [...WALLET_ONLY_DOCK], hub: [] };
   return hubAwareDockLayout(WIDE_DOCK_QUERY.matches, { ...hubSettings(), nameOf: tabFullName });
 }
+// --- Wallet-only accounts (K 5.6 8004db51 AccountKind, owner 2026-12-16) ------------------------------------------
+/** Both networks' spellings of an account's address, as its kind is kept under. */
+function accountKindVariants(address) {
+  const clean = String(address || "").trim().toLowerCase();
+  if (!clean) return [];
+  return [...new Set([clean, reencodeAddress(clean, "kaspa"), reencodeAddress(clean, "kaspatest")].map((a) => String(a).toLowerCase()))];
+}
+/** Whether `address` (the open account by default) is wallet only: anything social asks this before it reads, shows,
+ *  files or registers. */
+function walletOnlyActive(address = engine?.address) {
+  try { return isWalletOnlyAccount(address, { variants: accountKindVariants }); } catch { return false; }
+}
+/** The kind picked for the account being made or imported now, kept for it right before it goes live. */
+var pendingAccountKind = null;
+function applyPendingAccountKind(address) {
+  const kind = pendingAccountKind;
+  pendingAccountKind = null;
+  if (kind) setAccountKind(address, kind, { variants: accountKindVariants });
+}
+// what names the Chatting Address reads Main Address on a wallet-only account (K WalletOnly.word)
+try { watchWalletOnlyWords(document.body, () => walletOnlyActive()); } catch { /* no DOM */ }
 let dockPrefs = currentDockLayout();
 applyDockSettingsName();
 WIDE_DOCK_QUERY.addEventListener?.("change", () => {
@@ -16436,7 +16487,7 @@ function applyDockLayout() {
   // behind hidden. Without the guard the second list re-appended every visible tab, so the live
   // dock always came out in DEFAULT order.
   const placed = new Set();
-  for (const tab of [...visible, ...RAIL_ORDER, "hub"]) {
+  for (const tab of [...visible, ...RAIL_ORDER, "hub", "notifications"]) {
     if (placed.has(tab)) continue;
     placed.add(tab);
     const btn = tabbar.querySelector(`.sidebar-tab[data-app-tab="${tab}"]`);
@@ -16466,7 +16517,7 @@ function applyDockLayout() {
   if (!visible.includes(currentAppTab) && !onEntryPointScreen()) {
     setActiveAppTab(hubVisibleTabs().includes(currentAppTab)
       ? currentAppTab
-      : (visible.includes("chats") ? "chats" : "hub"));
+      : (visible.includes("chats") ? "chats" : visible.includes("wallet") ? "wallet" : "hub"));
   }
 }
 
@@ -17446,10 +17497,10 @@ document.querySelector("[data-help-kusdt]")?.addEventListener("click", () => { o
 const APP_VERSION = "5.6";
 // The build shown: "5.5.1 (1)". Bumped by one on every push, so About says exactly which build is
 // running; it starts over at 1 with each new version (5.5 ran from 1 to 65).
-const APP_DISPLAY_BUILD = 5;
+const APP_DISPLAY_BUILD = 6;
 // Never shown, never reset: bumped by one on every push too, so an open K compares builds in order
 // (ui/app-update.js reads version.json's build) - a reset count would leave everyone behind.
-const APP_BUILD = 482;
+const APP_BUILD = 483;
 // "5.2.2 (194)", as iOS AppVersion.display writes it.
 const APP_VERSION_LABEL = `${APP_VERSION} (${APP_DISPLAY_BUILD})`;
 // The log across reloads starts with this page load's "Launch K …" line (iOS 8e1c3500).
@@ -21676,7 +21727,15 @@ function renderToolbarBalance() {
     if (fund) { toolbarBalance.setAttribute("role", "button"); toolbarBalance.tabIndex = 0; toolbarBalance.title = FUND_BUTTON_TEXT; }
     else { toolbarBalance.removeAttribute("role"); toolbarBalance.removeAttribute("tabindex"); toolbarBalance.title = "Current wallet balance"; }
   }
-  const text = fund ? FUND_BUTTON_TEXT : masked ? `•••••• ${KAS_UNIT}` : `${kasExact8Text(currentBalanceKas)} ${KAS_UNIT}`;
+  let shown = currentBalanceKas;
+  // a wallet-only account's top bar: everything it holds, never one part of it as the whole (K 5.6 TotalKaspa)
+  if (walletOnlyActive()) {
+    let others = null;
+    try { others = profileSpendingTotal.get(); } catch { others = null; }
+    const main = kasToSompi(String(currentBalanceKas ?? ""));
+    shown = main != null && others != null ? kasTextFromSompi(main + BigInt(others)) : "--";
+  }
+  const text = fund ? FUND_BUTTON_TEXT : masked ? `•••••• ${KAS_UNIT}` : `${kasExact8Text(shown)} ${KAS_UNIT}`;
   if (toolbarBalanceValue) toolbarBalanceValue.textContent = text;
   else if (toolbarBalance) toolbarBalance.textContent = text;
 }
@@ -34000,6 +34059,7 @@ async function openCreateAccountModal() {
 }
 function closeCreateAccountModal() {
   if (createAccountModal?.dataset.busy === "1") return;
+  pendingAccountKind = null;
   if (createAccountModal) createAccountModal.hidden = true;
   if (createPassphraseInput) createPassphraseInput.value = "";
   if (createPassphraseConfirm) createPassphraseConfirm.value = "";
@@ -34032,6 +34092,7 @@ async function finalizeNewAccount({ name, phrase, passphrase, wordCount }) {
   // the moment they are saved, never written in plaintext while the prompt waits (a tab closed
   // there used to leave the recovery phrase and private key readable in this browser).
   await requireAppPasswordIfMissing();
+  applyPendingAccountKind(wallet.address);
   activateWalletDataScope(wallet.address, { migrateLegacy: false });
   state = { contacts: [], conversations: [] };
   persistState();
@@ -35338,6 +35399,7 @@ function openImportAccountModal() {
   queueMicrotask(() => importNameInput?.focus());
 }
 function closeImportAccountModal() {
+  pendingAccountKind = null;
   if (importAccountModal) importAccountModal.hidden = true;
   pendingImport = null;
   if (!engine.address || localStorage.getItem(SESSION_LOGGED_OUT_KEY) === "true") showLoggedOutScreen();
@@ -35431,6 +35493,7 @@ async function importAndEnterAccount({ name, recoveryPhrase, passphrase = "", pa
   }
   // Asked before the scope below is opened: does this device already hold chats for it?
   const hadStoredChats = accountHasStoredContacts(wallet.address);
+  applyPendingAccountKind(wallet.address);
   activateWalletDataScope(wallet.address, { migrateLegacy: false });
   // Compared as an account (iOS d23e6f7a isSameAccount): the same words entered again - on either
   // network - are the account already in the slot, and must not reset it or delete its chats.
@@ -36373,10 +36436,53 @@ async function unlockBeforeAddingAccount(open) {
   if (releaseAppPasswordIfUnused()) refreshPasswordStatus();
   open();
 }
-document.querySelector("[data-logged-out-create]")?.addEventListener("click", () => unlockBeforeAddingAccount(createNewAccount));
-document.querySelector("[data-logged-out-create-passphrase]")?.addEventListener("click", () => unlockBeforeAddingAccount(openCreateAccountModal));
+document.querySelector("[data-logged-out-create]")?.addEventListener("click", () => { pendingAccountKind = "social"; unlockBeforeAddingAccount(createNewAccount); });
+// Advanced asks which (K 5.6 OnboardingView, owner 2026-12-16; a link straight to the passphrase before)
+document.querySelector("[data-logged-out-advanced]")?.addEventListener("click", async () => {
+  const choice = await chooseDialog({
+    title: "Advanced",
+    options: [
+      { id: "passphrase", title: "Create with a Passphrase", subtitle: "An extra secret on top of your words. Without it, they open a different account." },
+      { id: "walletOnly", title: "Create a Wallet-Only Account", subtitle: "Just your Kaspa and usernames. No chats, posts or anything else social." },
+    ],
+  });
+  if (choice === "passphrase") { pendingAccountKind = "social"; unlockBeforeAddingAccount(openCreateAccountModal); }
+  else if (choice === "walletOnly") { pendingAccountKind = "walletOnly"; unlockBeforeAddingAccount(createNewAccount); }
+});
+document.querySelector("[data-logged-out-saved]")?.addEventListener("click", openSavedAccountsScreen);
+document.querySelector("[data-saved-accounts-back]")?.addEventListener("click", closeSavedAccountsScreen);
+/** Saved Accounts, on their own screen over the sign-in page (K 5.6 SavedAccountsView). */
+function openSavedAccountsScreen() {
+  const screen = document.querySelector("[data-saved-accounts-screen]");
+  if (!screen) return;
+  screen.hidden = false;
+  screen.closest(".logged-out-screen")?.classList.add("saved-accounts-open");
+  screen.querySelector(".saved-account-signin")?.focus();
+}
+function closeSavedAccountsScreen() {
+  const screen = document.querySelector("[data-saved-accounts-screen]");
+  if (!screen) return;
+  screen.hidden = true;
+  screen.closest(".logged-out-screen")?.classList.remove("saved-accounts-open");
+}
+/** Import asks what kind of account first (K 5.6 ImportKindStep): either way the words open the same Kaspa. Null: cancelled. */
+async function askImportAccountKind() {
+  return chooseDialog({
+    title: "What kind of account?",
+    message: "Either way, your words open the same Kaspa. To change it later, import them again.",
+    options: [
+      { id: "social", title: "Social Account", subtitle: "Everything in K: chats, posts, public chats, games and your wallet." },
+      { id: "walletOnly", title: "Wallet-Only Account", subtitle: "Just your Kaspa and usernames. No chats, posts or anything else social." },
+    ],
+  });
+}
 
-document.querySelector("[data-logged-out-import]")?.addEventListener("click", () => unlockBeforeAddingAccount(openImportAccountModal));
+document.querySelector("[data-logged-out-import]")?.addEventListener("click", async () => {
+  const kind = await askImportAccountKind();
+  if (!kind) return;
+  pendingAccountKind = kind;
+  unlockBeforeAddingAccount(openImportAccountModal);
+});
 
 // Clicking the toolbar balance copies the Chatting Address (K 5.6 FundOrBalance, owner 2026-12-14).
 toolbarBalance?.addEventListener("click", async () => {
@@ -41022,6 +41128,7 @@ function closeGroupManage() { if (groupManageScreen) groupManageScreen.hidden = 
 // --- background sync: pull invites + new messages into the store ---
 async function syncGroupsNow({ catchUp = false } = {}) {
   if (stateWritesPausedForOtherTab) return 0; // another tab has this account (pauseForOtherTab)
+  if (walletOnlyActive()) return 0;
   const mgr = getGroupManager();
   // Group chats live on the KaChat indexer: none on testnet yet, so nothing to sync.
   if (!mgr || !engine.isKasiaCipherLoaded?.() || !currentIndexerUrl()) return 0;
