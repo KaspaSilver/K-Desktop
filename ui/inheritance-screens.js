@@ -56,7 +56,8 @@ export const INHERITANCE_ICONS = {
   octagonX: icon('<path d="M8.2 3h7.6L21 8.2v7.6L15.8 21H8.2L3 15.8V8.2z"/><path d="m9.5 9.5 5 5M14.5 9.5l-5 5"/>'),
   // person.badge.shield.checkmark.fill
   trustedFill: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="7.5" r="3.6" style="fill:currentColor;stroke:none"/><path d="M2.5 19.5c.5-4 3.2-6.3 6.5-6.3 1.4 0 2.7.4 3.7 1.1v5.2z" style="fill:currentColor;stroke:none"/><path d="M18 11.5 14 13v3.2c0 2.6 1.7 4.4 4 5.2 2.3-.8 4-2.6 4-5.2V13z" style="fill:currentColor;stroke:none"/><path d="m16.3 16.4 1.3 1.3 2.3-2.4" style="fill:none;stroke:var(--bg, #000);stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round"/></svg>',
-  xmark: icon('<path d="m6.5 6.5 11 11M17.5 6.5l-11 11"/>'),
+  // K's list.number
+  numberedList: icon('<path d="M10 6.5h10M10 12h10M10 17.5h10M4.6 4.8 5.6 4.2v4.3M4.3 10.6c.3-.5.8-.8 1.3-.8.7 0 1.2.5 1.2 1.1 0 .9-1.1 1.6-2.5 2.9h2.5M4.4 15.9c.3-.4.8-.6 1.3-.6.7 0 1.1.4 1.1 1 0 .5-.5.9-1.1.9.7 0 1.2.4 1.2 1s-.5 1.1-1.3 1.1c-.5 0-1-.3-1.3-.7"/>'),
   xmark: icon('<path d="m6.5 6.5 11 11M17.5 6.5l-11 11"/>'),
   chevronDown: icon('<path d="m6 9 6 6 6-6"/>'), chevronUp: icon('<path d="m6 15 6-6 6 6"/>'),
   shieldLock: icon('<path d="M12 3 4.5 6v5.5c0 4.6 3.2 8.4 7.5 9.5 4.3-1.1 7.5-4.9 7.5-9.5V6z"/><rect x="9" y="10.5" width="6" height="5" rx="1"/><path d="M10.2 10.5V9a1.8 1.8 0 0 1 3.6 0v1.5"/>'),
@@ -226,7 +227,7 @@ export function inheritanceVaultOptions({ isScanning = false } = {}) {
   if (!manager.hasSetup() && !soon) items.push({ id: "scan", title: isScanning ? "Scanning…" : T.scanTitle, icon: INHERITANCE_ICONS.refresh, action: () => scan() });
   if (!soon) items.push({ id: "look-up", title: "Look Up a Trusted Address", icon: INHERITANCE_ICONS.search, action: () => openInheritanceLookUp() });
   if (manager.hasSetup()) items.push({ id: "details", title: "Inheritance Vault Details", icon: INHERITANCE_ICONS.info, action: () => openInheritanceDetails() });
-  if (vaults.length) items.push({ id: "addresses", title: "Vault Addresses", icon: INHERITANCE_ICONS.list, action: () => openInheritanceAddresses() });
+  if (vaults.length) items.push({ id: "addresses", title: "Vault Addresses", icon: INHERITANCE_ICONS.numberedList, action: () => openInheritanceAddresses() });
   if (!empty) items.push({ id: "about", title: "How Inheritance Vaults Work", icon: INHERITANCE_ICONS.question, action: () => openAbout() });
   if (manager.hasSetup()) items.push({ id: "reset", title: "Reset Inheritance Vaults", icon: INHERITANCE_ICONS.reset, startsGroup: true, destructive: true, action: () => openInheritanceReset() });
   return items;

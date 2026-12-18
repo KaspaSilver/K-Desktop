@@ -180,7 +180,7 @@
 .tv-step { display: grid; grid-template-columns: 24px 1fr auto auto; align-items: center; gap: 8px 12px; padding: 12px 14px; }
 .tv-step + .tv-step { border-top: 1px solid var(--line, rgba(142,142,147,.2)); }
 .tv-step > .tv-step-note, .tv-step > .tv-tx { grid-column: 2 / -1; }
-.tv-step > .tv-progress { grid-column: 1 / -1; margin-top: 0; }
+.tv-step > .tv-step-progress { grid-column: 1 / -1; margin-top: 0; }
 .tv-step-title { font-size: 15px; }
 .tv-step em { font-style: normal; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .tv-step-mark svg { width: 20px; height: 20px; color: var(--muted); opacity: .6; }
@@ -202,7 +202,23 @@
 .tv-history-card { display: grid; gap: 4px; padding: 16px; }
 .tv-history-card code { font-size: 12px; color: var(--muted); word-break: break-all; }
 .tv-move, .tv-address-line { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; padding: 12px 4px; border: 0; border-bottom: 1px solid var(--line, rgba(142,142,147,.2)); background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
-.tv-move span, .tv-address-line span { min-width: 0; display: grid; gap: 2px; }
+.tv-move > span, .tv-address-line span { min-width: 0; display: grid; gap: 2px; }
+.tv-move > span:not(.tv-move-amount) { flex: 1; }
+/* K's List card: the rows inside, its spinner on top */
+.sk-card.tv-moves { display: grid; gap: 0; padding: 0 14px; }
+.sk-card.tv-moves .tv-move:last-child { border-bottom: 0; }
+.tv-moves-loading { display: grid; place-items: center; padding: 14px 0; border-bottom: 1px solid var(--line, rgba(142,142,147,.2)); }
+.tv-moves-loading:only-child { border-bottom: 0; }
+.tv-move-icon { flex: none; display: grid; place-items: center; width: 26px; height: 26px; }
+.tv-move-icon svg { width: 26px; height: 26px; }
+.tv-move.in .tv-move-icon { color: var(--ios-green); }
+.tv-move.hold .tv-move-icon { color: var(--ios-orange); }
+.tv-move.out .tv-move-icon { color: var(--ios-red); }
+.tv-move.stays .tv-move-icon { color: var(--muted); }
+.tv-move-amount { flex: none; display: grid; justify-items: end; gap: 2px; }
+.tv-move-amount small { font-size: 11px; color: var(--muted); }
+.tv-move-amount svg { width: 14px; height: 14px; color: var(--kaspa-ink); }
+.tv-move code.tv-move-tx { display: flex; min-width: 0; }
 .tv-move strong { font-size: 13px; }
 .tv-move em { font-style: normal; font-size: 12px; color: var(--ios-orange); }
 .tv-move code, .tv-address-line code { font-size: 11px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -247,6 +263,20 @@
 /* a line of several transactions: its chevron, and the bar in the accent (orange once one failed), as K draws them */
 .tv-step-toggle { display: grid; place-items: center; width: 28px; height: 28px; margin-left: 4px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--muted); cursor: pointer; }
 .tv-step-toggle svg { width: 16px; height: 16px; }
-.tv-progress { display: block; flex-basis: 100%; height: 4px; margin-top: 8px; border-radius: 2px; background: var(--fill-tertiary, rgba(142,142,147,.25)); overflow: hidden; }
-.tv-progress i { display: block; height: 100%; border-radius: 2px; background: var(--kaspa-ink); }
-.tv-progress.failed i { background: var(--ios-orange); }
+.tv-step-progress { display: block; flex-basis: 100%; height: 4px; margin-top: 8px; border-radius: 2px; background: var(--fill-tertiary, rgba(142,142,147,.25)); overflow: hidden; }
+.tv-step-progress i { display: block; height: 100%; border-radius: 2px; background: var(--kaspa-ink); }
+.tv-step-progress.failed i { background: var(--ios-orange); }
+/* K RecoveryPhraseEntryView: the sentence, Paste and Scan as small bordered pills, the count; the words three across, each
+   box's number its placeholder (audit 2026-12-18) */
+.tv-phrase-head { display: flex; align-items: center; gap: 8px; }
+.tv-phrase-head .tv-sub { flex: 1; margin: 0; }
+.tv-pill { flex: none; display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px; border: 0; border-radius: 999px; background: color-mix(in srgb, var(--kaspa) 22%, transparent); color: var(--kaspa-ink); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+.tv-pill svg { width: 15px; height: 15px; }
+.tv-phrase-head .tv-count { flex: none; }
+.tv-words.tv-entry-words { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.tv-entry-words label { padding: 0 12px; }
+/* Details: K's past rows lead with a grey circle; Move from Safe Address with its arrow */
+.tv-past-icon { flex: none; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; background: rgba(142,142,147,.18); color: var(--muted); }
+.tv-past-icon svg { width: 18px; height: 18px; }
+.tv-link svg { width: 15px; height: 15px; margin-right: 6px; vertical-align: -2px; }
+.tv-link-row > svg:first-child { color: var(--kaspa-ink); }

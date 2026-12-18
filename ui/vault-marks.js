@@ -10,5 +10,7 @@ export const FILLED_MARKS = {
   info: filled(disc, "M12 11v5.6M12 7.7v.1"),
   down: filled(disc, "M12 6.8v10M7.8 12.8l4.2 4.2 4.2-4.2"),
   up: filled(disc, "M12 17.2v-10M7.8 11.2 12 7l4.2 4.2"),
+  hourglass: filled(disc, "M8.6 7h6.8M8.6 17h6.8M9.4 7c0 3 5.2 3.4 5.2 5s-5.2 2-5.2 5M14.6 7c0 3-5.2 3.4-5.2 5s5.2 2 5.2 5"),
+  swap: filled(disc, "M7.4 9.6h9.2M13.8 6.8l2.8 2.8-2.8 2.8M16.6 14.4H7.4M10.2 11.6l-2.8 2.8 2.8 2.8"),
   octagonX: filled('<path d="M8 2.5h8L21.5 8v8L16 21.5H8L2.5 16V8z"/>', "m9 9 6 6M15 9l-6 6"),
 };

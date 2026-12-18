@@ -6489,7 +6489,8 @@ function timedVaultsScreenDeps() {
     explorerTxUrl: (txId) => explorerTxUrl(txId), explorerAddressUrl: (address) => explorerAddressUrl(address),
     openUrl: (url) => window.open(url, "_blank", "noopener,noreferrer"),
     copy: (text) => copyTextToClipboard(text), toast: (text) => showCopyToast(text),
-    worth: () => "", labelOf: (address) => vaultPartyName(address),
+    worth: () => "", labelOf: (address) => vaultPartyName(address), feeText: (tx) => transactionFeeText(tx),
+    scanSeedQr: () => scanSeedQrWords(),
     openManageAddresses: () => openManageAddressesOverSteps(),
     scanAddress: () => scanKaspaAddress(),
     // Send and Take Out in Send Kaspa's steps (K 5.6 WithdrawKaspaView(rule: vault)): To (a fresh quantum-resistant address
@@ -17754,10 +17755,10 @@ document.querySelector("[data-help-kusdt]")?.addEventListener("click", () => { o
 const APP_VERSION = "5.6";
 // The build shown: "5.5.1 (1)". Bumped by one on every push, so About says exactly which build is
 // running; it starts over at 1 with each new version (5.5 ran from 1 to 65).
-const APP_DISPLAY_BUILD = 17;
+const APP_DISPLAY_BUILD = 18;
 // Never shown, never reset: bumped by one on every push too, so an open K compares builds in order
 // (ui/app-update.js reads version.json's build) - a reset count would leave everyone behind.
-const APP_BUILD = 494;
+const APP_BUILD = 495;
 // "5.2.2 (194)", as iOS AppVersion.display writes it.
 const APP_VERSION_LABEL = `${APP_VERSION} (${APP_DISPLAY_BUILD})`;
 // The log across reloads starts with this page load's "Launch K …" line (iOS 8e1c3500).
@@ -35596,8 +35597,9 @@ function fillImportWords(words) {
   renderImportSeedGrid();
 }
 // Scan beside Paste (K 5.6 SeedQRScannerView): a Standard SeedQR, a CompactSeedQR or KasSigner's Plain Text QR, from
-// its Seed Backup > QR Export. Nothing about the code is said back, only whether it was a seed.
-document.querySelector("[data-import-seed-scan]")?.addEventListener("click", async () => {
+// its Seed Backup > QR Export. Nothing about the code is said back, only whether it was a seed. A vault's Recovery Phrase
+// is scanned the same way (K RecoveryPhraseEntryView's Scan).
+async function scanSeedQrWords() {
   let words = null;
   const value = await scanQrCode({
     title: "Scan a SeedQR",
@@ -35612,8 +35614,12 @@ document.querySelector("[data-import-seed-scan]")?.addEventListener("click", asy
     },
     validate: (text) => (seedQrWords({ text }, BIP39_ENGLISH) ? null : "Enter 12 or 24 recovery words."),
   });
-  if (!value) return;
+  if (!value) return null;
   if (!words) words = seedQrWords({ text: value }, BIP39_ENGLISH);
+  return words || null;
+}
+document.querySelector("[data-import-seed-scan]")?.addEventListener("click", async () => {
+  const words = await scanSeedQrWords();
   if (words) fillImportWords(words);
 });
 

@@ -42,7 +42,8 @@ const ICONS = {
   trusted: icon('<circle cx="9" cy="8" r="3.5"/><path d="M3 20c.6-3.6 3-5.5 6-5.5 1.3 0 2.5.4 3.4 1"/><path d="M17.5 13 14 14.4v2.4c0 2 1.5 3.6 3.5 4.2 2-.6 3.5-2.2 3.5-4.2v-2.4z"/>'),
   coin: icon('<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/>'), up: icon('<path d="M12 19V5M6 11l6-6 6 6"/>'), down: icon('<path d="M12 5v14M6 13l6 6 6-6"/>'),
   out: icon('<path d="M4 13.5h4.5l1 2h5l1-2H20V18a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 18zM12 12V3.5M8.5 7 12 3.5 15.5 7"/>'),
-  sweep: icon('<path d="M12 3 4.5 6v5.5c0 4.6 3.2 8.4 7.5 9.5 4.3-1.1 7.5-4.9 7.5-9.5V6z"/>'), chevron: icon('<path d="m9 5 7 7-7 7"/>'),
+  // K's lock.shield.fill: the shield in the colour, its lock cut out
+  sweep: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.6 4.3 5.7v5.8c0 4.8 3.3 8.8 7.7 9.9 4.4-1.1 7.7-5.1 7.7-9.9V5.7z" style="fill:currentColor;stroke:none"/><rect x="9" y="10.6" width="6" height="4.8" rx="1" style="fill:var(--bg, #000);stroke:none"/><path d="M10.3 10.6V9.3a1.7 1.7 0 0 1 3.4 0v1.3" style="fill:none;stroke:var(--bg, #000);stroke-width:1.4"/></svg>', chevron: icon('<path d="m9 5 7 7-7 7"/>'),
   dots: icon('<path d="M5 12h.01M12 12h.01M19 12h.01"/>'), trash: icon('<path d="M4 7h16M9 7V4.5h6V7M6.5 7l1 13h9l1-13M10 11v5.5M14 11v5.5"/>'),
   plus: icon('<path d="M12 5v14M5 12h14"/>'), scan: icon('<path d="M4 9V5h4M20 9V5h-4M4 15v4h4M20 15v4h-4M7 12h10"/>'), info: icon('<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8v.1"/>'),
   list: icon('<path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01"/>'), question: icon('<circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .8-1 1.5V14M12 17v.1"/>'),
@@ -53,6 +54,14 @@ const ICONS = {
   person: icon('<circle cx="12" cy="8" r="3.5"/><path d="M5 20c.7-4 3.4-6 7-6s6.3 2 7 6"/>'), circle: icon('<circle cx="12" cy="12" r="8"/>'), done: icon('<circle cx="12" cy="12" r="9"/><path d="m8 12.3 2.8 2.8L16.2 9.6"/>'),
   sliders: icon('<path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/>'),
   xmark: icon('<path d="m6.5 6.5 11 11M17.5 6.5l-11 11"/>'),
+  // K's list.number
+  numberedList: icon('<path d="M10 6.5h10M10 12h10M10 17.5h10M4.6 4.8 5.6 4.2v4.3M4.3 10.6c.3-.5.8-.8 1.3-.8.7 0 1.2.5 1.2 1.1 0 .9-1.1 1.6-2.5 2.9h2.5M4.4 15.9c.3-.4.8-.6 1.3-.6.7 0 1.1.4 1.1 1 0 .5-.5.9-1.1.9.7 0 1.2.4 1.2 1s-.5 1.1-1.3 1.1c-.5 0-1-.3-1.3-.7"/>'),
+  // K's person.badge.shield.checkmark.fill and externaldrive.fill.badge.checkmark, filled; arrow.up.right; arrow.up.forward
+  trustedFill: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="7.5" r="3.6" style="fill:currentColor;stroke:none"/><path d="M2.5 19.5c.5-4 3.2-6.3 6.5-6.3 1.4 0 2.7.4 3.7 1.1v5.2z" style="fill:currentColor;stroke:none"/><path d="M18 11.5 14 13v3.2c0 2.6 1.7 4.4 4 5.2 2.3-.8 4-2.6 4-5.2V13z" style="fill:currentColor;stroke:none"/><path d="m16.3 16.4 1.3 1.3 2.3-2.4" style="fill:none;stroke:var(--bg, #000);stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round"/></svg>',
+  driveCheck: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.2 8h11.6l3 5.2v3.3a1.5 1.5 0 0 1-1.5 1.5H3.7a1.5 1.5 0 0 1-1.5-1.5v-3.3z" style="fill:currentColor;stroke:none"/><circle cx="7" cy="15.2" r="2.9" style="fill:currentColor;stroke:var(--bg, #000);stroke-width:1.2"/><path d="m5.7 15.2.9.9 1.7-1.8" style="fill:none;stroke:var(--bg, #000);stroke-width:1.3;stroke-linecap:round;stroke-linejoin:round"/></svg>',
+  arrowUpRight: icon('<path d="M7 17 17 7M8.5 7H17v8.5"/>'), arrowUpForward: icon('<path d="M12 19V5M6 11l6-6 6 6"/>'),
+  check2: icon('<path d="m5 12.5 4.5 4.5L19 7.5"/>'),
+  pasteDoc: icon('<rect x="6" y="5" width="12" height="15" rx="2"/><path d="M9.5 5V3.8h5V5M9.5 10h5M9.5 13.5h5"/>'),
   chevronDown: icon('<path d="m6 9 6 6 6-6"/>'), chevronUp: icon('<path d="m6 15 6-6 6 6"/>'),
   octagonX: icon('<path d="M8.2 3h7.6L21 8.2v7.6L15.8 21H8.2L3 15.8V8.2z"/><path d="m9.5 9.5 5 5M14.5 9.5l-5 5"/>'),
   qr: icon('<rect x="3.5" y="3.5" width="6.5" height="6.5" rx="1"/><rect x="14" y="3.5" width="6.5" height="6.5" rx="1"/><rect x="3.5" y="14" width="6.5" height="6.5" rx="1"/><path d="M14 14h2.5v2.5H14zM18 18h2.5v2.5H18zM14 18.5v2M18.5 14h2"/>'),
@@ -64,6 +73,7 @@ let stylesLoaded = false;
 /** The page's styles, the first time a screen opens (never in node). */
 function ensureStyles() { if (!stylesLoaded) { stylesLoaded = true; import("./timed-vaults.css").catch(() => {}); } }
 const day = (at) => kDateText(at, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+const dayWithYear = (at) => kDateText(at, { year: "numeric", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 const shortDay = (at) => new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" }).format(new Date(at));
 const message = (error) => String(error?.message || error || "Something went wrong. Please try again.").replace(/^(Error|RPC error|API error): /, "");
 
@@ -190,7 +200,7 @@ function stepsListHtml(plan, run) {
     const many = line.steps.length > 1, open = !many || openedStepGroups.has(line.group);
     const toggle = many && sent.length ? `<button type="button" class="tv-step-toggle" data-tv-toggle="${line.group}" aria-expanded="${open}" aria-label="${open ? "Hide" : "Show"} transactions">${open ? ICONS.chevronUp : ICONS.chevronDown}</button>` : "";
     return `<div class="tv-step">${mark}<span class="tv-step-title">${esc(line.title)}</span>${count}${toggle}
-      ${many && (sent.length || working) ? `<span class="tv-progress${failure ? " failed" : ""}"><i style="width:${((sent.length / line.steps.length) * 100).toFixed(1)}%"></i></span>` : ""}
+      ${many && (sent.length || working) ? `<span class="tv-step-progress${failure ? " failed" : ""}"><i style="width:${((sent.length / line.steps.length) * 100).toFixed(1)}%"></i></span>` : ""}
       ${working && run?.isSlow ? '<p class="tv-step-note">The network is busy. K is waiting for it, so keep this screen open.</p>' : ""}
       ${failure && !isUnsure ? `<p class="tv-step-note red">${esc(failure)}</p>` : ""}
       ${(open ? sent : []).map((txId) => `<button type="button" class="tv-tx" data-tv-tx="${esc(txId)}"><code>${esc(txId)}</code>${ICONS.open}</button>`).join("")}</div>`;
@@ -305,8 +315,8 @@ function openPhraseAction(manager, deps, { title, make, headerHtml = "", onHeade
     label: title,
     html: () => stepScreenHtml({
       title, body: `${headerHtml}<h3 class="ss-question">Enter Your Recovery Phrase</h3>
-        <p class="tv-sub">Type the 12 words of your vault's Recovery Phrase. <button type="button" class="tv-chip" data-step="paste">Paste</button>${deps.scanSeedQr ? '<button type="button" class="tv-chip" data-step="scan" aria-label="Scan SeedQR">Scan</button>' : ""}<b class="tv-count" data-tv-count>0/12</b></p>
-        <div class="tv-words">${slots.map((word, i) => `<label><span>${i + 1}</span><input data-tv-word="${i}" value="${esc(word)}" autocomplete="off" autocapitalize="off" spellcheck="false"></label>`).join("")}</div>
+        <div class="tv-phrase-head"><p class="tv-sub">Type the 12 words of your vault's Recovery Phrase.</p><button type="button" class="tv-pill" data-step="paste">${ICONS.pasteDoc}Paste</button>${deps.scanSeedQr ? `<button type="button" class="tv-pill" data-step="scan" aria-label="Scan SeedQR">${ICONS.qr}Scan</button>` : ""}<b class="tv-count" data-tv-count>0/12</b></div>
+        <div class="tv-words tv-entry-words">${slots.map((word, i) => `<label><span>${i + 1}</span><input data-tv-word="${i}" value="${esc(word)}" aria-label="Word ${i + 1}" autocomplete="off" autocapitalize="off" spellcheck="false"></label>`).join("")}</div>
         ${failure ? `<p class="tv-note red" role="alert">${esc(failure)}</p>` : ""}`,
       continueTitle: working ? "Working…" : "Continue", continueOn: "go", canContinue: allValid() && !working,
     }),
@@ -393,7 +403,7 @@ export function openTimedVaultsScreen(host, manager, deps = {}) {
         if (!hold) return;
         const answer = await askInPanel({
           title: "Cancel This Send?", note: `${vaultAmount(hold.sompi)} never reaches ${manager.titleOf(hold)}. Put it back in the vault, or, if your account's words may have leaked, send it to a Safe Address with your Recovery Phrase.`,
-          choices: [{ id: "back", title: "Put Back in Vault", icon: ICONS.back }, { id: "safe", title: "Send to Safe Address", icon: ICONS.sweep, destructive: true }, { id: "keep", title: "Let It Go Ahead", icon: ICONS.hourglass }],
+          choices: [{ id: "back", title: "Put Back in Vault", icon: ICONS.back }, { id: "safe", title: "Send to Safe Address", icon: ICONS.sweep, destructive: true }, { id: "keep", title: "Let It Go Ahead", icon: ICONS.hourglass, startsGroup: true }],
         });
         if (answer === "back") openPlanReview(manager, deps, { make: () => manager.planBack(hold) });
         else if (answer === "safe") openPhraseAction(manager, deps, { title: "Cancel the Send", make: (words) => manager.planCancel(hold, words) });
@@ -421,9 +431,9 @@ registerActionMenu("[data-tv-actions]", {
     if (manager.canAdd()) items.push({ id: "add", title: has ? "Add Timed Vault" : "Create a Timed Vault", icon: ICONS.plus, action: () => openCreate(manager, deps) });
     if (!manager.hasSetup() && !manager.isComingSoon()) items.push({ id: "scan", title: "Scan for Past Vaults", icon: ICONS.reset, action: () => scanForPast(manager) });
     if (manager.hasSetup() || manager.past().length) items.push({ id: "details", title: "Timed Vault Details", icon: ICONS.info, action: () => openDetails(manager, deps) });
-    if (has) items.push({ id: "addresses", title: "Vault Addresses", icon: ICONS.list, action: () => openAddresses(manager, deps) });
+    if (has) items.push({ id: "addresses", title: "Vault Addresses", icon: ICONS.numberedList, action: () => openAddresses(manager, deps) });
     if (has) items.push({ id: "about", title: "How Timed Vaults Work", icon: ICONS.question, action: () => openAbout() });
-    if (manager.hasSetup()) items.push({ id: "reset", title: "Reset Timed Vaults", icon: ICONS.reset, destructive: true, action: () => openReset(manager, deps) });
+    if (manager.hasSetup()) items.push({ id: "reset", title: "Reset Timed Vaults", icon: ICONS.reset, destructive: true, startsGroup: true, action: () => openReset(manager, deps) });
     return items;
   },
 });
@@ -753,18 +763,24 @@ function movePlace(move, deps) {
 function openHistory(manager, deps, vault) {
   ensureStyles();
   let moves = manager.knownHistory(vault) || [], incomplete = false, loading = true;
+  // K VaultHistoryView's row: its filled symbol, title, where it went, the txid cut in the middle, the day with its year;
+  // the amount with the fee under it and the explorer mark (audit 2026-12-18)
   const row = (move) => {
     const isIn = move.kind === "received", stays = ["started", "moved", "back"].includes(move.kind), tone = isIn ? "in" : move.kind === "started" ? "hold" : stays ? "stays" : "out";
-    const at = Number(move.tx.block_time);
-    return `<button type="button" class="tv-move ${tone}" data-step="tx" data-tx="${esc(move.tx.transaction_id)}"><span><strong>${esc(MOVE_TITLES[move.kind])}</strong>${movePlace(move, deps) ? `<em>${esc(movePlace(move, deps))}</em>` : ""}<code>${esc(move.tx.transaction_id)}</code>${at > 0 ? `<small>${esc(day(at))}</small>` : ""}</span><b>${stays ? "" : isIn ? "+" : "-"}${esc(vaultAmount(move.sompi))}</b></button>`;
+    const at = Number(move.tx.block_time), txId = String(move.tx.transaction_id || ""), fee = deps.feeText?.(move.tx) || "";
+    const mark = isIn ? FILLED_MARKS.down : move.kind === "started" ? FILLED_MARKS.hourglass : stays ? FILLED_MARKS.swap : FILLED_MARKS.up;
+    return `<button type="button" class="tv-move ${tone}" data-step="tx" data-tx="${esc(txId)}"><i class="tv-move-icon">${mark}</i><span><strong>${esc(MOVE_TITLES[move.kind])}</strong>${movePlace(move, deps) ? `<em>${esc(movePlace(move, deps))}</em>` : ""}<code class="tv-move-tx"><span class="sk-mid-head">${esc(txId.slice(0, -10))}</span><span class="sk-mid-tail">${esc(txId.slice(-10))}</span></code>${at > 0 ? `<small>${esc(dayWithYear(at))}</small>` : ""}</span><span class="tv-move-amount"><b>${stays ? "" : isIn ? "+" : "-"}${esc(vaultAmount(move.sompi))}</b>${fee ? `<small>${esc(fee)}</small>` : ""}${ICONS.open}</span></button>`;
   };
+
   const screen = presentStep("tv-history", {
     label: "History",
     html: () => {
       const address = manager.knownAddress(vault);
-      const list = loading && !moves.length ? '<span class="sk-spinner" aria-hidden="true"></span>'
+      // in a card, as K's List (.insetGrouped), its spinner on top while a read runs
+      const spinner = '<span class="tv-moves-loading"><span class="sk-spinner" aria-hidden="true"></span></span>';
+      const list = loading && !moves.length ? `<div class="sk-card tv-moves">${spinner}</div>`
         : !moves.length && incomplete ? '<p class="tv-sub">Could not load transactions.</p><button type="button" class="tv-link" data-step="again">Try Again</button>'
-          : !moves.length ? '<p class="tv-sub">No transactions yet.</p>' : `${incomplete ? '<p class="tv-note orange">Some transactions could not be loaded. Pull to refresh to try again.</p>' : ""}${moves.map(row).join("")}`;
+          : !moves.length ? '<p class="tv-sub">No transactions yet.</p>' : `<div class="sk-card tv-moves">${loading ? spinner : incomplete ? '<p class="tv-note orange">Some transactions could not be loaded. Pull to refresh to try again.</p>' : ""}${moves.map(row).join("")}</div>`;
       return stepScreenHtml({ title: "History", back: "close", cancelTitle: null, bar: "", body: `<div class="address-balance-card vault-balance-card"><p class="address-balance-card-label">${esc(vaultWaitTitle(vault.wait))}</p>${address ? `<code class="address-balance-card-address">${esc(address)}</code>` : ""}<p class="address-balance-card-amount">${esc(vaultAmount(manager.balance(vault) ?? 0n))}</p></div>${list}` });
     },
     on: { tx: (button) => openTx(deps, button.dataset.tx), again: () => load() },
@@ -789,19 +805,21 @@ function openDetails(manager, deps) {
   const pastRow = (hold) => {
     const outcome = holdOutcome(hold);
     const said = outcome === "sent" ? `Sent to ${manager.titleOf(hold)}` : outcome === "escaped" ? "Sent to your Trusted Address." : outcome === "back" ? "Put back in your vault." : "Cancelled. Now in your Safe Address.";
-    return `<button type="button" class="sk-card tv-past" data-step="tx" data-tx="${esc(hold.endTxId || hold.txId)}"><span><strong>${esc(vaultAmount(hold.sompi))}</strong><small>${esc(said)}</small></span><em>${esc(shortDay(hold.endedAt ?? hold.pendingAt ?? hold.startedAt))}</em>${ICONS.chevron}</button>`;
+    // K pastRowContent: a grey circle with what became of it (sent ✓, to the Trusted Address ↑, back ↶, cancelled: the shield)
+    const symbol = outcome === "sent" ? ICONS.check2 : outcome === "escaped" ? ICONS.arrowUpForward : outcome === "back" ? ICONS.back : ICONS.sweep;
+    return `<button type="button" class="sk-card tv-past" data-step="tx" data-tx="${esc(hold.endTxId || hold.txId)}"><i class="tv-past-icon">${symbol}</i><span><strong>${esc(vaultAmount(hold.sompi))}</strong><small>${esc(said)}</small></span><em>${esc(shortDay(hold.endedAt ?? hold.pendingAt ?? hold.startedAt))}</em>${ICONS.chevron}</button>`;
   };
   const screen = presentStep("tv-details", {
     label: "Timed Vault Details",
     html: () => {
       const trusted = manager.trustedAddress(), past = manager.past();
-      const safe = manager.hasSetup() ? `<div class="sk-card tv-detail-card"><span class="tv-detail-head">${ICONS.vault}<strong>Safe Address</strong><b>${onSafe ? esc(vaultAmount(onSafe.reduce((sum, entry) => sum + entry.sompi, 0n))) : "--"}</b></span>
+      const safe = manager.hasSetup() ? `<div class="sk-card tv-detail-card"><span class="tv-detail-head">${ICONS.sweep}<strong>Safe Address</strong><b>${onSafe ? esc(vaultAmount(onSafe.reduce((sum, entry) => sum + entry.sompi, 0n))) : "--"}</b></span>
         ${(onSafe || []).map((entry) => `<span class="tv-detail-address"><code>${esc(entry.address)}</code><button type="button" class="tv-icon-button" data-step="copy" data-address="${esc(entry.address)}" aria-label="Copy Address">${ICONS.copy}</button></span>`).join("")}
         <p class="tv-sub">Every cancel or sweep goes to a new Safe Address from your Recovery Phrase. Only that phrase can move Kaspa from there, or your account's words to your Trusted Address.</p>
-        <button type="button" class="tv-link" data-step="move-safe"${onSafe && !onSafe.length ? " disabled" : ""}>Move from Safe Address</button></div>` : "";
-      const trustedCard = trusted ? `<div class="sk-card tv-detail-card"><span class="tv-detail-head">${ICONS.trusted}<strong>Trusted Address</strong><button type="button" class="tv-icon-button" data-step="copy" data-address="${esc(trusted)}" aria-label="Copy Address">${ICONS.copy}</button></span><code>${esc(trusted)}</code>
+        <button type="button" class="tv-link" data-step="move-safe"${onSafe && !onSafe.length ? " disabled" : ""}>${ICONS.arrowUpRight}Move from Safe Address</button></div>` : "";
+      const trustedCard = trusted ? `<div class="sk-card tv-detail-card"><span class="tv-detail-head">${ICONS.trustedFill}<strong>Trusted Address</strong><button type="button" class="tv-icon-button" data-step="copy" data-address="${esc(trusted)}" aria-label="Copy Address">${ICONS.copy}</button></span><code>${esc(trusted)}</code>
         <p class="tv-sub">If your Recovery Phrase is lost, your account's words can send everything in your vaults here at once, and nowhere else.</p><button type="button" class="tv-link orange" data-step="lost">${ICONS.warn}I Lost My Recovery Phrase</button></div>` : "";
-      const backup = manager.hasSetup() || manager.vaults().length ? `<button type="button" class="sk-card tv-link-row" data-step="backup">${ICONS.coin}<span><strong>Vault Backup</strong><small>Your Kaspa kept on chain so your words restore your vaults, and its addresses.</small></span>${ICONS.chevron}</button>` : "";
+      const backup = manager.hasSetup() || manager.vaults().length ? `<button type="button" class="sk-card tv-link-row" data-step="backup">${ICONS.driveCheck}<span><strong>Vault Backup</strong><small>Your Kaspa kept on chain so your words restore your vaults, and its addresses.</small></span>${ICONS.chevron}</button>` : "";
       return stepScreenHtml({
         title: "Timed Vault Details", back: "close", cancelTitle: null, bar: "",
         body: `${safe}${trustedCard}${manager.isBackupGone() ? backupCardHtml(true) : ""}${manager.needsBackup() ? backupCardHtml(false) : ""}${backup}<h3 class="tv-heading">History</h3>${past.length ? past.map(pastRow).join("") : '<p class="tv-sub">No history yet.</p>'}`,

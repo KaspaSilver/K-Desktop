@@ -177,7 +177,7 @@ await test("a line of several transactions is shut until its chevron opens it, i
   assert.match(timed, /const many = line\.steps\.length > 1, open = !many \|\| openedStepGroups\.has\(line\.group\);/);
   assert.match(timed, /\$\{\(open \? sent : \[\]\)\.map\(\(txId\) =>/);
   assert.match(inheritanceCss, /\.covenant-progress\.inh-step-progress i \{ background: var\(--kaspa-ink\); \}/);
-  assert.match(timedCss, /\.tv-progress\.failed i \{ background: var\(--ios-orange\); \}/);
+  assert.match(timedCss, /\.tv-step-progress\.failed i \{ background: var\(--ios-orange\); \}/);
 });
 
 await test("Sending names the address (or its username), Sent the name the screens called it (K resolvedDomain ?? address, then recipientName ?? address)", () => {
@@ -228,6 +228,22 @@ await test("a send spends the fewest coins, largest first, as K's selectUtxosFor
   assert.match(tx, /withFewestCoins\(entries, amountSompi \+ prioritySompi, \(list\) => buildWith\(list, change\)\)/);
   assert.match(tx, /withFewestCoins\(entries, amountSompi, \(list\) => pricedWith\(list, changeAddress\)\)/);
   assert.match(app, /sendKaspaCompound \? "Consolidating" : sendKaspaGift \? "You're giving" : "You're sending"/);
+});
+
+await test("Timed Vaults as K draws them: History rows in a card with their symbol, fee and year; the phrase typed three across with Paste and Scan; the hold bar orange", () => {
+  assert.match(timed, /const mark = isIn \? FILLED_MARKS\.down : move\.kind === "started" \? FILLED_MARKS\.hourglass : stays \? FILLED_MARKS\.swap : FILLED_MARKS\.up;/);
+  assert.match(timed, /fee = deps\.feeText\?\.\(move\.tx\) \|\| ""/);
+  assert.match(timed, /<div class="sk-card tv-moves">/);
+  assert.match(timed, /const dayWithYear = \(at\) => kDateText\(at, \{ year: "numeric"/);
+  assert.match(timed, /<div class="tv-words tv-entry-words">/);
+  assert.match(timed, /data-step="scan" aria-label="Scan SeedQR">\$\{ICONS\.qr\}Scan<\/button>/);
+  assert.match(app, /scanSeedQr: \(\) => scanSeedQrWords\(\),/);
+  assert.match(timedCss, /\.tv-words\.tv-entry-words \{ grid-template-columns: repeat\(3, minmax\(0, 1fr\)\); \}/);
+  assert.match(timedCss, /\.tv-progress i \{ display: block; height: 100%; border-radius: 2px; background: var\(--ios-orange\); \}/);
+  assert.doesNotMatch(timedCss, /\.tv-progress i \{[^}]*kaspa-ink/);
+  assert.match(timed, /title: "Let It Go Ahead", icon: ICONS\.hourglass, startsGroup: true/);
+  assert.match(timed, /title: "Reset Timed Vaults", icon: ICONS\.reset, destructive: true, startsGroup: true/);
+  assert.match(timed, /<span class="tv-detail-head">\$\{ICONS\.trustedFill\}<strong>Trusted Address<\/strong>/);
 });
 
 console.log(`audit 2026-12-18: ${passed} passed`);
