@@ -104,7 +104,7 @@ await test("the one list: every address holding Kaspa, nothing else, never the q
 });
 
 await test("Send Kaspa: From is the one list on a plain send, two or more ticked are a Multi Send", () => {
-  assert.match(app, /function sendKaspaOneListApplies\(\) \{\n  return !sendKaspaGift && !sendKaspaPaymentRequest && !sendKaspaCompound && !sendKaspaRule/);
+  assert.match(app, /function sendKaspaOneListApplies\(\) \{\n(  \/\/.*\n)?  return !sendKaspaGift && !sendKaspaPaymentRequest && !sendKaspaCompound && !sendKaspaRule/);
   assert.match(app, /function sendKaspaIsMulti\(\) \{ return sendKaspaOneList && sendKaspaPicks\.length >= 2; \}/);
   assert.match(app, /canContinue: \(\) => \(sendKaspaOneList \? sendKaspaPicks\.length > 0 :/);
   assert.match(app, /if \(sendKaspaIsMulti\(\)\) return sendKaspaMultiNow\(destination, amountKas\);/);

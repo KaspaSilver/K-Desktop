@@ -50,6 +50,7 @@ const ICONS = {
   branch: icon('<path d="M12 21v-7M12 14 6 8M12 14l6-6M6 8V3.5M6 3.5 3.5 6M6 3.5 8.5 6M18 8V3.5M18 3.5 15.5 6M18 3.5 20.5 6"/>'),
   person: icon('<circle cx="12" cy="8" r="3.5"/><path d="M5 20c.7-4 3.4-6 7-6s6.3 2 7 6"/>'), circle: icon('<circle cx="12" cy="12" r="8"/>'), done: icon('<circle cx="12" cy="12" r="9"/><path d="m8 12.3 2.8 2.8L16.2 9.6"/>'),
   sliders: icon('<path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/>'),
+  octagonX: icon('<path d="M8.2 3h7.6L21 8.2v7.6L15.8 21H8.2L3 15.8V8.2z"/><path d="m9.5 9.5 5 5M14.5 9.5l-5 5"/>'),
   qr: icon('<rect x="3.5" y="3.5" width="6.5" height="6.5" rx="1"/><rect x="14" y="3.5" width="6.5" height="6.5" rx="1"/><rect x="3.5" y="14" width="6.5" height="6.5" rx="1"/><path d="M14 14h2.5v2.5H14zM18 18h2.5v2.5H18zM14 18.5v2M18.5 14h2"/>'),
   unsure: icon('<circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .8-1 1.5V14M12 17v.1"/>'),
 };
@@ -214,7 +215,8 @@ function openPlanReview(manager, deps, { make, ready = null, onChangeFrom = null
   const card = backdrop.querySelector(".tv-review-modal"), body = backdrop.querySelector("[data-tv-review-body]");
   let plan = ready, problem = "", planning = false, run = null, tried = false, closed = false;
   const close = () => { if (closed || run?.isBusy) return; closed = true; backdrop.remove(); onClose(); };
-  const labels = () => (plan && !plan.steps.length ? { ...SWIPE_UP_LABELS.send, release: "Release to Confirm", done: "Done" } : SWIPE_UP_LABELS.send);
+  // "Done" when it's over, whatever went (K VaultActionView: SwipeUpLabels(done: "Done"))
+  const labels = () => ({ ...SWIPE_UP_LABELS.send, release: plan && !plan.steps.length ? "Release to Confirm" : "Release to Send", done: "Done" });
   const swipe = createSwipeUpScreen(card, {
     screenTitle: "Review", barTitle: "Swipe up to Send", labels: labels(), kasUnit: KAS_UNIT,
     getPreview: () => ({ amountSompi: plan?.steps.length ? plan.sompi : null, recipient: plan?.steps.length ? plan.to.name || plan.to.address : null }),
@@ -346,8 +348,9 @@ export function openTimedVaultsScreen(host, manager, deps = {}) {
     html: () => timedVaultsPageHtml(manager, Date.now(), deps),
     on: {
       history: (el, event) => { if (event.target.closest("button")) return; const vault = vaultOf(el); if (vault) openHistory(manager, deps, vault); },
-      send: (button) => { const vault = vaultOf(button); if (vault) openSend(manager, deps, vault, { toSelf: false }); },
-      "take-out": (button) => { const vault = vaultOf(button); if (vault) openSend(manager, deps, vault, { toSelf: true }); },
+      // Send Kaspa's own steps, the vault as From (K WithdrawKaspaView(rule: vault)); this page's form where there's none
+      send: (button) => { const vault = vaultOf(button); if (!vault) return; if (deps.openVaultSend) deps.openVaultSend(vault, { toSelf: false }); else openSend(manager, deps, vault, { toSelf: false }); },
+      "take-out": (button) => { const vault = vaultOf(button); if (!vault) return; if (deps.openVaultSend) deps.openVaultSend(vault, { toSelf: true }); else openSend(manager, deps, vault, { toSelf: true }); },
       receive: (button) => { const vault = vaultOf(button); if (vault) openReceive(manager, deps, vault); },
       sweep: async (button) => {
         const vault = vaultOf(button);
@@ -556,7 +559,8 @@ function openSetUp(manager, deps) {
   };
   const screen = presentStep("tv-set-up", {
     label: "Timed Vault", mayClose: () => false,
-    html: () => stepScreenHtml({ title: step === "wait" ? "Timed Vault" : "Backup", back: step === "wait" ? null : "back", body: body(), continueTitle: step === "wait" ? "Continue" : "Review", canContinue: step === "wait" ? !waitProblem(picked(), manager.vaults()) : canPay() }).replaceAll('data-step="close"', 'data-step="cancel"'),
+    // the wait is K's one vault step with Cancel beside Continue (SendStepScreen); the rest have it at the top
+    html: () => stepScreenHtml({ cancelOnTop: step !== "wait", title: step === "wait" ? "Timed Vault" : "Backup", back: step === "wait" ? null : "back", body: body(), continueTitle: step === "wait" ? "Continue" : "Review", canContinue: step === "wait" ? !waitProblem(picked(), manager.vaults()) : canPay() }).replaceAll('data-step="close"', 'data-step="cancel"'),
     onInput: () => {},
     on: {
       cancel: () => close(), back: () => { step = "wait"; screen.update(); }, payer: (button) => { payerIndex = Number(button.dataset.index); screen.update(); },
@@ -606,16 +610,20 @@ function openReceive(manager, deps, vault) {
       if (!deposit) return stepScreenHtml({ title: "Receive Kaspa", back: "close", cancelTitle: null, bar: "", body: '<span class="sk-spinner" aria-hidden="true"></span>' });
       if (deposit.kind !== "address") return stepScreenHtml({ title: "Timed Vault", back: "close", cancelTitle: null, bar: "", body: `<h3 class="ss-question">${esc(DEPOSIT_SAID[deposit.kind])}</h3>` });
       const held = manager.balance(vault);
+      // K's AddressReceiveView: Done at the top right, the vault's name and balance, a white QR, the address in full and
+      // "Tap anywhere to copy", then the notes with their icons; Add Kaspa at the bottom (audit 2026-12-18)
+      const noteIcon = { allowed: ICONS.done, info: ICONS.info, warning: ICONS.octagonX };
+      const note = (kind, text) => `<span class="receive-note" data-kind="${kind}"><span class="receive-note-icon">${noteIcon[kind]}</span><span>${esc(text)}</span></span>`;
       return stepScreenHtml({
-        title: "Receive Kaspa", back: "close", cancelTitle: "Done", bar: deps.openDeposit ? '<button type="button" class="ss-continue" data-step="add">Add Kaspa</button>' : "",
-        body: `<div class="tv-receive"><strong>${esc(vaultWaitTitle(vault.wait))}</strong>${held != null ? `<em>${esc(vaultAmount(held))}</em>` : ""}<canvas class="tv-qr" width="240" height="240" data-tv-qr></canvas><code>${esc(deposit.address)}</code><button type="button" class="tv-chip" data-step="copy">Copy Address</button>
-          <ul class="tv-receive-notes"><li>Send only Kaspa to this address.</li><li>What arrives here can only leave after this vault's wait. That goes for you too.</li><li class="warn">This address changes after every withdrawal. Don't use it once you've deleted this vault.</li></ul>
-          <p class="tv-note">Add at least ${esc(vaultAmount(VAULT_MINIMUM_DEPOSIT_SOMPI))}.</p></div>`,
+        title: "Receive Kaspa", back: null, cancelTitle: null, headRight: '<button type="button" class="ss-cancel" data-step="close">Done</button>',
+        bar: deps.openDeposit ? `<button type="button" class="ss-continue tv-add-kaspa" data-step="add">${ICONS.plus}<span>Add Kaspa</span></button>` : "",
+        body: `<div class="tv-receive" data-step="copy" role="button" tabindex="0" aria-label="Copy the address"><strong>${esc(vaultWaitTitle(vault.wait))}</strong>${held != null ? `<em>${esc(vaultAmount(held))}</em>` : ""}<div class="tv-qr-frame"><canvas class="tv-qr" width="512" height="512" data-tv-qr></canvas></div><code>${esc(deposit.address)}</code><p class="tv-tap-hint">Tap anywhere to copy</p></div>
+          <div class="receive-notes tv-receive-notes">${note("allowed", "Only Kaspa can be sent here.")}${note("info", "What arrives here can only leave after this vault's wait. That goes for you too.")}${note("warning", "This address changes after every withdrawal. Don't use it once you've deleted this vault.")}</div>`,
       });
     },
     onPaint: async (root) => {
       const canvas = root.querySelector("[data-tv-qr]");
-      if (canvas && deposit?.address) { const { drawKaspaQr, makeQrPayload } = await import("../engine/qr.js"); drawKaspaQr(canvas, makeQrPayload(deposit.address)).catch(() => {}); }
+      if (canvas && deposit?.address) { const { drawKaspaQr, makeQrPayload } = await import("../engine/qr.js"); drawKaspaQr(canvas, makeQrPayload(deposit.address), { dark: "#000000", light: "#ffffff" }).catch(() => {}); }
     },
     on: {
       copy: async () => { try { await (deps.copy ? deps.copy(deposit.address) : navigator.clipboard.writeText(deposit.address)); deps.toast?.("Copied"); } catch { /* not allowed */ } },

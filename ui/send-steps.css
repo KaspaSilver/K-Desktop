@@ -239,3 +239,4 @@
 /* Some balances couldn't be read: said under the list, with Retry (K OwnAddressList, audit 2026-12-17 M2). */
 .sk-pick-unread { display: flex; align-items: flex-start; gap: 10px; color: var(--ios-orange, #ff9f0a); }
 .sk-pick-unread span { flex: 1; }
+.sk-select-pills[hidden] { display: none; }

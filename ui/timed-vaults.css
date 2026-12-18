@@ -139,12 +139,20 @@
 .tv-count.ok { color: var(--ios-green); }
 
 /* Receive, Send */
-.tv-receive { display: grid; justify-items: center; gap: 10px; text-align: center; }
-.tv-receive em { font-style: normal; color: var(--muted); font-variant-numeric: tabular-nums; }
-.tv-qr { width: 240px !important; height: 240px !important; max-width: 100%; border-radius: 16px; }
-.tv-receive code { max-width: 100%; font-size: 13px; overflow-wrap: anywhere; word-break: break-all; }
-.tv-receive-notes { display: grid; gap: 8px; margin: 0; padding: 14px 16px; border-radius: 16px; background: var(--fill-tertiary, rgba(142,142,147,.12)); list-style: none; font-size: 13px; text-align: left; }
-.tv-receive-notes .warn { color: var(--ios-orange); }
+.tv-receive { display: grid; justify-items: center; gap: 10px; text-align: center; cursor: pointer; }
+.tv-receive strong { font-size: 17px; font-weight: 600; color: var(--muted); }
+.tv-receive em { margin-top: -6px; font-style: normal; font-size: 13px; font-weight: 600; color: var(--muted); font-variant-numeric: tabular-nums; }
+/* the QR on white, rounded, as large as fits (K's QR screens) */
+.tv-qr-frame { padding: 18px; border-radius: 22px; background: #ffffff; }
+.tv-qr { display: block; width: 236px !important; height: 236px !important; max-width: 100%; }
+.tv-receive code { max-width: 100%; font-size: 14px; line-height: 1.4; color: var(--text); overflow-wrap: anywhere; word-break: break-all; }
+.tv-tap-hint { margin: 0; font-size: 13px; color: var(--muted); }
+.receive-notes.tv-receive-notes { max-width: none; background: var(--fill-tertiary, rgba(142,142,147,.12)); border: .8px solid var(--glass-stroke, transparent); }
+.tv-receive-notes .receive-note { color: var(--muted); font-size: 14px; }
+.tv-receive-notes .receive-note-icon { width: 18px; height: 18px; }
+.tv-receive-notes .receive-note[data-kind="info"] .receive-note-icon { color: var(--muted); }
+.ss-continue.tv-add-kaspa { display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
+.ss-continue.tv-add-kaspa svg { width: 20px; height: 20px; stroke-width: 2.4; }
 .tv-field { display: grid; gap: 6px; }
 .tv-field > span { font-size: 13px; color: var(--muted); }
 .tv-field code { font-size: 13px; word-break: break-all; }

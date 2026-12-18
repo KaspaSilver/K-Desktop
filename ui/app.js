@@ -29,7 +29,7 @@ import { WALLET_ONLY_DOCK, isWalletOnlyAccount, setAccountKind, walletOnlyTabFor
 import { createInheritanceVaults, removeInheritanceData } from "./inheritance-vaults.js";
 import { initInheritanceScreens, inheritanceCovenantRowHtml, openInheritanceVaults } from "./inheritance-screens.js";
 import "./inheritance-vaults.css";
-import { createTimedVaults } from "./timed-vaults.js";
+import { createTimedVaults, vaultWaitTitle, vaultWaitLength } from "./timed-vaults.js";
 import { openTimedVaultsScreen, timedVaultsCovenantRowHtml, holdBannerHtml } from "./timed-vault-screens.js";
 import { createSlowSends, slowSendAmountOf } from "./slow-sends.js";
 import { openRaiseFee } from "./raise-fee.js";
@@ -6479,13 +6479,22 @@ let timedVaults = null;
 function timedVaultsScreenDeps() {
   return {
     // Add Kaspa: Send Kaspa to the vault's address, its To fixed (the Chatting Address isn't offered as From there)
-    openDeposit: ({ address, name }) => openSendKaspaModal({ prefillAddress: address, prefillName: name || "Timed Vault", recipientIsFixed: true }),
+    openDeposit: ({ address, name }) => openSendOverSteps({ prefillAddress: address, prefillName: name || "Timed Vault", recipientIsFixed: true }),
     explorerTxUrl: (txId) => explorerTxUrl(txId), explorerAddressUrl: (address) => explorerAddressUrl(address),
     openUrl: (url) => window.open(url, "_blank", "noopener,noreferrer"),
     copy: (text) => copyTextToClipboard(text), toast: (text) => showCopyToast(text),
-    worth: () => "", labelOf: (address) => slowSendName(address),
+    worth: () => "", labelOf: (address) => vaultPartyName(address),
     openManageAddresses: () => openManageAddressesOverSteps(),
     scanAddress: () => scanKaspaAddress(),
+    // Send and Take Out in Send Kaspa's steps (K 5.6 WithdrawKaspaView(rule: vault)): To (a fresh quantum-resistant address
+    // of yours for Take Out), the amount, the Review with the wait, then on hold
+    openVaultSend: async (vault, { toSelf = false } = {}) => {
+      if (!toSelf) { openSendOverSteps({ rule: { vault } }); return; }
+      let own = null;
+      try { own = await timedVaults.freshTakeOutAddress(); } catch { own = null; }
+      if (!own) { showCopyToast("Couldn't reach the network. Try again in a moment."); return; }
+      openSendOverSteps({ rule: { vault, takeOutTo: own }, prefillAddress: own, prefillName: "Fresh Quantum-Resistant Address" });
+    },
   };
 }
 /// Go to Manage Addresses from a vault's screen (K VaultPayerList: ManageAddressesRoute.open() over everything). The vault's
@@ -6493,15 +6502,23 @@ function timedVaultsScreenDeps() {
 /// Timed Vaults page is still there under the sheet (audit 2026-12-18: it opened out of sight).
 function openManageAddressesOverSteps() {
   if (!spendingManageScreen) return;
-  // hidden, not only out of sight: a Send opened from Manage Addresses reads the open .modal-backdrop:not([hidden]) to
-  // know whose keypad the keyboard types into
+  openOverStepScreens(spendingManageScreen, () => openSpendingManageScreen());
+}
+/** Send Kaspa from a vault's screen (Add Kaspa, a deposit): over it, as K's sheet is (audit 2026-12-18: it opened under). */
+function openSendOverSteps(options) {
+  if (!sendKaspaModal) return;
+  openOverStepScreens(sendKaspaModal, () => openSendKaspaModal(options));
+}
+/** Opens `open()`, whose screen is `el`, over the step screens: they step aside (hidden, not only out of sight: a Send reads
+ *  the open .modal-backdrop:not([hidden]) to know whose keypad the keyboard types into) and come back when `el` closes. */
+function openOverStepScreens(el, open) {
   const under = [...document.querySelectorAll(".step-screen:not([hidden])")];
-  for (const el of under) el.hidden = true;
-  try { openSpendingManageScreen(); } catch { /* not started */ }
-  const back = () => { for (const el of under) if (el.isConnected) el.hidden = false; };
-  if (spendingManageScreen.hidden) { back(); return; }
-  const watch = new MutationObserver(() => { if (spendingManageScreen.hidden) { watch.disconnect(); back(); } });
-  watch.observe(spendingManageScreen, { attributes: true, attributeFilter: ["hidden"] });
+  for (const screen of under) screen.hidden = true;
+  try { open(); } catch { /* not started */ }
+  const back = () => { for (const screen of under) if (screen.isConnected) screen.hidden = false; };
+  if (el.hidden) { back(); return; }
+  const watch = new MutationObserver(() => { if (el.hidden) { watch.disconnect(); back(); } });
+  watch.observe(el, { attributes: true, attributeFilter: ["hidden"] });
 }
 function openTimedVaults() {
   if (!timedVaults) return;
@@ -6527,7 +6544,7 @@ function initTimedVaults() {
     inheritanceAddresses: () => { try { return new Set((inheritanceVaults?.addresses?.() || []).map((a) => String(a).toLowerCase())); } catch { return new Set(); } },
     inheritanceRefusal: (address) => { try { return inheritanceVaults?.refusal?.(address) || null; } catch { return null; } },
     isOwnAddress: (address) => Boolean(ownAddressLabelFor(address)),
-    labelOf: (address) => slowSendName(address),
+    labelOf: (address) => vaultPartyName(address),
     markOwn: (txId) => markOwnTransaction(txId),
   });
   timedVaults.subscribe(() => {
@@ -6586,7 +6603,7 @@ function initInheritance() {
   initInheritanceScreens({
     manager: inheritanceVaults, account: () => engine.address || null,
     worth: () => "",
-    openSend: (options) => openSendKaspaModal(options),
+    openSend: (options) => openSendOverSteps(options),
     drawQr: (canvas, text) => import("../engine/qr.js").then(({ drawKaspaQr }) => drawKaspaQr(canvas, text, { dark: "#000000", light: "#ffffff" })),
     copy: (text) => copyTextToClipboard(text), toast: (text) => showCopyToast(text),
     explorerTxUrl: (txId) => explorerTxUrl(txId), explorerAddressUrl: (address) => explorerAddressUrl(address),
@@ -17730,10 +17747,10 @@ document.querySelector("[data-help-kusdt]")?.addEventListener("click", () => { o
 const APP_VERSION = "5.6";
 // The build shown: "5.5.1 (1)". Bumped by one on every push, so About says exactly which build is
 // running; it starts over at 1 with each new version (5.5 ran from 1 to 65).
-const APP_DISPLAY_BUILD = 12;
+const APP_DISPLAY_BUILD = 13;
 // Never shown, never reset: bumped by one on every push too, so an open K compares builds in order
 // (ui/app-update.js reads version.json's build) - a reset count would leave everyone behind.
-const APP_BUILD = 489;
+const APP_BUILD = 490;
 // "5.2.2 (194)", as iOS AppVersion.display writes it.
 const APP_VERSION_LABEL = `${APP_VERSION} (${APP_DISPLAY_BUILD})`;
 // The log across reloads starts with this page load's "Launch K …" line (iOS 8e1c3500).
@@ -18164,7 +18181,8 @@ const sendKaspaSwipe = createSwipeUpScreen(sendKaspaModal?.querySelector(".send-
   getPreview: () => {
     let amountSompi = null;
     try { amountSompi = kasToSompi(normalizeKasAmount(sendKaspaResolveAmountKas())); } catch { /* no amount yet */ }
-    return { amountSompi, recipient: sendKaspaCompound || sendKaspaGift ? null : sendKaspaController.recipientText() };
+    // the name it goes to when it has one (K Sent: recipientName ?? address), "10 Minute Wait" for a vault's Add Kaspa
+    return { amountSompi, recipient: sendKaspaCompound || sendKaspaGift ? null : (sendKaspaRecipientName() || sendKaspaController.recipientText()) };
   },
   getFailureMessage: () => (sendKaspaErrorEl && !sendKaspaErrorEl.hidden ? sendKaspaErrorEl.textContent : null),
   onCancel: () => closeSendKaspaModal(),
@@ -18272,6 +18290,35 @@ let sendKaspaGiftLinkTarget = null;
 // it, which puts it on hold first; there is no From to pick, and the fee is the network's. `deposit`: Kaspa put under one,
 // whose address can't be changed.
 let sendKaspaRule = null;
+// A Timed Vault's Send and Take Out (K 5.6 WithdrawKaspaView(rule: vault)): `sendKaspaRule` is `{ vault }` then, an older
+// Waiting Period's is its wait in seconds. The vault's own manager quotes, sends and names it.
+const sendKaspaVaultOf = (rule = sendKaspaRule) => (rule && typeof rule === "object" && rule.vault ? rule.vault : null);
+/** The last quote of a vault's Send, whose fee rate its send keeps. */
+let sendKaspaRuleQuoted = null;
+function sendKaspaRuleTitle(rule = sendKaspaRule) { const vault = sendKaspaVaultOf(rule); return vault ? vaultWaitTitle(vault.wait) : waitTitle(rule); }
+function sendKaspaRuleBalance(rule = sendKaspaRule) {
+  const vault = sendKaspaVaultOf(rule);
+  try { return BigInt((vault ? timedVaults?.balance(vault) : waitingPeriods.balance(rule)) || 0n); } catch { return 0n; }
+}
+function sendKaspaRuleQuote(question, rule = sendKaspaRule) {
+  const vault = sendKaspaVaultOf(rule);
+  if (!vault) return waitingPeriods.quote(rule, question);
+  return timedVaults.quote(vault, question).then((quote) => { if (question.amount != null) sendKaspaRuleQuoted = quote; return quote; });
+}
+function sendKaspaRuleStart(args, rule = sendKaspaRule) {
+  const vault = sendKaspaVaultOf(rule);
+  if (!vault) return waitingPeriods.start(rule, args);
+  return timedVaults.start(vault, { ...args, feeRate: sendKaspaRuleQuoted?.feeRate }).then((hold) => {
+    // a Take Out's fresh address is used now
+    if (rule.takeOutTo && String(args.to || "").toLowerCase() === String(rule.takeOutTo).toLowerCase()) { try { timedVaults.usedTakeOutAddress(args.to); } catch { /* fine */ } }
+    return hold;
+  });
+}
+/** What the Review says under it (K ruleNote): the wait, and where it's cancelled. */
+function sendKaspaRuleNote(rule = sendKaspaRule) {
+  const vault = sendKaspaVaultOf(rule);
+  return vault ? `It waits for ${vaultWaitLength(vault.wait)} first. Until it leaves you can cancel it in Wallet > Covenants.` : ruleReviewNote(rule);
+}
 let sendKaspaDeposit = null;
 // Kaspa for everyone's invites, to the shared pot, whose address can't be changed (K 7e0a520b InvitePotAddView).
 let sendKaspaInvitePot = false;
@@ -18313,7 +18360,8 @@ function sendKaspaBackFrom(step) {
   // a gift starts on From, then the amount (K 5cea3c5d); its From chip goes back to it
   // From reached again from the amount goes back to it, so the amount isn't lost to Cancel (K audit 2026-12-06 L12)
   if (sendKaspaGift) return step === "amount" ? "from" : step === "review" ? "amount" : step === "from" && sendKaspaGift.amountSeen ? "amount" : null;
-  if (step === "from") return sendKaspaRequestFromLink || sendKaspaDeposit || sendKaspaInvitePot ? null : "to";
+  // a fixed To (a vault's Add Kaspa) has no To step to go back to (K backStep)
+  if (step === "from") return sendKaspaRequestFromLink || sendKaspaDeposit || sendKaspaInvitePot || sendKaspaFixedRecipient ? null : "to";
   if (step === "amount") {
     if (!sendKaspaSourceLocked && !sendKaspaRule) return "from";
     return sendKaspaCompound || sendKaspaRequestFromLink ? null : "to";
@@ -18384,7 +18432,7 @@ function sendKaspaRecipientName() {
 }
 function sendKaspaSourceTitle() {
   if (sendKaspaCompound) return "This address";
-  if (sendKaspaRule) return waitTitle(sendKaspaRule);
+  if (sendKaspaRule) return sendKaspaRuleTitle();
   if (sendKaspaIsMulti()) return `${sendKaspaPicks.length} Addresses`;
   return sendKaspaSourceIndex == null ? "Chatting Address" : (sendKaspaSourceLabel || spendingSourceLabel(sendKaspaSourceIndex));
 }
@@ -18418,7 +18466,8 @@ var sendKaspaOwnEntries = null;
 var sendKaspaFindingOwn = false;
 /** Whether To offers Your Other Addresses: a send this account makes, not a gift, Compound or a rule's. */
 function sendKaspaOffersOwn() {
-  return Boolean(engine.address && activeAccountMnemonic()) && !sendKaspaGift && !sendKaspaCompound && !sendKaspaRule && !sendKaspaDeposit && !sendKaspaInvitePot && !sendKaspaGiftRequestPot && !sendKaspaPaymentRequest;
+  // a vault's Send too: K offers them wherever To shows (audit 2026-12-18)
+  return Boolean(engine.address && activeAccountMnemonic()) && !sendKaspaGift && !sendKaspaCompound && !sendKaspaDeposit && !sendKaspaInvitePot && !sendKaspaGiftRequestPot && !sendKaspaPaymentRequest;
 }
 function paintSendKaspaOwnPill() {
   const pill = sendKaspaToBody.querySelector("[data-send-kaspa-own]");
@@ -18573,6 +18622,7 @@ function applySendKaspaPicks(picks) {
 function showSendKaspaAddressList() {
   sendKaspaFromList = mountOwnAddressListFor(sendKaspaFromBody.querySelector("[data-send-kaspa-from-list]"), {
     selectedAddress: sendKaspaSourceIndex == null ? null : sendKaspaSourceAddress(),
+    excludeChatting: sendKaspaPaysOwnVault(),
     onPick: (picked) => {
       if (sendKaspaSlider.busy) return;
       // the chatting address picked from the list: back on its own pill
@@ -18600,6 +18650,9 @@ function paintSendKaspaFromStep() {
   if (note) note.hidden = !choosing;
   if (list) list.hidden = !choosing;
   if (oneList) { const card = sendKaspaFromSection.querySelector(".sk-from-card"); if (card) card.hidden = true; }
+  // paying your own vault: only the list, no Chatting Address pill to go back to (K Add Kaspa)
+  const choicePills = sendKaspaFromSection.querySelector(".sk-select-pills");
+  if (choicePills) choicePills.hidden = sendKaspaPaysOwnVault();
   const selfNote = sendKaspaFromBody.querySelector("[data-send-kaspa-self-note]");
   if (selfNote) selfNote.hidden = !sendKaspaQuantumPaysItself();
   sendKaspaFromList?.setSelected(sendKaspaSourceIndex == null ? null : sendKaspaSourceAddress());
@@ -18724,12 +18777,14 @@ function renderSendKaspaReview() {
   // a quantum-safe address's Compound moves its coins to a fresh quantum-safe slot (K 5d9bb760 M2)
   const quantumCompound = sendKaspaCompound && sendKaspaSourceIsQuantum();
   const to = sendKaspaGift ? "Whoever Opens It First" : sendKaspaCompound ? (quantumCompound ? "A new quantum-safe address of this account" : "This address (consolidating)") : null;
-  const note = sendKaspaRule ? ruleReviewNote(sendKaspaRule) : sendKaspaDeposit ? DEPOSIT_REVIEW_NOTE : sendKaspaInvitePot ? INVITE_POT_NOTE : sendKaspaGift?.draft ? giftReturnsText(sendKaspaGift.draft.expiresAt) : quantumCompound
+  const note = sendKaspaRule ? sendKaspaRuleNote() : sendKaspaDeposit ? DEPOSIT_REVIEW_NOTE : sendKaspaInvitePot ? INVITE_POT_NOTE : sendKaspaGift?.draft ? giftReturnsText(sendKaspaGift.draft.expiresAt) : quantumCompound
     ? "Compounding puts this address's key on chain, so its coins move to a new quantum-safe address of this account."
     : (sendKaspaSourceIsQuantum() && sendKaspaCoinsLeftBehind > 0 && sendKaspaBaseFeeKas != null ? coinsLeftBehindNote(sendKaspaCoinsLeftBehind) : "");
   // a deposit to an Inheritance Vault says that address's date (K af4a0aff)
   let vaultNote = "";
   try { vaultNote = sendKaspaRecipient ? (inheritanceVaults?.depositNote?.(sendKaspaRecipient) || vaultRefusal(sendKaspaRecipient) || "") : ""; } catch { vaultNote = ""; }
+  // ...and one to a Timed Vault of yours what that means (K paysOwnVault ruleNote)
+  if (!vaultNote && !sendKaspaGift && !sendKaspaRule && sendKaspaPaysOwnVault()) vaultNote = DEPOSIT_REVIEW_NOTE;
   let total = '<span class="ss-review-address">—</span>';
   if (sompi != null && sendKaspaBaseFeeKas != null) {
     total = `<strong>${escapeHtml(`${formatSompiPlain(sompi + (kasToSompi(trimKas8(sendKaspaTotalFeeKas())) ?? 0n))} ${KAS_UNIT}`)}</strong>`;
@@ -18740,7 +18795,7 @@ function renderSendKaspaReview() {
     <div class="ss-review-amount">${sendKaspaReviewAmountHtml()}</div>
     <div class="sk-card ss-review-card">
       ${to ? reviewRowHtml("To", escapeHtml(to)) : sendReviewPartyHtml({ label: "To", address: sendKaspaRecipient || "", name: sendKaspaRecipientName(), isRecipient: true })}
-      ${sendKaspaRule ? reviewRowHtml("From", `<strong>${escapeHtml(waitTitle(sendKaspaRule))}</strong>`) : sendKaspaIsMulti() ? sendKaspaMultiFromHtml() : sendReviewPartyHtml({ label: "From", address: sendKaspaSourceAddress() || "", fallbackName: sendKaspaSourceTitle() })}
+      ${sendKaspaRule ? reviewRowHtml("From", `<strong>${escapeHtml(sendKaspaRuleTitle())}</strong>`) : sendKaspaIsMulti() ? sendKaspaMultiFromHtml() : sendReviewPartyHtml({ label: "From", address: sendKaspaSourceAddress() || "", fallbackName: sendKaspaSourceTitle() })}
       ${reviewRowHtml("Total", total)}
     </div>${note ? `<p class="sk-caption" data-send-kaspa-quantum-note>${escapeHtml(note)}</p>` : ""}${vaultNote ? `<p class="sk-caption" data-send-kaspa-vault-note>${escapeHtml(vaultNote)}</p>` : ""}`;
 }
@@ -18763,7 +18818,7 @@ function sendKaspaLoadBalance() {
     return engine.multiSendBalance({ ...spendingSignerArgs(account), picks: sendKaspaMultiPicksForEngine() })
       .then((sompi) => ({ totalSompi: sompi, totalKas: kasTextFromSompi(sompi), entries: [] }));
   }
-  if (sendKaspaRule) { const sompi = waitingPeriods.balance(sendKaspaRule) || 0n; return Promise.resolve({ ruleSompi: sompi, totalSompi: sompi, totalKas: kasTextFromSompi(sompi), entries: [] }); }
+  if (sendKaspaRule) { const sompi = sendKaspaRuleBalance(); return Promise.resolve({ ruleSompi: sompi, totalSompi: sompi, totalKas: kasTextFromSompi(sompi), entries: [] }); }
   return sendKaspaSourceIndex == null ? engine.balance() : engine.balanceForAddress(sendKaspaSourceAddress());
 }
 /** The Review's plan again at the fee picked (a faster speed or a typed fee can take another coin), shortly after. */
@@ -18800,7 +18855,7 @@ function sendKaspaEstimateFee(amountKas, selectedOutpoints) {
     });
   }
   // a send from a rule is the transaction itself, with the network's own fee
-  if (sendKaspaRule) return waitingPeriods.quote(sendKaspaRule, { amount: sendKaspaAmountSompi(), to: sendKaspaRecipient }).then(({ fee }) => ({ policyFeeKas: kasTextFromSompi(fee), sdkFeeKas: 0 }));
+  if (sendKaspaRule) return sendKaspaRuleQuote({ amount: sendKaspaAmountSompi(), to: sendKaspaRecipient }).then(({ fee }) => ({ policyFeeKas: kasTextFromSompi(fee), sdkFeeKas: 0 }));
   // Priced with the recipient's own output, as the send builds it (the fee shown is the fee paid).
   // A request to someone's chatting address goes as a chat payment (payPaymentRequestAsChatPayment):
   // from the chatting address it carries the encrypted payment payload, memo included, and from a
@@ -19290,7 +19345,7 @@ async function sendKaspaMultiNow(destination, amountKas) {
 async function fillRuleMax() {
   const token = ++sendKaspaMaxToken, wait = sendKaspaRule;
   try {
-    const most = kasTextFromSompi((await waitingPeriods.quote(wait, { amount: null, to: sendKaspaRecipient })).amount);
+    const most = kasTextFromSompi((await sendKaspaRuleQuote({ amount: null, to: sendKaspaRecipient }, wait)).amount);
     if (token !== sendKaspaMaxToken || sendKaspaRule !== wait) return;
     sendKaspaAmountInput.value = sendKaspaUnit === "fiat" && sendKaspaPrice ? fiatTextFloorFromSompi(kasToSompi(most), sendKaspaPrice, selectedCurrency === "btc" ? 8 : 2) : most;
     sendKaspaKasPin = { shown: sendKaspaAmountInput.value, kas: most };
@@ -19632,8 +19687,19 @@ var sendKaspaMultiPlan = null; // the last estimate's plan: the Review's From ro
 var sendKaspaMultiList = null;
 function sendKaspaIsMulti() { return sendKaspaOneList && sendKaspaPicks.length >= 2; }
 function sendKaspaOneListApplies() {
+  // never with a fixed To (K allowsSeveral: !recipientIsFixed): one address picked
   return !sendKaspaGift && !sendKaspaPaymentRequest && !sendKaspaCompound && !sendKaspaRule && !sendKaspaDeposit && !sendKaspaInvitePot
-    && !sendKaspaGiftRequestPot && !sendKaspaSourceLocked && !sendKaspaSwapDeposit && Boolean(activeAccountMnemonic());
+    && !sendKaspaGiftRequestPot && !sendKaspaSourceLocked && !sendKaspaSwapDeposit && !sendKaspaFixedRecipient && Boolean(activeAccountMnemonic());
+}
+/** Going to one of this account's own vaults (K paysOwnVault): Kaspa for a vault never leaves the Chatting Address (owner,
+ *  2026-12-15: nothing on chain ties it to a vault), so it isn't offered. */
+function sendKaspaPaysOwnVault() {
+  if (sendKaspaRule || sendKaspaGift) return false;
+  const address = String(sendKaspaFixedRecipient || sendKaspaRecipient || "").trim();
+  if (!address) return false;
+  try { if (timedVaults?.isVaultAddress?.(address)) return true; } catch { /* not started */ }
+  try { if (inheritanceVaults?.isVaultAddress?.(address)) return true; } catch { /* not started */ }
+  return false;
 }
 /** A Multi Send's picks as the engine takes them: the Chatting Address is index null. */
 function sendKaspaMultiPicksForEngine() {
@@ -19683,7 +19749,7 @@ function applySendKaspaCompoundUi() {
   // "Send Kaspa" - which address pays is the From section's to say (iOS 6333dd3). An address's own
   // Send is "Send Kaspa from Address #N" (iOS 59593af SpendingAddressWithdrawView).
   // In steps (KaPay 05db583) the steps carry that title and the swipe-up screen is the Review.
-  sendKaspaSteps?.setTitle(sendKaspaGift ? "Kaspa Gift" : sendKaspaDeposit ? "Add Kaspa" : sendKaspaInvitePot ? "Add to the Pot" : sendKaspaCompound ? "Compound UTXOs" : (sendKaspaPaymentRequest && !sendKaspaSwapDeposit ? "Payment Request" : "Send Kaspa"));
+  sendKaspaSteps?.setTitle(sendKaspaGift ? "Kaspa Gift" : sendKaspaDeposit || sendKaspaFixedRecipient ? "Add Kaspa" : sendKaspaInvitePot ? "Add to the Pot" : sendKaspaCompound ? "Compound UTXOs" : (sendKaspaPaymentRequest && !sendKaspaSwapDeposit ? "Payment Request" : "Send Kaspa"));
   sendKaspaSwipe.setScreenTitle(sendKaspaCompound ? "Compound UTXOs" : "Review");
   // From on every send but Compound UTXOs, whose balance shows in the Available pill instead.
   const from = sendKaspaModal?.querySelector("[data-send-kaspa-from]");
@@ -19815,7 +19881,7 @@ const sendKaspaController = makeSendController({
     const outpoints = selectedOutpoints && selectedOutpoints.length ? selectedOutpoints : null;
     if (sendKaspaRule) {
       sendKaspaHold = null;
-      return waitingPeriods.start(sendKaspaRule, { amount: kasToSompi(normalizeKasAmount(amountKas)), to: destination, name: sendKaspaRecipientName(), expectedFee: kasToSompi(trimKas8(sendKaspaTotalFeeKas())) })
+      return sendKaspaRuleStart({ amount: kasToSompi(normalizeKasAmount(amountKas)), to: destination, name: sendKaspaRecipientName(), expectedFee: kasToSompi(trimKas8(sendKaspaTotalFeeKas())) })
         .then((hold) => { sendKaspaHold = hold; return { txids: [hold.txId], amountSompi: hold.sompi }; })
         .catch((error) => { if (error?.code === SEND_FEE_CHANGED) scheduleSendKaspaFeeEstimate(); throw error; });
     }
@@ -19987,6 +20053,7 @@ function openSendKaspaModal(options = {}) {
   sendKaspaRequestFromLink = Boolean(options?.paymentRequest) && !sendKaspaCompound;
   sendKaspaSwapDeposit = sendKaspaRequestFromLink && Boolean(options?.swapDeposit);
   sendKaspaRule = options?.rule || null;
+  sendKaspaRuleQuoted = null;
   sendKaspaDeposit = options?.deposit || null;
   sendKaspaInvitePot = Boolean(options?.invitePot);
   sendKaspaGiftRequestPot = Boolean(options?.giftRequestPot);
@@ -20017,6 +20084,10 @@ function openSendKaspaModal(options = {}) {
   }
   // From as one list on a plain send (K 5.6): nothing ticked to start with
   sendKaspaOneList = sendKaspaOneListApplies();
+  // a vault's Add Kaspa: the list of your addresses at once, none picked, the Chatting Address left out (K Add Kaspa)
+  if (sendKaspaFixedRecipient && sendKaspaPaysOwnVault()) sendKaspaChoosingFrom = true;
+  // its title is "Add Kaspa", known only now the To is fixed
+  if (sendKaspaFixedRecipient) applySendKaspaCompoundUi();
   sendKaspaPicks = [];
   sendKaspaMultiPlan = null;
   paintSendKaspaFromStep();
@@ -20148,12 +20219,13 @@ async function ownAddressProbeUsed(address) {
 /** Choose an Address over the current screen (a send's "Send From", Request Payment's "Choose an
  *  Address"): every address of the account, chatting first, each Used / Unused (iOS 6333dd3). */
 /** The same addresses listed right on a step (KaPay 05db583 OwnAddressList). */
-function mountOwnAddressListFor(list, { selectedAddress, onPick, excludeQuantum = false }) {
+function mountOwnAddressListFor(list, { selectedAddress, onPick, excludeQuantum = false, excludeChatting = false }) {
+  const withoutChatting = (entries) => (excludeChatting && entries ? { ...entries, chatting: null } : entries);
   return mountOwnAddressList(list, {
     selectedAddress,
     excludeQuantum,
-    loadEntries: async () => { await ensureRuntimes({ quiet: true }); return loadOwnAddressEntries(); },
-    savedEntries: savedOwnAddressEntries,
+    loadEntries: async () => { await ensureRuntimes({ quiet: true }); return withoutChatting(await loadOwnAddressEntries()); },
+    savedEntries: () => withoutChatting(savedOwnAddressEntries()),
     cachedUsed: ownAddressCachedUsed,
     probeUsed: ownAddressProbeUsed,
     // a quantum row's tag (K 01f71184): its key is on chain once this device saw it spend
@@ -29670,6 +29742,15 @@ const slowSends = createSlowSends({
     follow: (item, oldId, newId) => followSlowSend(item, oldId, newId),
   },
 });
+/** A vault's name for an address (K WaitingPeriodManager.title): yours, a contact's, or null (its caller shortens it as K
+ *  does: the first 12 characters ... the last 6). */
+function vaultPartyName(address) {
+  const clean = String(address || "").trim();
+  const own = ownAddressLabelFor(clean);
+  if (own) return own;
+  const contact = (state.contacts || []).find((entry) => String(entry.address || "").toLowerCase() === clean.toLowerCase());
+  return (contact && displayNameForAddress(contact)) || null;
+}
 /** What to call an address on a slow send: yours, a contact's name, or the address shortened. */
 function slowSendName(address) {
   const clean = String(address || "").trim();

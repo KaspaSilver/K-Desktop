@@ -30,6 +30,8 @@ await test("a vault's first step: Cancel at the top left, Continue alone at the 
   // everywhere else a first step keeps Cancel beside Continue
   assert.match(stepScreenHtml({ title: "Send", body: "", continueTitle: "Continue" }), /ss-bar-cancel/);
   for (const source of [timed, inheritance]) assert.match(source, /const stepScreenHtml = \(options\) => baseStepScreenHtml\(\{ cancelOnTop: true, \.\.\.options \}\);/);
+  // ...but the wait step, K's SendStepScreen, keeps Cancel beside Continue
+  assert.match(timed, /html: \(\) => stepScreenHtml\(\{ cancelOnTop: step !== "wait", title: step === "wait" \? "Timed Vault" : "Backup"/);
 });
 
 await test("Go to Manage Addresses: a 50-point capsule, in Inheritance too, and Manage Addresses opens over the vault", () => {
@@ -125,6 +127,31 @@ await test("K 47463893 sweep: mentions, expired listings, named hidden addresses
   // an older signed edit put on chain again doesn't become the newest
   const fallback = read("engine/kaposts-chain-fallback.js");
   assert.match(fallback, /if \(amendment\.timestampMs < \(firstEdits\.get\(amendment\.signature\)\?\.timestampMs \?\? Infinity\)\) firstEdits\.set\(amendment\.signature, amendment\);/);
+});
+
+await test("a vault's Receive is K's AddressReceiveView; Add Kaspa opens over it, one address, never the Chatting Address", () => {
+  assert.match(timed, /headRight: '<button type="button" class="ss-cancel" data-step="close">Done<\/button>'/);
+  assert.match(timed, /<p class="tv-tap-hint">Tap anywhere to copy<\/p>/);
+  assert.match(timed, /note\("allowed", "Only Kaspa can be sent here\."\)/);
+  assert.match(timed, /drawKaspaQr\(canvas, makeQrPayload\(deposit\.address\), \{ dark: "#000000", light: "#ffffff" \}\)/);
+  assert.doesNotMatch(timed, /Add at least \$\{esc\(vaultAmount\(VAULT_MINIMUM_DEPOSIT_SOMPI\)\)\}/);
+  assert.match(app, /openDeposit: \(\{ address, name \}\) => openSendOverSteps\(/);
+  assert.match(app, /openSend: \(options\) => openSendOverSteps\(options\),/);
+  assert.match(app, /&& !sendKaspaSwapDeposit && !sendKaspaFixedRecipient && Boolean\(activeAccountMnemonic\(\)\);/);
+  assert.match(app, /sendKaspaDeposit \|\| sendKaspaFixedRecipient \? "Add Kaspa"/);
+  assert.match(app, /excludeChatting: sendKaspaPaysOwnVault\(\),/);
+  assert.match(app, /if \(!vaultNote && !sendKaspaGift && !sendKaspaRule && sendKaspaPaysOwnVault\(\)\) vaultNote = DEPOSIT_REVIEW_NOTE;/);
+});
+
+await test("a vault's Send and Take Out are Send Kaspa's own steps, the vault as From; On Hold and Done as K says them", () => {
+  assert.match(timed, /if \(deps\.openVaultSend\) deps\.openVaultSend\(vault, \{ toSelf: false \}\);/);
+  assert.match(app, /if \(!toSelf\) \{ openSendOverSteps\(\{ rule: \{ vault \} \}\); return; \}/);
+  assert.match(app, /return timedVaults\.start\(vault, \{ \.\.\.args, feeRate: sendKaspaRuleQuoted\?\.feeRate \}\)/);
+  assert.match(app, /It waits for \$\{vaultWaitLength\(vault\.wait\)\} first\. Until it leaves you can cancel it in Wallet > Covenants\./);
+  assert.match(read("ui/covenant-screens.js"), /Cancel it in Wallet > Covenants before then\. K sends it on when it's open after that, and reminds you\./);
+  assert.match(timed, /done: "Done" \}\);/);
+  assert.match(app, /recipient: sendKaspaCompound \|\| sendKaspaGift \? null : \(sendKaspaRecipientName\(\) \|\| sendKaspaController\.recipientText\(\)\)/);
+  assert.match(app, /labelOf: \(address\) => vaultPartyName\(address\),/);
 });
 
 console.log(`audit 2026-12-18: ${passed} passed`);

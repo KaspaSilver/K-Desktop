@@ -50,7 +50,7 @@ const hasKaspaUnderRules = () => manager.waiting().length > 0 || manager.waits()
 /** Send Kaspa's Review, and the end of a send from a rule. Covenants is a section of its own since K 52d9b709. */
 export const ruleReviewNote = (wait) => `It waits for ${waitLength(wait)} first. Until it leaves you can cancel it in Covenants.`;
 export const DEPOSIT_REVIEW_NOTE = "From then on it can only be sent from Covenants, and always waits first. That goes for you too.";
-export const holdOutcomeHtml = (hold) => `<div class="covenant-outcome"><strong>Leaves ${esc(giftDay(holdLeavesAt(hold)))}</strong><p>Changed your mind? Cancel it in Covenants before then. K sends it on when it's open after that.</p></div>`;
+export const holdOutcomeHtml = (hold) => `<div class="covenant-outcome"><strong>Leaves ${esc(giftDay(holdLeavesAt(hold)))}</strong><p>Changed your mind? Cancel it in Wallet > Covenants before then. K sends it on when it's open after that, and reminds you.</p></div>`;
 
 // MARK: - Covenants: a row for each kind of rule
 
