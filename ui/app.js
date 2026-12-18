@@ -6480,8 +6480,24 @@ function timedVaultsScreenDeps() {
     openUrl: (url) => window.open(url, "_blank", "noopener,noreferrer"),
     copy: (text) => copyTextToClipboard(text), toast: (text) => showCopyToast(text),
     worth: () => "", labelOf: (address) => slowSendName(address),
-    openManageAddresses: () => { try { openSpendingManageScreen(); } catch { /* not started */ } },
+    openManageAddresses: () => openManageAddressesOverSteps(),
+    scanAddress: () => scanKaspaAddress(),
   };
+}
+/// Go to Manage Addresses from a vault's screen (K VaultPayerList: ManageAddressesRoute.open() over everything). The vault's
+/// screens sit above Manage Addresses here, so they step aside while it's open and come back when it closes, as K's
+/// Timed Vaults page is still there under the sheet (audit 2026-12-18: it opened out of sight).
+function openManageAddressesOverSteps() {
+  if (!spendingManageScreen) return;
+  // hidden, not only out of sight: a Send opened from Manage Addresses reads the open .modal-backdrop:not([hidden]) to
+  // know whose keypad the keyboard types into
+  const under = [...document.querySelectorAll(".step-screen:not([hidden])")];
+  for (const el of under) el.hidden = true;
+  try { openSpendingManageScreen(); } catch { /* not started */ }
+  const back = () => { for (const el of under) if (el.isConnected) el.hidden = false; };
+  if (spendingManageScreen.hidden) { back(); return; }
+  const watch = new MutationObserver(() => { if (spendingManageScreen.hidden) { watch.disconnect(); back(); } });
+  watch.observe(spendingManageScreen, { attributes: true, attributeFilter: ["hidden"] });
 }
 function openTimedVaults() {
   if (!timedVaults) return;
@@ -6513,6 +6529,7 @@ function initTimedVaults() {
   timedVaults.subscribe(() => {
     try { renderCovenantsTab(); } catch { /* not started */ }
     paintVaultHoldSignals();
+    paintCovenantsSquare();
   });
   window.addEventListener("storage", (event) => { if (event.key) { try { timedVaults.reload(event.key); } catch { /* fine */ } } });
 }
@@ -6571,8 +6588,10 @@ function initInheritance() {
     explorerTxUrl: (txId) => explorerTxUrl(txId), explorerAddressUrl: (address) => explorerAddressUrl(address),
     openUrl: (url) => window.open(url, "_blank", "noopener,noreferrer"),
     payers: vaultPayers, who: (address) => slowSendName(address), isTestnet: IS_TESTNET,
+    openManageAddresses: () => openManageAddressesOverSteps(),
+    scanQr: () => scanKaspaAddress(),
   });
-  inheritanceVaults.subscribe(() => { try { renderCovenantsTab(); } catch { /* not started */ } });
+  inheritanceVaults.subscribe(() => { try { renderCovenantsTab(); } catch { /* not started */ } paintCovenantsSquare(); });
   window.addEventListener("storage", (event) => { if (event.key) { try { inheritanceVaults.reload(event.key); } catch { /* fine */ } } });
 }
 /** Why a send can't go to `address`: a vault whose date has passed, or one deleted (K af4a0aff); null when it may. */
@@ -6635,13 +6654,13 @@ const hexBytes = (hex) => Uint8Array.from(hex.match(/../g) || [], (byte) => pars
 function postDesktopNotification({ title, body, tag, key = null, onClick, route = null, sender = null } = {}) {
   if (!pushNotificationsEnabled()) return;
   if (typeof Notification === "undefined" || Notification.permission !== "granted") {
-    showCopyToast(body ? `${title}: ${body}` : title);
+    showCopyToast(title && body ? `${title}: ${body}` : title || body);
     return;
   }
   showAppNotification({
     title, body, tag, route, onClick, sender, key: key ?? tag ?? "",
     silent: (accountShellPrefs.notificationSound ?? true) === false,
-  }).catch(() => showCopyToast(body ? `${title}: ${body}` : title));
+  }).catch(() => showCopyToast(title && body ? `${title}: ${body}` : title || body));
 }
 
 // Per-event-type gate for KaPosts notification pings (iOS
@@ -12765,9 +12784,11 @@ async function attributeAndNotifyAddressActivity(increases, wallet = engine.addr
       const happenedAt = txBlockTimeMs(tx);
       // notifications off for this address: handled, but neither rung nor in the bell (K 46bde0ad)
       if (!listed) continue;
+      // The sentence is the banner's body, with no title (K b5ca77e2, owner 2026-12-18): a title is drawn on one line,
+      // which cut the address off; the body wraps. The bell row keeps it as its title.
       if (rings && isRecentForBanner(happenedAt)) postDesktopNotification({
-        title: receivedTitle(toAddress, address),
-        body: "",
+        title: "",
+        body: receivedTitle(toAddress, address),
         tag: `kachat-addr-activity-${txid}`,
         // its push (address_activity) carries the same txid
         key: txid,
@@ -12843,8 +12864,8 @@ async function announceUnattributedCoins({ address, delta, kind, rings, listed, 
   for (const txid of found.handledNow) markHandled(txid);
   for (const { txid, amount, blockTime } of found.receipts) {
     if (rings && isRecentForBanner(blockTime)) postDesktopNotification({
-      title: receivedTitle(amount, address),
-      body: "",
+      title: "",
+      body: receivedTitle(amount, address),
       // the same tag and key as the history path and the push, so the two replace each other
       tag: `kachat-addr-activity-${txid}`,
       key: txid,
@@ -13868,14 +13889,17 @@ function renderWalletSquares() {
   if (cold) { try { cold.textContent = coldStorageOnDesktop() ? String(coldStorageAccountCount()) : "In K on your phone"; } catch { cold.textContent = ""; } }
   paintCovenantsSquare();
 }
-/** Wallet's Covenants square (K 63daa3ed CovenantsHeldText): the Kaspa held under covenants, gifts not yet opened and
- *  any waiting period, hidden with the eye as every amount on Wallet is. */
+/** Wallet's Covenants square (K 63daa3ed, 5.6 CovenantsHeldText): the Kaspa held under covenants, gifts not yet opened,
+ *  any waiting period, and what Timed Vaults and Inheritance Vaults hold (audit 2026-12-18: the vaults were left out),
+ *  hidden with the eye as every amount on Wallet is. */
 function paintCovenantsSquare() {
   const held = document.querySelector("[data-wallet-covenants-held]");
   if (!held) return;
   let sompi = 0n;
   try { if (giftsOpen()) sompi += BigInt(giftManager.lockedSompi() || 0n); } catch { /* not started */ }
   try { if (waitingPeriods) sompi += BigInt(waitingPeriods.total() || 0n); } catch { /* not started */ }
+  try { if (timedVaults && vaultsOpen()) sompi += BigInt(timedVaults.totalSompi() || 0n); } catch { /* not started */ }
+  try { if (inheritanceVaults && vaultsOpen()) sompi += BigInt(inheritanceVaults.totalSompi() || 0n); } catch { /* not started */ }
   held.textContent = !engine.address ? "" : walletValuesHidden ? WALLET_MASKED : `${formatSompiPlain(sompi)} ${KAS_UNIT}`;
 }
 // Send asks what first, Kaspa or kUSDT, each with its balance (KaPay 3d126db SendAssetChooser).
@@ -15280,7 +15304,9 @@ spendingListEl?.addEventListener("click", async (event) => {
     const what = chattingAction.dataset.chattingCardAction;
     if (what === "copy") {
       try { await copyTextToClipboard(engine.address); showCopyToast(addressCopiedToastText(engine.address)); } catch (error) { appendEngineLog(error.message); }
-    } else if (what === "send") openSendKaspaModal();
+    // its own card's Send leaves from the Chatting Address, nothing to pick (K ManageAddressesView lockedSource: .chatting;
+    // audit 2026-12-18: it asked Where are you sending from?)
+    } else if (what === "send") openSendKaspaModal({ lockSource: true, sourceAddress: engine.address });
     else if (what === "receive") openChattingAddressScreen();
     return;
   }
@@ -17680,10 +17706,10 @@ document.querySelector("[data-help-kusdt]")?.addEventListener("click", () => { o
 const APP_VERSION = "5.6";
 // The build shown: "5.5.1 (1)". Bumped by one on every push, so About says exactly which build is
 // running; it starts over at 1 with each new version (5.5 ran from 1 to 65).
-const APP_DISPLAY_BUILD = 10;
+const APP_DISPLAY_BUILD = 11;
 // Never shown, never reset: bumped by one on every push too, so an open K compares builds in order
 // (ui/app-update.js reads version.json's build) - a reset count would leave everyone behind.
-const APP_BUILD = 487;
+const APP_BUILD = 488;
 // "5.2.2 (194)", as iOS AppVersion.display writes it.
 const APP_VERSION_LABEL = `${APP_VERSION} (${APP_DISPLAY_BUILD})`;
 // The log across reloads starts with this page load's "Launch K …" line (iOS 8e1c3500).
@@ -18356,9 +18382,14 @@ const sendKaspaRecipientCard = sendKaspaModal?.querySelector("[data-send-kaspa-r
 if (sendKaspaRecipientCard) sendKaspaToBody.append(sendKaspaRecipientCard);
 // Your Other Addresses (K 5.6 47463893, owner 2026-12-17): a dropdown of the account's addresses holding Kaspa, the most
 // first, then Fresh Address, a quantum-protected one reserved for a send to yourself (given again until a send uses it).
-sendKaspaToBody.insertAdjacentHTML("beforeend", `
-  <button type="button" class="sk-recipient-pill sk-own-pill" data-send-kaspa-own hidden><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5.5" width="18" height="14" rx="2.5"/><path d="M3 9.5h18M15.5 14.5h2"/></svg><span>Your Other Addresses</span><svg class="sk-own-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
-  <p class="field-error" data-send-kaspa-own-problem role="alert" hidden></p>`);
+// Inside the To card, under Paste, Scan QR and Contacts, as K draws it (audit 2026-12-18: it was under the card).
+{
+  const ownPillHtml = `
+  <button type="button" class="sk-recipient-pill sk-own-pill" data-send-kaspa-own hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2h-2.5a2.5 2.5 0 0 1-5 0Z"/><path d="M9 11h6M9 15h6"/></svg><span>Your Other Addresses</span><svg class="sk-own-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
+  <p class="field-error" data-send-kaspa-own-problem role="alert" hidden></p>`;
+  const pillsRow = sendKaspaRecipientCard?.querySelector(".sk-recipient-pills");
+  if (pillsRow) pillsRow.insertAdjacentHTML("afterend", ownPillHtml); else sendKaspaToBody.insertAdjacentHTML("beforeend", ownPillHtml);
+}
 var sendKaspaOwnEntries = null;
 var sendKaspaFindingOwn = false;
 /** Whether To offers Your Other Addresses: a send this account makes, not a gift, Compound or a rule's. */
@@ -18442,7 +18473,8 @@ async function pickSendKaspaFresh() {
   }
   pickSendKaspaOwn(fresh, "Fresh Address");
 }
-registerActionMenu("[data-send-kaspa-own]", { label: "Your Other Addresses", width: 310, placement: "card", intercept: () => sendKaspaFindingOwn, items: sendKaspaOwnChoices });
+// under the pill from its left edge, as K drops it (audit 2026-12-18: "card" lined its right edge up and it hung off the panel)
+registerActionMenu("[data-send-kaspa-own]", { label: "Your Other Addresses", width: 310, placement: "title", intercept: () => sendKaspaFindingOwn, items: sendKaspaOwnChoices });
 document.querySelector("[data-send-kaspa-recipient]")?.addEventListener("keydown", (event) => {
   if (event.key !== "Enter" || event.isComposing || sendKaspaSteps.current !== "to" || !sendKaspaRecipient) return;
   event.preventDefault();
@@ -22158,7 +22190,7 @@ function addressResolutionCardHtml(address, { domain = null, onLoaded = null } =
     <div class="create-chat-preview address-resolution-card" data-resolution-card-address="${escapeHtml(address)}">
       ${resolutionAvatarHtml(address)}
       <span class="create-chat-preview-copy">
-        <span class="create-chat-preview-name${knownDomain ? "" : " muted"}">${escapeHtml(knownDomain || (looking ? "Looking up…" : "No domain"))}</span>
+        <span class="create-chat-preview-name${knownDomain ? "" : " muted"}">${escapeHtml(knownDomain || (looking ? "Looking up…" : "No username found"))}</span>
         <span class="create-chat-preview-address">${escapeHtml(address)}</span>
         ${own ? `<span class="create-chat-preview-own">${OWN_ADDRESS_ICON}<span>${escapeHtml(`Your own address: ${own}`)}</span></span>` : ""}
       </span>
@@ -22278,7 +22310,7 @@ function renderCreateChatPreview() {
   card.innerHTML = `
     ${resolutionAvatarHtml(address)}
     <span class="create-chat-preview-copy">
-      <span class="create-chat-preview-name${name ? "" : " muted"}">${escapeHtml(name || (looking ? "Looking up…" : "No domain"))}</span>
+      <span class="create-chat-preview-name${name ? "" : " muted"}">${escapeHtml(name || (looking ? "Looking up…" : "No username found"))}</span>
       <span class="create-chat-preview-address">${escapeHtml(address)}</span>
     </span>
     ${known ? `<span class="create-chat-preview-tag">Already a chat</span>` : ""}`;
@@ -40874,7 +40906,7 @@ function renderAddMembersSheet() {
         <button type="button" class="add-members-row add-members-typed-row${on ? " selected" : ""}" data-add-members-toggle="${escapeHtml(address)}">
           ${resolutionAvatarHtml(address)}
           <span class="create-chat-preview-copy">
-            <span class="create-chat-preview-name${name ? "" : " muted"}">${escapeHtml(name || (looking ? "Looking up…" : "No domain"))}</span>
+            <span class="create-chat-preview-name${name ? "" : " muted"}">${escapeHtml(name || (looking ? "Looking up…" : "No username found"))}</span>
             <span class="create-chat-preview-address">${escapeHtml(address)}</span>
           </span>
           <span class="add-members-check${on ? " on" : ""}">${ADD_MEMBERS_CHECK_SVG}</span>
@@ -41052,7 +41084,7 @@ function renderGroupAddressPreview() {
   card.innerHTML = `
     ${resolutionAvatarHtml(address)}
     <span class="create-chat-preview-copy">
-      <span class="create-chat-preview-name${domain ? "" : " muted"}">${escapeHtml(domain || (looking ? "Looking up…" : "No domain"))}</span>
+      <span class="create-chat-preview-name${domain ? "" : " muted"}">${escapeHtml(domain || (looking ? "Looking up…" : "No username found"))}</span>
       <span class="create-chat-preview-address">${escapeHtml(address)}</span>
     </span>`;
 

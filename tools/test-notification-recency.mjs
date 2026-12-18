@@ -97,7 +97,7 @@ await test("Received KAS from the catch-up rings within three minutes of its blo
   const body = between(app, "async function attributeAndNotifyAddressActivity(", "// Where a tapped address-activity notification goes");
   // a quiet address (Address Activity or its switch off) never rings (K 01f71184)
   // (an address whose notifications are off is neither rung nor listed: K 46bde0ad)
-  assert.match(body, /const happenedAt = txBlockTimeMs\(tx\);\n(\s*\/\/.*\n)?\s*if \(!listed\) continue;\n\s*if \(rings && isRecentForBanner\(happenedAt\)\) postDesktopNotification\(\{/);
+  assert.match(body, /const happenedAt = txBlockTimeMs\(tx\);\n(\s*\/\/.*\n)?\s*if \(!listed\) continue;\n(\s*\/\/.*\n)*\s*if \(rings && isRecentForBanner\(happenedAt\)\) postDesktopNotification\(\{/);
   assert.match(body, /timestamp: bellTimestamp\(happenedAt\),/);
   // "Balance increased": the bell only, never a banner
   // (since K 46bde0ad it's what's left once the coins were read: announceUnattributedCoins)

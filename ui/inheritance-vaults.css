@@ -40,8 +40,14 @@
 .inh-backup-icon svg { width: 22px; height: 22px; color: var(--ios-orange); }
 .inh-backup-card .inh-link { padding: 4px 0; }
 
-.inh-actions-pill { display: inline-flex; align-items: center; gap: 8px; margin: 0 auto; height: 46px; padding: 0 22px; border: 0; border-radius: 999px; background: var(--kaspa); color: var(--on-accent, #000); font: inherit; font-size: 16px; font-weight: 600; cursor: pointer; }
-.inh-actions-pill svg { width: 18px; height: 18px; }
+/* Vault Actions: K's FloatingActionMenu pill, as Wallet's Transact (audit 2026-12-18: it was an accent-filled button). */
+.inh-actions-pill {
+  display: inline-flex; align-items: center; justify-content: center; gap: 10px; min-width: 200px; height: 56px; margin: 0 auto; padding: 0 24px;
+  border: .8px solid var(--glass-stroke, var(--line)); border-radius: 999px; background: var(--sheet-bg, var(--panel)); box-shadow: 0 5px 18px rgba(0,0,0,.25);
+  color: var(--kaspa-ink); font: inherit; font-size: 17px; font-weight: 600; cursor: pointer;
+}
+.inh-actions-pill svg { width: 22px; height: 22px; }
+.inh-actions-pill:active { transform: scale(.95); }
 .inh-actions-pill:disabled { opacity: .7; cursor: default; }
 
 /* the Review */
@@ -92,15 +98,23 @@
 
 /* making one */
 .inh-need { margin: 0; font-size: 17px; font-weight: 500; line-height: 1.4; }
-.inh-payers { display: grid; padding: 0; overflow: hidden; }
-.inh-payer { display: flex; align-items: center; gap: 12px; padding: 14px; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
-.inh-payer + .inh-payer { border-top: 1px solid var(--line); }
-.inh-payer.picked { background: color-mix(in srgb, var(--kaspa-ink) 10%, transparent); }
+.inh-payers { display: grid; gap: 10px; }
+.sk-card.inh-payer { display: flex; flex-direction: row; align-items: center; gap: 12px; width: 100%; padding: 12px; border: 1.5px solid transparent; border-radius: 14px; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.inh-payer.picked { border-color: var(--kaspa-ink); }
+.inh-payer i { display: grid; flex: 0 0 auto; }
+.inh-payer i svg { width: 22px; height: 22px; color: var(--muted); }
+.inh-payer.picked i svg { color: var(--kaspa-ink); }
+/* K's checkmark.circle.fill */
+.inh-payer.picked i svg circle { fill: var(--kaspa-ink); }
+.inh-payer.picked i svg path { stroke: var(--on-accent, #000); }
 .inh-payer-copy { display: grid; gap: 2px; flex: 1; min-width: 0; }
-.inh-payer-copy code { font-size: 12px; color: var(--muted); }
-.inh-payer svg { width: 20px; height: 20px; color: var(--kaspa-ink); }
+.inh-payer-copy strong { font-size: 15px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.inh-payer-copy b { font-weight: 500; font-size: 15px; font-variant-numeric: tabular-nums; }
+.inh-payer-copy code { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .inh-field { width: 100%; box-sizing: border-box; padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-2, transparent); color: inherit; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 14px; line-height: 1.45; resize: vertical; }
 .inh-field-buttons { display: flex; gap: 10px; }
+/* Paste and Scan QR: Send's To pills, as K draws them (audit 2026-12-18) */
+.inh-field-buttons .sk-recipient-pill { flex: 0 0 auto; padding: 8px 14px; }
 .inh-chip { padding: 8px 14px; border: 0; border-radius: 10px; background: color-mix(in srgb, var(--kaspa-ink) 14%, transparent); color: var(--kaspa-ink); font: inherit; font-size: 15px; font-weight: 600; cursor: pointer; }
 .inh-wheels { display: flex; gap: 12px; padding: 14px; }
 .inh-wheels.off { opacity: .4; }
@@ -174,3 +188,5 @@
 .inh-loss-head strong { display: block; margin-bottom: 6px; font-size: 17px; }
 .inh-loss-tick { display: flex; gap: 12px; padding-top: 12px; border-top: 1px solid var(--line); font-weight: 600; cursor: pointer; }
 .inh-loss-tick input { width: 20px; height: 20px; accent-color: var(--ios-red); }
+/* Go to Manage Addresses when no address holds enough: K's 50-point accent capsule, full width (audit 2026-12-18). */
+.inh-manage.ss-continue { flex: 0 0 auto; display: block; width: 100%; height: 50px; }

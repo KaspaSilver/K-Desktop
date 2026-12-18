@@ -110,7 +110,8 @@ test("2: Cold Storage's Total is unknown while any balance is", () => {
   assert.equal(coldTotalSompi([{ balanceSompi: null }]), null);
   assert.equal(coldTotalSompi([]), 0);
   const card = fnOf(coldstorage, "balanceCardHtml");
-  assert.match(card, /\$\{known \? fmtKasExact\(sompi\) : "--"\} \$\{KAS_UNIT\}/);
+  // trailing zeros dropped since K 5.6 (47463893 KaspaAddressBalanceCard: groupedAmount); "-- KAS" while unknown
+  assert.match(card, /\$\{known \? totalCardKasText\(BigInt\(sompi \|\| 0\), KAS_UNIT\) : `-- \$\{KAS_UNIT\}`\}/);
   assert.match(card, /const fiat = known \?/, "no worth for an unknown total");
 });
 

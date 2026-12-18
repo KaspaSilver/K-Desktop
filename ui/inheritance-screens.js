@@ -21,10 +21,12 @@
 //   Entry points: openInheritanceVaults, openInheritanceCreate, openInheritanceLookUp, openInheritanceReceive(raw),
 //   openInheritanceHistory(raw), openInheritanceDetails, openInheritanceAddresses, openInheritanceBackup,
 //   openInheritanceReset, openInheritanceRepair, openInheritanceClaim(leftId). A notice's tap: openInheritanceVaults().
-import { presentStep, stepScreenHtml, escapeText as esc } from "./step-screen.js";
+import { presentStep, stepScreenHtml as baseStepScreenHtml, escapeText as esc } from "./step-screen.js";
+// K's vault screens keep Cancel at the top (SendStepHeader with onCancel), Continue alone at the bottom (audit 2026-12-18)
+const stepScreenHtml = (options) => baseStepScreenHtml({ cancelOnTop: true, ...options });
 import { askInPanel, noticeInPanel, registerActionMenu } from "./action-menu.js";
 import { userFacingError } from "./dialogs.js";
-import { createSwipeUpScreen } from "./send-kaspa-components.js";
+import { createSwipeUpScreen, SEND_ICONS } from "./send-kaspa-components.js";
 import { InheritanceID, InheritanceClock } from "../engine/inheritance-vault.js";
 import { inheritanceText, inheritanceAmount, INHERITANCE_TEXT } from "./inheritance-vaults.js";
 import { KAS_UNIT } from "../engine/network.js";
@@ -34,6 +36,7 @@ export const INHERITANCE_ICONS = {
   people: icon('<circle cx="9" cy="8" r="3.2"/><circle cx="17" cy="9" r="2.6"/><path d="M3.5 19c.6-3.2 2.8-5 5.5-5s4.9 1.8 5.5 5M14.5 14.6c.8-.4 1.6-.6 2.5-.6 2.2 0 3.8 1.5 4.3 4"/>'),
   hourglass: icon('<path d="M6 3h12M6 21h12M7.5 3v3.5L12 12l4.5-5.5V3M7.5 21v-3.5L12 12l4.5 5.5V21"/>'),
   check: icon('<circle cx="12" cy="12" r="9"/><path d="m8 12.3 2.8 2.8L16.2 9.6"/>'),
+  circle: icon('<circle cx="12" cy="12" r="9"/>'),
   trusted: icon('<circle cx="10" cy="8" r="3.4"/><path d="M3.5 20c.7-3.6 3.3-5.6 6.5-5.6 1.3 0 2.5.3 3.5.9"/><path d="M17.5 13.5 20.5 15v2.4c0 1.8-1.3 3.1-3 3.6-1.7-.5-3-1.8-3-3.6V15z"/>'),
   back: icon('<path d="M4 9h10a5 5 0 0 1 0 10H8"/><path d="m8 4.5-4.5 4.5L8 13.5"/>'),
   search: icon('<circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/>'),
@@ -139,6 +142,8 @@ let deps = {}, manager = null;
 export function initInheritanceScreens(dependencies) { deps = dependencies; manager = deps.manager; }
 const kas = (sompi) => inheritanceAmount(sompi);
 const worth = (sompi) => { try { return deps.worth?.(sompi) || ""; } catch { return ""; } };
+/** An address cut once in the middle (K VaultPayerList: truncationMode(.middle)). */
+const middleCut = (address) => { const text = String(address || ""); return text.length > 40 ? `${text.slice(0, 18)}…${text.slice(-19)}` : text; };
 const short = (address) => `${String(address).slice(0, 16)}…${String(address).slice(-6)}`;
 const who = (address) => deps.who?.(address) || short(address);
 const glyph = (name) => INHERITANCE_ICONS[ICON_OF[name] || name] || INHERITANCE_ICONS.hourglass;
@@ -422,13 +427,16 @@ export function inheritanceCreateHtml(state) {
 const scriptOf = (address) => (address ? manager.resetCheck(address).script || null : null);
 function payerListHtml(list, loaded, picked) {
   if (!loaded) return '<span class="covenant-loading"><span class="sk-spinner" aria-hidden="true"></span>Checking…</span>';
-  if (!list.length) return `<p class="inh-explain">${esc("No address holds enough yet.")}</p>`;
-  return `<div class="sk-card inh-payers">${list.map((payer) => `<button type="button" class="inh-payer${payer.index === picked ? " picked" : ""}" data-step="pick" data-index="${payer.index}" aria-pressed="${payer.index === picked}">
-    <span class="inh-payer-copy"><strong>${esc(payer.label || short(payer.address))}</strong><code>${esc(short(payer.address))}</code></span><span>${esc(kas(payer.balanceSompi))}</span>${payer.index === picked ? INHERITANCE_ICONS.check : ""}</button>`).join("")}</div>`;
+  // none holds enough: the way to Manage Addresses, where Kaspa is moved between them (K VaultPayerList, audit 2026-12-18)
+  if (!list.length) return deps.openManageAddresses ? '<button type="button" class="ss-continue inh-manage" data-step="manage">Go to Manage Addresses</button>' : `<p class="inh-explain">${esc("No address holds enough yet.")}</p>`;
+  // K's VaultPayerList, as Timed Vaults draws it: a card each, the check (filled when picked) first, then the name, the
+  // balance under it and the address cut in the middle (audit 2026-12-18: a list with the check at the end)
+  return `<div class="inh-payers">${list.map((payer) => `<button type="button" class="sk-card inh-payer${payer.index === picked ? " picked" : ""}" data-step="pick" data-index="${payer.index}" aria-pressed="${payer.index === picked}">
+    <i>${payer.index === picked ? INHERITANCE_ICONS.check : INHERITANCE_ICONS.circle}</i><span class="inh-payer-copy"><strong>${esc(payer.label || `Address #${payer.index + 1}`)}</strong><b>${esc(kas(payer.balanceSompi))}</b><code>${esc(middleCut(payer.address))}</code></span></button>`).join("")}</div>`;
 }
 function addressFieldHtml(name, value, problem, warning = "") {
   return `<textarea class="inh-field" data-inh-field="${name}" rows="2" spellcheck="false" autocapitalize="off" autocomplete="off" placeholder="${esc(`${deps.isTestnet ? "kaspatest" : "kaspa"}:…`)}">${esc(value)}</textarea>
-    <span class="inh-field-buttons"><button type="button" class="inh-chip" data-step="paste" data-field="${name}">Paste</button>${deps.scanQr ? `<button type="button" class="inh-chip" data-step="scan" data-field="${name}">Scan QR</button>` : ""}</span>
+    <span class="inh-field-buttons"><button type="button" class="sk-recipient-pill" data-step="paste" data-field="${name}">${SEND_ICONS.paste}<span>Paste</span></button>${deps.scanQr ? `<button type="button" class="sk-recipient-pill" data-step="scan" data-field="${name}">${SEND_ICONS.scan}<span>Scan QR</span></button>` : ""}</span>
     <p class="inh-problem" data-inh-problem${problem ? "" : " hidden"}>${esc(problem || "")}</p>${warning ? `<p class="inh-warn">${INHERITANCE_ICONS.warning}<span>${esc(warning)}</span></p>` : ""}`;
 }
 const cleanAddress = (text) => String(text || "").trim().split("?")[0].replace(/^(kaspa(test)?:)?/i, (prefix) => prefix.toLowerCase());
@@ -442,6 +450,7 @@ export function openInheritanceCreate() {
     label: T.title, html: () => inheritanceCreateHtml(state),
     on: {
       pick: (button) => { state.payer = Number(button.dataset.index); screen.update(); },
+      manage: () => { screen.close(); deps.openManageAddresses?.(); },
       next: () => {
         if (state.step === "payer") { go(state.changingPayer ? "review" : "trusted"); state.changingPayer = false; }
         else if (state.step === "trusted") go(state.isFirst ? "reset" : "limit");
@@ -697,6 +706,7 @@ export function openInheritanceRepair() {
     html: () => stepScreenHtml({ title: "Back Up Again", continueTitle: "Review", continueOn: "review", canContinue: state.payer != null, body: `<p class="inh-need">${esc(T.need(wholeKas(need())))}</p>${payerListHtml(state.payers.filter((payer) => BigInt(payer.balanceSompi) >= need()), state.loaded, state.payer)}` }),
     on: {
       pick: (button) => { state.payer = Number(button.dataset.index); screen.update(); },
+      manage: () => { screen.close(); deps.openManageAddresses?.(); },
       review: () => openPlan({ make: () => manager.planRepair(state.payer), onBack: () => {}, onDone: () => { screen.close(); manager.run(); } }),
     },
   });

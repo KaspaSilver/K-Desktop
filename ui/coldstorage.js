@@ -46,7 +46,7 @@ import {
   coldAlertsToast, coldHideRefusal, mergeColdAccountsById, coldFundedHiddenIndexes, coldShownEntries,
   coldTotalSompi, coldScreenName, coldClipboardStillHolds, coldUsedRecheck, coldActivityReloader,
 } from "./cold-cards.js";
-import { addressCardKasText } from "./wallet-balance.js";
+import { addressCardKasText, totalCardKasText } from "./wallet-balance.js";
 import { closeActiveScanner, scanKaspaAddress, scanQrCode } from "./qr-scan.js";
 import { transactionBelongsInHistory } from "../engine/sync.js";
 import { historyKind } from "../engine/explorer.js";
@@ -881,7 +881,7 @@ function balanceCardHtml(label, sompi, screen = "detail", address = "") {
   const fiat = known ? deps.kasFiatText?.(Number(sompi || 0) / 1e8, repainterFor(screen)) || "" : "";
   return `<div class="address-balance-card">
         <p class="address-balance-card-label">${deps.escapeHtml(label)}</p>
-        <p class="address-balance-card-amount">${known ? fmtKasExact(sompi) : "--"} ${KAS_UNIT}</p>
+        <p class="address-balance-card-amount">${known ? totalCardKasText(BigInt(sompi || 0), KAS_UNIT) : `-- ${KAS_UNIT}`}</p>
         ${fiat ? `<p class="address-balance-card-detail">${deps.escapeHtml(fiat)}</p>` : ""}
         ${address ? `<code class="address-balance-card-address">${deps.escapeHtml(address)}</code>` : ""}
       </div>`;

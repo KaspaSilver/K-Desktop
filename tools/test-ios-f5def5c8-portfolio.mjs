@@ -62,6 +62,7 @@ const KAS = 100_000_000;
 // ui/portfolio.js's own functions, with the price, the eye, the ledger and deps as knobs.
 const ui = new Function("portfolioFiatCurrencyMismatch", `
   const ADDRESS_PREFIX = "kaspa:";
+  const IS_TESTNET = false;
   let deps = {};
   let price = { price: 0.5 };
   let amountsHidden = false;

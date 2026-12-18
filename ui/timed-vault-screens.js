@@ -17,11 +17,13 @@
 //   left out (K "Add Kaspa"); explorerTxUrl(txId), explorerAddressUrl(address), openUrl(url); copy(text); toast(text);
 //   scanSeedQr() -> Promise<string[]|null> (a SeedQR of the Recovery Phrase); scanAddress() -> Promise<string|null>;
 //   worth(sompi) -> "" (mainnet's money); labelOf(address); openManageAddresses().
-import { presentStep, stepScreenHtml, escapeText as esc } from "./step-screen.js";
+import { presentStep, stepScreenHtml as baseStepScreenHtml, escapeText as esc } from "./step-screen.js";
+// K's vault screens keep Cancel at the top (SendStepHeader with onCancel), Continue alone at the bottom (audit 2026-12-18)
+const stepScreenHtml = (options) => baseStepScreenHtml({ cancelOnTop: true, ...options });
 import { askInPanel, noticeInPanel, registerActionMenu } from "./action-menu.js";
-import { createSwipeUpScreen, SWIPE_UP_LABELS } from "./send-kaspa-components.js";
+import { createSwipeUpScreen, SWIPE_UP_LABELS, SEND_ICONS } from "./send-kaspa-components.js";
 import { reviewRowHtml, reviewPartyHtml } from "./send-steps.js";
-import { isBip39Word } from "./bip39-english.js";
+import { isBip39Word, bip39Matches } from "./bip39-english.js";
 import {
   vaultAmount, vaultWaitTitle, vaultWaitHeading, vaultWaitLength, vaultTimeLeft, holdIsKnown, holdWasStartedHere, holdOutcome, holdLeavesAt, FAILURES,
 } from "./timed-vaults.js";
@@ -44,11 +46,15 @@ const ICONS = {
   list: icon('<path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01"/>'), question: icon('<circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .8-1 1.5V14M12 17v.1"/>'),
   reset: icon('<path d="M4 12a8 8 0 1 0 2.4-5.7M4 4v4h4"/>'), back: icon('<path d="M4 9h10a5 5 0 0 1 0 10H8"/><path d="m8 4.5-4.5 4.5L8 13.5"/>'), stop: icon('<circle cx="12" cy="12" r="9"/><path d="m9 9 6 6M15 9l-6 6"/>'),
   warn: icon('<path d="M12 3.5 2.5 20h19L12 3.5Z"/><path d="M12 10v4.5M12 17.2v.1"/>'), copy: icon('<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5.5A1.5 1.5 0 0 0 14.5 4h-9A1.5 1.5 0 0 0 4 5.5v9A1.5 1.5 0 0 0 5.5 16H8"/>'),
-  open: icon('<path d="M14 4h6v6M20 4l-9 9"/><path d="M18 14v4.5A1.5 1.5 0 0 1 16.5 20h-11A1.5 1.5 0 0 1 4 18.5v-11A1.5 1.5 0 0 1 5.5 6H10"/>'), wallet: icon('<rect x="3.5" y="6" width="17" height="13" rx="2.5"/><path d="M16 12.5h.01M3.5 9.5h17"/>'),
+  open: icon('<path d="M14 4h6v6M20 4l-9 9"/><path d="M18 14v4.5A1.5 1.5 0 0 1 16.5 20h-11A1.5 1.5 0 0 1 4 18.5v-11A1.5 1.5 0 0 1 5.5 6H10"/>'), wallet: icon('<path d="M9.5 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2h-2.5a2.5 2.5 0 0 1-5 0Z"/><path d="M9 11h6M9 15h6"/>'),
+  branch: icon('<path d="M12 21v-7M12 14 6 8M12 14l6-6M6 8V3.5M6 3.5 3.5 6M6 3.5 8.5 6M18 8V3.5M18 3.5 15.5 6M18 3.5 20.5 6"/>'),
   person: icon('<circle cx="12" cy="8" r="3.5"/><path d="M5 20c.7-4 3.4-6 7-6s6.3 2 7 6"/>'), circle: icon('<circle cx="12" cy="12" r="8"/>'), done: icon('<circle cx="12" cy="12" r="9"/><path d="m8 12.3 2.8 2.8L16.2 9.6"/>'),
+  sliders: icon('<path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/>'),
+  qr: icon('<rect x="3.5" y="3.5" width="6.5" height="6.5" rx="1"/><rect x="14" y="3.5" width="6.5" height="6.5" rx="1"/><rect x="3.5" y="14" width="6.5" height="6.5" rx="1"/><path d="M14 14h2.5v2.5H14zM18 18h2.5v2.5H18zM14 18.5v2M18.5 14h2"/>'),
   unsure: icon('<circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .8-1 1.5V14M12 17v.1"/>'),
 };
-const PARTY_ICONS = { vault: ICONS.vault, wallet: ICONS.wallet, hourglass: ICONS.hourglass, person: ICONS.person, trusted: ICONS.trusted };
+// K's wallet.pass for an address of yours, arrow.triangle.branch for the temporary address between (audit 2026-12-18)
+const PARTY_ICONS = { vault: ICONS.vault, lock: ICONS.vault, wallet: ICONS.wallet, hourglass: ICONS.hourglass, person: ICONS.person, trusted: ICONS.trusted, branch: ICONS.branch, back: ICONS.back };
 let stylesLoaded = false;
 /** The page's styles, the first time a screen opens (never in node). */
 function ensureStyles() { if (!stylesLoaded) { stylesLoaded = true; import("./timed-vaults.css").catch(() => {}); } }
@@ -154,13 +160,16 @@ export function timedVaultsPageHtml(manager, now = Date.now(), deps = {}) {
       ${manager.left().map(leftCardHtml).join("")}${vaults.map((vault) => vaultCardHtml(manager, vault, deps)).join("")}
       ${manager.onSafe() > 0n ? `<button type="button" class="sk-card tv-safe-row" data-step="details">${ICONS.vault}<span><strong>Safe Address</strong><small>Move from Safe Address</small></span><b>${esc(vaultAmount(manager.onSafe()))}</b>${ICONS.chevron}</button>` : ""}`;
   }
-  const actions = `<button type="button" class="ss-continue tv-actions" data-tv-actions data-action-menu-button aria-haspopup="menu">Vault Actions</button>`;
+  // K's FloatingActionMenu: the sliders and "Vault Actions" (or "Scanning…") on a pill like Wallet's Transact (audit 2026-12-18)
+  const actions = `<button type="button" class="tv-actions-pill" data-tv-actions data-action-menu-button aria-haspopup="menu"${scanning ? " disabled" : ""}>${ICONS.sliders}<span>${scanning ? "Scanning…" : "Vault Actions"}</span></button>`;
   return stepScreenHtml({ title: "Timed Vaults", back: "close", cancelTitle: null, className: `tv-page${vaults.length ? "" : " tv-empty"}`, body, bar: actions });
 }
 
 // MARK: - A plan's Review (K VaultActionView, VaultStepsList)
 
 const amountText = (sompi) => esc(vaultAmount(sompi));
+/** The Review's big amount on one line, smaller as it grows (K's minimumScaleFactor; audit 2026-12-18: "TKAS" wrapped). */
+const bigAmountHtml = (sompi) => { const text = vaultAmount(sompi); const size = text.length <= 12 ? 40 : text.length <= 16 ? 34 : text.length <= 20 ? 28 : 24; return `<p class="tv-review-amount" style="font-size:${size}px">${esc(text)}</p>`; };
 function stepsListHtml(plan, run) {
   const stateOf = (index) => run?.states?.[index] ?? "waiting";
   const lines = plan.groups.map((title, group) => ({ title, group, steps: plan.steps.map((entry, index) => (entry.group === group ? index : -1)).filter((index) => index >= 0) })).filter((line) => line.steps.length);
@@ -182,10 +191,10 @@ function partyHtml(label, party, { change = false } = {}) {
 /** What a plan puts on chain: who pays what to whom, and every transaction (K VaultActionView.review). `run`: as it goes. */
 export function reviewHtml(plan, run, { canChange = false } = {}) {
   if (!plan.steps.length) return `<div class="tv-review"><p class="tv-review-headline">${esc(plan.headline)}</p><p class="tv-review-none">Nothing is sent: no transaction is needed.</p>${plan.note ? `<p class="tv-note">${esc(plan.note)}</p>` : ""}</div>`;
-  return `<div class="tv-review"><p class="tv-review-headline">${esc(plan.headline)}</p><p class="tv-review-amount">${amountText(plan.sompi)}</p>
+  return `<div class="tv-review"><p class="tv-review-headline">${esc(plan.headline)}</p>${bigAmountHtml(plan.sompi)}
     ${plan.paidBy ? `<div class="tv-paid-by">${ICONS.vault}<span><strong>Paid by the Vault's Own Backup</strong><small>${esc(plan.paidBy)}</small><small>Nothing is taken from your addresses. See it in Timed Vault Details &gt; Vault Backup.</small></span></div>` : ""}
     <div class="sk-card ss-review-card">${partyHtml("To", plan.to)}${plan.from.map((from) => partyHtml("From", from, { change: canChange && plan.fromCanChange })).join("")}
-      ${plan.through ? partyHtml("Through", { name: "A temporary address made from your account's words", address: plan.through, icon: "vault", detail: "Only your words can spend from it. Your address pays it once, and it pays each backup coin, so your address isn't tied directly to your vault." }) : ""}
+      ${plan.through ? partyHtml("Through", { name: "A temporary address made from your account's words", address: plan.through, icon: "branch", detail: "Only your words can spend from it. Your address pays it once, and it pays each backup coin, so your address isn't tied directly to your vault." }) : ""}
       ${reviewRowHtml("Network Fee", amountText(plan.fee))}${plan.leavesYou ? reviewRowHtml("Total", `<strong>${amountText(plan.sompi + plan.fee)}</strong>`) : ""}</div>
     <h3 class="tv-heading">Transactions <em>${plan.steps.length}</em></h3>${stepsListHtml(plan, run)}
     ${plan.note ? `<p class="tv-note">${esc(plan.note)}</p>` : ""}</div>`;
@@ -196,7 +205,7 @@ function outcomeHtml(plan, run) {
 
 /** One vault action: its Review, then its transactions going out (K VaultActionView). `make()` works the plan out (again after a
  *  failed try); `ready`: one already made. `onChangeFrom`: Change on the From row, until something went. `onDone(plan, allSent)`. */
-function openPlanReview(manager, deps, { make, ready = null, onChangeFrom = null, onDone = () => {}, onClose = () => {} }) {
+function openPlanReview(manager, deps, { make, ready = null, onChangeFrom = null, onBack = null, onDone = () => {}, onClose = () => {} }) {
   ensureStyles();
   const backdrop = document.createElement("div");
   backdrop.className = "modal-backdrop tv-review-backdrop";
@@ -212,6 +221,9 @@ function openPlanReview(manager, deps, { make, ready = null, onChangeFrom = null
     getFailureMessage: () => run?.error || problem || null,
     onCancel: close, onDone: () => { const done = plan; const sent = run?.allSent; closed = false; close(); onDone(done, sent); }, onAction: go,
   });
+  // Back to the step before, until something has been sent (K VaultActionView onBack, audit 2026-12-18)
+  const back = () => { if (closed || tried || run?.isBusy) return; closed = true; backdrop.remove(); onBack(); };
+  if (onBack) swipe.setBack?.(back);
   function render() {
     if (closed) return;
     if (!plan) body.innerHTML = `<div class="tv-working">${problem ? `${ICONS.warn}<p>${esc(problem)}</p><button type="button" class="tv-link" data-tv-again>Try Again</button>${onChangeFrom && !tried ? '<button type="button" class="tv-link" data-tv-change>Change</button>' : ""}` : '<span class="sk-spinner" aria-hidden="true"></span><p>Working out the transactions…</p>'}</div>`;
@@ -229,6 +241,7 @@ function openPlanReview(manager, deps, { make, ready = null, onChangeFrom = null
   async function go() {
     if (!plan || run?.isBusy) return;
     tried = true;
+    swipe.setBack?.(null);
     swipe.setBusy(true);
     run = await manager.runPlan(plan, (state) => { run = state; if (swipe.sending) swipe.setOutcome?.(outcomeHtml(plan, state)); });
     if (run.succeeded) swipe.setSucceeded(outcomeHtml(plan, run));
@@ -398,9 +411,14 @@ registerActionMenu("[data-tv-menu]", {
     if (vault) openPlanReview(manager, deps, { make: () => manager.planDelete(vault) });
   } }],
 });
+/** Scan for Past Vaults is running: the pill says "Scanning…" and waits (K isScanning). */
+let scanning = false;
 async function scanForPast(manager) {
   let result;
+  scanning = true;
+  pageScreen?.update?.();
   try { result = await manager.scanForPast(); } catch (error) { noticeInPanel("Scan for Past Vaults", message(error)); return; }
+  finally { scanning = false; pageScreen?.update?.(); }
   const said = { nothing: "This account has no past vaults on the Kaspa network.", returning: "K found a vault backup that was never finished. Its Kaspa is coming back to you.", recent: "K found a vault backup that isn't finished, paid for a short while ago. If you're not making it on another phone, scan again in half an hour and its Kaspa comes back." }[result];
   if (said) noticeInPanel("Scan for Past Vaults", said);
 }
@@ -413,7 +431,9 @@ function openAbout() {
 
 /** Create a Vault: the Recovery Phrase first, unless this account has one. */
 function openCreate(manager, deps) { if (manager.hasSetup()) openSetUp(manager, deps); else openRecoverySetup(manager, deps, () => openSetUp(manager, deps)); }
-const payerRowsHtml = (payers, picked, enough) => payers.filter((payer) => payer.balanceSompi >= enough).map((payer) => `<button type="button" class="sk-card tv-payer${payer.index === picked ? " picked" : ""}" data-step="payer" data-index="${payer.index}" aria-pressed="${payer.index === picked}"><i>${payer.index === picked ? ICONS.done : ICONS.circle}</i><span><strong>${esc(payer.label || `Address #${payer.index + 1}`)}</strong><b>${esc(vaultAmount(payer.balanceSompi))}</b><code>${esc(payer.address)}</code></span></button>`).join("");
+/** An address cut once in the middle (K VaultPayerList: truncationMode(.middle)). */
+const middleCut = (address) => { const text = String(address || ""); return text.length > 40 ? `${text.slice(0, 18)}…${text.slice(-19)}` : text; };
+const payerRowsHtml = (payers, picked, enough) => payers.filter((payer) => payer.balanceSompi >= enough).map((payer) => `<button type="button" class="sk-card tv-payer${payer.index === picked ? " picked" : ""}" data-step="payer" data-index="${payer.index}" aria-pressed="${payer.index === picked}"><i>${payer.index === picked ? ICONS.done : ICONS.circle}</i><span><strong>${esc(payer.label || `Address #${payer.index + 1}`)}</strong><b>${esc(vaultAmount(payer.balanceSompi))}</b><code>${esc(middleCut(payer.address))}</code></span></button>`).join("");
 /** Setting up Timed Vaults: who pays for the backup, the Trusted Address, the Recovery Phrase's 12 words once, three of them
  *  typed back, then the Review. Only Cancel closes it. */
 function openRecoverySetup(manager, deps, onDone) {
@@ -437,14 +457,14 @@ function openRecoverySetup(manager, deps, onDone) {
       const problem = trusted().problem;
       return `<h3 class="ss-question">Choose a Trusted Address</h3><p class="tv-sub">If you ever lose your Recovery Phrase, your account's words can send everything in this vault here, and nowhere else. Use an address this account's words can't reach, like your KasSigner's or another wallet's. It can't be changed later.</p>
         <textarea class="tv-address-field" data-tv-trusted rows="2" placeholder="${IS_TESTNET ? "kaspatest:…" : "kaspa:…"}" spellcheck="false" autocapitalize="off">${esc(trustedText)}</textarea>
-        <span class="tv-chips"><button type="button" class="tv-chip" data-step="paste-trusted">Paste</button>${deps.scanAddress ? '<button type="button" class="tv-chip" data-step="scan-trusted">Scan QR</button>' : ""}</span>
+        <span class="tv-chips"><button type="button" class="sk-recipient-pill" data-step="paste-trusted">${SEND_ICONS.paste}<span>Paste</span></button>${deps.scanAddress ? `<button type="button" class="sk-recipient-pill" data-step="scan-trusted">${SEND_ICONS.scan}<span>Scan QR</span></button>` : ""}</span>
         <p class="tv-note red" data-tv-trusted-problem${problem ? "" : " hidden"}>${esc(problem || "")}</p>`;
     }
     if (step === "words") return `<h3 class="ss-question">Write Down Your Recovery Phrase</h3><p class="tv-sub">These 12 words cancel withdrawals and sweep your vault. K doesn't keep them. Write them down and keep them apart from your account's words.</p>
       <ol class="tv-phrase">${made.words.map((word, i) => `<li><span>${i + 1}</span><b>${esc(word)}</b></li>`).join("")}</ol>
-      ${IS_TESTNET ? `<button type="button" class="tv-link" data-step="copy-words">${copied ? "Copied" : "Copy"}</button>` : ""}<button type="button" class="tv-link" data-step="seedqr">Show SeedQR for KasSigner</button>`;
+      <span class="tv-phrase-links">${IS_TESTNET ? `<button type="button" class="tv-link" data-step="copy-words">${ICONS.copy}<span>${copied ? "Copied" : "Copy"}</span></button>` : ""}<button type="button" class="tv-link" data-step="seedqr">${ICONS.qr}<span>Show SeedQR for KasSigner</span></button></span>`;
     return `<h3 class="ss-question">Check Your Recovery Phrase</h3><p class="tv-sub">Tap each box and type that word from what you wrote down, to be sure your copy is right.</p>
-      <div class="tv-words">${asked.map((at, i) => `<label><span>${at + 1}</span><input data-tv-check="${i}" value="${esc(typed[i])}" autocomplete="off" autocapitalize="off" spellcheck="false"></label>`).join("")}</div>
+      <div class="tv-words tv-check-words">${asked.map((at, i) => `<label><span>${at + 1}</span><input data-tv-check="${i}" value="${esc(typed[i])}" autocomplete="off" autocapitalize="off" spellcheck="false"></label>`).join("")}</div>
       ${wrong ? '<p class="tv-note red">Those aren\'t the words. Look at what you wrote down.</p>' : ""}${failure ? `<p class="tv-note red">${esc(failure)}</p>` : ""}`;
   };
   const titles = { payer: "Backup", trusted: "Trusted Address", words: "Recovery Phrase", check: "Recovery Phrase" };
@@ -464,8 +484,16 @@ function openRecoverySetup(manager, deps, onDone) {
         return;
       }
       const check = event.target.closest("[data-tv-check]");
-      if (check) { typed[Number(check.dataset.tvCheck)] = check.value; const next = screen.layer.querySelector('[data-step="next"]'); if (next) next.disabled = !canContinue(); }
+      if (check) {
+        typed[Number(check.dataset.tvCheck)] = check.value;
+        const next = screen.layer.querySelector('[data-step="next"]'); if (next) next.disabled = !canContinue();
+        // a whole word that no other word goes on from: on to the next box, as K's keyboard does
+        const word = check.value.trim().toLowerCase();
+        if (isBip39Word(word) && bip39Matches(word, 2).length === 1) screen.layer.querySelector(`[data-tv-check="${Number(check.dataset.tvCheck) + 1}"]`)?.focus();
+      }
     },
+    // the first empty box has the cursor, as K's check opens
+    onPaint: (root) => { if (step === "check") [...root.querySelectorAll("[data-tv-check]")].find((field) => !field.value)?.focus(); },
     on: {
       cancel: () => close(), payer: (button) => { payerIndex = Number(button.dataset.index); screen.update(); },
       manage: () => { close(); deps.openManageAddresses?.(); },
@@ -487,12 +515,14 @@ function openRecoverySetup(manager, deps, onDone) {
           // an address that won't do any more: picked again
           if (!script) { step = "trusted"; screen.update(); return; }
           const keys = { ...made.keys, trusted: script }, payer = payerIndex;
-          screen.close();
+          // kept under its Review, for Back
+          screen.el.hidden = true;
           openPlanReview(manager, deps, {
             make: () => manager.planBackup(keys, payer),
-            onChangeFrom: () => openRecoverySetup(manager, deps, onDone),
+            onBack: () => { screen.el.hidden = false; },
+            onChangeFrom: () => { close(); openRecoverySetup(manager, deps, onDone); },
             onDone: (_, allSent) => { manager.setSettingUp(false); if (allSent) setTimeout(onDone, 300); },
-            onClose: () => manager.setSettingUp(false),
+            onClose: () => close(),
           });
           return;
         }
@@ -534,11 +564,13 @@ function openSetUp(manager, deps) {
       next: () => {
         if (step === "wait") { step = "payer"; screen.update(); load(); return; }
         const chosen = picked(), payer = payerIndex;
-        close();
+        screen.el.hidden = true;
         openPlanReview(manager, deps, {
           make: () => manager.planCreate(chosen, payer),
-          onChangeFrom: () => openSetUp(manager, deps),
+          onBack: () => { screen.el.hidden = false; },
+          onChangeFrom: () => { close(); openSetUp(manager, deps); },
           onDone: (plan, allSent) => { if (allSent && plan?.made) openReceive(manager, deps, plan.made); },
+          onClose: () => close(),
         });
       },
     },
@@ -675,7 +707,7 @@ function openSendReview(manager, deps, vault, { to, name, quote, onSent }) {
       swipe.setBusy(false);
     },
   });
-  body.innerHTML = `<div class="tv-review"><p class="tv-review-amount">${amountText(quote.amount)}</p><div class="sk-card ss-review-card">${reviewPartyHtml({ label: "To", address: to, name: name || deps.labelOf?.(to) || null })}${reviewRowHtml("From", `<strong>${esc(vaultWaitTitle(vault.wait))}</strong>`)}${reviewRowHtml("Network Fee", amountText(quote.fee))}${reviewRowHtml("Total", `<strong>${amountText(quote.amount + quote.fee)}</strong>`)}</div>
+  body.innerHTML = `<div class="tv-review">${bigAmountHtml(quote.amount)}<div class="sk-card ss-review-card">${reviewPartyHtml({ label: "To", address: to, name: name || deps.labelOf?.(to) || null })}${reviewRowHtml("From", `<strong>${esc(vaultWaitTitle(vault.wait))}</strong>`)}${reviewRowHtml("Network Fee", amountText(quote.fee))}${reviewRowHtml("Total", `<strong>${amountText(quote.amount + quote.fee)}</strong>`)}</div>
     <p class="tv-note">${esc(`It waits for ${vaultWaitLength(vault.wait)} first. Until it leaves you can cancel it in Covenants > Timed Vaults.`)}</p></div>`;
   swipe.setEnabled(true);
 }

@@ -63,18 +63,21 @@ export function closeStepScreens({ force = false } = {}) { for (const screen of 
 export const updateStepScreens = () => { for (const screen of [...shown]) screen.update(); };
 
 /** The frame. `back` and the rest are `data-step` names; `bar`: the bottom's own HTML, instead of Cancel and Continue ("" for
- *  none). */
-export function stepScreenHtml({ title, body, back = null, cancelTitle = "Cancel", continueTitle = null, continueOn = "next", canContinue = true, bar = null, headRight = "", className = "" }) {
+ *  none). `cancelOnTop`: a first step's Cancel at the top left with Continue alone at the bottom, as K's vault screens draw
+ *  it (SendStepHeader with onCancel and no Back), rather than beside Continue. */
+export function stepScreenHtml({ title, body, back = null, cancelTitle = "Cancel", continueTitle = null, continueOn = "next", canContinue = true, bar = null, headRight = "", className = "", cancelOnTop = false }) {
+  const topCancel = !back && cancelTitle && cancelOnTop;
   return `
-    <section class="ss-step${back ? "" : " ss-first"} ${className}">
+    <section class="ss-step${back || topCancel ? "" : " ss-first"} ${className}">
       <header class="ss-head">
         ${back ? `<button type="button" class="ss-back" data-step="${back}" aria-label="Back">${BACK}</button>` : ""}
+        ${topCancel ? `<button type="button" class="ss-cancel ss-cancel-left" data-step="close">${escapeText(cancelTitle)}</button>` : ""}
         <h2 class="ss-title">${escapeText(title)}</h2>
         ${headRight}${back && cancelTitle ? `<button type="button" class="ss-cancel" data-step="close">${escapeText(cancelTitle)}</button>` : ""}
       </header>
       <div class="ss-body">${body}</div>
       <div class="ss-bar"${bar === "" ? " hidden" : ""}>${bar ?? `
-        ${back || !cancelTitle ? "" : `<button type="button" class="ss-bar-cancel" data-step="close">${escapeText(cancelTitle)}</button>`}
+        ${back || !cancelTitle || topCancel ? "" : `<button type="button" class="ss-bar-cancel" data-step="close">${escapeText(cancelTitle)}</button>`}
         ${continueTitle ? `<button type="button" class="ss-continue" data-step="${continueOn}"${canContinue ? "" : " disabled"}>${escapeText(continueTitle)}</button>` : ""}`}
       </div>
     </section>`;

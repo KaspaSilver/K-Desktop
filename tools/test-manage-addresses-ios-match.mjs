@@ -78,8 +78,10 @@ test("3: amounts as K writes them", () => {
   assert.equal(addressCardKasText(null, "KAS", en), "-- KAS");
   assert.equal(addressCardKasText(1234.5, "KAS", { commaDecimal: true }), "1 234,50000000 KAS");
   // the Total (K groupedExact): eight decimals, zero too
-  assert.equal(totalCardKasText(0n, "KAS", en), "0.00000000 KAS");
+  // K 5.6 (47463893): KaspaUnit.groupedAmount, trailing zeros dropped
+  assert.equal(totalCardKasText(0n, "KAS", en), "0 KAS");
   assert.equal(totalCardKasText(123_456_789_012n, "KAS", en), "1,234.56789012 KAS");
+  assert.equal(totalCardKasText(1_000_000_000_000n, "KAS", en), "10,000 KAS");
   assert.equal(totalCardKasText(null, "KAS", en), "-- KAS");
   // the parts (K groupedAmount): trailing zeros dropped
   assert.equal(totalPartKasText(13_133_962_587n, "KAS", en), "131.33962587 KAS");

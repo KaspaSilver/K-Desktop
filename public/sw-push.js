@@ -435,9 +435,11 @@
       // Not this account's address nor one it watches (an older mirror without labels: not judged).
       else if (account && address && watched.length && lower(address) !== account && watched.indexOf(lower(address)) < 0) out.suppress = true;
       const kas = String(p.amount_kas || "").trim() || kasFromSompi(p.amount_sompi);
-      // "Received 50 KAS on kaspa:qq…", the address it landed on, nothing under it (K 63daa3ed, owner 2026-12-10)
-      out.title = kas ? `Received ${kas} ${unit} on ${shortAddress(address)}` : "Funds received";
-      out.options.body = kas ? "" : shortAddress(address);
+      // "Received 50 KAS on kaspa:qq…", the address it landed on, nothing else (K 63daa3ed, owner 2026-12-10). The
+      // sentence is the body, with no title (K b5ca77e2, owner 2026-12-18): a title is drawn on one line, which cut the
+      // address off; the body wraps.
+      out.title = kas ? "" : "Funds received";
+      out.options.body = kas ? `Received ${kas} ${unit} on ${shortAddress(address)}` : shortAddress(address);
       // a send's leftover gone to a fresh quantum-protected address, which K noted before it went out (K 63daa3ed
       // OwnChangeLedger): said as what happened
       if ((m.ownChange || []).indexOf(`${lower(p.tx_id)}|${lower(address)}`) >= 0) {

@@ -31,6 +31,7 @@
 .ss-back, .sk-swipe-back { width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; padding: 0; }
 .ss-back svg, .sk-swipe-back svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
 .ss-cancel { margin-left: auto; padding: 9px 16px; border-radius: 999px; font-size: 16px; }
+.ss-cancel.ss-cancel-left { margin-left: 0; margin-right: auto; }
 .ss-back[hidden], .ss-cancel[hidden], .ss-bar-cancel[hidden] { display: none; }
 .ss-back:focus-visible, .ss-cancel:focus-visible, .sk-swipe-back:focus-visible { outline: 2px solid var(--kaspa-ink); outline-offset: 2px; }
 
@@ -231,7 +232,7 @@
 .sk-multi-from-amount { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .sk-multi-rest { margin-top: 8px; }
 /* To's Your Other Addresses (K 5.6): a dropdown pill under Paste, Scan QR and Contacts. */
-.sk-own-pill { align-self: flex-start; margin-top: 10px; background: color-mix(in srgb, var(--kaspa-ink) 15%, transparent); color: var(--kaspa-ink); }
+.sk-own-pill { flex: 0 0 auto; align-self: flex-start; margin-top: 10px; background: color-mix(in srgb, var(--kaspa-ink) 15%, transparent); color: var(--kaspa-ink); }
 .sk-own-pill[hidden] { display: none; }
 .sk-own-pill.busy { opacity: .6; pointer-events: none; }
 .sk-own-pill .sk-own-chevron { width: 14px; height: 14px; }

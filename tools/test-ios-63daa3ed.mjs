@@ -81,7 +81,9 @@ await test("starter tips run once a launch with an open account; the guide's lau
 
 await test("Received notices name the address, nothing under them; a send's leftover is Leftover Kaspa Moved", () => {
   assert.match(fnSource(app, "receivedTitle"), /return `Received \$\{formatSompiForNotification\(sompi\)\} \$\{KAS_UNIT\} on \$\{shortAddress\(address\)\}`;/);
-  assert.equal((app.match(/title: receivedTitle\(/g) || []).length, 4);
+  // the bell rows keep it as their title; the banners carry it as their body, with no title (K b5ca77e2)
+  assert.equal((app.match(/title: receivedTitle\(/g) || []).length, 2);
+  assert.equal((app.match(/title: "",\n\s*body: receivedTitle\(/g) || []).length, 2);
   assert.doesNotMatch(app, /body: describeActivityAddress\(kind, address\)/);
   assert.match(app, /title: `Balance increased by \$\{formatSompiForNotification\(delta - found\.filed\)\} \$\{KAS_UNIT\} on \$\{shortAddress\(address\)\}`/);
   // noted before each send goes out, all three send paths (the generator's, a quantum-safe source's, and a payment

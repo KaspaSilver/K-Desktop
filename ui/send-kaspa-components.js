@@ -1293,7 +1293,8 @@ export function createSwipeUpScreen(card, {
            <p class="sk-swipe-tx-hint">${touch ? "Tap" : "Click"} the transaction to open it in the explorer.</p>`
         : `<p class="sk-sent-txid plain" title="${esc(id)}"><span class="sk-sent-txid-text">${middleTruncatedHtml(id, 12)}</span></p>`;
     }
-    const showOutcome = done && Boolean(outcomeHtml);
+    // a vault's steps show while they go out too, ticked as each lands (K VaultActionView's sending screen; audit 2026-12-18)
+    const showOutcome = Boolean(outcomeHtml);
     els.outcome.hidden = !showOutcome;
     if (showOutcome && els.outcome.dataset.html !== outcomeHtml) { els.outcome.innerHTML = outcomeHtml; els.outcome.dataset.html = outcomeHtml; }
     els.waiting.hidden = !still;

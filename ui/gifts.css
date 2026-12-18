@@ -1,6 +1,7 @@
 /* Kaspa Gifts (K 7d1617b9; ui/gift-screens.js), and the step screens it shares with Covenants (ui/step-screen.js). */
 .step-screen { z-index: 2050; }
 .step-page { z-index: 1550; }
+.step-screen[hidden] { display: none; }
 .step-screen svg, .covenants-tab-body svg, .gift-choice-icon svg, .gift-link-icon svg, .gift-from svg, .gift-expiry-row svg, .receive-switcher-gift svg { fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
 .step-screen .ss-body { gap: 12px; }
 .ss-continue { text-align: center; }

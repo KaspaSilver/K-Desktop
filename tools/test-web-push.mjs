@@ -349,9 +349,9 @@ test("public room, KaPosts, .kachat names, Address Activity: wording, tags and r
   assert.equal(name.options.tag, "kachat-name-offer:alice:1");
   assert.deepEqual(name.options.data.route, { kind: "tab", tab: "kachat-names", name: "alice" });
   const funds = plain(notificationFromPush({ type: "address_activity", address: "kaspa:qspend", amount_kas: "12.5", tx_id: "f1" }, mirror));
-  // "Received 12.5 KAS on kaspa:…", nothing under it (K 63daa3ed)
-  assert.equal(funds.title, "Received 12.5 KAS on kaspa:qspend");
-  assert.equal(funds.options.body, "");
+  // "Received 12.5 KAS on kaspa:…", nothing else (K 63daa3ed), as the body with no title (K b5ca77e2)
+  assert.equal(funds.title, "");
+  assert.equal(funds.options.body, "Received 12.5 KAS on kaspa:qspend");
   // a send's leftover this device noted before it went out: Leftover Kaspa Moved (K 63daa3ed OwnChangeLedger)
   const change = plain(notificationFromPush({ type: "address_activity", address: "kaspa:qspend", amount_kas: "3", tx_id: "F1" }, { ...mirror, ownChange: ["f1|kaspa:qspend"] }));
   assert.equal(change.title, "Leftover Kaspa Moved");

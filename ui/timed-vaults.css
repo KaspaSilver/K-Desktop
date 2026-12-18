@@ -4,6 +4,9 @@
   fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round;
 }
 .tv-page .ss-body, [data-step-screen^="tv-"] .ss-body { display: flex; flex-direction: column; gap: 14px; }
+/* Go to Manage Addresses in a step's body: K's 50-point accent capsule, full width. The bar's flex: 1 1 0 grew it to fill
+   the screen's height here (audit 2026-12-18). */
+.tv-page .ss-body > .ss-continue, [data-step-screen^="tv-"] .ss-body > .ss-continue { flex: 0 0 auto; width: 100%; height: 50px; }
 .tv-heading { display: flex; align-items: baseline; gap: 8px; margin: 6px 4px 0; font-size: 17px; font-weight: 600; }
 .tv-heading em { margin-left: auto; font-style: normal; color: var(--muted); font-variant-numeric: tabular-nums; }
 .tv-sub, .tv-lead { margin: 0; font-size: 15px; line-height: 1.4; color: var(--muted); }
@@ -15,8 +18,14 @@
 .tv-link.orange { color: var(--ios-orange); }
 .tv-link:disabled { opacity: .5; cursor: default; }
 .tv-link svg { width: 16px; height: 16px; }
+/* Copy and Show SeedQR under the words: centred, one under the other, each with its icon (K's Recovery Phrase step) */
+.tv-phrase-links { display: grid; justify-items: center; gap: 14px; margin-top: 4px; }
+.tv-phrase-links .tv-link { align-self: center; font-size: 17px; }
+.tv-phrase-links .tv-link svg { width: 20px; height: 20px; }
 .tv-chip { display: inline-flex; align-items: center; height: 30px; padding: 0 12px; border: 0; border-radius: 999px; background: var(--fill-tertiary, rgba(142,142,147,.2)); color: var(--text); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
 .tv-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+/* Paste and Scan QR: Send's To pills, as K draws them under a vault's address field (audit 2026-12-18) */
+.tv-chips .sk-recipient-pill { flex: 0 0 auto; padding: 8px 14px; }
 .tv-big { font-size: 28px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .tv-scanning { display: flex; align-items: center; justify-content: center; gap: 8px; margin: 0; font-size: 13px; color: var(--muted); }
 
@@ -106,6 +115,9 @@
 .tv-payer.picked { border-color: var(--kaspa-ink); }
 .tv-payer i svg { width: 22px; height: 22px; color: var(--muted); }
 .tv-payer.picked i svg { color: var(--kaspa-ink); }
+/* K's checkmark.circle.fill: the picked one's circle filled in the accent, its tick dark */
+.tv-payer.picked i svg circle { fill: var(--kaspa-ink); }
+.tv-payer.picked i svg path { stroke: var(--on-accent, #000); }
 .tv-payer span { min-width: 0; display: grid; gap: 2px; }
 .tv-payer b { font-weight: 500; font-variant-numeric: tabular-nums; }
 .tv-payer code { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -119,6 +131,10 @@
 .tv-words label span { width: 20px; text-align: right; font-size: 12px; color: var(--muted); }
 .tv-words input { flex: 1; min-width: 0; height: 40px; border: 0; background: none; color: var(--text); font: 15px ui-monospace, SFMono-Regular, Menlo, monospace; outline: none; }
 .tv-words input.invalid { color: var(--ios-red); }
+/* the check's three boxes in one row, the one being typed in outlined (K's Check Your Recovery Phrase) */
+.tv-check-words { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.tv-words label { border: 1.5px solid transparent; }
+.tv-words label:focus-within { border-color: var(--kaspa-ink); background: color-mix(in srgb, var(--kaspa-ink) 14%, var(--fill-tertiary, transparent)); }
 .tv-count { margin-left: 6px; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .tv-count.ok { color: var(--ios-green); }
 
@@ -139,7 +155,7 @@
 .tv-review-body { display: block; }
 .tv-review { display: grid; gap: 16px; padding: 0 20px 20px; }
 .tv-review-headline { margin: 8px 0 0; text-align: center; font-size: 15px; color: var(--muted); }
-.tv-review-amount { margin: 0; text-align: center; font-size: 40px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.tv-review-amount { margin: 0; text-align: center; font-size: 40px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tv-review-none { margin: 0; text-align: center; font-weight: 600; }
 .tv-paid-by { display: flex; gap: 12px; padding: 14px; border-radius: 16px; background: color-mix(in srgb, var(--kaspa-ink) 12%, transparent); }
 .tv-paid-by > svg { flex: 0 0 20px; width: 20px; height: 20px; color: var(--kaspa-ink); }
@@ -149,7 +165,8 @@
 .tv-party-icon { flex: none; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; background: color-mix(in srgb, var(--kaspa-ink) 18%, transparent); color: var(--kaspa-ink); }
 .tv-party-icon svg { width: 20px; height: 20px; }
 .tv-party small { font-size: 13px; color: var(--muted); }
-.tv-party .ss-review-label { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.tv-party .ss-review-party-text { flex: 1; min-width: 0; }
+.tv-party .ss-review-label { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; }
 .tv-change { height: 28px; padding: 0 12px; border: 0; border-radius: 999px; background: color-mix(in srgb, var(--kaspa-ink) 18%, transparent); color: var(--kaspa-ink); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
 .sk-card.tv-steps { display: grid; padding: 0; }
 .tv-step { display: grid; grid-template-columns: 24px 1fr auto; align-items: center; gap: 8px 12px; padding: 12px 14px; }
@@ -205,3 +222,14 @@
 .tv-loss span { display: grid; gap: 6px; }
 .tv-loss small { font-size: 13px; color: var(--muted); }
 .tv-understand { grid-column: 1 / -1; display: flex; gap: 10px; padding-top: 10px; border-top: 1px solid var(--line, rgba(142,142,147,.2)); font-size: 15px; cursor: pointer; }
+/* Vault Actions: K's FloatingActionMenu pill, as Wallet's Transact (wallet-home.css .wallet-transact): the sliders and the
+   name in the accent on the sheet's colour, centred (audit 2026-12-18: it was a full-width accent button). */
+.tv-actions-pill {
+  display: inline-flex; align-items: center; justify-content: center; gap: 10px; min-width: 200px; height: 56px; margin: 0 auto; padding: 0 24px;
+  border: .8px solid var(--glass-stroke, var(--line)); border-radius: 999px; background: var(--sheet-bg, var(--panel)); box-shadow: 0 5px 18px rgba(0,0,0,.25);
+  color: var(--kaspa-ink); font: inherit; font-size: 17px; font-weight: 600; cursor: pointer;
+}
+.tv-actions-pill svg { width: 22px; height: 22px; }
+.tv-actions-pill:active { transform: scale(.95); }
+.tv-actions-pill:disabled { opacity: .7; cursor: default; }
+.tv-actions-pill:focus-visible { outline: 2px solid var(--kaspa-ink); outline-offset: 3px; }

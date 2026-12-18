@@ -82,11 +82,11 @@ export function addressCardKasText(kas, unit = "KAS", style = CARD_STYLE) {
   return `${/^0\.0+$/.test(exact) ? "0" : groupedAmountText(exact, style)} ${unit}`;
 }
 
-/** Manage Addresses' Total Balance (K KaspaAddressBalanceCard): all eight decimals, grouped, zero
- *  too ("0.00000000 KAS", K KaspaUnit.groupedExact); "-- KAS" while unknown. BigInt sompi. */
+/** A Total Balance card (K 5.6 KaspaAddressBalanceCard, 47463893: KaspaUnit.groupedAmount): trailing zeros dropped,
+ *  grouped ("1,234.5 KAS", "0 KAS"), as its Chatting / Spending parts; "-- KAS" while unknown. BigInt sompi. */
 export function totalCardKasText(sompi, unit = "KAS", style = CARD_STYLE) {
   if (sompi == null) return `-- ${unit}`;
-  return `${groupedAmountText(kasExact8Text(kasTextFromSompi(sompi)), style)} ${unit}`;
+  return `${groupedAmountText(kasTextFromSompi(sompi), style)} ${unit}`;
 }
 
 /** The Total Balance card's Chatting / Spending parts (K KaspaUnit.groupedAmount): trailing zeros

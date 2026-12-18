@@ -28,7 +28,7 @@ import {
 } from "../engine/prices.js";
 import { getEndpoint } from "../engine/endpoints.js";
 import { chatStorageGetSync, chatStorageSetSync, chatStorageIsDurable } from "./storage.js";
-import { ADDRESS_PREFIX, ADDRESS_HRP, KAS_UNIT, isValidKaspaAddress } from "../engine/network.js";
+import { ADDRESS_PREFIX, ADDRESS_HRP, KAS_UNIT, IS_TESTNET, isValidKaspaAddress } from "../engine/network.js";
 import { looksLikeName, notFoundMessage } from "../engine/name-services.js";
 import { closeActiveScanner, scanKaspaAddress } from "./qr-scan.js";
 import { saveFile } from "./save-file.js";
@@ -2055,7 +2055,8 @@ export function showKasPrice(on) {
 /** What every portfolio is worth together, for Wallet's square: dots while the eye hides amounts,
  *  nothing with no portfolio or no price yet. */
 export function portfoliosTotalText() {
-  if (!state.portfolios.length || !price) return "";
+  // nothing off mainnet: testnet Kaspa isn't worth mainnet's price (K WalletPortfolioValueText, audit 2026-12-10-5 L4)
+  if (IS_TESTNET || !state.portfolios.length || !price) return "";
   return fmtFiat(computeSummary(combinedPortfolioRows(state.portfolios), price.price).currentValue);
 }
 
