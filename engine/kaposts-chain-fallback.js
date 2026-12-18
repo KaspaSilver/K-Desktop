@@ -132,7 +132,7 @@ function verifiedAmendment(payload, timestampMs, ofPubkey) {
   const message = base64ToUtf8(fields[4]);
   if (mentions === null || message === null || !showsText(message)) return null;
   if (!kaPostSignatureIsValid(signature, KAPOSTS_PROTOCOL.editSigningString(postId, fields[4], fields[5]), pubkey)) return null;
-  return { kind: "edit", postId, b64: fields[4], mentions, timestampMs };
+  return { kind: "edit", postId, b64: fields[4], mentions, timestampMs, signature: String(signature).toLowerCase() };
 }
 
 /** A verified `delete:` or `edit:` record and the x-only key that signed it, whoever that is (the
@@ -167,7 +167,9 @@ const CHAIN_POSTS_ENOUGH = 20;
 export function chainPostsFromTransactions(transactions, pubkey) {
   const found = [];
   const deleted = new Set();
-  const latestEdits = new Map();
+  // each signed edit counted at its first sighting only, by its signature: an older edit put on chain again can't win as the
+  // newest (K 47463893 firstEdits)
+  const firstEdits = new Map();
   for (const tx of transactions) {
     if (!/^(?:[0-9a-f]{2})+$/.test(tx.payloadHex || "")) continue;
     const payload = decodeUtf8Strict(bytesOfHex(tx.payloadHex));
@@ -175,12 +177,14 @@ export function chainPostsFromTransactions(transactions, pubkey) {
     const amendment = verifiedAmendment(payload, tx.blockTime, pubkey);
     if (amendment?.kind === "delete") { deleted.add(amendment.postId); continue; }
     if (amendment?.kind === "edit") {
-      if (tx.blockTime >= (latestEdits.get(amendment.postId)?.timestampMs ?? -Infinity)) latestEdits.set(amendment.postId, amendment);
+      if (amendment.timestampMs < (firstEdits.get(amendment.signature)?.timestampMs ?? Infinity)) firstEdits.set(amendment.signature, amendment);
       continue;
     }
     const verified = verifiedChainPost(payload, tx.txId, tx.blockTime);
     if (verified && xOnlyKey(verified.post.userPublicKey) === xOnlyKey(pubkey)) found.push(verified);
   }
+  const latestEdits = new Map();
+  for (const edit of firstEdits.values()) if (edit.timestampMs >= (latestEdits.get(edit.postId)?.timestampMs ?? -Infinity)) latestEdits.set(edit.postId, edit);
   const repeats = new Set();
   return found
     .sort((a, b) => a.post.timestamp - b.post.timestamp)

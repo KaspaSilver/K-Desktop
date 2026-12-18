@@ -51,8 +51,10 @@ test("#1 setActiveAppTab answers: false when refused, true once shown", () => {
   assert.match(active, /^function setActiveAppTab\(tab, \{ fromEntryPoint = false \} = \{\}\) \{/);
   assert.match(active, /if \(hubSectionSwitchedOff\(tab\) && !viaEntryPoint\) \{ showHubSectionOffToast\(tab\); return false; \}/);
   assert.match(active, /syncSettingsTab\(screenTab === "settings"\);\n  return true;\n\}$/);
+  // a wallet-only account's link to something social is refused too (K 47463893)
+  assert.match(active, /if \(!there\) \{ showCopyToast\("This account is wallet only, so it can't open that\."\); return false; \}/);
   // no other way out of it
-  assert.equal((active.match(/\breturn\b/g) || []).length, 2);
+  assert.equal((active.match(/\breturn\b/g) || []).length, 3);
 });
 
 test("#1 the Explorer off: View in Explorer still opens K Explorer, as its own entry point (K sectionWithoutHub)", () => {

@@ -388,6 +388,8 @@ export class ActionError extends Error {
     );
   }
   /** accept on an offer past its refund time */
+  /** buy on a listed name that has expired */
+  static buyNameNotActive() { return new ActionError("buyNameNotActive", "This name has expired, so it can't be bought."); }
   static offerExpired() { return new ActionError("offerExpired", "This offer has expired. It's going back to the buyer."); }
   /** accept on an offer made to an earlier owner of the name */
   static offerAmountChanged() {
@@ -1192,6 +1194,9 @@ export class KachatNamesActions {
       }
       case "buy":
         validateKey(env.me, "Your key");
+        // An expired listing can be reclaimed by anyone soon: the buyer would pay for nothing (K 47463893, audit
+        // 2026-12-17-2), as offer and accept refuse.
+        if (op.name.status(m.params.graceMs, BigInt(nowMs())) !== Status.active) throw ActionError.buyNameNotActive();
         plan = b.buy({ env, wallet, name: await this._liveName(op.name, m) });
         break;
       case "offer": {

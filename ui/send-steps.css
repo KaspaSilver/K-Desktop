@@ -236,3 +236,6 @@
 .sk-own-pill[hidden] { display: none; }
 .sk-own-pill.busy { opacity: .6; pointer-events: none; }
 .sk-own-pill .sk-own-chevron { width: 14px; height: 14px; }
+/* Some balances couldn't be read: said under the list, with Retry (K OwnAddressList, audit 2026-12-17 M2). */
+.sk-pick-unread { display: flex; align-items: flex-start; gap: 10px; color: var(--ios-orange, #ff9f0a); }
+.sk-pick-unread span { flex: 1; }

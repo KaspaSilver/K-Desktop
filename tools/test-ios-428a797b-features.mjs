@@ -24,7 +24,8 @@ test("the chatting address shows Contains domain, and is asked about first", () 
   // (with the Notifies / Silent tag beside Used since K b2d6775c)
   // Used only while it holds nothing (K 3ec67648)
   assert.match(app, /\$\{funded \? "" : '<span class="address-card-usage used">Used<\/span>'\}\$\{receiveNotifyTagHtml\([^\n]*\)\}<\/span>\n\s*\$\{domainTag\}/);
-  assert.match(app, /const domainLookup = \[\.\.\.\(engine\.address \? \[engine\.address\] : \[\]\), \.\.\.enriched\.map\(\(e\) => e\.address\)\];/);
+  // (the addresses K hid by itself are asked about after, K 47463893)
+  assert.match(app, /const domainLookup = \[\.\.\.\(engine\.address \? \[engine\.address\] : \[\]\), \.\.\.enriched\.map\(\(e\) => e\.address\), \.\.\.autoHiddenRows\.map\(\(e\) => e\.address\)\];/);
   // through the read that says whether it completed (K 46bde0ad S2)
   assert.match(app, /readKachatOwnersOfNames\(domainLookup\)/);
   assert.match(app, /chattingAddressRowHtml\(domainOwning\.has\(engine\.address\)\)/);

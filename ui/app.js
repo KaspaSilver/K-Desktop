@@ -148,7 +148,7 @@ import { initMultisigScreens, closeMultisigScreens, resetMultisig } from "./mult
 import "./gifts.css";
 import "./gift-requests.css";
 import { isOffered } from "./offered.js";
-import { closeStepScreens } from "./step-screen.js";
+import { closeStepScreens, updateStepScreens } from "./step-screen.js";
 import { parseGiftLink, hasGiftLink, isInviteCode, giftLinkPreview, giftSenderKey, GIFT_MINIMUM_SOMPI, GIFT_NOTE_RESERVE_SOMPI, GIFT_USUAL_LIFETIME, GIFT_SHORTEST } from "../engine/kaspa-gift.js";
 import { covenantRoot, submitContractSpend } from "../engine/contract-spend.js";
 import { runCovenantWork } from "../engine/covenant-work.js";
@@ -3745,7 +3745,7 @@ function openCreatePaymentRequest() {
     if (host) {
       host.hidden = !fresh;
       host.innerHTML = !fresh ? "" : shown
-        ? addressResolutionCardHtml(shown, { onLoaded: (loaded) => { if (loaded === shown && sheet.isConnected) renderAddress(); } })
+        ? addressResolutionCardHtml(shown, { domain: "Fresh Address", onLoaded: (loaded) => { if (loaded === shown && sheet.isConnected) renderAddress(); } })
         : '<div class="payment-request-loading"><span class="sk-spinner" aria-hidden="true"></span></div>';
     }
     const text = fresh ? (shown ? "A brand-new address of yours that has never been used or handed out." : "") : "Pick which of your addresses gets paid.";
@@ -3768,7 +3768,8 @@ function openCreatePaymentRequest() {
     const addressHost = sheet.querySelector("[data-payreq-review-address]");
     if (addressHost && addressHost.dataset.address !== address) {
       addressHost.dataset.address = address || "";
-      addressHost.innerHTML = address ? addressResolutionCardHtml(address, { onLoaded: (loaded) => { if (loaded === address && sheet.isConnected) { addressHost.dataset.address = ""; renderReview(); } } }) : "";
+      // named Fresh Address as on the step (K 47463893), not "No username found"
+      addressHost.innerHTML = address ? addressResolutionCardHtml(address, { domain: destination === "fresh" ? "Fresh Address" : null, onLoaded: (loaded) => { if (loaded === address && sheet.isConnected) { addressHost.dataset.address = ""; renderReview(); } } }) : "";
     }
     const memoNote = sheet.querySelector("[data-payreq-memo-note]");
     if (memoNote) memoNote.textContent = address === engine.address ? PAYMENT_REQUEST_CHATTING_NOTE : PAYMENT_REQUEST_CHOSEN_NOTE;
@@ -5822,6 +5823,9 @@ function initGifts() {
   initGiftScreens({
     manager: giftManager, drawQr: (canvas, text) => engine.drawQrFor(canvas, text, { dark: "#06110f", light: "#ffffff" }), copyText: copyTextToClipboard, showToast: showCopyToast,
     explorerTxUrl, account: () => engine.address || null, openSend: () => openSendKaspaModal({ gift: true }), log: appendEngineLog,
+    // the payment funding a gift, still waiting and told about: Raise the Fee above its QR (K 47463893 KaspaGiftQR)
+    waitingSendTo: (address) => { try { const clean = String(address || "").toLowerCase(); return slowSends.list().filter((item) => item.isTold && String(item.recipient || "").toLowerCase() === clean).at(-1)?.id || null; } catch { return null; } },
+    openRaiseFee: (id) => openRaiseFeeFor(id),
     // Receive Kaspa Gift takes an invite's link too (K 7e0a520b)
     inviteIn: inviteLinkIn, openInvite: openInviteLink,
     // a gift link names and shows who gave it (K 68c27b0d); opening someone's gift counts as looking at them, so their
@@ -14788,11 +14792,17 @@ async function renderSpendingList() {
   // The "Contains username" tag: the addresses holding a .kachat name (iOS 881ada6 ownersOfNames;
   // empty where the registry isn't launched). The chatting address is asked about first, then the
   // spending ones (K 428a797b).
-  const domainLookup = [...(engine.address ? [engine.address] : []), ...enriched.map((e) => e.address)];
+  // ...and the ones K hid by itself, which come back once they hold a username (K 47463893)
+  const autoHiddenNow = spendingAutoHidden(engine.address);
+  const autoHiddenRows = enrichedAll.filter((e) => e.hidden && autoHiddenNow.has(e.index));
+  const domainLookup = [...(engine.address ? [engine.address] : []), ...enriched.map((e) => e.address), ...autoHiddenRows.map((e) => e.address)];
   const tidyOwner = engine.address;
   const nameRead = await readKachatOwnersOfNames(domainLookup);
   const domainOwning = nameRead.owners;
   if (token !== spendingListToken) return;
+  // one K hid by itself that holds a username now is back on the list, as Kaspa landing on it does (K 47463893)
+  const named = new Set(autoHiddenRows.filter((e) => domainOwning.has(e.address)).map((e) => e.index));
+  if (named.size && tidyOwner === engine.address && showAutoHiddenFunded((index) => named.has(index), tidyOwner)) { renderSpendingList(); return; }
   // The one-time tidy, once live balances, uses and a complete names read are in (K 46bde0ad, audit
   // 2026-12-01-3 S2): a names read that didn't finish says nothing about which hold a name.
   if (batched && nameRead.complete && tidyOwner === engine.address && spendingTidyDue(tidyOwner)) {
@@ -15780,9 +15790,16 @@ spendingDetailUtxoList?.addEventListener("click", (event) => {
   }
 });
 
+/** An address's page, its balance card (K 5.6 47463893 KaspaAddressBalanceCard: groupedAmount): "1,234.5 KAS", trailing zeros
+ *  dropped; "-- KAS" while unknown. Takes KAS text or sompi. */
+function addressDetailKasText(value) {
+  let sompi = null;
+  try { sompi = typeof value === "bigint" || typeof value === "number" ? BigInt(value) : value == null || value === "--" ? null : kasToSompi(String(value)); } catch { sompi = null; }
+  return totalCardKasText(sompi, KAS_UNIT);
+}
 // Send needs something to send: off at a zero balance (iOS .disabled(entry.balanceSompi == 0)).
 function setSpendingDetailBalance(sompi) {
-  if (spendingDetailBalanceEl) spendingDetailBalanceEl.textContent = sompi == null ? "…" : `${spendingKasText(sompi)} ${KAS_UNIT}`;
+  if (spendingDetailBalanceEl) spendingDetailBalanceEl.textContent = sompi == null ? "…" : addressDetailKasText(sompi);
   const send = document.querySelector("[data-spending-detail-send]");
   if (send) send.disabled = sompi != null && BigInt(sompi) === 0n;
 }
@@ -16263,12 +16280,14 @@ document.querySelector("[data-close-spending-manage]")?.addEventListener("click"
 const UI_SPOT_TAB_KEY = "kachat-ui-spot-tab-v1";
 
 function restoreLastAppTab() {
-  let tab = "chats";
+  let tab = walletOnlyActive() ? "wallet" : "chats";
   try {
     // A spot saved on a screen since replaced (KaChat Stats -> Explorer, K 961fc05a) opens its successor.
     const saved = currentTabId(localStorage.getItem(UI_SPOT_TAB_KEY));
     // (a section switched off since stays shut: Chats instead, K 09c9e601)
     if (saved && !hubSectionSwitchedOff(saved) && document.querySelector(`.sidebar-tab[data-app-tab="${saved}"]`)) tab = saved;
+    // a social spot saved before is no spot of a wallet-only account's: Wallet, quietly
+    if (walletOnlyActive()) tab = walletOnlyTabFor(tab) || "wallet";
   } catch { /* restoring the spot is best-effort */ }
   // Always applied, Chats included. Skipping Chats because the markup "already shows it" left the
   // layout state setActiveAppTab owns (the chats-tab body class, the dock height) unset until the
@@ -16343,8 +16362,13 @@ function setActiveAppTab(tab, { fromEntryPoint = false } = {}) {
   if (tab === "leaderboard") tab = "chess";
   // KaChat Stats was replaced by the Explorer (K 961fc05a): anything asking for it opens the Explorer.
   tab = currentTabId(tab);
-  // a wallet-only account has no social screens: Wallet instead, and Settings for Profile (K AppTab.onWalletOnly)
-  if (walletOnlyActive()) tab = walletOnlyTabFor(tab) || "wallet";
+  // a wallet-only account has no social screens: Settings for Profile (K AppTab.onWalletOnly); a link or a notification to
+  // something social is said, and you stay where you are (K 47463893 MainTabView.show)
+  if (walletOnlyActive()) {
+    const there = walletOnlyTabFor(tab);
+    if (!there) { showCopyToast("This account is wallet only, so it can't open that."); return false; }
+    tab = there;
+  }
   // A Hub section switched off in Settings > Appearance > Kaspa Hub (K 09c9e601 audit M2):
   // nothing opens it - a link, a notification, the restored spot - and you stay where you are.
   // (Posts' own openers refuse too, so nothing is left waiting to open: kaposts.js postsFeatureOn.)
@@ -17706,10 +17730,10 @@ document.querySelector("[data-help-kusdt]")?.addEventListener("click", () => { o
 const APP_VERSION = "5.6";
 // The build shown: "5.5.1 (1)". Bumped by one on every push, so About says exactly which build is
 // running; it starts over at 1 with each new version (5.5 ran from 1 to 65).
-const APP_DISPLAY_BUILD = 11;
+const APP_DISPLAY_BUILD = 12;
 // Never shown, never reset: bumped by one on every push too, so an open K compares builds in order
 // (ui/app-update.js reads version.json's build) - a reset count would leave everyone behind.
-const APP_BUILD = 488;
+const APP_BUILD = 489;
 // "5.2.2 (194)", as iOS AppVersion.display writes it.
 const APP_VERSION_LABEL = `${APP_VERSION} (${APP_DISPLAY_BUILD})`;
 // The log across reloads starts with this page load's "Launch K …" line (iOS 8e1c3500).
@@ -20195,7 +20219,7 @@ function closeManageAddressScreen() {
 var manageAddressShownBalance = null;
 function syncManageAddressBalance() {
   if (!manageAddressScreen || manageAddressScreen.hidden || !engine.address) return;
-  if (manageAddressBalanceEl) manageAddressBalanceEl.textContent = `${currentBalanceKas} ${KAS_UNIT}`;
+  if (manageAddressBalanceEl) manageAddressBalanceEl.textContent = addressDetailKasText(currentBalanceKas);
   if (currentBalanceKas === "--" || manageAddressShownBalance === currentBalanceKas) return;
   const first = manageAddressShownBalance == null;
   manageAddressShownBalance = currentBalanceKas;
@@ -20538,7 +20562,7 @@ async function openManageAddressScreen({ showsSendReceive = true } = {}) {
   manageAddressScreen.hidden = false;
   setManageAddressTab(document.querySelector("[data-manage-address-cycle]")?.dataset.cycleValue || "transactions");
   showManageView("list");
-  if (manageAddressBalanceEl) manageAddressBalanceEl.textContent = `${currentBalanceKas} ${KAS_UNIT}`;
+  if (manageAddressBalanceEl) manageAddressBalanceEl.textContent = addressDetailKasText(currentBalanceKas);
   manageAddressShownBalance = currentBalanceKas === "--" ? null : currentBalanceKas;
   if (manageAddressExplorerLink) manageAddressExplorerLink.href = explorerAddressUrl(engine.address);
   // A .kachat tab left open repaints for this (possibly switched) wallet.
@@ -21965,7 +21989,9 @@ function renderToolbarBalance() {
     const main = kasToSompi(String(currentBalanceKas ?? ""));
     shown = main != null && others != null ? kasTextFromSompi(main + BigInt(others)) : "--";
   }
-  const text = fund ? FUND_BUTTON_TEXT : masked ? `•••••• ${KAS_UNIT}` : `${kasExact8Text(shown)} ${KAS_UNIT}`;
+  // trailing zeros dropped (K 5.6 47463893 copyableBalance: KaspaUnit.plain): "12.5 KAS", not "12.50000000 KAS"
+  const shownSompi = shown == null || shown === "--" ? null : kasToSompi(String(shown));
+  const text = fund ? FUND_BUTTON_TEXT : masked ? `•••••• ${KAS_UNIT}` : `${shownSompi == null ? "--" : kasTextFromSompi(shownSompi)} ${KAS_UNIT}`;
   if (toolbarBalanceValue) toolbarBalanceValue.textContent = text;
   else if (toolbarBalance) toolbarBalance.textContent = text;
 }
@@ -29059,7 +29085,7 @@ function paymentMaxSettingsKey(settings) {
 async function fillPaymentMax() {
   if (!payAmountInput || paymentSendInFlight || !isPaySheetOpen()) return;
   const settings = paymentMaxSettings();
-  // A Max that can't be worked out is only logged (iOS onMax: "Max calculation failed").
+  // A Max that can't be worked out is logged and said (K 47463893: an error toast).
   if (!settings.contact || !settings.address) { appendEngineLog("Max calculation failed: balance unavailable"); return; }
   const token = ++paymentMaxToken;
   paySheetError = "";
@@ -29086,6 +29112,8 @@ async function fillPaymentMax() {
     if (token !== paymentMaxToken || !isPaySheetOpen()) return;
     renderPaymentFeePill(paymentBaseFeeSompi);
     appendEngineLog(`Max calculation failed: ${userFacingError(error)}`);
+    // said, not only logged (K 47463893 ChatDetailView: an error toast)
+    showCopyToast(userFacingError(error));
     refreshPaymentSheetState();
     return;
   }
@@ -29624,11 +29652,13 @@ const slowSends = createSlowSends({
       const title = "Your Payment Is Still Waiting";
       const body = `Tap to raise its fee. ${slowSendSummary(item)}`;
       recordGlobalNotification({ source: "wallet", id: `slow-send-${item.id}`, title, body, timestamp: Date.now(), targetKind: "slowSend", targetId: item.id });
+      // a gift's screen offers Raise the Fee while its Kaspa waits (K 47463893 KaspaGiftQR)
+      try { updateStepScreens(); } catch { /* none open */ }
       if (!rings) return;
       showCopyToast(`${title}. Open it from the bell to raise its fee.`);
       showAppNotification({ title, body, tag: `kachat-slow-send-${item.id}`, key: `slow-send-${item.id}`, onClick: () => openRaiseFeeFor(item.id) }).catch(() => {});
     },
-    settled: (item) => { try { removeWalletNotification(`slow-send-${item.id}`); } catch { /* the bell isn't up */ } },
+    settled: (item) => { try { removeWalletNotification(`slow-send-${item.id}`); } catch { /* the bell isn't up */ } try { updateStepScreens(); } catch { /* none open */ } },
     through: (item) => showCopyToast(`Your Payment Went Through: ${slowSendSummary(item)}`),
     dropped: (item) => {
       const title = "Your Payment Didn't Go Through";
@@ -33967,6 +33997,9 @@ const passphrasePreviewTokens = { create: 0, import: 0 };
 function passphrasePreviewNodes(flow) {
   const root = document.querySelector(`[data-passphrase-preview="${flow}"]`);
   if (!root) return null;
+  // a wallet-only account has no chatting: its first address is its Main Address (K 47463893 PassphraseOptionView)
+  const label = root.querySelector(".passphrase-preview-label");
+  if (label) label.textContent = pendingAccountKind === "walletOnly" ? "Your Main Address" : "Your chatting address";
   return {
     root,
     address: root.querySelector("[data-passphrase-preview-address]"),
@@ -35394,7 +35427,9 @@ document.querySelector("[data-show-seedqr]")?.addEventListener("click", () => {
   openSeedQrScreen({ words: revealedMnemonic, hasPassphrase: Boolean(activeSavedAccountRecord()?.passphrase) });
 });
 document.querySelector("[data-copy-seed-phrase]")?.addEventListener("click", async () => {
-  const phrase = revealedMnemonic;
+  // one per line with its place, "1. spirit" (K 47463893 SeedPhrase.numbered, owner 2026-12-17); Import's Paste leaves the
+  // numbers out
+  const phrase = revealedMnemonic ? (Array.isArray(revealedMnemonic) ? revealedMnemonic : String(revealedMnemonic).trim().split(/\s+/)).map((word, i) => `${i + 1}. ${word}`).join("\n") : "";
   if (!phrase) return;
   try { await navigator.clipboard.writeText(phrase); } catch { showCopyToast("Could not copy the words."); return; }
   showCopyToast("Words copied. Clipboard will clear in 30s.");
@@ -40862,14 +40897,22 @@ function addMembersResolveTypedDomain() {
   }, 300);
 }
 const ADD_MEMBERS_CHECK_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><path class="add-members-check-mark" d="m7.6 12.3 3 3 5.8-6.2"/></svg>';
+/** The members other than you plus those picked would pass MAX_GROUP_MEMBERS (K AddGroupMembersView overMemberCap). */
+function addMembersOverCap() {
+  return groupOtherMemberCount(addMembersGroup()) + addMembersSheet.selected.size > MAX_GROUP_MEMBERS;
+}
 function renderAddMembersSheet() {
   const el = document.querySelector("[data-add-members-modal]");
   if (!el || el.hidden) return;
   const sheet = addMembersSheet;
   const count = sheet.selected.size;
+  // more picked than the group has room for (K 47463893, audit 2026-12-17-2): creation's cap holds for adds too
+  const overCap = addMembersOverCap();
+  const capLine = el.querySelector("[data-add-members-cap]");
+  if (capLine) capLine.hidden = !overCap;
   const addButton = el.querySelector("[data-add-members-add]");
   if (addButton) {
-    addButton.disabled = sheet.adding || count === 0;
+    addButton.disabled = sheet.adding || count === 0 || overCap;
     addButton.innerHTML = sheet.adding
       ? '<span class="add-members-spinner" role="img" aria-label="Adding"></span>'
       : escapeHtml(count ? `Add (${count})` : "Add");
@@ -40952,11 +40995,12 @@ function addMembersSheetEl() {
       </header>
       <div class="add-members-scroll">
         <div class="add-members-card">
-          <input class="add-members-search" type="text" placeholder="Search contacts, or an address or domain" autocomplete="off" spellcheck="false" data-add-members-search />
+          <input class="add-members-search" type="text" placeholder="Search contacts, or an address or username" autocomplete="off" spellcheck="false" data-add-members-search />
           <div class="create-chat-status add-members-status" data-add-members-status hidden></div>
           <div class="add-members-typed" data-add-members-typed hidden></div>
         </div>
         <div class="add-members-card add-members-list" data-add-members-list></div>
+        <p class="add-members-footer add-members-cap" data-add-members-cap hidden>A group can't have more than 50 members.</p>
         <p class="add-members-footer">New members can read messages from the moment they're added, not earlier history.</p>
       </div>
     </div>`;
@@ -40989,7 +41033,7 @@ async function addSelectedGroupMembers() {
   const groupId = addMembersSheet.groupId;
   const rec = addMembersGroup();
   const members = [...addMembersSheet.selected];
-  if (!mgr || !rec || !members.length || addMembersSheet.adding) return;
+  if (!mgr || !rec || !members.length || addMembersSheet.adding || addMembersOverCap()) return;
   // Each added member rotates the group key to everyone, so the cost grows with how many you add.
   const k = members.length;
   const finalOthers = groupOtherMemberCount(rec) + k;

@@ -406,6 +406,10 @@ export function userFacingError(error) {
   for (const prefix of ["Network error: ", "API error: ", "RPC error: ", "Error: ", "TypeError: "]) {
     if (text.startsWith(prefix)) text = text.slice(prefix.length);
   }
+  // a node's own words, with two transaction ids in them (K 47463893: a payment too cheap for a busy network waited an hour)
+  if (text.includes("already spent by transaction") && text.includes("mempool")) {
+    return "An earlier payment from this address is still waiting for the network, so it can't pay again yet. Try again later, or pay from another address.";
+  }
   return text || fallback;
 }
 

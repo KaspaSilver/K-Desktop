@@ -52,8 +52,15 @@ export const giftsSquareText = () => { const locked = manager.lockedSompi(); ret
 
 // MARK: - The QR code and its link
 
+/** Its Kaspa isn't in a block yet, so nobody can open it (K 47463893 KaspaGiftQR, owner 2026-12-17): Raise the Fee. */
+function raiseFeeCardHtml(address) {
+  const id = address ? deps.waitingSendTo?.(address) : null;
+  return id ? `<button type="button" class="sk-card gift-raise-fee" data-step="raise-fee" data-slow-id="${esc(id)}">${HOURGLASS}<span><strong>Raise the Fee</strong><small>This payment is still waiting. A higher fee sends it sooner.</small></span>${CHEVRON}</button>` : "";
+}
+const HOURGLASS = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h10M7 21h10M8 3c0 5 8 6 8 9s-8 4-8 9M16 3c0 5-8 6-8 9s8 4 8 9"/></svg>';
+const CHEVRON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg>';
 /** For someone beside you with K, and for anyone else. `paintGiftQr` draws it. */
-export const qrHtml = (link, copied, { label = "Gift Link", note = "Scan it in K with Transact, Receive, Receive Kaspa Gift, or send the link: it works without K too. The first to open it gets the Kaspa." } = {}) => `
+export const qrHtml = (link, copied, { label = "Gift Link", note = "Scan it in K with Transact > Receive > Kaspa Gift, or send the link: it works without K too. The first to open it gets the Kaspa." } = {}) => `
   <div class="gift-qr" data-gift-qr="${esc(link.url)}"><canvas width="480" height="480" role="img" aria-label="${esc(label)}"></canvas></div>
   <p class="gift-note">${esc(note)}</p>
   <button type="button" class="ss-continue gift-copy" data-step="copy">${copied ? ICONS.check : ICONS.copy}<span>${copied ? "Copied" : "Copy Link"}</span></button>`;
@@ -180,7 +187,7 @@ export function openGift(address, { isNew = false } = {}) {
         title: isNew ? "Your Gift Is Ready" : "Kaspa Gift", cancelTitle: null, className: "gift-detail",
         body: `<strong class="gift-amount">${esc(kas(state.sompi ?? gift.amountSompi))}</strong>
           <p class="gift-line">${esc(isNew && !isGiftOver(state) ? giftReturnsText(gift.expiresAt) : giftLine(gift, state))}</p>
-          ${link && !isGiftOver(state) ? qrHtml(link, copy.copied) : ""}
+          ${link && !isGiftOver(state) ? `${raiseFeeCardHtml(address)}${qrHtml(link, copy.copied)}` : ""}
           ${isNew ? '<p class="gift-note">You\'ll find it again in Covenants, Kaspa Gifts.</p>' : ""}
           ${problem ? `<p class="field-error gift-problem" role="alert">${esc(problem)}</p>` : ""}
           ${!isNew && gift.txId ? `<a class="gift-explorer" href="${esc(deps.explorerTxUrl(gift.txId))}" target="_blank" rel="noopener noreferrer">View in Explorer</a>` : ""}`,
@@ -190,6 +197,7 @@ export function openGift(address, { isNew = false } = {}) {
     onPaint: paintGiftQr,
     on: {
       copy: () => copy.run(),
+      "raise-fee": (button) => deps.openRaiseFee?.(button.dataset.slowId),
       "take-back": async () => {
         const answer = await askInPanel({
           title: "Take This Gift Back?", note: "Its link and QR code stop working, and the Kaspa goes to your Chatting Address.",

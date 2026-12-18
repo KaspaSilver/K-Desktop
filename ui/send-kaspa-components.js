@@ -728,11 +728,19 @@ export function mountMultiPickList(list, { loadEntries, savedEntries = null, kas
   if (!list) return { picks: () => [], setPicks() {} };
   let rows = [];
   let picked = new Set((picks || []).map((p) => String(p.address)));
+  // ticked or unticked by hand: the list never ticks one for you after that (K 47463893 wasTicked)
+  let touched = false;
+  // the nodes answered and some balance couldn't be read (K audit 2026-12-17 M2)
+  let unread = false, answered = false;
   const generation = (Number(list.dataset.skListGeneration) || 0) + 1;
   list.dataset.skListGeneration = String(generation);
   const alive = () => list.isConnected && list.dataset.skListGeneration === String(generation);
   const current = () => rows.filter((r) => picked.has(r.address)).map((r) => ({ ...r.source, balanceSompi: r.balanceSompi }));
   const total = () => rows.filter((r) => picked.has(r.address)).reduce((all, r) => all + BigInt(r.balanceSompi || 0), 0n);
+  // one whose balance couldn't be read isn't listed as holding any: said, never left out in silence, with Retry (K M2)
+  const unreadHtml = () => (answered && unread
+    ? '<p class="ss-note warn sk-pick-unread"><span>Some addresses couldn\'t be checked, so one holding Kaspa may be missing here.</span><button type="button" class="cold-inline-link" data-sk-pick-retry>Retry</button></p>'
+    : "");
   const paint = () => {
     const every = rows.length > 0 && rows.every((r) => picked.has(r.address));
     list.innerHTML = rows.length ? `
@@ -752,14 +760,16 @@ export function mountMultiPickList(list, { loadEntries, savedEntries = null, kas
           <span class="sk-source-check sk-pick-box" aria-hidden="true">${on ? SEND_ICONS.check : ""}</span>
         </button>`;
       }).join("")}
-      ${unreadNote ? `<p class="ss-note">${esc(unreadNote)}</p>` : ""}`
-      : '<p class="sk-source-empty">None of your addresses holds Kaspa.</p>';
+      ${unreadHtml()}${unreadNote ? `<p class="ss-note">${esc(unreadNote)}</p>` : ""}`
+      : unreadHtml() || '<p class="sk-source-empty">None of your addresses hold Kaspa.</p>';
   };
   const changed = () => { paint(); onChange?.(current()); };
   list.onclick = (event) => {
+    if (event.target.closest("[data-sk-pick-retry]")) { load(); return; }
     if (event.target.closest("[data-sk-pick-all]")) {
       const every = rows.every((r) => picked.has(r.address));
       picked = every ? new Set() : new Set(rows.map((r) => r.address));
+      touched = true;
       changed();
       return;
     }
@@ -767,24 +777,34 @@ export function mountMultiPickList(list, { loadEntries, savedEntries = null, kas
     if (!row) return;
     const address = row.getAttribute("data-sk-pick");
     if (picked.has(address)) picked.delete(address); else picked.add(address);
+    touched = true;
     changed();
   };
-  const take = (loaded) => {
+  const unknownIn = (loaded) => [loaded?.chatting, ...(loaded?.spending || [])].some((entry) => entry?.address && entry.balanceSompi == null && !entry.hidden);
+  const take = (loaded, { live = false } = {}) => {
     rows = multiPickRows(loaded, { exclude });
-    // a pick whose address no longer holds anything (or is excluded) is dropped
+    if (live) { answered = true; unread = unknownIn(loaded); }
+    const sure = live && !unread;
+    // a pick whose address no longer holds anything (or is excluded) is dropped, by what the nodes say now (K M4)
     const before = picked.size;
-    picked = new Set([...picked].filter((address) => rows.some((r) => r.address === address)));
+    if (sure) picked = new Set([...picked].filter((address) => rows.some((r) => r.address === address)));
+    // nothing ticked to start with and only one holds any: it is (K M1), never from the list kept from before
+    let ticked = false;
+    if (sure && !touched && picked.size === 0 && rows.length === 1) { picked = new Set([rows[0].address]); ticked = true; }
     paint();
-    if (picked.size !== before) onChange?.(current());
+    if (picked.size !== before || ticked) onChange?.(current());
   };
   list.innerHTML = '<p class="sk-source-empty"><span class="sk-spinner" aria-hidden="true"></span>Loading addresses…</p>';
   let saved = null;
   try { saved = savedEntries?.() || null; } catch { saved = null; }
   if (saved?.chatting?.address || saved?.spending?.length) take(saved);
-  Promise.resolve().then(() => loadEntries?.()).then((loaded) => { if (alive()) take(loaded); }).catch((error) => {
-    if (!alive() || rows.length) return;
-    list.innerHTML = `<p class="sk-source-empty bad">${esc(error?.message || "Couldn't load your addresses.")}</p>`;
-  });
+  function load() {
+    Promise.resolve().then(() => loadEntries?.()).then((loaded) => { if (alive()) take(loaded, { live: true }); }).catch((error) => {
+      if (!alive() || rows.length) return;
+      list.innerHTML = `<p class="sk-source-empty bad">${esc(error?.message || "Couldn't load your addresses.")}</p>`;
+    });
+  }
+  load();
   return {
     picks: current,
     setPicks(next) { picked = new Set((next || []).map((p) => String(p.address))); paint(); },

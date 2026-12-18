@@ -1906,7 +1906,7 @@ function escapeWithMentions(rawText) {
 // - with the post's signed mentions (`signed`), the answer whose owner the author signed: who the
 //   token meant when it was written, whoever holds the name today;
 // - otherwise its .kachat owner (the only name service since 2026-11-23, K 518fdc8c).
-async function mentionAddress(token, signed = []) {
+async function mentionAddress(token, signed = [], signedForToken = null) {
   const results = (await deps.engine.resolveNameEverywhere?.(token)) || [];
   if (signed.length) {
     // on the x-only key (KaPost 369794e): an 03 key and the 02 guess an address gives are one person
@@ -1916,8 +1916,28 @@ async function mentionAddress(token, signed = []) {
       return pk && keys.has(String(pk).toLowerCase().slice(2));
     });
     if (match) return match.address;
+    // None is today's holder: the name changed hands since it was written. Who the author signed is opened, never today's
+    // holder (K 47463893, audit 2026-12-17-2): the key signed for this token when the post makes that plain, else nothing.
+    return signedForToken ? kaspaAddressFromPubkey(deps.engine, signedForToken) || null : null;
   }
   return primaryName(results)?.address || null;
+}
+/** The key the author signed for a post's only @mention (K keySignedForOnlyMention): one token in its text and one key of its
+ *  own among the signed ones (a reply's parent poster left out); null when that isn't plain. */
+function keySignedForOnlyMention(post) {
+  const signed = Array.isArray(post?.mentionedPubkeys) ? post.mentionedPubkeys : [];
+  if (!signed.length) return null;
+  const xOnly = (key) => String(key || "").toLowerCase().slice(2);
+  let parent = null;
+  if (post.parentRemoteId) {
+    parent = findPostByRemoteId(post.parentRemoteId)?.posterPubkey || null;
+    if (!parent) return null;
+  }
+  if (mentionTokens(renderKaPostsMarkdown(String(post.text || "")).text).length !== 1) return null;
+  const own = new Set(signed.map(xOnly).filter((key) => key !== (parent ? xOnly(parent) : null)));
+  if (own.size !== 1) return null;
+  const [only] = own;
+  return signed.find((key) => xOnly(key) === only) || null;
 }
 
 // Resolve the @mentions in a post's text to the compressed pubkeys the indexer needs in
@@ -1975,9 +1995,9 @@ async function realMentionKey(address) {
 // No key is handed over (iOS 474388a): the address gives only the x-only key, and a K key starts
 // with 02 or 03 - the profile resolves which (XP-034), so Follow never posts for a guessed key
 // (iOS 9fe4dd3). Search's open keeps its real key.
-async function openMentionProfile(domain, signed = []) {
+async function openMentionProfile(domain, signed = [], signedForToken = null) {
   try {
-    const address = await mentionAddress(domain, signed);
+    const address = await mentionAddress(domain, signed, signedForToken);
     if (!address) { deps.showToast?.(`Couldn't resolve @${domain}.`); return; }
     openProfileFromTap(address, null);
   } catch (error) {
@@ -9183,8 +9203,9 @@ export function initKaPosts(dependencies) {
     if (mentionTap) {
       // the post's signed mentions ride along, so the tap opens who the author meant (iOS e493c97)
       const cellId = mentionTap.closest("[data-kaposts-post]")?.dataset.kapostsPost;
-      const signed = (cellId && findPost(cellId)?.mentionedPubkeys) || [];
-      openMentionProfile(mentionTap.dataset.kapostsMention, signed);
+      const tapped = cellId ? findPost(cellId) : null;
+      const signed = tapped?.mentionedPubkeys || [];
+      openMentionProfile(mentionTap.dataset.kapostsMention, signed, tapped ? keySignedForOnlyMention(tapped) : null);
       return;
     }
 

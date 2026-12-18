@@ -11683,6 +11683,8 @@ button.kl-tile:focus-visible, .kl-tile-open:focus-visible { outline: 2px solid v
 .add-members-check.on .add-members-check-mark { stroke: #fff; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
 .add-members-empty { margin: 0; padding: 12px 14px; font-size: 12px; color: var(--muted); }
 .add-members-footer { margin: -6px 14px 0; font-size: 12px; line-height: 1.35; color: var(--muted); }
+.add-members-footer.add-members-cap { color: var(--ios-red, #ff453a); }
+.add-members-footer[hidden] { display: none; }
 .add-members-spinner { display: inline-block; width: 16px; height: 16px; border-radius: 50%; border: 2px solid var(--muted); border-right-color: transparent; animation: sk-spin .8s linear infinite; vertical-align: -3px; }
 .add-members-spinner.small { width: 11px; height: 11px; border-width: 1.6px; margin-right: 4px; vertical-align: -1px; }
 /* Group Info: the Admin tag is a plain caption (iOS Text("Admin").font(.caption)). */

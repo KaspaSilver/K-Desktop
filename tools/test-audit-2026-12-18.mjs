@@ -8,22 +8,22 @@ const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), "utf
 const app = read("ui/app.js"), timed = read("ui/timed-vault-screens.js"), inheritance = read("ui/inheritance-screens.js");
 const timedCss = read("ui/timed-vaults.css"), inheritanceCss = read("ui/inheritance-vaults.css"), push = read("public/sw-push.js");
 let passed = 0;
-const test = (name, fn) => { fn(); passed += 1; console.log(`ok - ${name}`); };
+const test = async (name, fn) => { await fn(); passed += 1; console.log(`ok - ${name}`); };
 
-test("Received notices: the sentence is the banner's body, with no title (K b5ca77e2)", () => {
+await test("Received notices: the sentence is the banner's body, with no title (K b5ca77e2)", () => {
   assert.equal((app.match(/title: "",\n\s*body: receivedTitle\(/g) || []).length, 2);
   assert.match(push, /out\.title = kas \? "" : "Funds received";/);
   assert.match(app, /showCopyToast\(title && body \? `\$\{title\}: \$\{body\}` : title \|\| body\)/);
 });
 
-test("Total Balance cards drop trailing zeros (K 47463893 groupedAmount)", () => {
+await test("Total Balance cards drop trailing zeros (K 47463893 groupedAmount)", () => {
   const en = { commaDecimal: false };
   assert.equal(totalCardKasText(1_000_000_000_000n, "TKAS", en), "10,000 TKAS");
   assert.equal(totalCardKasText(699_999_796_400n, "TKAS", en), "6,999.997964 TKAS");
   assert.match(read("ui/coldstorage.js"), /totalCardKasText\(BigInt\(sompi \|\| 0\), KAS_UNIT\)/);
 });
 
-test("a vault's first step: Cancel at the top left, Continue alone at the bottom", () => {
+await test("a vault's first step: Cancel at the top left, Continue alone at the bottom", () => {
   const html = stepScreenHtml({ title: "Backup", body: "", continueTitle: "Continue", cancelOnTop: true });
   assert.match(html, /class="ss-cancel ss-cancel-left" data-step="close">Cancel/);
   assert.doesNotMatch(html, /ss-bar-cancel/);
@@ -32,40 +32,40 @@ test("a vault's first step: Cancel at the top left, Continue alone at the bottom
   for (const source of [timed, inheritance]) assert.match(source, /const stepScreenHtml = \(options\) => baseStepScreenHtml\(\{ cancelOnTop: true, \.\.\.options \}\);/);
 });
 
-test("Go to Manage Addresses: a 50-point capsule, in Inheritance too, and Manage Addresses opens over the vault", () => {
+await test("Go to Manage Addresses: a 50-point capsule, in Inheritance too, and Manage Addresses opens over the vault", () => {
   assert.match(timedCss, /\[data-step-screen\^="tv-"\] \.ss-body > \.ss-continue \{ flex: 0 0 auto; width: 100%; height: 50px; \}/);
   assert.match(inheritance, /data-step="manage">Go to Manage Addresses<\/button>/);
   assert.match(app, /function openManageAddressesOverSteps\(\) \{[\s\S]*?querySelectorAll\("\.step-screen:not\(\[hidden\]\)"\)[\s\S]*?el\.hidden = true;/);
   assert.match(read("ui/gifts.css"), /\.step-screen\[hidden\] \{ display: none; \}/);
 });
 
-test("Vault Actions: K's pill with the sliders, Scanning… while it scans", () => {
+await test("Vault Actions: K's pill with the sliders, Scanning… while it scans", () => {
   assert.match(timed, /class="tv-actions-pill" data-tv-actions[^`]*\$\{ICONS\.sliders\}<span>\$\{scanning \? "Scanning…" : "Vault Actions"\}/);
   assert.match(timed, /scanning = true;\n\s*pageScreen\?\.update\?\.\(\);/);
   for (const css of [timedCss, inheritanceCss]) assert.match(css, /background: var\(--sheet-bg, var\(--panel\)\);[^}]*color: var\(--kaspa-ink\)/);
 });
 
-test("payer rows: the check first, filled when picked, the address cut in the middle; both vault kinds", () => {
+await test("payer rows: the check first, filled when picked, the address cut in the middle; both vault kinds", () => {
   for (const source of [timed, inheritance]) assert.match(source, /const middleCut = \(address\) => \{[^}]*text\.slice\(0, 18\)\}…\$\{text\.slice\(-19\)\}/);
   assert.match(inheritance, /<i>\$\{payer\.index === picked \? INHERITANCE_ICONS\.check : INHERITANCE_ICONS\.circle\}<\/i>/);
   assert.match(timedCss, /\.tv-payer\.picked i svg circle \{ fill: var\(--kaspa-ink\); \}/);
 });
 
-test("address fields: Send's Paste and Scan QR pills; Scan QR wired on both", () => {
+await test("address fields: Send's Paste and Scan QR pills; Scan QR wired on both", () => {
   assert.match(timed, /class="sk-recipient-pill" data-step="scan-trusted">\$\{SEND_ICONS\.scan\}/);
   assert.match(inheritance, /class="sk-recipient-pill" data-step="scan" data-field=/);
   assert.match(app, /scanAddress: \(\) => scanKaspaAddress\(\),/);
   assert.match(app, /scanQr: \(\) => scanKaspaAddress\(\),/);
 });
 
-test("Recovery Phrase: the check in one row, the first box focused, on to the next on a whole word", () => {
+await test("Recovery Phrase: the check in one row, the first box focused, on to the next on a whole word", () => {
   assert.match(timed, /class="tv-words tv-check-words"/);
   assert.match(timedCss, /\.tv-check-words \{ grid-template-columns: repeat\(3, minmax\(0, 1fr\)\); \}/);
   assert.match(timed, /isBip39Word\(word\) && bip39Matches\(word, 2\)\.length === 1/);
   assert.match(timed, /<span class="tv-phrase-links">/);
 });
 
-test("a vault's Review: Back until something went, the amount on one line, K's icons, steps while sending", () => {
+await test("a vault's Review: Back until something went, the amount on one line, K's icons, steps while sending", () => {
   assert.match(timed, /if \(onBack\) swipe\.setBack\?\.\(back\);/);
   assert.match(timed, /tried = true;\n\s*swipe\.setBack\?\.\(null\);/);
   assert.match(timed, /onBack: \(\) => \{ screen\.el\.hidden = false; \},/);
@@ -74,7 +74,7 @@ test("a vault's Review: Back until something went, the amount on one line, K's i
   assert.match(read("ui/send-kaspa-components.js"), /const showOutcome = Boolean\(outcomeHtml\);/);
 });
 
-test("Send: Your Other Addresses inside the To card, its menu under the pill; the Chatting card's Send has its From fixed", () => {
+await test("Send: Your Other Addresses inside the To card, its menu under the pill; the Chatting card's Send has its From fixed", () => {
   assert.match(app, /const pillsRow = sendKaspaRecipientCard\?\.querySelector\("\.sk-recipient-pills"\);/);
   assert.match(app, /registerActionMenu\("\[data-send-kaspa-own\]", \{ label: "Your Other Addresses", width: 310, placement: "title"/);
   assert.match(read("ui/send-steps.css"), /\.sk-own-pill \{ flex: 0 0 auto;/);
@@ -82,10 +82,49 @@ test("Send: Your Other Addresses inside the To card, its menu under the pill; th
   assert.doesNotMatch(app, /"No domain"/);
 });
 
-test("Wallet: Covenants counts both kinds of vault; Portfolio shows nothing on testnet", () => {
+await test("Wallet: Covenants counts both kinds of vault; Portfolio shows nothing on testnet", () => {
   assert.match(app, /sompi \+= BigInt\(timedVaults\.totalSompi\(\) \|\| 0n\)/);
   assert.match(app, /sompi \+= BigInt\(inheritanceVaults\.totalSompi\(\) \|\| 0n\)/);
   assert.match(read("ui/portfolio.js"), /if \(IS_TESTNET \|\| !state\.portfolios\.length \|\| !price\) return "";/);
+});
+
+await test("K 47463893 sweep: top bar and address pages drop trailing zeros; Payment Request names its Fresh Address", () => {
+  assert.match(app, /`\$\{shownSompi == null \? "--" : kasTextFromSompi\(shownSompi\)\} \$\{KAS_UNIT\}`/);
+  assert.match(app, /function addressDetailKasText\(value\)/);
+  assert.equal((app.match(/manageAddressBalanceEl\.textContent = addressDetailKasText\(currentBalanceKas\)/g) || []).length, 2);
+  assert.match(app, /addressResolutionCardHtml\(shown, \{ domain: "Fresh Address",/);
+  assert.match(read("ui/gift-screens.js"), /Scan it in K with Transact > Receive > Kaspa Gift, or send the link/);
+});
+
+await test("K 47463893 sweep: Add Members stops at 50, words copy numbered, the mempool error and Max failure are said", async () => {
+  assert.match(app, /function addMembersOverCap\(\) \{\n\s*return groupOtherMemberCount\(addMembersGroup\(\)\) \+ addMembersSheet\.selected\.size > MAX_GROUP_MEMBERS;/);
+  assert.match(app, /data-add-members-cap hidden>A group can't have more than 50 members\.<\/p>/);
+  assert.match(app, /\.map\(\(word, i\) => `\$\{i \+ 1\}\. \$\{word\}`\)\.join\("\\n"\)/);
+  const { userFacingError } = await import("../ui/dialogs.js");
+  assert.equal(userFacingError(new Error("RPC error: transaction abc is already spent by transaction def in the mempool")),
+    "An earlier payment from this address is still waiting for the network, so it can't pay again yet. Try again later, or pay from another address.");
+  assert.match(app, /appendEngineLog\(`Max calculation failed: \$\{userFacingError\(error\)\}`\);\n\s*\/\/.*\n\s*showCopyToast\(userFacingError\(error\)\);/);
+});
+
+await test("K 47463893 sweep: Send's From list ticks a lone funded address and says when balances couldn't be read", () => {
+  const send = read("ui/send-kaspa-components.js");
+  assert.match(send, /if \(sure && !touched && picked\.size === 0 && rows\.length === 1\) \{ picked = new Set\(\[rows\[0\]\.address\]\); ticked = true; \}/);
+  assert.match(send, /Some addresses couldn\\'t be checked, so one holding Kaspa may be missing here\./);
+  assert.match(send, /None of your addresses hold Kaspa\./);
+});
+
+await test("K 47463893 sweep: mentions, expired listings, named hidden addresses, wallet-only, replayed edits, a waiting gift", async () => {
+  const posts = read("ui/kaposts.js");
+  assert.match(posts, /return signedForToken \? kaspaAddressFromPubkey\(deps\.engine, signedForToken\) \|\| null : null;/);
+  assert.match(posts, /function keySignedForOnlyMention\(post\)/);
+  assert.match(read("engine/kachat-names/actions.js"), /throw ActionError\.buyNameNotActive\(\);/);
+  assert.match(app, /showAutoHiddenFunded\(\(index\) => named\.has\(index\), tidyOwner\)/);
+  assert.match(app, /pendingAccountKind === "walletOnly" \? "Your Main Address" : "Your chatting address"/);
+  assert.match(app, /if \(!there\) \{ showCopyToast\("This account is wallet only, so it can't open that\."\); return false; \}/);
+  assert.match(read("ui/gift-screens.js"), /\$\{raiseFeeCardHtml\(address\)\}\$\{qrHtml\(link, copy\.copied\)\}/);
+  // an older signed edit put on chain again doesn't become the newest
+  const fallback = read("engine/kaposts-chain-fallback.js");
+  assert.match(fallback, /if \(amendment\.timestampMs < \(firstEdits\.get\(amendment\.signature\)\?\.timestampMs \?\? Infinity\)\) firstEdits\.set\(amendment\.signature, amendment\);/);
 });
 
 console.log(`audit 2026-12-18: ${passed} passed`);
