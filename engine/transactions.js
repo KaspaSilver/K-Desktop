@@ -4,7 +4,7 @@ import { getEndpoint, ENDPOINT_DEFAULTS } from "./endpoints.js";
 import { KAS_UNIT } from "./network.js";
 import { hex } from "./kachat-names/codec.js";
 import { isRpcConnectionError } from "./rpc.js";
-import { isP2shScript, quantumScriptPublicKey, quantumAddressForRedeem, kip22SignatureScript, sdkTransactionKip22ExtraMass, signedSdkTransactionComputeMass, verifyKip22Spend, QUANTUM_CHANGE_UNAVAILABLE } from "./quantum.js";
+import { isP2shScript, quantumScriptPublicKey, quantumAddressForRedeem, kip22SignatureScript, sdkTransactionKip22ExtraMass, signedSdkTransactionComputeMass, verifyKip22Spend, QUANTUM_CHANGE_UNAVAILABLE, txComputeMass, estimatedTxSize, signedShapeOfSdkTransaction } from "./quantum.js";
 
 // Every real send (messages, handshakes, self-stash, KAS payments, KNS
 // commits) funnels through sendKaspa()'s UTXO-fetch-then-spend window below.
@@ -1128,23 +1128,38 @@ function describeKey(privateKey) {
 // more, so every floor and estimate here adds that mass (iOS kip22SignatureScriptSize = 66 + 35) at
 // the SDK's own rate.
 
-/** The SDK's fee rate: its generator and calculateTransactionFee charge 100 sompi per gram of
- *  compute mass (pinned by tools/test-quantum-addresses.mjs). */
+/** K's fee rate (KaspaFeePolicy.minimumRelayFeePerGramSompi): 100 sompi a gram of fee mass, and the SDK generator's. */
 const SDK_FEE_SOMPI_PER_GRAM = 100n;
 const STANDARD_MASS_LIMIT = 100_000n;
 
-/** The network floor fee of an unsigned SDK transaction, KIP-22 inputs priced with their bigger
- *  signature script; null when the mass is over the standard limit. */
+/** The fee mass of an unsigned SDK transaction as K prices it (KaspaFeePolicy.minimumStandardFee): the heavier of compute
+ *  mass and transient mass, never storage mass. Storage mass only has to fit under the standard limit; the SDK's
+ *  calculateTransactionFee / calculateTransactionMass count it, so a 0.27 KAS output priced ~37,000 grams there against
+ *  ~2,000 here, about 17 times K's fee (audit 2026-12-18). KIP-22 inputs at their bigger signature script. */
+export function feeMassOfSdkTransaction(tx) {
+  const { shape } = signedShapeOfSdkTransaction(tx);
+  // the SDK's compute mass weighs each payload byte once more than its size does (measured: 1,624 grams with no payload,
+  // +2 a byte), and the network takes that; the transient mass is twice the size
+  const compute = txComputeMass(shape) + BigInt(shape.payloadLength || 0);
+  const transient = estimatedTxSize(shape) * 2n;
+  return (compute > transient ? compute : transient) + sdkTransactionKip22ExtraMass(tx);
+}
+
+/** The floor fee of an unsigned SDK transaction, as K iPhone pays it: 100 sompi a gram of its fee mass, never under the
+ *  network's own floor (a sompi a gram of everything it weighs); null when its mass is over the standard limit. */
 export function floorFeeSompiFor(kaspa, tx) {
   const raw = kaspa.calculateTransactionFee(NETWORK_ID, tx, 1);
   if (raw == null) return null;
   const extra = sdkTransactionKip22ExtraMass(tx);
-  if (extra > 0n) {
-    let mass = null;
-    try { mass = BigInt(kaspa.calculateTransactionMass(NETWORK_ID, tx, 1)); } catch { mass = null; }
-    if (mass == null || mass + extra > STANDARD_MASS_LIMIT) return null;
-  }
-  return BigInt(raw) + extra * SDK_FEE_SOMPI_PER_GRAM;
+  let mass = null;
+  try { mass = BigInt(kaspa.calculateTransactionMass(NETWORK_ID, tx, 1)); } catch { mass = null; }
+  if (mass == null) return BigInt(raw) + extra * SDK_FEE_SOMPI_PER_GRAM; // can't weigh it: as the SDK prices it
+  if (mass + extra > STANDARD_MASS_LIMIT) return null;
+  let feeMass = null;
+  try { feeMass = feeMassOfSdkTransaction(tx); } catch { feeMass = null; }
+  if (feeMass == null) return BigInt(raw) + extra * SDK_FEE_SOMPI_PER_GRAM;
+  const fee = feeMass * SDK_FEE_SOMPI_PER_GRAM, networkFloor = mass + extra;
+  return fee > networkFloor ? fee : networkFloor;
 }
 
 /** Coins at a P2SH address can only be spent with its redeem script, and a redeem script only
@@ -1618,10 +1633,9 @@ export function planQuantumSourceSend({ kaspa, entries, destinationAddress, amou
   const total = totalUtxoSompi(coins);
   if (total < amount) throw new Error("Insufficient funds");
   const payloadArg = payload && payload.length ? payload : undefined;
+  // the fee mass K prices (compute or transient, never storage: feeMassOfSdkTransaction)
   const massOf = (tx) => {
-    let mass = 0n;
-    try { mass = BigInt(kaspa.calculateTransactionMass(NETWORK_ID, tx, 1)); } catch { mass = 0n; }
-    return mass + sdkTransactionKip22ExtraMass(tx);
+    try { return feeMassOfSdkTransaction(tx); } catch { return 0n; }
   };
   // With change: its fee depends on the change itself (a smaller output weighs more in storage
   // mass), so it settles over a few passes.
@@ -1854,7 +1868,6 @@ export async function estimateOnchainFeeDetail({ kaspa, rpc, withRpc = null, sou
   }
   const feesSompi = result.summary?.fees;
   if (feesSompi == null) return null;
-  const massGrams = result.summary?.mass;
   // A quantum-safe (KIP-22) source's inputs carry 35 more signature-script bytes each than the
   // generator priced (iOS estimatePaymentFee(signatureScriptSize:)); the send pays that on top
   // (engine createKip22Transactions), so the estimate shows it too.
@@ -1862,9 +1875,14 @@ export async function estimateOnchainFeeDetail({ kaspa, rpc, withRpc = null, sou
   if (entries.some((entry) => isP2shScript(entry?.scriptPublicKey))) {
     for (const pending of result.transactions || []) extraMass += sdkTransactionKip22ExtraMass(pending.transaction);
   }
+  // The fee mass K prices, not the generator's summary.mass, which counts storage mass: a small output priced from it
+  // paid up to ~17 times K's fee (audit 2026-12-18). The generator's own fee is already this.
+  let massGrams = 0n;
+  try { for (const pending of result.transactions || []) massGrams += feeMassOfSdkTransaction(pending.transaction); }
+  catch { massGrams = result.summary?.mass != null ? BigInt(result.summary.mass) + extraMass : 0n; }
   return {
     feeSompi: BigInt(feesSompi) + extraMass * SDK_FEE_SOMPI_PER_GRAM,
-    massGrams: (massGrams != null ? BigInt(massGrams) : 0n) + extraMass,
+    massGrams,
   };
 }
 
@@ -1873,9 +1891,8 @@ export async function estimateOnchainFee(opts) {
   return detail ? sompiToKaspaDisplay(opts.kaspa, detail.feeSompi) : null;
 }
 
-// Fee-rate policy matching iOS's KaspaFeePolicy.minimumRelayFeePerGramSompi (100 sompi per gram).
-// The WASM SDK's own `summary.fees` uses the ~1 sompi/gram network floor, which is ~100x lower
-// than what iOS/kassigner charge, so a fee estimate needs to apply this policy explicitly.
+// Fee-rate policy matching iOS's KaspaFeePolicy.minimumRelayFeePerGramSompi (100 sompi a gram of fee mass: compute or
+// transient, never storage). `massGrams` is that fee mass (estimateOnchainFeeDetail), so this is K's fee.
 const POLICY_SOMPI_PER_GRAM = 100n;
 
 // Estimate for the Send screen: returns the SDK's own base fee AND the policy fee (mass * 100),

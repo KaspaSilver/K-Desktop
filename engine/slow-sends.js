@@ -100,18 +100,25 @@ function sdkOutputs(kaspa, outputs) {
   });
 }
 
-/** The larger of its two masses, which is what a node divides its fee by (its least fee at the SDK's 100 sompi a gram). */
+/** The larger of its two masses, which is what a node divides its fee by (K SlowSends.mass: max(least / 100, storage mass)). */
 export function slowSendMass(kaspa, item, outputs = item.outputs) {
   try {
     const tx = kaspa.createTransaction(slowSendEntries(item), sdkOutputs(kaspa, outputs), 0n, item.payload || undefined);
     const floor = floorFeeSompiFor(kaspa, tx);
-    return floor == null ? null : (floor / 100n > 0n ? floor / 100n : 1n);
+    if (floor == null) return null;
+    // the SDK's own mass counts storage mass; the floor (K's least) doesn't
+    let overall = 0n;
+    try { overall = BigInt(kaspa.calculateTransactionMass(NETWORK_ID, tx, 1)); } catch { overall = 0n; }
+    const mass = floor / 100n > overall ? floor / 100n : overall;
+    return mass > 0n ? mass : 1n;
   } catch { return null; }
 }
-/** The least fee a node takes for it at all. */
+/** The least fee a node takes for it at all, as K prices a send (KasiaTransactionBuilder.leastFee: 100 sompi a gram of fee mass). */
 export function slowSendLeast(kaspa, item, outputs = item.outputs) {
-  const mass = slowSendMass(kaspa, item, outputs);
-  return mass == null ? null : mass * 100n;
+  try {
+    const tx = kaspa.createTransaction(slowSendEntries(item), sdkOutputs(kaspa, outputs), 0n, item.payload || undefined);
+    return floorFeeSompiFor(kaspa, tx);
+  } catch { return null; }
 }
 function rateOf(kaspa, item, outputs, fee) {
   const mass = slowSendMass(kaspa, item, outputs);
