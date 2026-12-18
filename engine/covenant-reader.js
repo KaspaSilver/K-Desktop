@@ -5,6 +5,8 @@ import { hex, unhex } from "./kachat-names/codec.js";
 import { keyOf } from "./kachat-names/registry-state.js";
 import { KaspaGift, GIFT_TAGS } from "./kaspa-gift.js";
 import { waitingMove } from "./waiting-period.js";
+import { timedVaultMove } from "./timed-vault.js";
+import { inheritanceMove } from "./inheritance-vault.js";
 import { inviteMove } from "./invites.js";
 import { isGiftRequestRedeem, GIFT_REQUEST_TAGS } from "./gift-request.js";
 
@@ -58,6 +60,13 @@ export function covenantKind({ signatureScripts = [], outputs = [], payloadHex =
       }
       return entry === "takeBack" || returned ? "giftReturned" : "giftOpened";
     }
+    // K 5.6's Timed Vaults first (they replaced Waiting Periods), then an Inheritance Vault's
+    let vault = null;
+    try { vault = timedVaultMove(pushes.redeem, pushes.tag, payloadHex); } catch { vault = null; }
+    if (vault) return vault;
+    let inheritance = null;
+    try { inheritance = inheritanceMove(pushes.redeem, pushes.tag); } catch { inheritance = null; }
+    if (inheritance) return inheritance;
     const move = waitingMove(pushes.redeem, pushes.tag, payloadHex);
     if (move) return move;
     const invite = inviteMove(pushes.redeem, pushes.tag);

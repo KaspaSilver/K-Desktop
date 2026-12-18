@@ -7397,9 +7397,12 @@ function isDefaultKachatIndexer(url) {
   if (target === clean(DEFAULT_MAINNET_INDEXER)) return true;
   try { return target === clean(proxiedUrl(DEFAULT_MAINNET_INDEXER)); } catch { return false; }
 }
-function inboxSupportKnown() { return (inboxSupportKnown.byUrl ||= new Map()).get(currentIndexerUrl()); }
+function inboxSupportKnown() { const url = currentIndexerUrl(); if (!url) return true; return (inboxSupportKnown.byUrl ||= new Map()).get(url); }
 async function inboxSupported() {
   const url = currentIndexerUrl();
+  // no indexer at all (testnet): no handshakes there either, and a first message carries its tag for whoever reads the
+  // chain (K 47463893, owner 2026-12-17)
+  if (!url) return true;
   const map = (inboxSupportKnown.byUrl ||= new Map());
   if (map.has(url)) return map.get(url);
   // An indexer already marked down isn't asked (each probe would wait out its timeout): the same
@@ -17497,10 +17500,10 @@ document.querySelector("[data-help-kusdt]")?.addEventListener("click", () => { o
 const APP_VERSION = "5.6";
 // The build shown: "5.5.1 (1)". Bumped by one on every push, so About says exactly which build is
 // running; it starts over at 1 with each new version (5.5 ran from 1 to 65).
-const APP_DISPLAY_BUILD = 7;
+const APP_DISPLAY_BUILD = 8;
 // Never shown, never reset: bumped by one on every push too, so an open K compares builds in order
 // (ui/app-update.js reads version.json's build) - a reset count would leave everyone behind.
-const APP_BUILD = 484;
+const APP_BUILD = 485;
 // "5.2.2 (194)", as iOS AppVersion.display writes it.
 const APP_VERSION_LABEL = `${APP_VERSION} (${APP_DISPLAY_BUILD})`;
 // The log across reloads starts with this page load's "Launch K …" line (iOS 8e1c3500).

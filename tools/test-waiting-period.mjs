@@ -71,13 +71,13 @@ await test("histories and the Explorer name each move (K 77cb89a5)", () => {
   const kind = (spend) => covenantKind({ signatureScripts: spend.scripts.map(hex), payloadHex: hex(spend.model.payload) }), started = rule.start({ amount: 25n * KAS, to: friend, coins, root });
   const held = { transactionId: started.txId, index: 0, amountSompi: 25n * KAS }, tx = (spend) => ({ payload: hex(spend.model.payload), inputs: spend.scripts.map((entry) => ({ signature_script: hex(entry) })), outputs: [] });
   assert.deepEqual([started, rule.move(coins, root), rule.send(held, friend), rule.cancel(held, friend, root)].map(kind), ["waitingHeld", "waitingAdded", "waitingSent", "waitingCancelled"]);
-  assert.equal(historyKind(tx(started), { isOutgoing: true }).title, "Waiting Period");
+  assert.equal(historyKind(tx(started), { isOutgoing: true }).title, "Timed Vault");
   // one that waited reaches whoever it was for as any payment does
   assert.equal(historyKind(tx(rule.send(held, friend)), { isOutgoing: false }).title, "Received");
   const added = { inputs: [], outputs: [{ script_public_key_address: rule.address }] };
   assert.equal(historyKind(added, { isOutgoing: true }).title, "Sent");
   setOwnCovenants("rules", [rule.address]);
-  assert.equal(historyKind(added, { isOutgoing: true }).title, "Waiting Period");
+  assert.equal(historyKind(added, { isOutgoing: true }).title, "Timed Vault");
 });
 await test("on the live site as K shows them (owner, 2026-12-05), each behind its switch: the squares, what opens them and what runs on its own", () => {
   const app = fs.readFileSync(new URL("../ui/app.js", import.meta.url), "utf8"), offered = fs.readFileSync(new URL("../ui/offered.js", import.meta.url), "utf8");
