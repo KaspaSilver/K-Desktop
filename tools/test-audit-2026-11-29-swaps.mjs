@@ -124,7 +124,7 @@ await check("#2 recordDepositSend: sent, or pending when the network never answe
 
 await check("#2 the app: the opener hears the txid as the node takes it, and SEND_OUTCOME_UNKNOWN's txid", () => {
   assert.match(fnSource(app, "makeSendController"), /try \{ onFailed\?\.\(error\); \} catch/);
-  assert.match(app, /sendFn: (?:async )?\(\{ destination, amountKas, feeKas, selectedOutpoints \}\) => \{\n\s+\/\/[^\n]*\n\s+sendKaspaSubmitHooks = sendKaspaSendHooks;/, "taken per send");
+  assert.match(app, /sendFn: (?:\(args\) => sendKaspaSendAndWatch\(args, )?(?:async )?\(\{ destination, amountKas, feeKas, selectedOutpoints \}\) => \{\n\s+\/\/[^\n]*\n\s+sendKaspaSubmitHooks = sendKaspaSendHooks;/, "taken per send");
   assert.match(app, /if \(txid\) \{ try \{ sendKaspaSubmitHooks\?\.onSubmitted\?\.\(String\(txid\)\); \} catch/);
   assert.match(app, /if \(error\?\.code !== SEND_OUTCOME_UNKNOWN\) return;[\s\S]{0,160}?try \{ sendKaspaSubmitHooks\?\.onOutcomeUnknown\?\.\(error\.txid \? String\(error\.txid\) : null\); \} catch/);
   assert.match(app, /paymentRequest: makePaymentRequest\(\{ address, amountSompi \}\), swapDeposit: true, prefillAddress: address, prefillName: "ChangeNOW", onClosed, onSubmitted, onOutcomeUnknown,/);

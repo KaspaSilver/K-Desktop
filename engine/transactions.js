@@ -529,6 +529,58 @@ async function submitConfirmingAcceptanceNow({ rpc, withRpc, submit, txid, label
   return checked(sent);
 }
 
+// --- What a send from here put on the network, kept a little while (K 5.6 SlowSends) -----------------------------
+//
+// A payment that isn't in a block after a while can have its fee raised: the same coins, the same outputs, a higher fee
+// (submitTransactionReplacement). That needs the transaction as it went out, so each money-moving submit notes it here,
+// as plain data, by its id. The newest 40 are kept, in memory only.
+const submittedSnapshots = new Map();
+const SUBMITTED_KEPT = 40;
+const bigText = (value) => { try { return BigInt(value ?? 0).toString(); } catch { return "0"; } };
+const scriptHexOf = (spk) => String(typeof spk === "string" ? spk : spk?.script ?? "").toLowerCase();
+/** An SDK transaction whose inputs carry their UTXO entries, as plain JSON-safe data; null when anything is missing. */
+export function snapshotSdkTransaction(tx) {
+  try {
+    const inputs = [...(tx?.inputs || [])].map((input) => {
+      const utxo = input?.utxo;
+      const outpoint = input?.previousOutpoint;
+      const address = utxo?.address ? String(utxo.address.toString ? utxo.address.toString() : utxo.address) : "";
+      if (!utxo || !outpoint || !address) return null;
+      return {
+        txId: String(outpoint.transactionId).toLowerCase(), index: Number(outpoint.index),
+        sompi: bigText(utxo.amount), address,
+        script: scriptHexOf(utxo.scriptPublicKey), scriptVersion: Number(utxo.scriptPublicKey?.version ?? 0),
+        blockDaaScore: bigText(utxo.blockDaaScore), isCoinbase: Boolean(utxo.isCoinbase),
+      };
+    });
+    if (!inputs.length || inputs.some((input) => !input)) return null;
+    const outputs = [...(tx?.outputs || [])].map((output) => ({ sompi: bigText(output?.value), script: scriptHexOf(output?.scriptPublicKey), scriptVersion: Number(output?.scriptPublicKey?.version ?? 0) }));
+    const payload = tx?.payload;
+    return {
+      id: String(tx.id).toLowerCase(), version: Number(tx.version ?? 0),
+      subnetworkId: String(tx.subnetworkId ?? "").toLowerCase(),
+      payload: typeof payload === "string" ? payload.toLowerCase() : (payload ? hex(payload) : ""),
+      inputs, outputs,
+    };
+  } catch { return null; }
+}
+/** Notes a transaction a send from here is submitting (before the submit: its answer may be lost). */
+export function noteSubmittedTransaction(tx) {
+  const snapshot = snapshotSdkTransaction(tx);
+  if (!snapshot?.id) return;
+  submittedSnapshots.delete(snapshot.id);
+  submittedSnapshots.set(snapshot.id, snapshot);
+  while (submittedSnapshots.size > SUBMITTED_KEPT) submittedSnapshots.delete(submittedSnapshots.keys().next().value);
+  for (const listener of submittedListeners) { try { listener(snapshot); } catch { /* the listener's own problem */ } }
+}
+const submittedListeners = new Set();
+/** Told of each noted transaction (the slow sends see one spending what a waiting one left over). */
+export function onSubmittedTransaction(listener) { submittedListeners.add(listener); return () => submittedListeners.delete(listener); }
+/** The noted transaction with this id, or null. */
+export function submittedTransactionSnapshot(txid) {
+  return submittedSnapshots.get(String(txid || "").toLowerCase()) || null;
+}
+
 // Coins reserved by scheduled KaPosts (KAPOSTS_INDEXER.md §5.10): a signed transaction waiting
 // for its time depends on them, so every builder here leaves them alone. "txid:index" strings.
 let reservedOutpoints = new Set();
@@ -914,6 +966,7 @@ async function sendMaxKaspaNow({ kaspa, rpc, withRpc = null, privateKey, sourceA
   if (finalFloor == null) throw new Error(TOO_MANY_COINS_FOR_MAX);
   if (finalFloor > feeSompi) throw new Error("Balance too low after network fees.");
   const signed = signSdkTransaction(kaspa, tx, privateKey, redeemScript);
+  noteSubmittedTransaction(signed);
   const submit = (activeRpc, { allowOrphan = false } = {}) => activeRpc.submitTransaction({ transaction: signed, allowOrphan });
   // Max to its own address (a Compound) moves nothing out: an unknown outcome never marks its coins (K 46bde0ad L3;
   // K Extension audit 2026-12-05)
@@ -1265,6 +1318,7 @@ async function sendKaspaNow({ kaspa, rpc, withRpc = null, privateKey, sourceAddr
         log(`Balance holds the amount but not the fee; sending ${reduced} sompi as one output (total minus fee).`);
         const tx = kaspa.createTransaction(entries, [{ address: to, amount: reduced }], 0n, payload || undefined);
         const signed = signSdkTransaction(kaspa, tx, privateKey, redeemScript);
+        noteSubmittedTransaction(signed);
         const submitReduced = (activeRpc, { allowOrphan = false } = {}) => activeRpc.submitTransaction({ transaction: signed, allowOrphan });
         const txid = await submitConfirmingAcceptance({ rpc, withRpc, submit: submitReduced, txid: signed.id, spends: entries.map(outpointKeyOf), label: "Transaction broadcast", log, escalateOrphan, marksUnknownOutcome: movesMoneyOut });
         log("Broadcast txid:", txid);
@@ -1366,6 +1420,7 @@ async function sendKaspaNow({ kaspa, rpc, withRpc = null, privateKey, sourceAddr
       : pending.submit(activeRpc));
     let localId = null;
     try { localId = pending.id ? String(pending.id) : null; } catch { localId = null; }
+    noteSubmittedTransaction(pending.transaction);
     // its leftover going to a fresh address, noted before it goes out (K 63daa3ed)
     if (changeElsewhere && changeLanded !== false) tellOwnChange(localId, changeElsewhere);
     let txid;
@@ -1510,6 +1565,7 @@ async function sendStorageSafeNow({ kaspa, rpc, withRpc, privateKey, sourceAddre
     log("Signing failed:", describeKey(privateKey), String(error));
     throw tag(error);
   }
+  noteSubmittedTransaction(signed);
   const submit = (activeRpc, { allowOrphan = false } = {}) => activeRpc.submitTransaction({ transaction: signed, allowOrphan });
   // its leftover going to a fresh address, noted before it goes out (K 63daa3ed)
   if (changeElsewhere && changeLanded !== false) tellOwnChange(signed.id, changeElsewhere);
@@ -1609,6 +1665,7 @@ async function sendQuantumSourceNow({ kaspa, rpc, withRpc, privateKey, sourceAdd
     if (error && typeof error === "object" && error.changeLanded === undefined) error.changeLanded = changeLanded;
     throw error;
   }
+  noteSubmittedTransaction(signed);
   const submit = (activeRpc, { allowOrphan = false } = {}) => activeRpc.submitTransaction({ transaction: signed, allowOrphan });
   // its leftover going to a fresh address, noted before it goes out (K 63daa3ed)
   if (changeTo !== sourceAddress && changeLanded !== false) tellOwnChange(signed.id, changeTo);
@@ -2005,9 +2062,16 @@ export function buildMultiSendTx(kaspa, plan, { recipientAddress, changeAddress 
     if (!changeAddress) throw new Error("Couldn't prepare the next address. Try again.");
     outputs.push({ address: changeAddress, amount: plan.change });
   }
-  const entries = plan.coins.map((coin) => coin.entry);
-  const tx = kaspa.createTransaction(entries, outputs, 0n, undefined);
-  const scripts = plan.coins.map((coin, i) => {
+  return signCoinsTransaction(kaspa, plan.coins, outputs, undefined, signers);
+}
+
+/** A transaction spending `coins` (`[{ address, entry }]`, in this order) into `outputs` (`[{ address, amount }]`), each
+ *  coin signed by its address's signer (`signers[address]`: `{ privateKey, redeemScript? }`). A quantum-safe address's
+ *  inputs are checked offline against its own script. Multi Send's build, and a slow send's raised fee (engine/slow-sends.js). */
+export function signCoinsTransaction(kaspa, coins, outputs, payload, signers) {
+  const entries = coins.map((coin) => coin.entry);
+  const tx = kaspa.createTransaction(entries, outputs, 0n, payload && payload.length ? payload : undefined);
+  const scripts = coins.map((coin, i) => {
     const signer = signers?.[coin.address];
     if (!signer) throw new Error("Could not derive this spending address");
     const spk = coin.entry?.scriptPublicKey;
@@ -2027,9 +2091,9 @@ export function buildMultiSendTx(kaspa, plan, { recipientAddress, changeAddress 
   // the quantum inputs checked offline, each against its own address's script, as a single quantum source's are
   for (const [address, signer] of Object.entries(signers || {})) {
     if (!signer.redeemScript) continue;
-    const only = plan.coins.map((coin, i) => (coin.address === address ? i : -1)).filter((i) => i >= 0);
+    const only = coins.map((coin, i) => (coin.address === address ? i : -1)).filter((i) => i >= 0);
     if (only.length) verifyKip22Spend(tx, signer.redeemScript, { only });
   }
-  if (plan.coins.some((coin) => signers?.[coin.address]?.redeemScript)) assertKip22FeeCovers(tx);
+  if (coins.some((coin) => signers?.[coin.address]?.redeemScript)) assertKip22FeeCovers(tx);
   return tx;
 }

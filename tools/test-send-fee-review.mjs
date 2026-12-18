@@ -34,7 +34,8 @@ assert.match(between(app, "function sendKaspaEstimateFee", "\n}\n"), /estimatePa
 assert.match(between(app, "function spendingSendRotatesChange", "\n}\n"), /const mode = spendingChangeMode\(\{ purpose, sourceIndex: index, primaryIndex: st\.activeIndex, selfSend \}\);\n\s+if \(mode === CHANGE_MODE\.fresh\) return true;\n\s+return mode === CHANGE_MODE\.ifEmptied \? "ifEmptied" : false;/);
 
 // --- Send Kaspa: the swipe-time fee check ----------------------------------------------------
-const sendFn = between(app, "sendFn: async ({ destination, amountKas, feeKas, selectedOutpoints }) => {", "onSent: ({ txid, destination, amountKas }) => {");
+// K 5.6: wrapped by sendKaspaSendAndWatch (it waits for a block, then says Still Waiting)
+const sendFn = between(app, "sendFn: (args) => sendKaspaSendAndWatch(args, async ({ destination, amountKas, feeKas, selectedOutpoints }) => {", "onSent: ({ txid, destination, amountKas }) => {");
 assert.match(sendFn, /const expectedFeeSompi = kasToSompi\(trimKas8\(sendKaspaTotalFeeKas\(\)\)\);/);
 assert.match(sendFn, /if \(error\?\.code === SEND_FEE_CHANGED\) scheduleSendKaspaFeeEstimate\(\);\s*throw error;/, "nothing sent: the Review works its fee out again");
 assert.match(sendFn, /changeIfEmptied: plan\.changeIfEmptied,\s*expectedFeeSompi,/, "from a spending address too");

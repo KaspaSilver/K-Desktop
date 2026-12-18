@@ -25,6 +25,9 @@ import { otherNetworkReason, isValidKaspaAddress as isWellFormedKaspaAddress, lo
 import { addressFromPrivateKey, passphraseFormForRecord, passphraseIsNfkd, normalizePassphraseForm, WALLET_SOURCE_FAMILIES, sourceFamilyDisplayName, sourceFamilyImportSearchDepth, sourceFamilySupportsIndexScan, deriveAccountKpubs } from "../engine/wallet.js";
 import { openAccountKpubScreen } from "./account-kpub.js";
 import { openSeedQrScreen } from "./seedqr-screen.js";
+import { createSlowSends, slowSendAmountOf } from "./slow-sends.js";
+import { openRaiseFee } from "./raise-fee.js";
+import { slowSendWaitingText, slowSendSompi, SLOW_SEND_RAISE_TEXT } from "../engine/slow-sends.js";
 import { seedQrWords, seedQrWordsFromBytes } from "../engine/seedqr.js";
 import { QUANTUM_INDEX_BASE, QUANTUM_SCAN_FLOOR, QUANTUM_SCAN_LIMIT, QUANTUM_CHANGE_UNAVAILABLE, KIP22_SIGNATURE_SCRIPT_SIZE, isQuantumIndex, chainLocalIndex, addressNumber, spendingIndexTitle, visibilityPagerRange, spendingChainSummaries, spendingStateFromRecord, spendingRecordFromState, revealedSpendingIndices, spendingChangeIndex, freshChangeRequired, quantumSpentFromHistory, quantumRedeemScript, quantumAddressForRedeem } from "../engine/quantum.js";
 import { createGroupManager, setGroupBulkStorage, GROUP_BULK_STORE_KEYS } from "../engine/group-store.js";
@@ -123,6 +126,7 @@ import {
 } from "./send-steps.js";
 import "./send-steps.css";
 import "./action-pills.css";
+import "./raise-fee.css";
 import "./cycle-button.css";
 // Every page switch inside a screen (K 518fdc8c CycleCapsuleButton / PageCycleBar).
 import { updateCycleButton, restartFade } from "./cycle-button.js";
@@ -11019,7 +11023,10 @@ function markWalletNotificationsSeen() {
 function openGlobalNotification(id) {
   const notif = globalNotifications.find((n) => n.id === id);
   if (!notif) return;
-  if (notif.targetKind === "mention") {
+  if (notif.targetKind === "slowSend") {
+    // a payment still waiting: Raise the Fee (K 5.6 SlowSends.bellTarget)
+    if (notif.targetId) openRaiseFeeFor(notif.targetId);
+  } else if (notif.targetKind === "mention") {
     // "room:<name>|<txid>" opens the room at the message; "group:<id>|<txid>" opens the group
     // (K d089011f GlobalNotificationCenter.open).
     const raw = String(notif.targetId || "");
@@ -17439,10 +17446,10 @@ document.querySelector("[data-help-kusdt]")?.addEventListener("click", () => { o
 const APP_VERSION = "5.6";
 // The build shown: "5.5.1 (1)". Bumped by one on every push, so About says exactly which build is
 // running; it starts over at 1 with each new version (5.5 ran from 1 to 65).
-const APP_DISPLAY_BUILD = 3;
+const APP_DISPLAY_BUILD = 4;
 // Never shown, never reset: bumped by one on every push too, so an open K compares builds in order
 // (ui/app-update.js reads version.json's build) - a reset count would leave everyone behind.
-const APP_BUILD = 480;
+const APP_BUILD = 481;
 // "5.2.2 (194)", as iOS AppVersion.display writes it.
 const APP_VERSION_LABEL = `${APP_VERSION} (${APP_DISPLAY_BUILD})`;
 // The log across reloads starts with this page load's "Launch K …" line (iOS 8e1c3500).
@@ -17831,6 +17838,8 @@ const sendKaspaModal = document.querySelector("[data-send-kaspa-modal]");
 function closeSendKaspaModal() {
   closeCoinControlPicker();
   const wasOpen = sendKaspaModal && !sendKaspaModal.hidden;
+  // closed on "Still Waiting": it's watched from here now, a quiet row in the bell saying it waits
+  if (sendKaspaStillWaitingId) { slowSends.leave(sendKaspaStillWaitingId); sendKaspaStillWaitingId = null; }
   if (sendKaspaModal) sendKaspaModal.hidden = true;
   // Whoever opened it to top up an address (kUSDT's Fund This Address, KaPay 3d126db) hears how it
   // ended: a send went out, or not. Once per opening.
@@ -19399,6 +19408,66 @@ function applySendKaspaCompoundPrefill() {
   fillMaxAmount(); // reserves the fee for spending every UTXO (see fillMaxAmount)
 }
 
+/** A Send Kaspa send that went out and isn't in a block yet: `{ id, txid }`, for the sending screen to say so. */
+var sendKaspaSlowWaiting = null;
+/** The one its sending screen says is still waiting. */
+var sendKaspaStillWaitingId = null;
+/** The Send Kaspa sends a slow send can raise: a payment out of the account's own coins, not a rule's, a Compound, a
+ *  covenant's deposit or a pot (K 5.6: what SlowSends.watch takes). */
+function sendKaspaWatchable() {
+  return !sendKaspaRule && !sendKaspaCompound && !sendKaspaDeposit && !sendKaspaInvitePot && !sendKaspaGiftRequestPot;
+}
+/** Each address this send may spend from, with its index (null: the Chatting Address). */
+function sendKaspaSlowSources() {
+  if (sendKaspaIsMulti()) return slowSendSourcesFor(sendKaspaPicks.map((pick) => [pick.address, pick.kind === "spending" ? pick.index : null]));
+  if (sendKaspaSourceIndex == null) return slowSendSourcesFor([[engine.address, null]]);
+  return slowSendSourcesFor([[deriveSpendingAddressAt(sendKaspaSourceIndex), sendKaspaSourceIndex]]);
+}
+/** Sends, then keeps it on Sending until it's in a block, ten seconds at most (K 5.6 showsWaiting). Still waiting then,
+ *  the sending screen says so (onSuccess, showSendKaspaStillWaiting). */
+async function sendKaspaSendAndWatch(args, send) {
+  sendKaspaSlowWaiting = null;
+  const watchable = sendKaspaWatchable();
+  const owner = engine.address;
+  const sources = watchable ? sendKaspaSlowSources() : null;
+  const keepsAmount = Boolean(sendKaspaSwapDeposit);
+  const result = await send(args);
+  if (!watchable || !result) return result;
+  const ids = (result.txids || []).map((value) => String(value || "").trim().toLowerCase()).filter(Boolean);
+  const txid = ids.at(-1);
+  if (!txid) return result;
+  let item = null;
+  try { item = slowSends.watch({ txid, owner, recipient: args.destination, sources, keepsAmount }); } catch { item = null; }
+  if (!item) return result;
+  const landing = await slowSends.landing(txid, 10_000);
+  if (landing === "waiting") sendKaspaSlowWaiting = { id: item.id, txid };
+  return result;
+}
+/** "Still Waiting" on Send Kaspa's sending screen, with Raise the Fee and Leave It; through by itself while it's read,
+ *  it says Sent. */
+function showSendKaspaStillWaiting(sent) {
+  const { id, txid } = sendKaspaSlowWaiting;
+  sendKaspaSlowWaiting = null;
+  sendKaspaStillWaitingId = id;
+  const leave = () => closeSendKaspaModal();
+  // Raise the Fee holds it on its own screen: no "still waiting" row for it meanwhile
+  const raise = () => { sendKaspaStillWaitingId = null; sendKaspaSwipe.setWaiting(null); closeSendKaspaModal(); openRaiseFeeFor(id); };
+  const show = (seconds, canRaise) => sendKaspaSwipe.setWaiting({ text: slowSendWaitingText(seconds) + (canRaise ? ` ${SLOW_SEND_RAISE_TEXT}` : ""), onRaise: canRaise ? raise : null, onLeave: leave });
+  show(null, true);
+  void (async () => {
+    const item = slowSends.pending(id);
+    const quote = item ? await slowSends.quote(item) : null;
+    if (sendKaspaSwipe.waiting) show(quote?.seconds ?? null, Boolean(quote));
+    while (sendKaspaSwipe.waiting && !sendKaspaModal?.hidden) {
+      const now = await slowSends.landing(txid, 3_000);
+      if (!sendKaspaSwipe.waiting || sendKaspaModal?.hidden) break;
+      if (now?.landed) { sendKaspaSwipe.setSent({ ...sent, txid: now.landed, explorerUrl: explorerTxUrl(now.landed) }); break; }
+      if (!slowSends.pending(id)) break;
+      await new Promise((resolve) => window.setTimeout(resolve, 300));
+    }
+  })();
+}
+
 const sendKaspaController = makeSendController({
   recipient: document.querySelector("[data-send-kaspa-recipient]"),
   // The shared recipient card: its status line and the address card's spot.
@@ -19422,6 +19491,8 @@ const sendKaspaController = makeSendController({
       if (onGiftLink) onGiftLink(link.url); else openGift(address, { isNew: true });
       return;
     }
+    // still not in a block after ten seconds: it says so, and its fee can be raised (K 5.6 showsWaiting)
+    if (sendKaspaSlowWaiting && sendKaspaSlowWaiting.txid === String(sent?.txid || "").toLowerCase()) { showSendKaspaStillWaiting(sent); return; }
     sendKaspaSwipe.setSent(sent, sendKaspaHold ? holdOutcomeHtml(sendKaspaHold) : "");
   },
   cancelledMessage: NOT_CONFIRMED_ON_DEVICE,
@@ -19434,7 +19505,7 @@ const sendKaspaController = makeSendController({
   getSelection: sendKaspaGetSelection,
   // Routes by source (chatting vs a spending index) and mode (compound = no-change sweep,
   // untouched Max fill = exact-fee single-output max send).
-  sendFn: async ({ destination, amountKas, feeKas, selectedOutpoints }) => {
+  sendFn: (args) => sendKaspaSendAndWatch(args, async ({ destination, amountKas, feeKas, selectedOutpoints }) => {
     // this send's opener, kept for its answer even if the sheet is closed and opened again meanwhile
     sendKaspaSubmitHooks = sendKaspaSendHooks;
     // the source is acted on by index: refused if that index isn't the address shown (L7)
@@ -19544,7 +19615,7 @@ const sendKaspaController = makeSendController({
     }
     return engine.send(destination, amountKas, feeKas, { ...(outpoints ? { selectedOutpoints: outpoints } : {}), expectedFeeSompi })
       .catch(refreshFeeIfChanged);
-  },
+  }),
   // iOS parity: a send from the CHATTING address (not a spending index, not a
   // compound) surfaces as a chat with the destination holding the payment bubble.
   onSent: ({ txid, destination, amountKas }) => {
@@ -29244,6 +29315,94 @@ function buildPaymentCard(parts, outgoing, message = null) {
   return card;
 }
 
+// --- Slow sends (K 5.6 SlowSends, owner 2026-12-17) ---------------------------------------------------------------
+// A payment out and not in a block after a while says so - on its send screen, then a row in the bell - and its fee can
+// be raised with the same coins (Raise the Fee). ui/slow-sends.js watches them; engine/slow-sends.js does the math.
+const slowSends = createSlowSends({
+  engine,
+  hooks: {
+    tell: (item, { rings }) => {
+      const title = "Your Payment Is Still Waiting";
+      const body = `Tap to raise its fee. ${slowSendSummary(item)}`;
+      recordGlobalNotification({ source: "wallet", id: `slow-send-${item.id}`, title, body, timestamp: Date.now(), targetKind: "slowSend", targetId: item.id });
+      if (!rings) return;
+      showCopyToast(`${title}. Open it from the bell to raise its fee.`);
+      showAppNotification({ title, body, tag: `kachat-slow-send-${item.id}`, key: `slow-send-${item.id}`, onClick: () => openRaiseFeeFor(item.id) }).catch(() => {});
+    },
+    settled: (item) => { try { removeWalletNotification(`slow-send-${item.id}`); } catch { /* the bell isn't up */ } },
+    through: (item) => showCopyToast(`Your Payment Went Through: ${slowSendSummary(item)}`),
+    dropped: (item) => {
+      const title = "Your Payment Didn't Go Through";
+      const body = `${slowSendSummary(item)}. It waited too long, so the network dropped it. The Kaspa is still on your address.`;
+      recordGlobalNotification({ source: "wallet", id: `slow-send-dropped-${item.id}`, title, body, timestamp: Date.now(), targetKind: "wallet", targetId: null });
+      showCopyToast(`${title}. The Kaspa is still on your address.`);
+      showAppNotification({ title, body, tag: `kachat-slow-send-dropped-${item.id}`, key: `slow-send-dropped-${item.id}` }).catch(() => {});
+    },
+    follow: (item, oldId, newId) => followSlowSend(item, oldId, newId),
+  },
+});
+/** What to call an address on a slow send: yours, a contact's name, or the address shortened. */
+function slowSendName(address) {
+  const clean = String(address || "").trim();
+  const own = ownAddressLabelFor(clean);
+  if (own) return own;
+  const contact = (state.contacts || []).find((entry) => String(entry.address || "").toLowerCase() === clean.toLowerCase());
+  return (contact && displayNameForAddress(contact)) || shortAddress(clean);
+}
+function slowSendSummary(item) {
+  return `${formatSompiPlain(slowSendSompi(item))} ${KAS_UNIT} to ${slowSendName(item.recipient)}`;
+}
+/** Another try is the one that counts (a raise, or an earlier try that landed first): every chat row naming the payment
+ *  by its id moves to it, with what that try pays. */
+function followSlowSend(item, oldId, newId) {
+  const old = String(oldId || "").toLowerCase(), next = String(newId || "").toLowerCase();
+  if (!old || !next || old === next) return;
+  let changed = false;
+  for (const conversationEntry of state.conversations || []) {
+    for (const message of conversationEntry.messages || []) {
+      if (String(message.txid || "").toLowerCase() !== old) continue;
+      const patch = { txid: next };
+      if (message.messageType === "payment") {
+        const was = slowSendAmountOf(item, old), now = slowSendAmountOf(item, next);
+        if (was !== now) {
+          const amountKas = kasTextFromSompi(now);
+          patch.paymentAmountKas = amountKas;
+          patch.text = String(message.text || "").replace(/^Sent [0-9.,]+ /, `Sent ${amountKas} `);
+        }
+      }
+      applyMessagePatch(message, patch);
+      changed = true;
+      if (activeConversationId === conversationEntry.id) renderMessages(conversationEntry);
+    }
+  }
+  if (changed) persistState();
+}
+/** The Chatting Address with its index (null), or a spending address with its own: what a slow send may spend. */
+function slowSendSourcesFor(addresses) {
+  const out = {};
+  for (const [address, index] of addresses) if (address) out[String(address).toLowerCase()] = index ?? null;
+  return out;
+}
+/** Raise the Fee for a waiting payment, from its notice, the bell, a payment's details or its send screen. */
+function openRaiseFeeFor(id) {
+  if (!slowSends.pending(id)) { showCopyToast("This payment isn't waiting any more."); return; }
+  openRaiseFee({
+    slowSends, id, kaspa: engine.kaspa, kasUnit: KAS_UNIT,
+    partyHtml: sendReviewPartyHtml,
+    nameOf: slowSendName,
+    signer: () => { try { return spendingSignerArgs(spendingSendAccount()); } catch { return {}; } },
+    askHighFee: (sompi) => walletFeeAllowed(sompi),
+    explorerUrl: (txid) => explorerTxUrl(txid),
+    onReplaced: () => { refreshBalanceOnly({ quiet: true }).catch(() => {}); },
+  });
+}
+// on opening K, on each account, and coming back to it: what was left waiting is watched again
+window.setTimeout(function lookAtSlowSends() {
+  if (engine.kaspa && engine.address) slowSends.run();
+  window.setTimeout(lookAtSlowSends, 30_000);
+}, 8_000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden && engine.kaspa && engine.address) slowSends.run(); });
+
 // A payment bubble's details half sheet (iOS paymentDetailSheet, 80a6aae): what moved - amount,
 // direction, memo, when - and its transaction: View in Explorer (the explorer chosen in
 // Settings) and Copy Transaction ID. A payment that isn't on chain yet says so instead.
@@ -29260,6 +29419,9 @@ function openPaymentDetailSheet(conversationId, messageId) {
   const when = message.createdAt
     ? new Date(message.createdAt).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })
     : "";
+  // out, and not in a block yet (K 5.6 ChatDetailView paymentDetail)
+  const slowItem = outgoing && txid ? slowSends.peek(txid) : null;
+  const slow = slowItem && Date.now() - Number(slowItem.startedAt || 0) > 10_000 ? slowItem : null;
   const backdrop = document.createElement("div");
   backdrop.className = "modal-backdrop payment-detail-backdrop";
   backdrop.setAttribute("data-payment-detail-sheet", "");
@@ -29276,6 +29438,9 @@ function openPaymentDetailSheet(conversationId, messageId) {
       </div>
       ${onChain ? `
       <div class="cold-action-rows">
+        ${slow ? `<button type="button" class="cold-action-row" data-payment-detail-raise>
+          <span class="cold-action-copy"><strong>Raise the Fee</strong><small>This payment is still waiting. A higher fee sends it sooner.</small></span>
+        </button>` : ""}
         <button type="button" class="cold-action-row" data-payment-detail-explorer>
           <span class="cold-action-copy"><strong>View in Explorer</strong><small>Opens this transaction in the block explorer.</small></span>
         </button>
@@ -29293,6 +29458,10 @@ function openPaymentDetailSheet(conversationId, messageId) {
   backdrop.querySelector("[data-payment-detail-explorer]")?.addEventListener("click", () => {
     close();
     window.open(explorerTxUrl(txid), "_blank", "noopener,noreferrer");
+  });
+  backdrop.querySelector("[data-payment-detail-raise]")?.addEventListener("click", () => {
+    close();
+    if (slow) openRaiseFeeFor(slow.id);
   });
   backdrop.querySelector("[data-payment-detail-copy]")?.addEventListener("click", async () => {
     try {
@@ -29596,6 +29765,14 @@ async function sendKasPayment(conversationId, rawAmount, { note = "", onSubmitte
     // With its txid, refreshPendingPaymentStatuses settles it as sent.
     applyMessagePatch(liveMessage, { txid, network: NETWORK });
     persistState();
+    // watched until it's in a block: one that waits says so, and its fee can be raised (K 5.6 SlowSends)
+    try {
+      slowSends.watch({
+        txid, owner: paymentOwner, recipient: destinationAddress,
+        sources: slowSendSourcesFor([[spendingFunded ? fundingAddress : paymentOwner, spendingFunded ? fundingIndex : null]]),
+        chat: { conversationId: conversationEntry.id, messageId: liveMessage.id },
+      });
+    } catch { /* never in the payment's way */ }
     try { onSubmitted?.(txid); } catch { /* the sheet's confirmation must not fail the payment */ }
     // From a spending address: right after the node accepted it, the chatting address names the
     // payment in the chat (iOS 927322b). The last txid is the one paying the contact (any earlier

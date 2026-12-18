@@ -396,7 +396,7 @@ await test("account switch closes an open chess board", () => {
 });
 
 await test("instant tips store their txid before the 14 s verification, like chat payments", () => {
-  const stores = [...app.matchAll(/applyMessagePatch\(liveMessage, \{ txid, network: NETWORK \}\);\n\s+persistState\(\);\n(?:.*\n){0,8}?\s+const verifiedTxid = await verifyKasPaymentBroadcast/g)];
+  const stores = [...app.matchAll(/applyMessagePatch\(liveMessage, \{ txid, network: NETWORK \}\);\n\s+persistState\(\);\n(?:.*\n){0,20}?\s+const verifiedTxid = await verifyKasPaymentBroadcast/g)];
   assert.equal(stores.length, 3, "sendKasPayment and both instant-tip paths");
 });
 

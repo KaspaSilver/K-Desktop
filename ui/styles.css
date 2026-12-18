@@ -12774,6 +12774,18 @@ html.keyboard-open .chat-funding-gate { gap: 8px; margin-top: 8px; padding: 12px
   background: var(--kaspa); color: #000; font: inherit; font-size: 17px; font-weight: 600; cursor: pointer; animation: sk-swipe-rise .35s ease;
 }
 .sk-swipe-final:focus-visible { outline: 2px solid var(--kaspa-ink); outline-offset: 3px; }
+/* Sent, and not in a block yet (K 5.6 SwipeUpWaiting): why, then Raise the Fee and Leave It. */
+.sk-swipe-waiting {
+  margin: 24px 24px 0; padding: 14px; border-radius: 14px; font-size: 15px; line-height: 1.35; color: var(--text);
+  background: var(--glass-fill, var(--fill-tertiary)); border: .8px solid var(--glass-stroke, transparent); animation: sk-swipe-fade .35s ease;
+}
+.sk-swipe-waiting-actions { display: flex; flex-direction: column; gap: 12px; margin: 0 20px calc(32px + var(--sk-swipe-safe-bottom, 0px)); animation: sk-swipe-rise .35s ease; }
+.sk-swipe-waiting-actions .sk-swipe-final { margin: 0; }
+.sk-swipe-leave {
+  height: 50px; border-radius: 999px; font: inherit; font-size: 17px; font-weight: 600; cursor: pointer;
+  color: var(--kaspa-ink); background: var(--glass-fill, var(--fill-tertiary)); border: 1px solid color-mix(in srgb, var(--kaspa) 35%, transparent);
+}
+.sk-swipe-leave:focus-visible { outline: 2px solid var(--kaspa-ink); outline-offset: 3px; }
 @keyframes sk-swipe-fade { from { opacity: 0; } to { opacity: 1; } }
 @keyframes sk-swipe-rise { from { transform: translateY(24px); opacity: 0; } to { transform: none; opacity: 1; } }
 @media (prefers-reduced-motion: reduce) {

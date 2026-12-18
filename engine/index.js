@@ -5,7 +5,8 @@ import { borshEndpoint, clearNodeRegistry, connectRpc, createStandbyRpc, disconn
 import { keepaliveIntervalMs, keepaliveProbeDue, browserOffline, blockAddedSuspended, BLOCK_ADDED_HIDDEN_GRACE_MS } from "./node-keepalive.js";
 import { QUANTUM_CHANGE_UNAVAILABLE } from "./quantum.js";
 import { generateWallet, generateMnemonicWallet, generateMnemonicPhrase, importMnemonic, importMnemonicWithFamily, deriveIdentityAddressRange, importPrivateKey, deriveSpendingWallet, deriveSpendingAddressRange, spendingDerivationPath, normalizeSourceFamily, sourceFamilyPathDescription, WALLET_SOURCE_FAMILIES } from "./wallet.js";
-import { getBalance, sendKaspa, sendMaxKaspa, estimateMaxSend, sweepAllToSelf, estimateOnchainFee, estimateSendFeeDetail, sendPayloadTransaction , estimateOnchainFeeDetail, submitConfirmingAcceptance, excludeJustSpentUtxos, transactionSpends, SEND_OUTCOME_UNKNOWN, planMultiSend, buildMultiSendTx, multiSendLeaving, sanitizeUtxoEntries, excludeCovenantUtxos, excludeReservedUtxos, checkFeeAgainstReview, sendFeeChangedError } from "./transactions.js";
+import { getBalance, sendKaspa, sendMaxKaspa, estimateMaxSend, sweepAllToSelf, estimateOnchainFee, estimateSendFeeDetail, sendPayloadTransaction , estimateOnchainFeeDetail, submitConfirmingAcceptance, excludeJustSpentUtxos, transactionSpends, SEND_OUTCOME_UNKNOWN, planMultiSend, buildMultiSendTx, multiSendLeaving, sanitizeUtxoEntries, excludeCovenantUtxos, excludeReservedUtxos, checkFeeAgainstReview, sendFeeChangedError, noteSubmittedTransaction, submittedTransactionSnapshot, isTransactionKnown } from "./transactions.js";
+import { buildRaisedSlowSend, slowSendOutputAddress, slowSendFailure } from "./slow-sends.js";
 import { kasToSompi, checkedUtxoAnswer, clampMessageFeeKas } from "./amounts.js";
 import { makeQrPayload, drawKaspaQr } from "./qr.js";
 import { createMessageEnvelope, createEncryptedMessageEnvelope, createEncryptedHandshakeEnvelope, createSelfStashEnvelope, sendMessagePreview, sendMessageOnchain, sendHandshakeOnchain, sendSelfStashOnchain, SELF_STASH_ACCOUNT_CHANGED, SEND_ACCOUNT_CHANGED, sendAccountMismatch } from "./messages.js";
@@ -1714,6 +1715,7 @@ export class KaspaEngine {
     }
     const tx = buildMultiSendTx(this.kaspa, plan, { recipientAddress, changeAddress, signers });
     if (this.address !== owner) throw new Error("Not sent: you switched accounts before this went out.");
+    noteSubmittedTransaction(tx);
     const spends = plan.spentOutpoints;
     const submit = (activeRpc, { allowOrphan = false } = {}) => activeRpc.submitTransaction({ transaction: tx, allowOrphan });
     let txid;
@@ -1727,6 +1729,97 @@ export class KaspaEngine {
     }
     for (const s of revealed) this.noteSpendingSpent(s.wallet, owner);
     return { txids: [txid], amountSompi: plan.amount, plan, listed, changeAddress, used: [...used] };
+  }
+
+  // --- Slow sends (K 5.6 SlowSends): a payment out and not in a block yet, and its fee raised with the same coins.
+
+  /** The transaction a send from here put out with this id, as plain data (engine/transactions.js), or null. */
+  slowSendSnapshot(txid) { return submittedTransactionSnapshot(txid); }
+
+  /**
+   * Where a waiting payment is, as far as the network can say: `{ landed: txid }` once one of its tries is in a block,
+   * "waiting" while a node holds one, else "unknown". `item`: engine/slow-sends.js.
+   */
+  async slowSendLook(item, { now = Date.now() } = {}) {
+    this.requireSdk();
+    const ids = new Set((item?.txIds || []).map((id) => String(id).toLowerCase()));
+    const addresses = [...new Set((item?.outputs || []).map((output) => slowSendOutputAddress(this.kaspa, output)).filter(Boolean))];
+    const landed = async () => {
+      if (!addresses.length) return null;
+      try {
+        const coins = await this.getUtxosWithCovenants(addresses, { includeJustSpent: true });
+        const hit = coins.find((coin) => BigInt(coin.blockDaaScore ?? 0) > 0n && ids.has(String(coin.outpoint?.transactionId || "").toLowerCase()));
+        return hit ? String(hit.outpoint.transactionId).toLowerCase() : null;
+      } catch { return null; }
+    };
+    const first = await landed();
+    if (first) return { landed: first };
+    for (const id of [...ids].reverse()) {
+      const entry = await this.getMempoolEntry(id);
+      if (entry && entry.isOrphan !== true) return "waiting";
+    }
+    // into a block between the two looks
+    const second = await landed();
+    if (second) return { landed: second };
+    // paid, and its outputs spent again already: the built-in REST server says whether it was accepted
+    if (now - Number(item?.startedAt || now) > 30_000) {
+      for (const id of ids) {
+        if (await isTransactionKnown({ withRpc: this.withRpc.bind(this), txid: id, afterRejection: true })) return { landed: id };
+      }
+    }
+    return "unknown";
+  }
+
+  /** Whether every coin a waiting payment spends is still unspent (true), any isn't (false), or nobody answered (null). */
+  async slowSendCoinsThere(item) {
+    this.requireSdk();
+    try {
+      const listed = await this.getUtxosWithCovenants([...new Set((item?.coins || []).map((coin) => coin.address))], { includeJustSpent: true });
+      const there = new Set(listed.map((coin) => `${String(coin.outpoint?.transactionId || "").toLowerCase()}:${coin.outpoint?.index}`));
+      return (item?.coins || []).every((coin) => there.has(`${String(coin.txId).toLowerCase()}:${coin.index}`));
+    } catch { return null; }
+  }
+
+  /**
+   * The same payment, same coins, at `outputs` (engine/slow-sends.js slowSendOutputsAtFee), signed and sent in the
+   * waiting one's place (SubmitTransactionReplacement). Signs with the Chatting Address's key or a spending address's,
+   * each checked against the address its coin is on. Returns the new transaction id; throws when the node refused it.
+   * `answerLost` on the error when nobody can say whether the node took it.
+   */
+  async raiseSlowSend({ item, outputs, mnemonic = null, passphrase = "", passphraseForm = "nfkd", owner = this.address }) {
+    this.requireSdk();
+    await this.connect();
+    if (!item || owner !== this.address || item.owner !== owner) throw slowSendFailure("gone");
+    const signers = {};
+    for (const coin of item.coins) {
+      if (signers[coin.address]) continue;
+      if (coin.spendingIndex == null) {
+        if (String(coin.address).toLowerCase() !== String(this.address).toLowerCase() || !this.privateKeyHex) throw slowSendFailure("gone");
+        signers[coin.address] = { privateKey: this.privateKeyHex };
+        continue;
+      }
+      if (!mnemonic) throw new Error("Sign in again to do this.");
+      const wallet = deriveSpendingWallet(this.kaspa, mnemonic, coin.spendingIndex, passphrase, { passphraseForm });
+      if (String(wallet.address).toLowerCase() !== String(coin.address).toLowerCase()) throw slowSendFailure("gone");
+      signers[coin.address] = { privateKey: wallet.privateKeyHex, redeemScript: wallet.redeemScript || null };
+    }
+    const tx = buildRaisedSlowSend(this.kaspa, item, outputs, signers);
+    const txid = String(tx.id).toLowerCase();
+    if (this.address !== owner) throw slowSendFailure("gone");
+    noteSubmittedTransaction(tx);
+    try {
+      const answer = await this.withRpc(async (rpc) => {
+        if (typeof rpc?.submitTransactionReplacement !== "function") throw new Error("This node can't raise a fee.");
+        return rpc.submitTransactionReplacement({ transaction: tx });
+      }, { retries: 0, label: "Raise the fee" });
+      const named = String(answer?.transactionId || "").toLowerCase();
+      if (named && named !== txid) this.log?.(`Raise the fee: the node answered ${named} for ${txid}.`);
+      return txid;
+    } catch (error) {
+      if (await isTransactionKnown({ withRpc: this.withRpc.bind(this), txid, afterRejection: !isRpcConnectionError(error) })) return txid;
+      if (isRpcConnectionError(error)) { error.answerLost = true; error.txid = txid; }
+      throw error;
+    }
   }
 
   // Fee estimate ({ sdkFeeKas, policyFeeKas }) for a send FROM an arbitrary address (spending

@@ -1096,6 +1096,8 @@ const SWIPE_MARKS = {
   done: '<svg viewBox="0 0 72 72" aria-hidden="true"><circle cx="36" cy="36" r="34" class="sk-swipe-mark-fill"/><path d="m22 37 9.5 9.5L51 27" class="sk-swipe-mark-ink"/></svg>',
   failed: '<svg viewBox="0 0 72 72" aria-hidden="true"><circle cx="36" cy="36" r="34" class="sk-swipe-mark-fill"/><path d="M25 25l22 22M47 25 25 47" class="sk-swipe-mark-ink"/></svg>',
   unknown: '<svg viewBox="0 0 72 72" aria-hidden="true"><circle cx="36" cy="36" r="34" class="sk-swipe-mark-fill"/><path d="M27 28.5a9.2 9.2 0 1 1 13.7 8c-3 1.8-4.7 3.4-4.7 6.8M36 52.5v.1" class="sk-swipe-mark-ink"/></svg>',
+  // still waiting for a block (K 5.6 hourglass.circle.fill)
+  waiting: '<svg viewBox="0 0 72 72" aria-hidden="true"><circle cx="36" cy="36" r="34" class="sk-swipe-mark-fill"/><path d="M26 20h20M26 52h20M28 20c0 8 16 10 16 16s-16 8-16 16M44 20c0 8-16 10-16 16s16 8 16 16" class="sk-swipe-mark-ink"/></svg>',
 };
 const SWIPE_OPEN_ICON = '<svg class="sk-sent-open" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9"/><path d="M18 14v4.5A1.5 1.5 0 0 1 16.5 20h-11A1.5 1.5 0 0 1 4 18.5v-11A1.5 1.5 0 0 1 5.5 6H10"/></svg>';
 const SWIPE_FAIL_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5 2.5 20h19L12 3.5Z"/><path d="M12 10v4.5M12 17.2v.1"/></svg>';
@@ -1133,7 +1135,7 @@ export function createSwipeUpScreen(card, {
   screenTitle = "Send Kaspa", barTitle = "Swipe up to Send", labels = SWIPE_UP_LABELS.send, kasUnit = "KAS",
   getPreview, getFailureMessage, onCancel, onDone, onAction,
 } = {}) {
-  const noop = { setBusy() {}, setEnabled() {}, setSent() {}, setOutcome() {}, setSucceeded() {}, setScreenTitle() {}, setBack() {}, setBarTitle() {}, setLabels() {}, setKasUnit() {}, reset() {}, get sending() { return false; } };
+  const noop = { setBusy() {}, setEnabled() {}, setSent() {}, setOutcome() {}, setSucceeded() {}, setWaiting() {}, setScreenTitle() {}, setBack() {}, setBarTitle() {}, setLabels() {}, setKasUnit() {}, reset() {}, get sending() { return false; } };
   if (!card) return noop;
   card.querySelector(":scope > .modal-header")?.remove();
   card.classList.add("sk-swipe-host");
@@ -1168,7 +1170,12 @@ export function createSwipeUpScreen(card, {
     <div class="sk-swipe-failure" data-sk-swipe-failure hidden>${SWIPE_FAIL_ICON}<span data-sk-swipe-failure-text></span></div>
     <div class="sk-swipe-tx" data-sk-swipe-tx hidden></div>
     <div class="sk-swipe-outcome" data-sk-swipe-outcome hidden></div>
+    <p class="sk-swipe-waiting" data-sk-swipe-waiting hidden></p>
     <div class="sk-swipe-spacer"></div>
+    <div class="sk-swipe-waiting-actions" data-sk-swipe-waiting-actions hidden>
+      <button type="button" class="sk-swipe-final sk-swipe-raise" data-sk-swipe-raise>Raise the Fee</button>
+      <button type="button" class="sk-swipe-leave" data-sk-swipe-leave>Leave It</button>
+    </div>
     <button type="button" class="sk-swipe-final" data-sk-swipe-final hidden></button>`;
   card.append(form, progress);
 
@@ -1182,7 +1189,8 @@ export function createSwipeUpScreen(card, {
     mark: q(progress, "sk-swipe-mark"), big: q(progress, "sk-swipe-big"), amount: q(progress, "sk-swipe-amount"),
     to: q(progress, "sk-swipe-to"), detail: q(progress, "sk-swipe-detail"), failure: q(progress, "sk-swipe-failure"),
     failureText: q(progress, "sk-swipe-failure-text"), tx: q(progress, "sk-swipe-tx"), outcome: q(progress, "sk-swipe-outcome"),
-    final: q(progress, "sk-swipe-final"),
+    final: q(progress, "sk-swipe-final"), waiting: q(progress, "sk-swipe-waiting"), waitingActions: q(progress, "sk-swipe-waiting-actions"),
+    raise: q(progress, "sk-swipe-raise"), leave: q(progress, "sk-swipe-leave"),
   };
 
   let title = barTitle;
@@ -1202,6 +1210,8 @@ export function createSwipeUpScreen(card, {
   let sent = null;
   let succeeded = false;
   let outcomeHtml = "";
+  // sent, and not in a block yet (K 5.6 SwipeUpWaiting): `{ text, onRaise, onLeave }`
+  let waiting = null;
   let preview = {};
   let dragging = false;
   let pointerId = null;
@@ -1216,7 +1226,7 @@ export function createSwipeUpScreen(card, {
   const active = () => enabled && !busy;
   const height = () => card.clientHeight || window.innerHeight;
   const threshold = () => Math.max(120, height() * 0.3);
-  const finished = () => (dagShown && (sent || succeeded)) || (failed && dagShown);
+  const finished = () => (dagShown && (sent || succeeded || waiting)) || (failed && dagShown);
   const failureText = () => (failed && dagShown ? (String(getFailureMessage?.() || "").trim() || words.failedFallback) : null);
   // It may have gone through, so there's nothing to try again (iOS fdb32549 outcomeUnknown).
   const outcomeUnknown = () => isSendOutcomeUnknownText(failureText());
@@ -1248,14 +1258,15 @@ export function createSwipeUpScreen(card, {
   function paintProgress() {
     const done = dagShown && Boolean(sent || succeeded);
     const failure = failureText();
+    const still = !done && Boolean(waiting) && dagShown;
     const sending = phase === "sending";
     dag.setHighlight(sending && !failure);
     dag.setDimmed(Boolean(done || failure));
     const unknown = !done && outcomeUnknown();
-    els.mark.innerHTML = done ? SWIPE_MARKS.done : (unknown ? SWIPE_MARKS.unknown : (failure ? SWIPE_MARKS.failed : ""));
-    els.mark.className = `sk-swipe-mark${done ? " done" : unknown ? " unknown" : failure ? " failed" : ""}`;
-    const working = sending || autoSwiping;
-    els.big.textContent = done ? words.done : unknown ? "Not confirmed" : failure ? "Failed" : (working ? words.working : (armed ? words.release : "Keep Swiping"));
+    els.mark.innerHTML = done ? SWIPE_MARKS.done : still ? SWIPE_MARKS.waiting : (unknown ? SWIPE_MARKS.unknown : (failure ? SWIPE_MARKS.failed : ""));
+    els.mark.className = `sk-swipe-mark${done ? " done" : still ? " unknown" : unknown ? " unknown" : failure ? " failed" : ""}`;
+    const working = (sending || autoSwiping) && !still;
+    els.big.textContent = done ? words.done : still ? "Still Waiting" : unknown ? "Not confirmed" : failure ? "Failed" : (working ? words.working : (armed ? words.release : "Keep Swiping"));
     const amount = sent?.amountSompi ?? preview.amountSompi;
     // A token send says its own amount ("12.50 kUSDT", KaPay 3d126db TokenSendView): `amountText`.
     const amountText = amount == null ? String(sent?.amountText ?? preview.amountText ?? "").trim() : "";
@@ -1265,13 +1276,15 @@ export function createSwipeUpScreen(card, {
     const to = String(sent?.recipient ?? preview.recipient ?? "").trim();
     els.to.hidden = !to;
     if (to) { els.to.title = to; els.to.innerHTML = `<span class="sk-sent-to-word">${esc(words.recipientWord)}&nbsp;</span>${middleTruncatedHtml(to, 8)}`; }
-    const showDetail = !(done || failure);
+    const showDetail = !(done || failure || still);
     els.detail.hidden = !showDetail;
     if (showDetail) els.detail.textContent = working ? words.workingDetail : words.hint;
     els.failure.hidden = !failure;
     els.failure.classList.toggle("unknown", unknown);
     if (failure) els.failureText.textContent = failure;
     const id = done && sent ? String(sent.txid || "").trim() : "";
+    dag.setDimmed(Boolean(done || failure || still));
+    dag.setHighlight(sending && !failure && !still);
     els.tx.hidden = !id;
     if (id) {
       const touch = typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
@@ -1283,7 +1296,11 @@ export function createSwipeUpScreen(card, {
     const showOutcome = done && Boolean(outcomeHtml);
     els.outcome.hidden = !showOutcome;
     if (showOutcome && els.outcome.dataset.html !== outcomeHtml) { els.outcome.innerHTML = outcomeHtml; els.outcome.dataset.html = outcomeHtml; }
-    els.final.hidden = !(done || failure);
+    els.waiting.hidden = !still;
+    if (still) els.waiting.textContent = waiting.text;
+    els.waitingActions.hidden = !still;
+    if (still) els.raise.hidden = typeof waiting.onRaise !== "function";
+    els.final.hidden = !(done || failure) || still;
     els.final.textContent = done || unknown ? "Done" : "Try Again";
     els.final.dataset.kind = done || unknown ? "done" : "retry";
     progress.classList.toggle("finished", Boolean(finished()));
@@ -1347,6 +1364,7 @@ export function createSwipeUpScreen(card, {
     sent = null;
     succeeded = false;
     outcomeHtml = "";
+    waiting = null;
     preview = getPreview?.() || preview;
     phase = "sending";
     lift = height() * 2;
@@ -1422,6 +1440,8 @@ export function createSwipeUpScreen(card, {
   let onBack = null;
   const backButton = form.querySelector("[data-sk-swipe-back]");
   backButton.addEventListener("click", () => { if (phase === "form") onBack?.(); });
+  els.raise.addEventListener("click", () => { const now = waiting; if (now?.onRaise) { try { now.onRaise(); } catch { /* the screen's own */ } } });
+  els.leave.addEventListener("click", () => { const now = waiting; if (now?.onLeave) { try { now.onLeave(); } catch { /* the screen's own */ } } });
   els.final.addEventListener("click", () => {
     if (els.final.dataset.kind === "done") { try { onDone?.(); } catch { /* the screen tidies up on its own */ } }
     else returnToForm();
@@ -1456,11 +1476,20 @@ export function createSwipeUpScreen(card, {
     /** `outcome` (trusted markup) shows under the transaction, like a name's progress steps. */
     setSent(next, outcome = "") {
       if (!next) return;
+      waiting = null;
       sent = next;
       outcomeHtml = String(outcome || "");
       confirmed = true;
       paintProgress();
     },
+    /** Sent, and not in a block yet (K 5.6 SwipeUpWaiting): "Still Waiting" with `text`, Raise the Fee (`onRaise`,
+     *  left out when null) and Leave It (`onLeave`). Null takes it away; `setSent` after it says it went through. */
+    setWaiting(next) {
+      waiting = next ? { text: String(next.text || ""), onRaise: next.onRaise || null, onLeave: next.onLeave || null } : null;
+      if (waiting) confirmed = true;
+      paintProgress();
+    },
+    get waiting() { return Boolean(waiting); },
     /** Replaces the outcome shown once it worked (its progress moved on). */
     setOutcome(html = "") { outcomeHtml = String(html || ""); paintProgress(); },
     setSucceeded(html = "") {
@@ -1484,6 +1513,7 @@ export function createSwipeUpScreen(card, {
       sent = null;
       succeeded = false;
       outcomeHtml = "";
+      waiting = null;
       busy = false;
       scroll.scrollTop = 0;
       paint(false);
