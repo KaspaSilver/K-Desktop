@@ -150,7 +150,6 @@ await test("a vault's Send and Take Out are Send Kaspa's own steps, the vault as
   assert.match(app, /It waits for \$\{vaultWaitLength\(vault\.wait\)\} first\. Until it leaves you can cancel it in Wallet > Covenants\./);
   assert.match(read("ui/covenant-screens.js"), /Cancel it in Wallet > Covenants before then\. K sends it on when it's open after that, and reminds you\./);
   assert.match(timed, /done: "Done" \}\);/);
-  assert.match(app, /recipient: sendKaspaCompound \|\| sendKaspaGift \? null : \(sendKaspaRecipientName\(\) \|\| sendKaspaController\.recipientText\(\)\)/);
   assert.match(app, /labelOf: \(address\) => vaultPartyName\(address\),/);
 });
 
@@ -166,7 +165,7 @@ await test("an Inheritance Vault's Receive is K's AddressReceiveView: Done on to
   const html = inheritance.slice(inheritance.indexOf("export function inheritanceReceiveHtml("), inheritance.indexOf("export function openInheritanceReceive("));
   assert.match(html, /headRight: '<button type="button" class="ss-cancel" data-step="close">Done<\/button>'/);
   assert.match(html, /<p class="inh-tap-hint">Tap anywhere to copy<\/p>/);
-  assert.match(html, /note\("warning", INHERITANCE_ICONS\.octagonX, T\.receiveChanges\)/);
+  assert.match(html, /note\("warning", FILLED_MARKS\.octagonX, T\.receiveChanges\)/);
   assert.match(html, /bar: `<button type="button" class="ss-continue inh-add-kaspa" data-step="add">/);
   assert.doesNotMatch(html, /ss-bar-cancel/);
   assert.match(inheritanceCss, /\.inh-qr \{ padding: 18px; border-radius: 22px; background: #ffffff; \}/);
@@ -177,8 +176,33 @@ await test("a line of several transactions is shut until its chevron opens it, i
   assert.match(inheritance, /\$\{\(open \? sent : \[\]\)\.map\(\(txId\) =>/);
   assert.match(timed, /const many = line\.steps\.length > 1, open = !many \|\| openedStepGroups\.has\(line\.group\);/);
   assert.match(timed, /\$\{\(open \? sent : \[\]\)\.map\(\(txId\) =>/);
-  assert.match(inheritanceCss, /\.covenant-progress\.inh-progress i \{ background: var\(--kaspa-ink\); \}/);
+  assert.match(inheritanceCss, /\.covenant-progress\.inh-step-progress i \{ background: var\(--kaspa-ink\); \}/);
   assert.match(timedCss, /\.tv-progress\.failed i \{ background: var\(--ios-orange\); \}/);
+});
+
+await test("Sending names the address (or its username), Sent the name the screens called it (K resolvedDomain ?? address, then recipientName ?? address)", () => {
+  assert.match(app, /return \{ amountSompi, recipient: sendKaspaCompound \|\| sendKaspaGift \? null : sendKaspaController\.recipientText\(\) \};/);
+  assert.match(app, /const named = sendKaspaCompound \|\| sendKaspaGift \? null : sendKaspaRecipientName\(\);\n\s*const sent = named \? \{ \.\.\.sentAs, recipient: named \} : sentAs;/);
+});
+
+await test("the Review's notes carry K's icons: an hourglass before a wait, a vault or invites, a gift before a gift's day", () => {
+  assert.match(app, /const noteIcon = sendKaspaRule \|\| sendKaspaDeposit \|\| sendKaspaInvitePot \? "hourglass" : sendKaspaGift\?\.draft \? "gift" : null;/);
+  assert.match(app, /reviewNoteHtml\(vaultNote, "hourglass", "data-send-kaspa-vault-note"\)/);
+  assert.match(read("ui/styles.css"), /\.sk-review-note-icon \{ flex: none;/);
+  assert.match(read("index.html"), /styles\.css\?v=524/);
+});
+
+await test("K's dates: \"Dec 18 at 3:45 PM\"; vault addresses cut 16…6; filled step marks; a space kept where a line is cut", async () => {
+  const { kDateText } = await import("../ui/date-text.js");
+  const at = new Date(2026, 11, 18, 15, 45).getTime();
+  assert.equal(kDateText(at, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }, "en-US"), "Dec 18 at 3:45\u202fPM".replace("\u202f", kDateText(at, { hour: "numeric", minute: "2-digit" }, "en-US").includes("\u202f") ? "\u202f" : " "));
+  assert.equal(kDateText(at, { month: "short", day: "numeric" }, "en-US"), "Dec 18");
+  assert.match(read("ui/inheritance-vaults.js"), /const dateText = \(ms, options\) => kDateText\(ms, options, "en-US"\);/);
+  assert.match(timed, /const day = \(at\) => kDateText\(at, \{ month: "short", day: "numeric", hour: "numeric", minute: "2-digit" \}\);/);
+  assert.match(app, /who: \(address\) => \{ const name = slowSendName\(address\); return name === shortAddress\(String\(address \|\| ""\)\.trim\(\)\) \? null : name; \}/);
+  assert.match(inheritance, /const mark = isUnsure \? FILLED_MARKS\.question : failure \? FILLED_MARKS\.x : sent\.length === line\.steps\.length \? FILLED_MARKS\.check :/);
+  assert.match(timed, /<i class="tv-step-mark done">\$\{FILLED_MARKS\.check\}<\/i>/);
+  assert.match(read("ui/send-kaspa-components.js"), /const keep = \(text\) => esc\(text\)\.replace\(\/\^ \| \$\/g, "\\u00a0"\);/);
 });
 
 console.log(`audit 2026-12-18: ${passed} passed`);

@@ -18,9 +18,12 @@
 .inh-end-top { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; font-size: 15px; }
 .inh-end-top small { font-size: 13px; color: var(--muted); }
 .inh-end-top small.near { color: var(--ios-orange); }
-.inh-progress i { background: var(--kaspa); }
-.inh-progress.near i { background: var(--ios-orange); }
-.inh-progress.over i { background: var(--ios-red); }
+/* above gifts.css's orange .covenant-progress, whichever loads last (audit 2026-12-18: the bar was orange with 3 minutes left) */
+.covenant-progress.inh-progress i { background: var(--kaspa); }
+.covenant-progress.inh-progress.near i { background: var(--ios-orange); }
+.covenant-progress.inh-progress.over i { background: var(--ios-red); }
+/* the end line across the card, its time left at the right (K's HStack with a Spacer) */
+.inh-card > .inh-end, .inh-left > .inh-end { align-self: stretch; width: 100%; box-sizing: border-box; }
 .inh-warn { display: flex; gap: 8px; align-items: flex-start; margin: 0; font-size: 13px; line-height: 1.4; color: var(--ios-orange); }
 .inh-warn svg { flex: none; width: 16px; height: 16px; }
 .inh-ended { margin: 0; font-size: 13px; font-weight: 600; line-height: 1.4; color: var(--ios-red); }
@@ -28,6 +31,8 @@
 .inh-problem { margin: 0; font-size: 13px; line-height: 1.4; color: var(--ios-red); }
 .inh-link { justify-self: center; padding: 6px 10px; border: 0; background: none; color: var(--kaspa-ink); font: inherit; font-size: 15px; font-weight: 600; cursor: pointer; }
 .inh-link:disabled { opacity: .5; cursor: default; }
+/* the card's Send to Trusted Address, K's .headline */
+.inh-card > .inh-link { font-size: 17px; }
 .inh-tap { display: flex; align-items: center; justify-content: center; gap: 4px; padding-top: 8px; font-size: 12px; font-weight: 600; color: var(--kaspa-ink); }
 .inh-tap svg { width: 12px; height: 12px; }
 
@@ -156,9 +161,15 @@
 .inh-balance strong { font-size: 26px; font-variant-numeric: tabular-nums; }
 .inh-balance p { margin: 0; font-size: 13px; line-height: 1.45; color: var(--muted); }
 .inh-balance code { font-size: 12px; word-break: break-all; color: var(--muted); }
-.inh-trusted { display: flex; gap: 12px; align-items: flex-start; padding: 16px; border: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; }
-.inh-trusted > svg { flex: none; width: 18px; height: 18px; color: var(--kaspa-ink); }
+.sk-card.inh-trusted { display: flex; flex-direction: row; gap: 12px; align-items: flex-start; width: 100%; padding: 16px; border: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.inh-trusted .inh-party-copy { flex: 1; min-width: 0; display: grid; gap: 4px; }
+.inh-trusted .inh-party-copy strong { font-size: 15px; }
+.inh-trusted .inh-party-copy small { font-size: 13px; color: var(--muted); line-height: 1.4; }
+.inh-trusted-icon, .inh-trusted-copy { flex: none; display: grid; place-items: center; width: 22px; height: 22px; color: var(--kaspa-ink); }
+.inh-trusted-icon svg, .inh-trusted-copy svg { width: 20px; height: 20px; }
 .inh-moves { display: grid; padding: 0 12px; }
+.inh-moves-loading { display: grid; place-items: center; padding: 14px 0; border-bottom: 1px solid var(--line, rgba(142,142,147,.2)); }
+.inh-moves-loading:only-child { border-bottom: 0; }
 .inh-move { display: flex; align-items: center; gap: 12px; padding: 10px 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .inh-move + .inh-move { border-top: 1px solid var(--line); }
 .inh-move-icon svg { width: 26px; height: 26px; }
@@ -169,7 +180,7 @@
 .inh-move-copy strong { font-size: 12px; }
 .inh-move-copy small { font-size: 11px; color: var(--muted); }
 .inh-move-copy .inh-move-vault { color: var(--text); font-weight: 500; }
-.inh-move-copy code { font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+.inh-move-copy code { display: flex; min-width: 0; font-size: 11px; white-space: nowrap; color: var(--muted); }
 .inh-move-amount { display: grid; justify-items: end; gap: 2px; font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .inh-move-amount svg { width: 14px; height: 14px; color: var(--kaspa-ink); }
 .inh-reset-card, .inh-backup-line { display: grid; gap: 8px; padding: 18px; }
@@ -206,5 +217,5 @@
 /* a line of several transactions: its chevron, and the bar in the accent (orange once one failed), as K draws them */
 .inh-step-toggle { display: grid; place-items: center; width: 28px; height: 28px; margin-left: 4px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--muted); cursor: pointer; }
 .inh-step-toggle svg { width: 16px; height: 16px; }
-.covenant-progress.inh-progress i { background: var(--kaspa-ink); }
-.covenant-progress.inh-progress.failed i { background: var(--ios-orange); }
+.covenant-progress.inh-step-progress i { background: var(--kaspa-ink); }
+.covenant-progress.inh-step-progress.failed i { background: var(--ios-orange); }

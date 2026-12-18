@@ -30,10 +30,11 @@
 .cold-discover-status strong { font-size: 14px; font-weight: 600; color: var(--text); white-space: nowrap; }
 .cold-discover-found { margin-left: auto; font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 
-/* An address's page: the full address on its balance card (K b49a021d). */
+/* An address's page: the full address on its balance card (K b49a021d), between the name and the amount in the
+   primary colour (K AddressBalanceCard: footnote monospaced, .primary; audit 2026-12-18). */
 .address-balance-card-address {
-  display: block; margin-top: 8px; font-family: ui-monospace, "SF Mono", Menlo, monospace;
-  font-size: 12px; color: var(--muted); overflow-wrap: anywhere; user-select: text;
+  display: block; margin: 2px 0 4px; font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  font-size: 13px; line-height: 1.4; color: var(--text); overflow-wrap: anywhere; word-break: break-all; user-select: text;
 }
 
 /* The kpub QR (K b49a021d ColdStorageKpubQRView), on the receive screens' white card. */

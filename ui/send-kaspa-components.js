@@ -1002,7 +1002,9 @@ let activeSentSheet = null;
 function middleTruncatedHtml(text, tail = 10) {
   const value = String(text || "");
   if (value.length <= tail * 2) return `<span class="sk-mid-tail">${esc(value)}</span>`;
-  return `<span class="sk-mid-head">${esc(value.slice(0, -tail))}</span><span class="sk-mid-tail">${esc(value.slice(-tail))}</span>`;
+  // a space where it's cut stays a space: a flex item drops its own leading and trailing ones ("at3:49 PM", audit 2026-12-18)
+  const keep = (text) => esc(text).replace(/^ | $/g, "\u00a0");
+  return `<span class="sk-mid-head">${keep(value.slice(0, -tail))}</span><span class="sk-mid-tail">${keep(value.slice(-tail))}</span>`;
 }
 
 /**

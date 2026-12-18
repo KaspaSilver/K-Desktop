@@ -57,6 +57,7 @@ import { concat, hex, unhex, pushData, maxFeerate } from "../engine/kachat-names
 import { addressFromScriptPublicKey } from "../engine/kachat-names/registry-state.js";
 import { submitConfirmingAcceptance, SEND_OUTCOME_UNKNOWN, SEND_OUTCOME_UNKNOWN_MESSAGE } from "../engine/transactions.js";
 import { isValidKaspaAddress, KAS_UNIT } from "../engine/network.js";
+import { kDateText } from "./date-text.js";
 
 // MARK: - Words (K's, English)
 
@@ -73,7 +74,7 @@ export function inheritanceAmount(sompi) {
 }
 const counted = (count, unit) => `${count} ${unit}${count === 1 ? "" : "s"}`;
 const capital = (text) => text.replace(/\b[a-z]/g, (letter) => letter.toUpperCase());
-const dateText = (ms, options) => new Intl.DateTimeFormat("en-US", options).format(new Date(ms));
+const dateText = (ms, options) => kDateText(ms, options, "en-US");
 
 /** A limit and a date (K InheritanceText). */
 export const inheritanceText = {

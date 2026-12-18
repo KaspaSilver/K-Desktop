@@ -13987,3 +13987,8 @@ body.guest-explorer .app-detail > :not([data-app-tab-screen="explorer"]) { displ
 .vault-hold-banner-host { position: fixed; top: calc(10px + var(--safe-top, env(safe-area-inset-top, 0px))); left: 50%; transform: translateX(-50%); z-index: 1100; width: min(520px, calc(100vw - 24px)); animation: vault-hold-drop .35s ease; }
 .vault-hold-banner-host[hidden] { display: none; }
 @keyframes vault-hold-drop { from { transform: translate(-50%, -24px); opacity: 0; } to { transform: translate(-50%, 0); opacity: 1; } }
+
+/* a note under the Review card with its icon before it (K's Label: hourglass for a wait or vault, gift for a gift) */
+.sk-caption.sk-review-note { display: flex; align-items: flex-start; gap: 8px; text-align: left; }
+.sk-review-note-icon { flex: none; display: grid; place-items: center; width: 16px; height: 18px; color: var(--kaspa-ink); }
+.sk-review-note-icon svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }

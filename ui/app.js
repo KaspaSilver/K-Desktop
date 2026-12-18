@@ -6614,7 +6614,8 @@ function initInheritance() {
     copy: (text) => copyTextToClipboard(text), toast: (text) => showCopyToast(text),
     explorerTxUrl: (txId) => explorerTxUrl(txId), explorerAddressUrl: (address) => explorerAddressUrl(address),
     openUrl: (url) => window.open(url, "_blank", "noopener,noreferrer"),
-    payers: vaultPayers, who: (address) => slowSendName(address), isTestnet: IS_TESTNET,
+    // own label or contact, else null so the screens cut it as K does (16…6), not shortAddress's 4….4 (audit 2026-12-18)
+    payers: vaultPayers, who: (address) => { const name = slowSendName(address); return name === shortAddress(String(address || "").trim()) ? null : name; }, isTestnet: IS_TESTNET,
     openManageAddresses: () => openManageAddressesOverSteps(),
     scanQr: () => scanKaspaAddress(),
   });
@@ -17753,10 +17754,10 @@ document.querySelector("[data-help-kusdt]")?.addEventListener("click", () => { o
 const APP_VERSION = "5.6";
 // The build shown: "5.5.1 (1)". Bumped by one on every push, so About says exactly which build is
 // running; it starts over at 1 with each new version (5.5 ran from 1 to 65).
-const APP_DISPLAY_BUILD = 15;
+const APP_DISPLAY_BUILD = 16;
 // Never shown, never reset: bumped by one on every push too, so an open K compares builds in order
 // (ui/app-update.js reads version.json's build) - a reset count would leave everyone behind.
-const APP_BUILD = 492;
+const APP_BUILD = 493;
 // "5.2.2 (194)", as iOS AppVersion.display writes it.
 const APP_VERSION_LABEL = `${APP_VERSION} (${APP_DISPLAY_BUILD})`;
 // The log across reloads starts with this page load's "Launch K …" line (iOS 8e1c3500).
@@ -18187,8 +18188,9 @@ const sendKaspaSwipe = createSwipeUpScreen(sendKaspaModal?.querySelector(".send-
   getPreview: () => {
     let amountSompi = null;
     try { amountSompi = kasToSompi(normalizeKasAmount(sendKaspaResolveAmountKas())); } catch { /* no amount yet */ }
-    // the name it goes to when it has one (K Sent: recipientName ?? address), "10 Minute Wait" for a vault's Add Kaspa
-    return { amountSompi, recipient: sendKaspaCompound || sendKaspaGift ? null : (sendKaspaRecipientName() || sendKaspaController.recipientText()) };
+    // while it sends, the username it was looked up by or the address (K: resolvedDomain ?? effectiveAddress); Sent then says
+    // the name the screens before called it (onSuccess: recipientName ?? address, "5 Minutes" for a vault's Add Kaspa)
+    return { amountSompi, recipient: sendKaspaCompound || sendKaspaGift ? null : sendKaspaController.recipientText() };
   },
   getFailureMessage: () => (sendKaspaErrorEl && !sendKaspaErrorEl.hidden ? sendKaspaErrorEl.textContent : null),
   onCancel: () => closeSendKaspaModal(),
@@ -18786,6 +18788,7 @@ function renderSendKaspaReview() {
   const note = sendKaspaRule ? sendKaspaRuleNote() : sendKaspaDeposit ? DEPOSIT_REVIEW_NOTE : sendKaspaInvitePot ? INVITE_POT_NOTE : sendKaspaGift?.draft ? giftReturnsText(sendKaspaGift.draft.expiresAt) : quantumCompound
     ? "Compounding puts this address's key on chain, so its coins move to a new quantum-safe address of this account."
     : (sendKaspaSourceIsQuantum() && sendKaspaCoinsLeftBehind > 0 && sendKaspaBaseFeeKas != null ? coinsLeftBehindNote(sendKaspaCoinsLeftBehind) : "");
+  const noteIcon = sendKaspaRule || sendKaspaDeposit || sendKaspaInvitePot ? "hourglass" : sendKaspaGift?.draft ? "gift" : null;
   // a deposit to an Inheritance Vault says that address's date (K af4a0aff)
   let vaultNote = "";
   try { vaultNote = sendKaspaRecipient ? (inheritanceVaults?.depositNote?.(sendKaspaRecipient) || vaultRefusal(sendKaspaRecipient) || "") : ""; } catch { vaultNote = ""; }
@@ -18803,7 +18806,17 @@ function renderSendKaspaReview() {
       ${to ? reviewRowHtml("To", escapeHtml(to)) : sendReviewPartyHtml({ label: "To", address: sendKaspaRecipient || "", name: sendKaspaRecipientName(), isRecipient: true })}
       ${sendKaspaRule ? reviewRowHtml("From", `<strong>${escapeHtml(sendKaspaRuleTitle())}</strong>`) : sendKaspaIsMulti() ? sendKaspaMultiFromHtml() : sendReviewPartyHtml({ label: "From", address: sendKaspaSourceAddress() || "", fallbackName: sendKaspaSourceTitle() })}
       ${reviewRowHtml("Total", total)}
-    </div>${note ? `<p class="sk-caption" data-send-kaspa-quantum-note>${escapeHtml(note)}</p>` : ""}${vaultNote ? `<p class="sk-caption" data-send-kaspa-vault-note>${escapeHtml(vaultNote)}</p>` : ""}`;
+    </div>${note ? reviewNoteHtml(note, noteIcon, "data-send-kaspa-quantum-note") : ""}${vaultNote ? reviewNoteHtml(vaultNote, "hourglass", "data-send-kaspa-vault-note") : ""}`;
+}
+/** A note under the Review card, K's Label: an hourglass in the accent before a wait, a vault or invites (ruleNote), a gift
+ *  before a gift's day; the quantum notes stay plain (audit 2026-12-18). */
+const REVIEW_NOTE_ICONS = {
+  hourglass: GIFT_REQUEST_LINE_ICONS.hourglass,
+  gift: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="8" width="17" height="4" rx="1"/><path d="M5 12v8.5h14V12M12 8v12.5M12 8C10 4 6.5 4.5 7 6.5S12 8 12 8zm0 0c2-4 5.5-3.5 5-1.5S12 8 12 8z"/></svg>',
+};
+function reviewNoteHtml(text, icon, attribute) {
+  const glyph = REVIEW_NOTE_ICONS[icon];
+  return glyph ? `<p class="sk-caption sk-review-note" ${attribute}><span class="sk-review-note-icon">${glyph}</span><span>${escapeHtml(text)}</span></p>` : `<p class="sk-caption" ${attribute}>${escapeHtml(text)}</p>`;
 }
 // The fee editor, from the review's Edit (iOS feeStep): the typed total, never under the Normal fee.
 const sendKaspaFeeEditor = createFeeEditorStep(sendKaspaSteps, {
@@ -19856,7 +19869,11 @@ const sendKaspaController = makeSendController({
 }, {
   slideToSend: true,
   onBusyChange: (busy) => sendKaspaSlider.setBusy(busy),
-  onSuccess: (sent) => {
+  onSuccess: (sentAs) => {
+    // Sent says the name it went to when it has one, as the Review did (K Sent: recipientName ?? address; audit 2026-12-18:
+    // an Inheritance Vault's Add Kaspa said "to kaspatest:pr8s…" under "To 5 Minutes")
+    const named = sendKaspaCompound || sendKaspaGift ? null : sendKaspaRecipientName();
+    const sent = named ? { ...sentAs, recipient: named } : sentAs;
     // straight to its QR code and link, no Sent in between (K 7d1617b9)
     if (sendKaspaGift?.draft) {
       const { address, link } = sendKaspaGift.draft, onGiftLink = sendKaspaGiftLinkTarget;

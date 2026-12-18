@@ -31,6 +31,8 @@ import { VAULT_MINIMUM_WAIT, VAULT_MAXIMUM_WAIT, VAULT_RECOVERY_WORD_COUNT, VAUL
 import { VAULT_MARKER_PAYER_SOMPI } from "../engine/timed-vault-data.js";
 import { KAS_UNIT, IS_TESTNET } from "../engine/network.js";
 import { SEND_OUTCOME_UNKNOWN_MESSAGE } from "../engine/transactions.js";
+import { kDateText } from "./date-text.js";
+import { FILLED_MARKS } from "./vault-marks.js";
 
 const icon = (paths) => `<svg viewBox="0 0 24 24" aria-hidden="true">${paths}</svg>`;
 const ICONS = {
@@ -50,6 +52,7 @@ const ICONS = {
   branch: icon('<path d="M12 21v-7M12 14 6 8M12 14l6-6M6 8V3.5M6 3.5 3.5 6M6 3.5 8.5 6M18 8V3.5M18 3.5 15.5 6M18 3.5 20.5 6"/>'),
   person: icon('<circle cx="12" cy="8" r="3.5"/><path d="M5 20c.7-4 3.4-6 7-6s6.3 2 7 6"/>'), circle: icon('<circle cx="12" cy="12" r="8"/>'), done: icon('<circle cx="12" cy="12" r="9"/><path d="m8 12.3 2.8 2.8L16.2 9.6"/>'),
   sliders: icon('<path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/>'),
+  xmark: icon('<path d="m6.5 6.5 11 11M17.5 6.5l-11 11"/>'),
   chevronDown: icon('<path d="m6 9 6 6 6-6"/>'), chevronUp: icon('<path d="m6 15 6-6 6 6"/>'),
   octagonX: icon('<path d="M8.2 3h7.6L21 8.2v7.6L15.8 21H8.2L3 15.8V8.2z"/><path d="m9.5 9.5 5 5M14.5 9.5l-5 5"/>'),
   qr: icon('<rect x="3.5" y="3.5" width="6.5" height="6.5" rx="1"/><rect x="14" y="3.5" width="6.5" height="6.5" rx="1"/><rect x="3.5" y="14" width="6.5" height="6.5" rx="1"/><path d="M14 14h2.5v2.5H14zM18 18h2.5v2.5H18zM14 18.5v2M18.5 14h2"/>'),
@@ -60,7 +63,7 @@ const PARTY_ICONS = { vault: ICONS.vault, lock: ICONS.vault, wallet: ICONS.walle
 let stylesLoaded = false;
 /** The page's styles, the first time a screen opens (never in node). */
 function ensureStyles() { if (!stylesLoaded) { stylesLoaded = true; import("./timed-vaults.css").catch(() => {}); } }
-const day = (at) => new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }).format(new Date(at));
+const day = (at) => kDateText(at, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 const shortDay = (at) => new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" }).format(new Date(at));
 const message = (error) => String(error?.message || error || "Something went wrong. Please try again.").replace(/^(Error|RPC error|API error): /, "");
 
@@ -181,7 +184,7 @@ function stepsListHtml(plan, run) {
     const sent = line.steps.map(stateOf).filter((state) => state?.sent).map((state) => state.sent);
     const failure = line.steps.map(stateOf).find((state) => state?.failed)?.failed;
     const isUnsure = failure === SEND_OUTCOME_UNKNOWN_MESSAGE, working = line.steps.some((index) => stateOf(index) === "working");
-    const mark = isUnsure ? `<i class="tv-step-mark unsure">${ICONS.unsure}</i>` : failure ? `<i class="tv-step-mark failed">${ICONS.stop}</i>` : sent.length === line.steps.length ? `<i class="tv-step-mark done">${ICONS.done}</i>` : working || sent.length ? '<span class="sk-spinner" aria-hidden="true"></span>' : `<i class="tv-step-mark">${ICONS.circle}</i>`;
+    const mark = isUnsure ? `<i class="tv-step-mark unsure">${FILLED_MARKS.question}</i>` : failure ? `<i class="tv-step-mark failed">${FILLED_MARKS.x}</i>` : sent.length === line.steps.length ? `<i class="tv-step-mark done">${FILLED_MARKS.check}</i>` : working || sent.length ? '<span class="sk-spinner" aria-hidden="true"></span>' : `<i class="tv-step-mark">${ICONS.circle}</i>`;
     const count = line.steps.length > 1 ? `<em>${sent.length || working || failure ? `${sent.length} of ${line.steps.length}` : line.steps.length}</em>` : "";
     // several: a bar in the accent (orange once one failed) and a chevron that opens its transactions, shut to start with (K)
     const many = line.steps.length > 1, open = !many || openedStepGroups.has(line.group);
@@ -372,7 +375,7 @@ export function openTimedVaultsScreen(host, manager, deps = {}) {
       sweep: async (button) => {
         const vault = vaultOf(button);
         if (!vault) return;
-        const answer = await askInPanel({ title: "Sweep Everything to Your Safe Address?", note: "Every withdrawal on hold is cancelled and everything in the vault goes to your Safe Address. Do this if your account's words may have leaked.", choices: [{ id: "sweep", title: "Sweep to Safe Address", icon: ICONS.sweep, destructive: true }, { id: "no", title: "Cancel", icon: ICONS.stop }] });
+        const answer = await askInPanel({ title: "Sweep Everything to Your Safe Address?", note: "Every withdrawal on hold is cancelled and everything in the vault goes to your Safe Address. Do this if your account's words may have leaked.", choices: [{ id: "sweep", title: "Sweep to Safe Address", icon: ICONS.sweep, destructive: true }, { id: "no", title: "Cancel", icon: ICONS.xmark }] });
         if (answer === "sweep") openPhraseAction(manager, deps, { title: "Sweep to Safe Address", make: (words) => manager.planSweep(vault, words) });
       },
       escape: (button) => { const vault = vaultOf(button); if (vault) openPlanReview(manager, deps, { make: () => manager.planEscape(vault) }); },
@@ -380,7 +383,7 @@ export function openTimedVaultsScreen(host, manager, deps = {}) {
       "send-it": async (button) => {
         const hold = holdOf(button);
         if (!hold) return;
-        const answer = await askInPanel({ title: "Send This Now?", note: `${vaultAmount(hold.sompi)} goes to ${manager.titleOf(hold)} and can't be cancelled after that. It wasn't started on this device.`, choices: [{ id: "send", title: "Send It", icon: ICONS.up }, { id: "no", title: "Cancel", icon: ICONS.stop }] });
+        const answer = await askInPanel({ title: "Send This Now?", note: `${vaultAmount(hold.sompi)} goes to ${manager.titleOf(hold)} and can't be cancelled after that. It wasn't started on this device.`, choices: [{ id: "send", title: "Send It", icon: ICONS.up }, { id: "no", title: "Cancel", icon: ICONS.xmark }] });
         if (answer !== "send") return;
         const problem = await manager.sendNow(hold);
         if (problem) noticeInPanel("Not Sent Yet", problem);
@@ -629,7 +632,7 @@ function openReceive(manager, deps, vault) {
       const held = manager.balance(vault);
       // K's AddressReceiveView: Done at the top right, the vault's name and balance, a white QR, the address in full and
       // "Tap anywhere to copy", then the notes with their icons; Add Kaspa at the bottom (audit 2026-12-18)
-      const noteIcon = { allowed: ICONS.done, info: ICONS.info, warning: ICONS.octagonX };
+      const noteIcon = { allowed: FILLED_MARKS.check, info: FILLED_MARKS.info, warning: FILLED_MARKS.octagonX };
       const note = (kind, text) => `<span class="receive-note" data-kind="${kind}"><span class="receive-note-icon">${noteIcon[kind]}</span><span>${esc(text)}</span></span>`;
       return stepScreenHtml({
         title: "Receive Kaspa", back: null, cancelTitle: null, headRight: '<button type="button" class="ss-cancel" data-step="close">Done</button>',
@@ -762,7 +765,7 @@ function openHistory(manager, deps, vault) {
       const list = loading && !moves.length ? '<span class="sk-spinner" aria-hidden="true"></span>'
         : !moves.length && incomplete ? '<p class="tv-sub">Could not load transactions.</p><button type="button" class="tv-link" data-step="again">Try Again</button>'
           : !moves.length ? '<p class="tv-sub">No transactions yet.</p>' : `${incomplete ? '<p class="tv-note orange">Some transactions could not be loaded. Pull to refresh to try again.</p>' : ""}${moves.map(row).join("")}`;
-      return stepScreenHtml({ title: "History", back: "close", cancelTitle: null, bar: "", body: `<div class="sk-card tv-history-card"><strong>${esc(vaultWaitTitle(vault.wait))}</strong><b>${esc(vaultAmount(manager.balance(vault) ?? 0n))}</b>${address ? `<code>${esc(address)}</code>` : ""}</div>${list}` });
+      return stepScreenHtml({ title: "History", back: "close", cancelTitle: null, bar: "", body: `<div class="address-balance-card vault-balance-card"><p class="address-balance-card-label">${esc(vaultWaitTitle(vault.wait))}</p>${address ? `<code class="address-balance-card-address">${esc(address)}</code>` : ""}<p class="address-balance-card-amount">${esc(vaultAmount(manager.balance(vault) ?? 0n))}</p></div>${list}` });
     },
     on: { tx: (button) => openTx(deps, button.dataset.tx), again: () => load() },
   });

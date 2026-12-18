@@ -30,6 +30,8 @@ import { createSwipeUpScreen, SEND_ICONS } from "./send-kaspa-components.js";
 import { InheritanceID, InheritanceClock } from "../engine/inheritance-vault.js";
 import { inheritanceText, inheritanceAmount, INHERITANCE_TEXT } from "./inheritance-vaults.js";
 import { KAS_UNIT } from "../engine/network.js";
+import { FILLED_MARKS } from "./vault-marks.js";
+import { kDateText } from "./date-text.js";
 
 const icon = (paths) => `<svg viewBox="0 0 24 24" aria-hidden="true">${paths}</svg>`;
 export const INHERITANCE_ICONS = {
@@ -52,6 +54,10 @@ export const INHERITANCE_ICONS = {
   // K's wallet.pass and lock.shield (audit 2026-12-18)
   wallet: icon('<path d="M9.5 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2h-2.5a2.5 2.5 0 0 1-5 0Z"/><path d="M9 11h6M9 15h6"/>'),
   octagonX: icon('<path d="M8.2 3h7.6L21 8.2v7.6L15.8 21H8.2L3 15.8V8.2z"/><path d="m9.5 9.5 5 5M14.5 9.5l-5 5"/>'),
+  // person.badge.shield.checkmark.fill
+  trustedFill: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="7.5" r="3.6" style="fill:currentColor;stroke:none"/><path d="M2.5 19.5c.5-4 3.2-6.3 6.5-6.3 1.4 0 2.7.4 3.7 1.1v5.2z" style="fill:currentColor;stroke:none"/><path d="M18 11.5 14 13v3.2c0 2.6 1.7 4.4 4 5.2 2.3-.8 4-2.6 4-5.2V13z" style="fill:currentColor;stroke:none"/><path d="m16.3 16.4 1.3 1.3 2.3-2.4" style="fill:none;stroke:var(--bg, #000);stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round"/></svg>',
+  xmark: icon('<path d="m6.5 6.5 11 11M17.5 6.5l-11 11"/>'),
+  xmark: icon('<path d="m6.5 6.5 11 11M17.5 6.5l-11 11"/>'),
   chevronDown: icon('<path d="m6 9 6 6 6-6"/>'), chevronUp: icon('<path d="m6 15 6-6 6 6"/>'),
   shieldLock: icon('<path d="M12 3 4.5 6v5.5c0 4.6 3.2 8.4 7.5 9.5 4.3-1.1 7.5-4.9 7.5-9.5V6z"/><rect x="9" y="10.5" width="6" height="5" rx="1"/><path d="M10.2 10.5V9a1.8 1.8 0 0 1 3.6 0v1.5"/>'),
   branch: icon('<circle cx="6" cy="5.5" r="2"/><circle cx="6" cy="18.5" r="2"/><circle cx="18" cy="8" r="2"/><path d="M6 7.5v9M18 10c0 4-6 3-11 7"/>'),
@@ -61,7 +67,7 @@ export const INHERITANCE_ICONS = {
   x: icon('<circle cx="12" cy="12" r="9"/><path d="m9 9 6 6M15 9l-6 6"/>'), up: icon('<circle cx="12" cy="12" r="9"/><path d="M12 16V8M8.5 11.5 12 8l3.5 3.5"/>'),
   backup: icon('<rect x="4" y="5" width="16" height="14" rx="2.5"/><path d="M4 12h16M8.5 15.5l2 2 4-4"/>'),
 };
-const ICON_OF = { hourglass: "hourglass", trusted: "trusted", back: "back", wallet: "wallet", lock: "shieldLock" };
+const ICON_OF = { hourglass: "hourglass", trusted: "trustedFill", back: "back", wallet: "wallet", lock: "shieldLock" };
 
 /** K's words, in one place. */
 export const INHERITANCE_SCREEN_TEXT = Object.freeze({
@@ -153,7 +159,7 @@ const middleCut = (address) => { const text = String(address || ""); return text
 const short = (address) => `${String(address).slice(0, 16)}…${String(address).slice(-6)}`;
 const who = (address) => deps.who?.(address) || short(address);
 const glyph = (name) => INHERITANCE_ICONS[ICON_OF[name] || name] || INHERITANCE_ICONS.hourglass;
-const dateTime = (ms) => new Intl.DateTimeFormat("en-US", { year: "numeric", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }).format(new Date(ms));
+const dateTime = (ms) => kDateText(ms, { year: "numeric", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }, "en-US");
 const plainKas = (sompi) => kas(sompi).replace(` ${KAS_UNIT}`, "");
 const wholeKas = (sompi) => Number((BigInt(sompi) + 99_999_999n) / 100_000_000n);
 async function copy(text) { try { await deps.copy?.(text); deps.toast?.("Copied"); } catch { /* blocked */ } }
@@ -285,13 +291,13 @@ async function checkIn(id) {
   if (answer === "receive") openInheritanceReceive(id.raw);
 }
 async function endEarly(id) {
-  const answer = await askInPanel({ title: T.endQuestion, note: T.endNote, choices: [{ id: "end", title: "End Early", icon: INHERITANCE_ICONS.back, destructive: true }, { id: "cancel", title: "Cancel", icon: INHERITANCE_ICONS.x, startsGroup: true }] });
+  const answer = await askInPanel({ title: T.endQuestion, note: T.endNote, choices: [{ id: "end", title: "End Early", icon: INHERITANCE_ICONS.back, destructive: true }, { id: "cancel", title: "Cancel", icon: INHERITANCE_ICONS.xmarkmark, startsGroup: true }] });
   if (answer === "end") openPlan({ make: () => manager.planEnd(id) });
 }
 async function removeLeft(leftKey) {
   const item = manager.left().find((entry) => manager.leftId(entry) === leftKey);
   if (!item) return;
-  const answer = await askInPanel({ title: T.removeQuestion, note: T.removeNote, choices: [{ id: "remove", title: "Remove", icon: INHERITANCE_ICONS.trash, destructive: true }, { id: "cancel", title: "Cancel", icon: INHERITANCE_ICONS.x, startsGroup: true }] });
+  const answer = await askInPanel({ title: T.removeQuestion, note: T.removeNote, choices: [{ id: "remove", title: "Remove", icon: INHERITANCE_ICONS.trash, destructive: true }, { id: "cancel", title: "Cancel", icon: INHERITANCE_ICONS.xmarkmark, startsGroup: true }] });
   if (answer === "remove") manager.stopFollowing(item);
 }
 export function openInheritanceClaim(leftKey) {
@@ -319,13 +325,13 @@ export function inheritanceStepsHtml(plan, run = null) {
   return `<div class="sk-card inh-steps">${lines.map((line) => {
     const states = line.steps.map((index) => run?.states[index] ?? "waiting"), sent = states.filter((state) => state?.sent).map((state) => state.sent);
     const failure = states.find((state) => state?.failed)?.failed, isWorking = states.includes("working"), isUnsure = Boolean(failure && run?.isUnsure);
-    const mark = isUnsure ? INHERITANCE_ICONS.question : failure ? INHERITANCE_ICONS.x : sent.length === line.steps.length ? INHERITANCE_ICONS.check : isWorking || sent.length ? '<span class="sk-spinner" aria-hidden="true"></span>' : '<i class="inh-step-dot"></i>';
+    const mark = isUnsure ? FILLED_MARKS.question : failure ? FILLED_MARKS.x : sent.length === line.steps.length ? FILLED_MARKS.check : isWorking || sent.length ? '<span class="sk-spinner" aria-hidden="true"></span>' : '<i class="inh-step-dot"></i>';
     const count = line.steps.length > 1 ? `<small>${sent.length || isWorking || failure ? `${sent.length} of ${line.steps.length}` : line.steps.length}</small>` : "";
     // several: the chevron opens its transactions (K: shut to start with); the bar in the accent, orange once one failed
     const many = line.steps.length > 1, open = !many || openedStepLines.has(line.title);
     const toggle = many && sent.length ? `<button type="button" class="inh-step-toggle" data-plan="toggle" data-line="${esc(line.title)}" aria-expanded="${open}" aria-label="${open ? "Hide" : "Show"} transactions">${open ? INHERITANCE_ICONS.chevronUp : INHERITANCE_ICONS.chevronDown}</button>` : "";
     return `<div class="inh-step${failure ? " failed" : sent.length === line.steps.length ? " done" : ""}${isUnsure ? " unsure" : ""}"><span class="inh-step-top"><span class="inh-step-mark">${mark}</span><span class="inh-step-title">${esc(line.title)}</span>${count}${toggle}</span>
-      ${many && (sent.length || isWorking) ? `<span class="covenant-progress inh-progress${failure ? " failed" : ""}"><i style="width:${((sent.length / line.steps.length) * 100).toFixed(1)}%"></i></span>` : ""}
+      ${many && (sent.length || isWorking) ? `<span class="covenant-progress inh-step-progress${failure ? " failed" : ""}"><i style="width:${((sent.length / line.steps.length) * 100).toFixed(1)}%"></i></span>` : ""}
       ${isWorking && run?.isSlow ? `<small class="inh-step-note">${esc(T.busy)}</small>` : ""}${failure && !isUnsure ? `<small class="inh-step-failure">${esc(failure)}</small>` : ""}
       ${(open ? sent : []).map((txId) => `<button type="button" class="inh-tx" data-plan="tx" data-tx="${esc(txId)}"${run?.isBusy ? " disabled" : ""}><code>${esc(txId)}</code>${INHERITANCE_ICONS.open}</button>`).join("")}</div>`;
   }).join("")}</div>`;
@@ -545,7 +551,7 @@ export function inheritanceReceiveHtml(id, { deposit = null, problem = "" } = {}
     body: `<div class="inh-receive-top" data-step="copy" data-address="${esc(deposit.address)}" role="button" tabindex="0" aria-label="Copy the address"><strong class="inh-receive-name">${esc(inheritanceText.title(id))}</strong>${balance != null ? `<small class="inh-receive-balance">${esc(kas(balance))}</small>` : ""}
       <div class="inh-qr"><canvas width="512" height="512" data-inh-qr="${esc(deposit.address)}" role="img" aria-label="${esc(inheritanceText.title(id))}"></canvas></div>
       <code class="inh-receive-address">${esc(deposit.address)}</code><p class="inh-tap-hint">Tap anywhere to copy</p></div>
-      <div class="receive-notes inh-receive-notes">${note("allowed", INHERITANCE_ICONS.check, T.receiveOnly)}${note("info", INHERITANCE_ICONS.info, INHERITANCE_TEXT.depositNote(inheritanceText.day(deposit.day, id.clock)))}${note("warning", INHERITANCE_ICONS.octagonX, T.receiveChanges)}</div>`,
+      <div class="receive-notes inh-receive-notes">${note("allowed", FILLED_MARKS.check, T.receiveOnly)}${note("info", FILLED_MARKS.info, INHERITANCE_TEXT.depositNote(inheritanceText.day(deposit.day, id.clock)))}${note("warning", FILLED_MARKS.octagonX, T.receiveChanges)}</div>`,
     bar: `<button type="button" class="ss-continue inh-add-kaspa" data-step="add">${INHERITANCE_ICONS.plus}<span>Add Kaspa</span></button>`,
   });
 }
@@ -614,23 +620,29 @@ const MOVE = {
 export function inheritanceMoveRowHtml(move, showsVault = false) {
   const kind = MOVE[move.kind] || MOVE.received, vault = new InheritanceID(move.vault);
   const place = move.kind === "checkedIn" ? (move.day != null ? `Ends ${inheritanceText.day(move.day, vault.clock)}` : null) : move.kind === "claimed" ? "To Trusted Address" : move.kind === "ended" ? "To Reset Address" : null;
-  return `<button type="button" class="inh-move ${kind.tint}" data-step="tx" data-tx="${esc(move.txId)}" aria-description="View in Explorer"><span class="inh-move-icon">${INHERITANCE_ICONS[kind.icon]}</span>
-    <span class="inh-move-copy"><strong>${esc(kind.title)}</strong>${showsVault ? `<small class="inh-move-vault">${esc(inheritanceText.title(vault))}</small>` : ""}${place ? `<small>${esc(place)}</small>` : ""}<code>${esc(move.txId)}</code>${move.at ? `<small>${esc(dateTime(move.at))}</small>` : ""}</span>
+  // K: arrow.down / checkmark / arrow.up .circle.fill, the txid cut in the middle (audit 2026-12-18)
+  const txId = String(move.txId || "");
+  return `<button type="button" class="inh-move ${kind.tint}" data-step="tx" data-tx="${esc(txId)}" aria-description="View in Explorer"><span class="inh-move-icon">${FILLED_MARKS[kind.icon]}</span>
+    <span class="inh-move-copy"><strong>${esc(kind.title)}</strong>${showsVault ? `<small class="inh-move-vault">${esc(inheritanceText.title(vault))}</small>` : ""}${place ? `<small>${esc(place)}</small>` : ""}<code class="inh-move-tx"><span class="sk-mid-head">${esc(txId.slice(0, -10))}</span><span class="sk-mid-tail">${esc(txId.slice(-10))}</span></code>${move.at ? `<small>${esc(dateTime(move.at))}</small>` : ""}</span>
     <span class="inh-move-amount">${esc(`${kind.sign}${plainKas(move.sompi)} ${KAS_UNIT}`)}${INHERITANCE_ICONS.open}</span></button>`;
 }
 export function inheritanceHistoryHtml(id, { loading = false, incomplete = false } = {}) {
   const moves = manager.moves(id), trusted = manager.trustedAddress(id), day = manager.endDay(id), made = manager.contract(id), current = day != null && made ? made.address(day) : null;
-  const list = loading && !moves.length ? '<span class="covenant-loading"><span class="sk-spinner" aria-hidden="true"></span></span>'
+  const list = loading && !moves.length ? '<div class="sk-card inh-moves"><span class="inh-moves-loading"><span class="sk-spinner" aria-hidden="true"></span></span></div>'
     : !moves.length && incomplete ? '<p class="inh-explain">Could not load transactions.</p><button type="button" class="inh-link" data-step="reload">Try Again</button>'
       : !moves.length ? '<p class="inh-explain">No transactions yet.</p>'
-        : `${loading ? '<span class="covenant-loading"><span class="sk-spinner" aria-hidden="true"></span></span>' : incomplete ? '<p class="inh-warn">Some transactions could not be loaded. Pull to refresh to try again.</p>' : ""}<div class="sk-card inh-moves">${moves.map((move) => inheritanceMoveRowHtml(move)).join("")}</div>`;
+        : `<div class="sk-card inh-moves">${loading ? '<span class="inh-moves-loading"><span class="sk-spinner" aria-hidden="true"></span></span>' : incomplete ? '<p class="inh-warn">Some transactions could not be loaded. Pull to refresh to try again.</p>' : ""}${moves.map((move) => inheritanceMoveRowHtml(move)).join("")}</div>`;
   return stepScreenHtml({
     title: "History", back: "close", cancelTitle: null, bar: "", className: "inh-history",
-    body: `<div class="sk-card inh-balance"><small>${esc(inheritanceText.title(id))}</small><strong>${esc(kas(manager.balance(id) ?? 0n))}</strong>${current ? `<code>${esc(current)}</code>` : ""}</div>
-      ${trusted ? `<button type="button" class="sk-card inh-trusted" data-step="copy" data-address="${esc(trusted)}" aria-description="Copy Address"><span class="inh-party-icon">${INHERITANCE_ICONS.trusted}</span><span class="inh-party-copy"><strong>Trusted Address</strong><code class="inh-address">${esc(trusted)}</code><small>${esc(T.trustedCardNote)}</small></span>${INHERITANCE_ICONS.copy}</button>` : ""}
+    // K's InheritanceHistoryView: the balance card (name, where its Kaspa is now, the amount), the Trusted Address row
+    // (its icon, the address, copy at the right), then the list with its spinner on top (audit 2026-12-18)
+    body: `${vaultBalanceCardHtml(inheritanceText.title(id), current, kas(manager.balance(id) ?? 0n))}
+      ${trusted ? `<button type="button" class="sk-card inh-trusted" data-step="copy" data-address="${esc(trusted)}" aria-label="Copy Address"><span class="inh-trusted-icon">${INHERITANCE_ICONS.trustedFill}</span><span class="inh-party-copy"><strong>Trusted Address</strong><code class="inh-address">${esc(trusted)}</code><small>Where this vault goes if you stop checking in.</small></span><span class="inh-trusted-copy">${INHERITANCE_ICONS.copy}</span></button>` : ""}
       ${list}`,
   });
 }
+/** K's KaspaAddressBalanceCard: its name, the address in full, the amount large. */
+export const vaultBalanceCardHtml = (label, address, amount) => `<div class="address-balance-card vault-balance-card"><p class="address-balance-card-label">${esc(label)}</p>${address ? `<code class="address-balance-card-address">${esc(address)}</code>` : ""}<p class="address-balance-card-amount">${esc(amount)}</p></div>`;
 export function openInheritanceHistory(raw) {
   const id = new InheritanceID(raw), state = { loading: true, incomplete: false };
   const screen = presentStep("inheritance-history", {
