@@ -26,6 +26,9 @@ import { addressFromPrivateKey, passphraseFormForRecord, passphraseIsNfkd, norma
 import { openAccountKpubScreen } from "./account-kpub.js";
 import { openSeedQrScreen } from "./seedqr-screen.js";
 import { WALLET_ONLY_DOCK, isWalletOnlyAccount, setAccountKind, walletOnlyTabFor, watchWalletOnlyWords } from "./account-kind.js";
+import { createInheritanceVaults, removeInheritanceData } from "./inheritance-vaults.js";
+import { initInheritanceScreens, inheritanceCovenantRowHtml, openInheritanceVaults } from "./inheritance-screens.js";
+import "./inheritance-vaults.css";
 import { createSlowSends, slowSendAmountOf } from "./slow-sends.js";
 import { openRaiseFee } from "./raise-fee.js";
 import { slowSendWaitingText, slowSendSompi, SLOW_SEND_RAISE_TEXT } from "../engine/slow-sends.js";
@@ -2046,6 +2049,10 @@ async function readDeleteAccountTotal(accountAddress) {
     const record = loadSavedAccounts().find((entry) => sameStoredAccountAddress(entry?.address, accountAddress));
     if (record) for (const spending of savedAccountSpendingAddresses(record)) add(spending);
   } catch { /* locked: what Manage Addresses listed */ }
+  // what the open account's vaults hold counts too (K audit 2026-12-16: Delete Account said 0 KAS with everything in vaults)
+  if (sameStoredAccountAddress(accountAddress, engine.address)) {
+    try { for (const vault of inheritanceVaults?.addresses?.() || []) add(vault); } catch { /* not started */ }
+  }
   if (!addresses.length) return null;
   const fromNode = async () => {
     await ensureRuntimes({ quiet: true });
@@ -2409,6 +2416,8 @@ function removeSavedAccountFromDevice(account, context = null) {
   // its gift request still waiting its turn goes with it (kept through Log Out, K audit 2026-12-06 L8)
   try { giftRequestManager?.forgetAccount(address); } catch { /* not started */ }
   removeAccountScopedLocalData(address, { spendingAddresses, keepCoinLabels });
+  // its Inheritance Vaults' saved state (K 5.6: they come back from the words and a node)
+  try { for (const spelling of accountKindVariants(address)) removeInheritanceData(localStorage, spelling); } catch { /* the rest still go */ }
   for (const earlier of takePreviousChattingAddresses(address)) {
     try { removeAccountScopedLocalData(earlier, { keepCoinLabels: true }); } catch { /* the rest still go */ }
   }
@@ -6417,6 +6426,70 @@ function holdRecipientTitle(hold) {
   const own = ownAddressLabelFor(hold.to), contact = own ? null : (state.contacts || []).find((entry) => String(entry.address || "").toLowerCase() === hold.to);
   return own || (contact ? displayNameForAddress(contact) : addressBookEntry(hold.to)?.name || `${hold.to.slice(0, 12)}...${hold.to.slice(-6)}`);
 }
+// --- Inheritance Vaults (K 5.6 8004db51, testnet only): ui/inheritance-vaults.js and ui/inheritance-screens.js ----------
+let inheritanceVaults = null;
+/** Vaults are on testnet only (K WaitingPeriodManager.isComingSoon), for an account with words. */
+function vaultsOpen() { return IS_TESTNET && covenantsOpen(); }
+/** The account's own spending addresses with what each holds: who can pay for a vault (never the Chatting Address). */
+async function vaultPayers() {
+  const indices = [...spendingRevealedIndices()];
+  const rows = indices.map((index) => ({ index, address: deriveSpendingAddressAt(index) })).filter((row) => row.address);
+  let balances = new Map();
+  try { balances = await spendingBalancesBatchSompi(rows.map((row) => row.address)); } catch { balances = new Map(); }
+  return rows.map((row) => ({ ...row, balanceSompi: BigInt(balances.get(row.address) ?? 0n), label: spendingSourceLabel(row.index) }));
+}
+/** An ordinary send from one of the account's spending addresses: a vault's funding and backup. Returns its txid. */
+async function vaultPayFrom({ index, address, to, amountSompi, extraFeeSompi = 0n, expectedFeeSompi = null }) {
+  const account = spendingSendAccount();
+  const result = await engine.sendFromSpending({
+    ...spendingSignerArgs(account), index, destinationAddress: to, amountKas: kasTextFromSompi(BigInt(amountSompi)),
+    extraFeeSompi, expectedFeeSompi, expectedAddress: address || deriveSpendingAddressAt(index),
+  });
+  const ids = (result?.txids || []).map(String).filter(Boolean);
+  return ids.at(-1) || null;
+}
+/** A vault's notice: a row in the bell, and one on the screen that opens its vaults. */
+function vaultNotify({ id, title, body, targetKind = "covenants", targetId = null }) {
+  recordGlobalNotification({ id, source: "wallet", title, body, timestamp: Date.now(), targetKind, targetId });
+  postDesktopNotification({ title, body, tag: id, onClick: () => openVaultsFromNotice(targetId) });
+}
+function openVaultsFromNotice(which) {
+  if (!setActiveAppTab("covenants")) return;
+  if (which === "inheritance") { try { openInheritanceVaults(); } catch { /* not started */ } }
+}
+function initInheritance() {
+  inheritanceVaults = createInheritanceVaults({
+    engine, account: () => engine.address || null, root: accountCovenantRoot,
+    freshQuantumAddress: () => verifiedFreshQuantumSlot(),
+    payers: vaultPayers, payFrom: vaultPayFrom,
+    notify: vaultNotify, toast: (text) => showCopyToast(text), log: appendEngineLog,
+    network: IS_TESTNET ? "testnet" : "mainnet",
+    history: (address, most) => fetchAddressHistoryResult(address, { baseUrl: getEndpoint("kaspaApi"), maxTransactions: most }),
+    lastActivity: (addresses) => fetchActiveAddresses(addresses),
+    ownAddresses: () => [...spendingRevealedIndices()].map((index) => deriveSpendingAddressAt(index)).filter(Boolean),
+    isOwnAddress: (address) => Boolean(ownAddressLabelFor(address)), ownAddressLabel: (address) => ownAddressLabelFor(address),
+    markOwn: (txId) => markOwnTransaction(txId), isActive: () => !document.hidden,
+  });
+  initInheritanceScreens({
+    manager: inheritanceVaults, account: () => engine.address || null,
+    worth: () => "",
+    openSend: (options) => openSendKaspaModal(options),
+    drawQr: (canvas, text) => import("../engine/qr.js").then(({ drawKaspaQr }) => drawKaspaQr(canvas, text, { dark: "#000000", light: "#ffffff" })),
+    copy: (text) => copyTextToClipboard(text), toast: (text) => showCopyToast(text),
+    explorerTxUrl: (txId) => explorerTxUrl(txId), explorerAddressUrl: (address) => explorerAddressUrl(address),
+    openUrl: (url) => window.open(url, "_blank", "noopener,noreferrer"),
+    payers: vaultPayers, who: (address) => slowSendName(address), isTestnet: IS_TESTNET,
+  });
+  inheritanceVaults.subscribe(() => { try { renderCovenantsTab(); } catch { /* not started */ } });
+  window.addEventListener("storage", (event) => { if (event.key) { try { inheritanceVaults.reload(event.key); } catch { /* fine */ } } });
+}
+/** Why a send can't go to `address`: a vault whose date has passed, or one deleted (K af4a0aff); null when it may. */
+function vaultRefusal(address) {
+  const clean = String(address || "").trim();
+  if (!clean) return null;
+  try { const refused = inheritanceVaults?.refusal(clean); if (refused) return refused; } catch { /* not started */ }
+  return null;
+}
 function initCovenants() {
   const amount = (hold) => `${formatSompiPlain(hold.sompi)} ${KAS_UNIT}`;
   waitingPeriods = createWaitingPeriodManager({
@@ -6434,6 +6507,7 @@ function initCovenants() {
     },
     onActivity: ownAddressActivity, isNew: () => pendingOnboardingRunKind() === "create", log: appendEngineLog,
   });
+  initInheritance();
   initCovenantScreens({
     manager: waitingPeriods, account: () => engine.address || null, titleOf: holdRecipientTitle, openSend: (options) => openSendKaspaModal(options),
     worth: (sompi) => (IS_TESTNET ? "" : (kasFiatTextNow(Number(sompi) / 1e8, () => {}, { decimals: 2 }) || "").replace(/^≈ /, "")),
@@ -6450,6 +6524,7 @@ function initCovenants() {
     if (!always && !waitingPeriods.isSoon() && Date.now() - lookedAt < 5 * 60_000) return;
     lookedAt = Date.now();
     waitingPeriods.run();
+    if (vaultsOpen()) { try { inheritanceVaults?.run(); } catch { /* not started */ } }
   };
   document.addEventListener("visibilitychange", () => { if (!document.hidden) look(true); });
   window.setInterval(() => look(false), 60_000);
@@ -11046,7 +11121,9 @@ function markWalletNotificationsSeen() {
 function openGlobalNotification(id) {
   const notif = globalNotifications.find((n) => n.id === id);
   if (!notif) return;
-  if (notif.targetKind === "slowSend") {
+  if (notif.targetKind === "covenants") {
+    openVaultsFromNotice(notif.targetId);
+  } else if (notif.targetKind === "slowSend") {
     // a payment still waiting: Raise the Fee (K 5.6 SlowSends.bellTarget)
     if (notif.targetId) openRaiseFeeFor(notif.targetId);
   } else if (notif.targetKind === "mention") {
@@ -13715,19 +13792,23 @@ const covenantsTabEl = document.querySelector("[data-covenants-tab]");
 function renderCovenantsTab() {
   if (!covenantsTabEl || !waitingPeriods || covenantsTabEl.closest("[data-app-tab-screen]")?.hidden) return;
   const gifts = giftsOpen() ? { lockedSompi: giftManager.lockedSompi(), count: giftManager.sent().length } : undefined;
-  covenantsTabEl.innerHTML = covenantsTabHtml({ gifts });
+  let extraRows = "";
+  if (vaultsOpen() && inheritanceVaults) { try { extraRows += inheritanceCovenantRowHtml(); } catch { /* not ready */ } }
+  covenantsTabEl.innerHTML = covenantsTabHtml({ gifts, extraRows });
 }
 /** Covenants shown: drawn, and what it holds read again. */
 function showCovenantsTab() {
   renderCovenantsTab();
   try { giftManager?.run(); } catch { /* not started */ }
   try { waitingPeriods?.run(); } catch { /* not started */ }
+  if (vaultsOpen()) { try { inheritanceVaults?.run({ look: true }); } catch { /* not started */ } }
 }
 covenantsTabEl?.addEventListener("click", (event) => {
   const row = event.target.closest("[data-covenant-row]");
   if (!row || !engine.address) return;
   if (row.dataset.covenantRow === "gifts") openGiftsGiven();
   else if (row.dataset.covenantRow === "waiting") openWaitingPeriods();
+  else if (row.dataset.covenantRow === "inheritance") openInheritanceVaults();
 });
 // Receive (K 4ae506da ReceiveSwitcherSheet, owner 2026-12-12; it replaced 2026-12-01's QR at once with Fresh Address /
 // Chatting Address buttons): "What do you want to receive?" first, as Swap and Buy ask (ui/swaps.js
@@ -17500,10 +17581,10 @@ document.querySelector("[data-help-kusdt]")?.addEventListener("click", () => { o
 const APP_VERSION = "5.6";
 // The build shown: "5.5.1 (1)". Bumped by one on every push, so About says exactly which build is
 // running; it starts over at 1 with each new version (5.5 ran from 1 to 65).
-const APP_DISPLAY_BUILD = 8;
+const APP_DISPLAY_BUILD = 9;
 // Never shown, never reset: bumped by one on every push too, so an open K compares builds in order
 // (ui/app-update.js reads version.json's build) - a reset count would leave everyone behind.
-const APP_BUILD = 485;
+const APP_BUILD = 486;
 // "5.2.2 (194)", as iOS AppVersion.display writes it.
 const APP_VERSION_LABEL = `${APP_VERSION} (${APP_DISPLAY_BUILD})`;
 // The log across reloads starts with this page load's "Launch K …" line (iOS 8e1c3500).
@@ -18491,6 +18572,9 @@ function renderSendKaspaReview() {
   const note = sendKaspaRule ? ruleReviewNote(sendKaspaRule) : sendKaspaDeposit ? DEPOSIT_REVIEW_NOTE : sendKaspaInvitePot ? INVITE_POT_NOTE : sendKaspaGift?.draft ? giftReturnsText(sendKaspaGift.draft.expiresAt) : quantumCompound
     ? "Compounding puts this address's key on chain, so its coins move to a new quantum-safe address of this account."
     : (sendKaspaSourceIsQuantum() && sendKaspaCoinsLeftBehind > 0 && sendKaspaBaseFeeKas != null ? coinsLeftBehindNote(sendKaspaCoinsLeftBehind) : "");
+  // a deposit to an Inheritance Vault says that address's date (K af4a0aff)
+  let vaultNote = "";
+  try { vaultNote = sendKaspaRecipient ? (inheritanceVaults?.depositNote?.(sendKaspaRecipient) || vaultRefusal(sendKaspaRecipient) || "") : ""; } catch { vaultNote = ""; }
   let total = '<span class="ss-review-address">—</span>';
   if (sompi != null && sendKaspaBaseFeeKas != null) {
     total = `<strong>${escapeHtml(`${formatSompiPlain(sompi + (kasToSompi(trimKas8(sendKaspaTotalFeeKas())) ?? 0n))} ${KAS_UNIT}`)}</strong>`;
@@ -18503,7 +18587,7 @@ function renderSendKaspaReview() {
       ${to ? reviewRowHtml("To", escapeHtml(to)) : sendReviewPartyHtml({ label: "To", address: sendKaspaRecipient || "", name: sendKaspaRecipientName(), isRecipient: true })}
       ${sendKaspaRule ? reviewRowHtml("From", `<strong>${escapeHtml(waitTitle(sendKaspaRule))}</strong>`) : sendKaspaIsMulti() ? sendKaspaMultiFromHtml() : sendReviewPartyHtml({ label: "From", address: sendKaspaSourceAddress() || "", fallbackName: sendKaspaSourceTitle() })}
       ${reviewRowHtml("Total", total)}
-    </div>${note ? `<p class="sk-caption" data-send-kaspa-quantum-note>${escapeHtml(note)}</p>` : ""}`;
+    </div>${note ? `<p class="sk-caption" data-send-kaspa-quantum-note>${escapeHtml(note)}</p>` : ""}${vaultNote ? `<p class="sk-caption" data-send-kaspa-vault-note>${escapeHtml(vaultNote)}</p>` : ""}`;
 }
 // The fee editor, from the review's Edit (iOS feeStep): the typed total, never under the Normal fee.
 const sendKaspaFeeEditor = createFeeEditorStep(sendKaspaSteps, {
@@ -18919,9 +19003,12 @@ function setSendKaspaError(message) {
   paintSendKaspaAmountStep();
 }
 function onSendKaspaRecipientChange(address) {
+  const changed = (address || null) !== sendKaspaRecipient;
   sendKaspaRecipient = address || null;
   updateSendKaspaMaxButton();
   scheduleSendKaspaFeeEstimate();
+  // Max is worked out for where it goes: another recipient, another Max (K audit 2026-12-17)
+  if (changed && sendKaspaRecipient) refillSendKaspaMaxIfActive();
   sendKaspaSteps?.refresh();
 }
 
@@ -19450,7 +19537,7 @@ function applySendKaspaCompoundUi() {
   if (pills) pills.hidden = !sendKaspaCompound;
   // The shared recipient card, locked to this address for Compound UTXOs, and to a payment
   // request's address while paying one (iOS c6851d6 lockedAddress: activeRequest?.address).
-  setRecipientLocked(sendKaspaModal, "send-kaspa", sendKaspaCompound ? sendKaspaSourceAddress() : (sendKaspaPaymentRequest?.address || null));
+  setRecipientLocked(sendKaspaModal, "send-kaspa", sendKaspaCompound ? sendKaspaSourceAddress() : (sendKaspaPaymentRequest?.address || sendKaspaFixedRecipient || null));
   sendKaspaSlider.setTitle(sendKaspaCompound ? "Swipe up to Consolidate" : "Swipe up to Send");
   sendKaspaSwipe.setLabels(sendKaspaRule ? SWIPE_UP_LABELS.hold : SWIPE_UP_LABELS.send);
   const feeStack = sendKaspaModal?.querySelector(".sk-fee-stack");
@@ -19465,6 +19552,8 @@ function applySendKaspaCompoundPrefill() {
 
 /** A Send Kaspa send that went out and isn't in a block yet: `{ id, txid }`, for the sending screen to say so. */
 var sendKaspaSlowWaiting = null;
+/** The To a vault's Add Kaspa fixed (openSendKaspaModal recipientIsFixed). */
+var sendKaspaFixedRecipient = null;
 /** The one its sending screen says is still waiting. */
 var sendKaspaStillWaitingId = null;
 /** The Send Kaspa sends a slow send can raise: a payment out of the account's own coins, not a rule's, a Compound, a
@@ -19482,6 +19571,9 @@ function sendKaspaSlowSources() {
  *  the sending screen says so (onSuccess, showSendKaspaStillWaiting). */
 async function sendKaspaSendAndWatch(args, send) {
   sendKaspaSlowWaiting = null;
+  // never to a vault whose date has passed, or one deleted (K af4a0aff): Kaspa sent there would be stranded
+  const refused = vaultRefusal(args?.destination);
+  if (refused) throw new Error(refused);
   const watchable = sendKaspaWatchable();
   const owner = engine.address;
   const sources = watchable ? sendKaspaSlowSources() : null;
@@ -19758,6 +19850,8 @@ function openSendKaspaModal(options = {}) {
   // synchronously, so the prefill goes in right after and runs the usual address check.
   const prefill = String(options?.prefillAddress || "").trim();
   sendKaspaPrefill = prefill && options?.prefillName ? { address: prefill, name: options.prefillName } : null;
+  // a vault's own address (K 5.6 Add Kaspa from a vault's Receive): To can't be changed
+  sendKaspaFixedRecipient = options?.recipientIsFixed && prefill ? prefill : null;
   const recipient = document.querySelector("[data-send-kaspa-recipient]");
   if (options?.paymentRequest && !sendKaspaCompound && engine.address) {
     // Someone's payment request (iOS c6851d6): From the chatting address unless another is chosen.
@@ -29746,6 +29840,7 @@ async function sendKasPayment(conversationId, rawAmount, { note = "", onSubmitte
     }
     // Paid to the contact's chatting address (iOS 6333dd3: no pool destinations any more).
     const destinationAddress = chatPaymentDestination(contact);
+    { const refused = vaultRefusal(destinationAddress); if (refused) throw new Error(refused); }
     const createdAt = Date.now();
     // The memo goes into your own bubble now (iOS 2be75ed): it is encrypted to the recipient, so
     // this device can never read it back from the chain.

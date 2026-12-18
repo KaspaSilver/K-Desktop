@@ -57,13 +57,13 @@ export const holdOutcomeHtml = (hold) => `<div class="covenant-outcome"><strong>
 /** Covenants (K 52d9b709 MoneyRulesView, owner 2026-12-07: a Kaspa Hub section, a Wallet square before): Kaspa Gifts
  *  first, so the Kaspa under that covenant is seen there, then Waiting Period once it's out or while it holds Kaspa.
  *  Each row is `data-covenant-row`: "gifts" or "waiting". `gifts`: `{ lockedSompi, count }`, the gifts given. */
-export function covenantsTabHtml({ gifts = { lockedSompi: 0n, count: 0 } } = {}) {
+export function covenantsTabHtml({ gifts = { lockedSompi: 0n, count: 0 }, extraRows = "" } = {}) {
   if (!manager) return "";
   const total = manager.total(), showsWaiting = !COVENANTS_COMING_SOON || hasKaspaUnderRules();
   const giftsLine = gifts.lockedSompi > 0n ? `${kas(gifts.lockedSompi)} waiting to be opened` : gifts.count ? `${gifts.count} Given` : "";
   const row = (kind, glyph, title, detail) => `<button type="button" class="gift-row covenant-kind" data-covenant-row="${kind}"><span class="gift-row-icon">${glyph}</span><span class="gift-row-copy"><strong>${esc(title)}</strong>${detail ? `<em>${esc(detail)}</em>` : ""}</span>${ICONS.chevron}</button>`;
   return `<p class="gift-line covenant-intro">Rules for your Kaspa that Kaspa's network itself keeps, so nobody can get around them.</p>
-    ${row("gifts", ICONS.gift, "Kaspa Gifts", giftsLine)}${showsWaiting ? row("waiting", ICONS.hourglass, "Waiting Period", total > 0n ? kas(total) : "") : ""}`;
+    ${row("gifts", ICONS.gift, "Kaspa Gifts", giftsLine)}${extraRows}${showsWaiting ? row("waiting", ICONS.hourglass, "Waiting Period", total > 0n ? kas(total) : "") : ""}`;
 }
 
 // MARK: - The waiting periods set up, each with what it holds, and the sends on hold
