@@ -29,6 +29,8 @@ import { WALLET_ONLY_DOCK, isWalletOnlyAccount, setAccountKind, walletOnlyTabFor
 import { createInheritanceVaults, removeInheritanceData } from "./inheritance-vaults.js";
 import { initInheritanceScreens, inheritanceCovenantRowHtml, openInheritanceVaults } from "./inheritance-screens.js";
 import "./inheritance-vaults.css";
+import { createTimedVaults } from "./timed-vaults.js";
+import { openTimedVaultsScreen, timedVaultsCovenantRowHtml, holdBannerHtml } from "./timed-vault-screens.js";
 import { createSlowSends, slowSendAmountOf } from "./slow-sends.js";
 import { openRaiseFee } from "./raise-fee.js";
 import { slowSendWaitingText, slowSendSompi, SLOW_SEND_RAISE_TEXT } from "../engine/slow-sends.js";
@@ -2052,6 +2054,7 @@ async function readDeleteAccountTotal(accountAddress) {
   // what the open account's vaults hold counts too (K audit 2026-12-16: Delete Account said 0 KAS with everything in vaults)
   if (sameStoredAccountAddress(accountAddress, engine.address)) {
     try { for (const vault of inheritanceVaults?.addresses?.() || []) add(vault); } catch { /* not started */ }
+    try { for (const vault of timedVaults?.addresses?.() || []) add(vault); } catch { /* not started */ }
   }
   if (!addresses.length) return null;
   const fromNode = async () => {
@@ -2418,6 +2421,15 @@ function removeSavedAccountFromDevice(account, context = null) {
   removeAccountScopedLocalData(address, { spendingAddresses, keepCoinLabels });
   // its Inheritance Vaults' saved state (K 5.6: they come back from the words and a node)
   try { for (const spelling of accountKindVariants(address)) removeInheritanceData(localStorage, spelling); } catch { /* the rest still go */ }
+  // and its Timed Vaults' (they come back from the words and a node)
+  try {
+    for (const spelling of accountKindVariants(address)) {
+      for (let i = localStorage.length - 1; i >= 0; i -= 1) {
+        const key = localStorage.key(i);
+        if (key && key.startsWith("kachat-timed-vaults") && key.toLowerCase().endsWith(`:${spelling}`)) localStorage.removeItem(key);
+      }
+    }
+  } catch { /* the rest still go */ }
   for (const earlier of takePreviousChattingAddresses(address)) {
     try { removeAccountScopedLocalData(earlier, { keepCoinLabels: true }); } catch { /* the rest still go */ }
   }
@@ -6456,6 +6468,85 @@ function vaultNotify({ id, title, body, targetKind = "covenants", targetId = nul
 function openVaultsFromNotice(which) {
   if (!setActiveAppTab("covenants")) return;
   if (which === "inheritance") { try { openInheritanceVaults(); } catch { /* not started */ } }
+  else if (which === "timed-vaults") openTimedVaults();
+}
+// --- Timed Vaults (K 5.6 c0c4ee64 ... af4a0aff, testnet only): ui/timed-vaults.js and ui/timed-vault-screens.js -----------
+let timedVaults = null;
+function timedVaultsScreenDeps() {
+  return {
+    // Add Kaspa: Send Kaspa to the vault's address, its To fixed (the Chatting Address isn't offered as From there)
+    openDeposit: ({ address, name }) => openSendKaspaModal({ prefillAddress: address, prefillName: name || "Timed Vault", recipientIsFixed: true }),
+    explorerTxUrl: (txId) => explorerTxUrl(txId), explorerAddressUrl: (address) => explorerAddressUrl(address),
+    openUrl: (url) => window.open(url, "_blank", "noopener,noreferrer"),
+    copy: (text) => copyTextToClipboard(text), toast: (text) => showCopyToast(text),
+    worth: () => "", labelOf: (address) => slowSendName(address),
+    openManageAddresses: () => { try { openSpendingManageScreen(); } catch { /* not started */ } },
+  };
+}
+function openTimedVaults() {
+  if (!timedVaults) return;
+  openTimedVaultsScreen(null, timedVaults, timedVaultsScreenDeps());
+}
+function initTimedVaults() {
+  timedVaults = createTimedVaults({
+    engine, account: () => engine.address || null, root: accountCovenantRoot,
+    freshQuantumAddress: () => verifiedFreshQuantumSlot(),
+    ownAddresses: async () => (await vaultPayers()).map((row) => ({ address: row.address, index: row.index, balanceSompi: row.balanceSompi, label: row.label })),
+    payFee: async ({ fromIndex, to, amountSompi }) => {
+      const from = deriveSpendingAddressAt(fromIndex);
+      const detail = await engine.estimateSendFeeForAddress(from, kasTextFromSompi(BigInt(amountSompi)), null, 0, to);
+      return BigInt(detail?.policyFeeSompi ?? detail?.sdkFeeSompi ?? 0n);
+    },
+    paySend: ({ fromIndex, to, amountSompi, extraFeeSompi, expectedFeeSompi, expectedAddress }) => vaultPayFrom({ index: fromIndex, address: expectedAddress, to, amountSompi, extraFeeSompi, expectedFeeSompi }),
+    notify: ({ id, title, body, ring = false }) => {
+      recordGlobalNotification({ id, source: "wallet", title, body, timestamp: Date.now(), targetKind: "covenants", targetId: "timed-vaults" });
+      if (ring) postDesktopNotification({ title, body, tag: id, onClick: () => openVaultsFromNotice("timed-vaults") });
+    },
+    toast: (text) => showCopyToast(text), log: appendEngineLog,
+    network: IS_TESTNET ? "testnet" : "mainnet",
+    inheritanceAddresses: () => { try { return new Set((inheritanceVaults?.addresses?.() || []).map((a) => String(a).toLowerCase())); } catch { return new Set(); } },
+    inheritanceRefusal: (address) => { try { return inheritanceVaults?.refusal?.(address) || null; } catch { return null; } },
+    isOwnAddress: (address) => Boolean(ownAddressLabelFor(address)),
+    labelOf: (address) => slowSendName(address),
+    markOwn: (txId) => markOwnTransaction(txId),
+  });
+  timedVaults.subscribe(() => {
+    try { renderCovenantsTab(); } catch { /* not started */ }
+    paintVaultHoldSignals();
+  });
+  window.addEventListener("storage", (event) => { if (event.key) { try { timedVaults.reload(event.key); } catch { /* fine */ } } });
+}
+/** Kaspa on hold to send (K 1b1327c7): a red dot on Covenants, and a banner over any tab that opens Timed Vaults. */
+function paintVaultHoldSignals() {
+  let held = 0;
+  try { held = vaultsOpen() ? Number(timedVaults?.onHold?.() || 0) : 0; } catch { held = 0; }
+  const tab = document.querySelector('.sidebar-tab[data-app-tab="covenants"]');
+  if (tab) {
+    let dot = tab.querySelector("[data-vault-hold-dot]");
+    if (held && !dot) { dot = document.createElement("span"); dot.className = "sidebar-tab-badge dot"; dot.dataset.vaultHoldDot = ""; tab.appendChild(dot); }
+    if (!held && dot) dot.remove();
+  }
+  let host = document.querySelector("[data-vault-hold-banner-host]");
+  if (!host) {
+    host = document.createElement("div");
+    host.className = "vault-hold-banner-host";
+    host.dataset.vaultHoldBannerHost = "";
+    host.addEventListener("click", (event) => {
+      if (event.target.closest("[data-vault-hold-banner-close]")) { host.hidden = true; host.dataset.closedAt = String(Date.now()); return; }
+      if (!event.target.closest("[data-vault-hold-banner]")) return;
+      host.hidden = true;
+      openVaultsFromNotice("timed-vaults");
+    });
+    document.body.appendChild(host);
+  }
+  let html = "";
+  try { html = held ? holdBannerHtml(timedVaults) : ""; } catch { html = ""; }
+  // dismissed: back only when something more goes on hold
+  const shownFor = Number(host.dataset.heldCount || 0);
+  if (held > shownFor) delete host.dataset.closedAt;
+  host.dataset.heldCount = String(held);
+  host.innerHTML = html;
+  host.hidden = !html || Boolean(host.dataset.closedAt);
 }
 function initInheritance() {
   inheritanceVaults = createInheritanceVaults({
@@ -6469,6 +6560,7 @@ function initInheritance() {
     ownAddresses: () => [...spendingRevealedIndices()].map((index) => deriveSpendingAddressAt(index)).filter(Boolean),
     isOwnAddress: (address) => Boolean(ownAddressLabelFor(address)), ownAddressLabel: (address) => ownAddressLabelFor(address),
     markOwn: (txId) => markOwnTransaction(txId), isActive: () => !document.hidden,
+    isTimedVaultAddress: (address) => { try { return Boolean(timedVaults?.isVaultAddress?.(address)); } catch { return false; } },
   });
   initInheritanceScreens({
     manager: inheritanceVaults, account: () => engine.address || null,
@@ -6488,6 +6580,8 @@ function vaultRefusal(address) {
   const clean = String(address || "").trim();
   if (!clean) return null;
   try { const refused = inheritanceVaults?.refusal(clean); if (refused) return refused; } catch { /* not started */ }
+  // a deleted Timed Vault's address: Kaspa sent there would be lost (K audit 2026-12-17)
+  try { const refused = timedVaults?.refusal(clean); if (refused) return refused; } catch { /* not started */ }
   return null;
 }
 function initCovenants() {
@@ -6507,6 +6601,7 @@ function initCovenants() {
     },
     onActivity: ownAddressActivity, isNew: () => pendingOnboardingRunKind() === "create", log: appendEngineLog,
   });
+  initTimedVaults();
   initInheritance();
   initCovenantScreens({
     manager: waitingPeriods, account: () => engine.address || null, titleOf: holdRecipientTitle, openSend: (options) => openSendKaspaModal(options),
@@ -6525,6 +6620,7 @@ function initCovenants() {
     lookedAt = Date.now();
     waitingPeriods.run();
     if (vaultsOpen()) { try { inheritanceVaults?.run(); } catch { /* not started */ } }
+    if (vaultsOpen()) { try { timedVaults?.run(); } catch { /* not started */ } }
   };
   document.addEventListener("visibilitychange", () => { if (!document.hidden) look(true); });
   window.setInterval(() => look(false), 60_000);
@@ -8546,7 +8642,7 @@ function activateWalletDataScope(address, { migrateLegacy = true } = {}) {
   try { resetChessTournamentsForAccount(); } catch { /* not yet initialized */ }
   try { resetPortfolioForAccount(); } catch { /* not yet initialized */ }
   try { resetMultisig(); } catch { /* not yet initialized */ }
-  try { closeStepScreens({ force: true }); giftManager?.reset(); waitingPeriods?.reset(); inviteManager?.reset(); giftRequestManager?.reset(); } catch { /* not yet initialized */ }
+  try { closeStepScreens({ force: true }); giftManager?.reset(); waitingPeriods?.reset(); timedVaults?.reset(); inheritanceVaults?.reset?.(); inviteManager?.reset(); giftRequestManager?.reset(); } catch { /* not yet initialized */ }
   try { resetColdStorageForAccount(); } catch { /* not yet initialized */ }
   try { resetSwapsForAccount(); } catch { /* not yet initialized */ }
   // kUSDT's figures are the account's own (ui/kusdt-wallet.js drops the old ones on its next read);
@@ -13793,6 +13889,7 @@ function renderCovenantsTab() {
   if (!covenantsTabEl || !waitingPeriods || covenantsTabEl.closest("[data-app-tab-screen]")?.hidden) return;
   const gifts = giftsOpen() ? { lockedSompi: giftManager.lockedSompi(), count: giftManager.sent().length } : undefined;
   let extraRows = "";
+  if (vaultsOpen() && timedVaults) { try { extraRows += timedVaultsCovenantRowHtml(timedVaults); } catch { /* not ready */ } }
   if (vaultsOpen() && inheritanceVaults) { try { extraRows += inheritanceCovenantRowHtml(); } catch { /* not ready */ } }
   covenantsTabEl.innerHTML = covenantsTabHtml({ gifts, extraRows });
 }
@@ -13802,6 +13899,7 @@ function showCovenantsTab() {
   try { giftManager?.run(); } catch { /* not started */ }
   try { waitingPeriods?.run(); } catch { /* not started */ }
   if (vaultsOpen()) { try { inheritanceVaults?.run({ look: true }); } catch { /* not started */ } }
+  if (vaultsOpen()) { try { timedVaults?.run(); } catch { /* not started */ } }
 }
 covenantsTabEl?.addEventListener("click", (event) => {
   const row = event.target.closest("[data-covenant-row]");
@@ -13809,6 +13907,7 @@ covenantsTabEl?.addEventListener("click", (event) => {
   if (row.dataset.covenantRow === "gifts") openGiftsGiven();
   else if (row.dataset.covenantRow === "waiting") openWaitingPeriods();
   else if (row.dataset.covenantRow === "inheritance") openInheritanceVaults();
+  else if (row.dataset.covenantRow === "timed-vaults") openTimedVaults();
 });
 // Receive (K 4ae506da ReceiveSwitcherSheet, owner 2026-12-12; it replaced 2026-12-01's QR at once with Fresh Address /
 // Chatting Address buttons): "What do you want to receive?" first, as Swap and Buy ask (ui/swaps.js
@@ -17581,10 +17680,10 @@ document.querySelector("[data-help-kusdt]")?.addEventListener("click", () => { o
 const APP_VERSION = "5.6";
 // The build shown: "5.5.1 (1)". Bumped by one on every push, so About says exactly which build is
 // running; it starts over at 1 with each new version (5.5 ran from 1 to 65).
-const APP_DISPLAY_BUILD = 9;
+const APP_DISPLAY_BUILD = 10;
 // Never shown, never reset: bumped by one on every push too, so an open K compares builds in order
 // (ui/app-update.js reads version.json's build) - a reset count would leave everyone behind.
-const APP_BUILD = 486;
+const APP_BUILD = 487;
 // "5.2.2 (194)", as iOS AppVersion.display writes it.
 const APP_VERSION_LABEL = `${APP_VERSION} (${APP_DISPLAY_BUILD})`;
 // The log across reloads starts with this page load's "Launch K …" line (iOS 8e1c3500).

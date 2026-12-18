@@ -13980,3 +13980,8 @@ body.guest-explorer .app-detail > :not([data-app-tab-screen="explorer"]) { displ
 .saved-accounts-back { display: inline-flex; align-items: center; gap: 2px; padding: 6px 8px 6px 0; border: 0; background: none; color: var(--kaspa); font: inherit; font-size: 17px; cursor: pointer; }
 .saved-accounts-back svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
 .saved-account-wallet-only { display: inline-block; margin-left: 6px; padding: 3px 8px; border-radius: 999px; background: color-mix(in srgb, var(--kaspa) 15%, transparent); color: var(--kaspa); font-size: 11px; font-weight: 600; vertical-align: middle; }
+
+/* "Kaspa Is on Hold to Send" (K 5.6 1b1327c7): drops in from the top over any tab and opens Timed Vaults. */
+.vault-hold-banner-host { position: fixed; top: calc(10px + var(--safe-top, env(safe-area-inset-top, 0px))); left: 50%; transform: translateX(-50%); z-index: 1100; width: min(520px, calc(100vw - 24px)); animation: vault-hold-drop .35s ease; }
+.vault-hold-banner-host[hidden] { display: none; }
+@keyframes vault-hold-drop { from { transform: translate(-50%, -24px); opacity: 0; } to { transform: translate(-50%, 0); opacity: 1; } }
