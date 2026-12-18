@@ -1,0 +1,16 @@
+/* Settings > Account > Extended Public Key (K 5.6 AccountKpubView): Cold Storage's Watch This Account layout. */
+.account-kpub-title { display: inline-flex; align-items: center; gap: 8px; }
+.account-kpub-title-icon { width: 24px; height: 24px; border-radius: 50%; background: var(--kaspa); display: inline-flex; align-items: center; justify-content: center; }
+.account-kpub-title-icon svg { width: 14px; height: 14px; }
+.account-kpub-body { display: flex; flex-direction: column; align-items: center; gap: 12px; }
+.account-kpub-loading { min-height: 272px; display: flex; align-items: center; justify-content: center; }
+.account-kpub-none { min-height: 200px; display: flex; align-items: center; text-align: center; color: var(--muted); font-size: 15px; }
+.account-kpub-branch { margin: 0; font-size: 15px; font-weight: 600; color: var(--muted); }
+.account-kpub-blurb { margin: 0; text-align: center; font-size: 13px; color: var(--muted); line-height: 1.4; }
+.account-kpub-path { font-family: ui-monospace, "SF Mono", Menlo, monospace; }
+.account-kpub-qr { border: 0; cursor: pointer; padding: 14px; }
+.account-kpub-qr canvas { width: min(240px, 60vw); height: auto; aspect-ratio: 1; display: block; }
+.account-kpub-copy { width: 100%; min-height: 46px; border: 0; border-radius: 999px; background: var(--kaspa); color: #000; font: inherit; font-weight: 600; display: inline-flex; align-items: center; justify-content: center; gap: 8px; cursor: pointer; }
+.account-kpub-copy svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.account-kpub-notes { width: 100%; }
+.account-kpub-notes .receive-note[data-kind="allowed"]:last-child .receive-note-icon { color: var(--kaspa-ink); }

@@ -1,0 +1,14 @@
+/* SeedQR for KasSigner (K 5.6 SeedQRView): the code on a white card, hidden after a minute, the warning under it. */
+.seedqr-screen { z-index: 2700; }
+.seedqr-body { display: flex; flex-direction: column; align-items: center; gap: 14px; }
+.seedqr-lead { margin: 0; text-align: center; font-size: 15px; color: var(--muted); }
+.seedqr-frame { position: relative; width: min(280px, 70vw); aspect-ratio: 1; padding: 16px; display: flex; align-items: center; justify-content: center; }
+.seedqr-frame canvas { width: 100%; height: auto; aspect-ratio: 1; display: block; }
+.seedqr-frame canvas[hidden] { display: none; }
+.seedqr-again { border: 0; background: transparent; color: #8e8e93; display: flex; flex-direction: column; align-items: center; gap: 10px; font: inherit; font-size: 14px; cursor: pointer; }
+.seedqr-again[hidden] { display: none; }
+.seedqr-again svg { width: 36px; height: 36px; }
+.seedqr-failed { margin: 0; color: #8e8e93; font-size: 14px; text-align: center; }
+.seedqr-notes { width: 100%; padding: 12px; border-radius: 18px; background: var(--glass-fill, var(--fill-tertiary)); display: flex; flex-direction: column; gap: 8px; }
+.seedqr-note { margin: 0; display: flex; gap: 10px; align-items: flex-start; font-size: 13px; color: var(--muted); line-height: 1.4; }
+.seedqr-note svg { width: 18px; height: 18px; flex: 0 0 18px; }

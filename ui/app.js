@@ -22,7 +22,10 @@ import { isHiddenPlaceholder, isHiddenPlaceholderMessage, newestVisibleMessage, 
 import { accountGuard, accountScopedValue, accountStillSaved } from "./account-guard.js";
 import { NETWORK, IS_TESTNET, ADDRESS_PREFIX, KAS_UNIT, kasLabel, preferredNetwork, setPreferredNetwork, isNetworkAddress, isOnActiveNetwork, toActiveNetworkAddress, canonicalAccountAddress, reencodeAddress } from "../engine/network.js";
 import { otherNetworkReason, isValidKaspaAddress as isWellFormedKaspaAddress, lowercasedKaspaAddress } from "../engine/network.js";
-import { addressFromPrivateKey, passphraseFormForRecord, passphraseIsNfkd, normalizePassphraseForm, WALLET_SOURCE_FAMILIES, sourceFamilyDisplayName, sourceFamilyImportSearchDepth, sourceFamilySupportsIndexScan } from "../engine/wallet.js";
+import { addressFromPrivateKey, passphraseFormForRecord, passphraseIsNfkd, normalizePassphraseForm, WALLET_SOURCE_FAMILIES, sourceFamilyDisplayName, sourceFamilyImportSearchDepth, sourceFamilySupportsIndexScan, deriveAccountKpubs } from "../engine/wallet.js";
+import { openAccountKpubScreen } from "./account-kpub.js";
+import { openSeedQrScreen } from "./seedqr-screen.js";
+import { seedQrWords, seedQrWordsFromBytes } from "../engine/seedqr.js";
 import { QUANTUM_INDEX_BASE, QUANTUM_SCAN_FLOOR, QUANTUM_SCAN_LIMIT, QUANTUM_CHANGE_UNAVAILABLE, KIP22_SIGNATURE_SCRIPT_SIZE, isQuantumIndex, chainLocalIndex, addressNumber, spendingIndexTitle, visibilityPagerRange, spendingChainSummaries, spendingStateFromRecord, spendingRecordFromState, revealedSpendingIndices, spendingChangeIndex, freshChangeRequired, quantumSpentFromHistory, quantumRedeemScript, quantumAddressForRedeem } from "../engine/quantum.js";
 import { createGroupManager, setGroupBulkStorage, GROUP_BULK_STORE_KEYS } from "../engine/group-store.js";
 import { sompiFromUserText, kasTextFromSompi, kasToSompi, fiatTextFloorFromSompi, checkedUtxoAnswer, kasExact8Text } from "../engine/amounts.js";
@@ -104,7 +107,7 @@ import {
 } from "./address-book.js";
 import { initPortfolio, refreshWalletPrice, showKasPrice, portfoliosTotalText, refreshPortfolio, resetPortfolioForAccount, portfolioBackupSync, importPortfolioSync, portfolioArchive, importPortfolioArchive, portfolioAmountsHidden } from "./portfolio.js";
 import { initColdStorage, coldStorageAccountCount, refreshColdStorage, refreshColdStorageOnActivity, resetColdStorageForAccount, listColdWatchedAddresses, isColdKpub, dropColdUtxoLabelsOf, openMultisigWallet, openMultisigSend, repaintMultisig, presentColdQr, fetchActiveAddresses, addressHasHistory, openColdAccountForAddress, openColdAddressHistory, openTransactionActionsSheet } from "./coldstorage.js";
-import { scanKaspaAddress } from "./qr-scan.js";
+import { scanKaspaAddress, scanQrCode } from "./qr-scan.js";
 import {
   mountSendPieces, recipientCardHtml, recipientStatusHtml, setRecipientLocked, amountEntryHtml, layoutAmountEntry,
   sanitizeAmountText, availablePillInnerHtml, infoPillHtml, feeControlsHtml, feeControls,
@@ -199,7 +202,7 @@ import { createNotificationPictures } from "./notification-pictures.js";
 import { createSavedAccountAvatars, savedAvatarSourceFor } from "./saved-account-avatars.js";
 import { switcherAccounts, hasKeysOnThisDevice, runAccountSwitch } from "./account-switcher.js";
 import { getEndpoint, getEndpoints, getEndpointOverride, setEndpoint, ENDPOINT_DEFAULTS, DEFAULT_TRUSTED_NODE, DEFAULT_MAINNET_INDEXER, setVerboseApiLogging, isProxyAvailable, proxiedUrl } from "../engine/endpoints.js";
-import { isBip39Word, bip39Matches } from "./bip39-english.js";
+import { isBip39Word, bip39Matches, BIP39_ENGLISH } from "./bip39-english.js";
 import { createAccountBackupStatus, nextDefaultAccountName, accountHasFunds } from "./account-backup-status.js";
 import { walletTotalSompi, spendingTotalAfterRead, sumBalancesSompi, walletAmountText, fiatFixedText, fiatDecimalsFor, addressCardKasText, addressListTotals, totalCardKasText, totalPartKasText, kasFromCardText } from "./wallet-balance.js";
 import { CHANGE_MODE, spendingChangeMode, keepsReplacedShown, replaceSpendingPatch, quantumChainEndHiddenPatch, SPENDING_TIDY_KEY, emptyUsedTidyTargets } from "./spending-replace.js";
@@ -15639,14 +15642,62 @@ function renderSpendingDiscoverStatus() {
 }
 
 // The floating + (K e36493c5, owner 2026-12-03; a sheet before): a Regular or a Quantum-Protected address in the
-// action button's panel, each saying what it's for, and that kUSDT can't go to or from a quantum-protected one.
+// action button's panel, each saying what it's for, and that kUSDT can't go to or from a quantum-protected one; then
+// tidying the list (K 5.6 01fb2214: Hide Empty Used Addresses).
 registerActionMenu("[data-spending-actions-toggle]", {
   label: "New Address", width: 312, warning: "kUSDT can't be sent to or received on a quantum-protected address.",
   items: () => [
     { id: "regular", title: "Regular Address", hint: "Works with everything: Kaspa and kUSDT.", showsHint: true, icon: addressMenuIcon("plus"), action() { revealNextSpendingAddress({ quantum: false }); } },
     { id: "quantum", title: "Quantum-Protected Address", hint: "Keeps its key hidden until it spends. Kaspa only.", showsHint: true, icon: addressMenuIcon("shield"), action() { spendingGenerateBtn?.click(); } },
+    { id: "hide-empty", title: "Hide Empty Used Addresses", hint: "Takes every used address with nothing on it off this list.", showsHint: true, startsGroup: true, disabled: spendingHidingEmpty, icon: addressMenuIcon("eyeSlash"), action() { void hideEmptyUsedNow(); } },
   ],
 });
+
+/**
+ * Manage Addresses' + > Hide Empty Used Addresses (K 5.6 01fb2214, owner 2026-12-15): every used address on the list that
+ * holds nothing, at once. Kept: one holding Kaspa (a node's answer now, not the saved list's), kUSDT or a username, one
+ * whose use or balance isn't known yet, and (as the one-time tidy) the primary and Tips From. Address Visibility brings
+ * any back.
+ */
+let spendingHidingEmpty = false;
+async function hideEmptyUsedNow() {
+  if (spendingHidingEmpty || !engine.address || !activeAccountMnemonic()) return;
+  const owner = engine.address;
+  spendingHidingEmpty = true;
+  try {
+    const state = getSpendingState(owner);
+    const hiddenSet = new Set(state.hidden);
+    const balCache = loadSpendingBalCache();
+    const shown = spendingRevealedIndices(state).filter((index) => !hiddenSet.has(index))
+      .map((index) => ({ index, address: deriveSpendingAddressAt(index) })).filter((row) => row.address);
+    const known = (row) => balCache[row.address]?.kas != null && typeof balCache[row.address]?.used === "boolean";
+    const checking = shown.some((row) => !known(row));
+    const keep = new Set([state.activeIndex, ...kusdtListedSpendingIndices()]);
+    const tipsFrom = accountShellPrefs.kaPostsTipSources?.[owner];
+    if (Number.isInteger(tipsFrom)) keep.add(tipsFrom);
+    let targets = shown.filter((row) => known(row) && balCache[row.address].used === true && Number(balCache[row.address].kas) === 0 && !keep.has(row.index));
+    if (targets.length) {
+      let batched = null;
+      try { await ensureRuntimes({ quiet: true }); batched = await spendingBalancesBatchSompi(targets.map((row) => row.address)); } catch { batched = null; }
+      const names = batched ? await readKachatOwnersOfNames(targets.map((row) => row.address)) : null;
+      if (engine.address !== owner) return;
+      if (!batched || !names?.complete) { showCopyToast("Couldn't reach the network. Try again in a moment."); return; }
+      targets = targets.filter((row) => !(Number(batched.get(row.address) || 0) > 0) && !names.owners.has(row.address));
+      if (targets.length) {
+        saveSpendingState({ hidden: [...new Set([...getSpendingState(owner).hidden, ...targets.map((row) => row.index)])] }, owner);
+        renderSpendingList();
+      }
+    }
+    if (!targets.length) {
+      showCopyToast(checking ? "Still checking which addresses are used. Try again in a moment." : "No empty used addresses to hide.");
+      return;
+    }
+    const count = `Addresses hidden: ${targets.length}.`;
+    showCopyToast(checking ? `${count} Some are still being checked.` : count);
+  } finally {
+    spendingHidingEmpty = false;
+  }
+}
 function spendingDiscoveryFoundText(foundCount) {
   return foundCount === 0 ? "No addresses with a balance or username yet" : `${foundCount} found so far`;
 }
@@ -17316,10 +17367,10 @@ document.querySelector("[data-help-kusdt]")?.addEventListener("click", () => { o
 const APP_VERSION = "5.6";
 // The build shown: "5.5.1 (1)". Bumped by one on every push, so About says exactly which build is
 // running; it starts over at 1 with each new version (5.5 ran from 1 to 65).
-const APP_DISPLAY_BUILD = 1;
+const APP_DISPLAY_BUILD = 2;
 // Never shown, never reset: bumped by one on every push too, so an open K compares builds in order
 // (ui/app-update.js reads version.json's build) - a reset count would leave everyone behind.
-const APP_BUILD = 478;
+const APP_BUILD = 479;
 // "5.2.2 (194)", as iOS AppVersion.display writes it.
 const APP_VERSION_LABEL = `${APP_VERSION} (${APP_DISPLAY_BUILD})`;
 // The log across reloads starts with this page load's "Launch K …" line (iOS 8e1c3500).
@@ -25847,6 +25898,7 @@ settingsScreenEl?.addEventListener("click", (event) => {
   if (event.target.closest("[data-settings-view-words]")) {
     openRecoveryModal();
   }
+  if (event.target.closest("[data-settings-kpub]")) { openSettingsAccountKpub(); return; }
   if (event.target.closest("[data-settings-complete-backup]")) {
     openAccountBackupSteps();
   }
@@ -25857,6 +25909,27 @@ settingsScreenEl?.addEventListener("click", (event) => {
     infoSheet({ title: "Terms of Use", html: kaPostTermsHtml() });
   }
 });
+/** Settings > Account > Extended Public Key (K 5.6 f17b8a63): the account's kpubs, behind the seed's gate. */
+function openSettingsAccountKpub() {
+  if (!engine.address) return;
+  const owner = engine.address;
+  void openAccountKpubScreen({
+    unlock: () => unlockForSeedPhrase(),
+    derive: async () => {
+      await ensureRuntimes({ quiet: true });
+      const mnemonic = activeAccountMnemonic();
+      if (!mnemonic || engine.address !== owner) return { chatting: null, addresses: null };
+      return deriveAccountKpubs(engine.kaspa, mnemonic, activeAccountPassphrase(), {
+        passphraseForm: activeAccountPassphraseForm(), sourceFamily: activeAccountSourceFamily(),
+        chattingIndex: activeChattingIndex(), chattingAddress: owner, networkId: NETWORK_ID,
+      });
+    },
+    drawQr: (canvas, text, options) => engine.drawQrFor(canvas, text, options),
+    copyText: (text) => copyTextToClipboard(text),
+    showToast: (text) => showCopyToast(text),
+  });
+}
+
 // @kdigitalfreedom's address (K a512e744 SettingsView.donationAddress). Written here, not looked up from
 // the username: a name can lapse or be sold, and a donation must never follow it to someone else.
 const K_DONATION_ADDRESS = "kaspa:qqu4esq4aw8n06dscadan6mx0y98w09wzpts6curehp4pwz0vdtc2wv0cxzsy";
@@ -34458,6 +34531,10 @@ function renderImportSeedGrid() {
 // else was copied meanwhile.
 let revealedMnemonic = "";
 let seedClipboardTimer = 0;
+document.querySelector("[data-show-seedqr]")?.addEventListener("click", () => {
+  if (!revealedMnemonic) return;
+  openSeedQrScreen({ words: revealedMnemonic, hasPassphrase: Boolean(activeSavedAccountRecord()?.passphrase) });
+});
 document.querySelector("[data-copy-seed-phrase]")?.addEventListener("click", async () => {
   const phrase = revealedMnemonic;
   if (!phrase) return;
@@ -34487,13 +34564,38 @@ document.querySelector("[data-import-seed-paste]")?.addEventListener("click", as
   const unknown = pasted.filter((w) => !isBip39Word(w));
   // only a count: the message must never repeat what was pasted
   if (unknown.length) { pasteError(pastedWordsInvalidMessage(unknown.length)); return; }
-  importWordCount = pasted.length;
+  fillImportWords(pasted);
+});
+/** Import's words screen filled in from a paste or a scan. */
+function fillImportWords(words) {
+  importWordCount = words.length;
   importWords = Array(24).fill("");
-  pasted.forEach((w, i) => { importWords[i] = w; });
+  words.forEach((w, i) => { importWords[i] = w; });
   importChosenLength = importWordCount;
   renderImportLengthChoice();
   importActiveSlot = importWordCount - 1;
   renderImportSeedGrid();
+}
+// Scan beside Paste (K 5.6 SeedQRScannerView): a Standard SeedQR, a CompactSeedQR or KasSigner's Plain Text QR, from
+// its Seed Backup > QR Export. Nothing about the code is said back, only whether it was a seed.
+document.querySelector("[data-import-seed-scan]")?.addEventListener("click", async () => {
+  let words = null;
+  const value = await scanQrCode({
+    title: "Scan a SeedQR",
+    hint: "Hold KasSigner's SeedQR inside the square",
+    manualTitle: "Type the words instead",
+    manualLabel: "12 or 24 words",
+    binary: (bytes) => {
+      const found = seedQrWordsFromBytes(bytes, BIP39_ENGLISH);
+      if (!found) return { status: "That isn't a SeedQR. Show the code from KasSigner's Seed Backup." };
+      words = found;
+      return { value: "seed" };
+    },
+    validate: (text) => (seedQrWords({ text }, BIP39_ENGLISH) ? null : "Enter 12 or 24 recovery words."),
+  });
+  if (!value) return;
+  if (!words) words = seedQrWords({ text: value }, BIP39_ENGLISH);
+  if (words) fillImportWords(words);
 });
 
 function focusImportSlot(i) {
@@ -35038,7 +35140,7 @@ function hideRevealedRecoveryPhrase() {
   stopRecoveryViewTimer();
   if (recoveryPhraseBox) { recoveryPhraseBox.hidden = true; recoveryPhraseBox.textContent = ""; }
   revealedMnemonic = "";
-  { const copySeed = document.querySelector("[data-copy-seed-phrase]"); if (copySeed) copySeed.hidden = true; }
+  { const copySeed = document.querySelector("[data-copy-seed-phrase]"); if (copySeed) copySeed.hidden = true; const seedQr = document.querySelector("[data-show-seedqr]"); if (seedQr) seedQr.hidden = true; }
   if (revealRecoveryButton) revealRecoveryButton.hidden = false;
   const copyKey = document.querySelector("[data-copy-seed-privatekey]");
   if (copyKey) copyKey.hidden = true;
@@ -35090,6 +35192,9 @@ function revealRecoveryPhraseAfterHold() {
   revealedMnemonic = account.mnemonic;
   const copySeed = document.querySelector("[data-copy-seed-phrase]");
   if (copySeed) copySeed.hidden = false;
+  // the words as a SeedQR for KasSigner, once revealed (K 5.6)
+  const seedQr = document.querySelector("[data-show-seedqr]");
+  if (seedQr) seedQr.hidden = false;
   const countdown = document.createElement("span");
   countdown.className = "recovery-countdown";
   countdown.dataset.recoveryCountdown = "";
@@ -35123,7 +35228,7 @@ function closeRecoveryModal() {
   if (recoveryModal) recoveryModal.hidden = true;
   if (recoveryPhraseBox) { recoveryPhraseBox.hidden = true; recoveryPhraseBox.textContent = ""; }
   revealedMnemonic = "";
-  { const copySeed = document.querySelector("[data-copy-seed-phrase]"); if (copySeed) copySeed.hidden = true; }
+  { const copySeed = document.querySelector("[data-copy-seed-phrase]"); if (copySeed) copySeed.hidden = true; const seedQr = document.querySelector("[data-show-seedqr]"); if (seedQr) seedQr.hidden = true; }
   if (revealRecoveryButton) revealRecoveryButton.hidden = false;
   const closed = recoveryModalClosed;
   recoveryModalClosed = null;
@@ -35146,7 +35251,7 @@ function openRecoveryModal() {
   stopRecoveryViewTimer();
   if (recoveryPhraseBox) { recoveryPhraseBox.hidden = true; recoveryPhraseBox.textContent = ""; }
   revealedMnemonic = "";
-  { const copySeed = document.querySelector("[data-copy-seed-phrase]"); if (copySeed) copySeed.hidden = true; }
+  { const copySeed = document.querySelector("[data-copy-seed-phrase]"); if (copySeed) copySeed.hidden = true; const seedQr = document.querySelector("[data-show-seedqr]"); if (seedQr) seedQr.hidden = true; }
   if (revealRecoveryButton) revealRecoveryButton.hidden = false;
   if (recoveryModal) recoveryModal.hidden = false;
 }

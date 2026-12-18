@@ -19,6 +19,18 @@ export async function drawKaspaQr(canvas, payload, { dark = "#effcf7", light = "
   });
 }
 
+// A Standard SeedQR (K 5.6 SeedQRView): the digits in numeric mode, error correction L, so 12 words make a 25 by 25 code
+// and 24 words 29 by 29, as KasSigner and SeedSigner draw them.
+export async function drawSeedQr(canvas, digits, { dark = "#000000", light = "#ffffff" } = {}) {
+  if (!/^[0-9]+$/.test(String(digits || ""))) throw new Error("Not a Standard SeedQR.");
+  await QRCode.toCanvas(canvas, [{ data: String(digits), mode: "numeric" }], {
+    errorCorrectionLevel: "L",
+    margin: 3,
+    width: 512,
+    color: { dark, light },
+  });
+}
+
 // --- KasSigner binary frames -----------------------------------------------------
 // Port of iOS ByteModeQRCode.generateImage: one pure byte-mode segment, error correction "L",
 // mask 0, at the smallest version 1-6 that fits — exactly what KasSigner's firmware itself

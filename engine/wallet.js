@@ -331,6 +331,42 @@ export function deriveSpendingWallet(kaspa, phrase, index, passphrase = "", { pa
   return { ...wallet, derivationPath: path, index: cleanIndex };
 }
 
+// The account's extended public keys (K 5.6 f17b8a63 WalletManager.accountKpub, Settings > Account > Extended Public
+// Key): to watch it in another wallet. Two branches hold its regular addresses: the chatting chain (m/44'/111111'/0',
+// the standard account other wallets open the same words on; only for accounts on the standard path) and Manage
+// Addresses' (m/44'/111111'/1'). Quantum-protected addresses (m/22') have none: a kpub would show the keys they hide.
+// Each is checked before it's handed out: the addresses it gives must be this account's own (the Chatting Address at
+// its index, Manage Addresses' first), so a wrong key is never shown. `{ chatting, addresses }`, each a kpub or null.
+export const ACCOUNT_KPUB_BRANCHES = Object.freeze([
+  Object.freeze({ id: "chatting", account: 0, path: "m/44'/111111'/0'" }),
+  Object.freeze({ id: "addresses", account: SPENDING_ACCOUNT_INDEX, path: `m/44'/111111'/${SPENDING_ACCOUNT_INDEX}'` }),
+]);
+export function deriveAccountKpubs(kaspa, phrase, passphrase = "", { passphraseForm = "nfkd", sourceFamily = "kaspaStandard", chattingIndex = 0, chattingAddress = "", networkId = "mainnet" } = {}) {
+  if (typeof kaspa?.Mnemonic !== "function" || typeof kaspa?.XPrv !== "function" || typeof kaspa?.PublicKeyGenerator?.fromXPub !== "function") return { chatting: null, addresses: null };
+  const cleanPhrase = String(phrase || "").trim().toLowerCase().replace(/\s+/g, " ");
+  if (!cleanPhrase) return { chatting: null, addresses: null };
+  const master = new kaspa.XPrv(seedFromPhrase(kaspa, cleanPhrase, String(passphrase || ""), passphraseForm));
+  const kpubAt = (path) => {
+    try { return String(master.derivePath(path).toXPub().intoString("kpub")); } catch { return null; }
+  };
+  const firstAddress = (kpub, index) => {
+    try { return String(kaspa.PublicKeyGenerator.fromXPub(kpub).receiveAddressAsStrings(networkId, index, index + 1)[0] || "").toLowerCase(); } catch { return ""; }
+  };
+  const out = { chatting: null, addresses: null };
+  if (normalizeSourceFamily(sourceFamily) === "kaspaStandard") {
+    const index = Math.max(0, Math.floor(Number(chattingIndex) || 0));
+    const kpub = kpubAt(ACCOUNT_KPUB_BRANCHES[0].path);
+    if (kpub && chattingAddress && firstAddress(kpub, index) === String(chattingAddress).toLowerCase()) out.chatting = kpub;
+  }
+  {
+    const kpub = kpubAt(ACCOUNT_KPUB_BRANCHES[1].path);
+    let own = "";
+    try { own = String(importPrivateKey(kaspa, master.derivePath(spendingDerivationPath(0)).toPrivateKey().toString()).address || "").toLowerCase(); } catch { own = ""; }
+    if (kpub && own && firstAddress(kpub, 0) === own) out.addresses = kpub;
+  }
+  return out;
+}
+
 // Batch spending derivation for Discover Addresses (iOS spendingAddresses(inRange:)): the
 // seed -> PBKDF2 -> master XPrv work is done ONCE for the whole range and only the per-index
 // path step repeats, so a thousand-address window is not a thousand seed derivations. Same paths

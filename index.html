@@ -966,6 +966,10 @@
             <div class="settings-list-card">
               <button class="settings-list-row" type="button" data-settings-view-words><span class="settings-row-icon settings-row-icon-accent" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="7.25" r="4.5"/><circle cx="12" cy="5.6" r="1"/><path d="M12 11.75v9l1.9-1.6-1.9-1.6 1.9-1.6-1.9-1.6"/></svg></span><span class="settings-row-copy"><strong>View 12 or 24 Words</strong></span></button>
             </div>
+            <!-- K 5.6 f17b8a63: the account's kpub as a QR with Copy kpub, to watch it in another wallet. -->
+            <div class="settings-list-card" data-settings-kpub-card>
+              <button class="settings-list-row" type="button" data-settings-kpub><span class="settings-row-icon settings-row-icon-accent" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z"/><circle cx="12" cy="12" r="3"/></svg></span><span class="settings-row-copy"><strong>Extended Public Key</strong></span></button>
+            </div>
             </div>
             <p class="settings-group-label">Security</p>
             <div class="settings-list-card">
@@ -1770,6 +1774,8 @@
         <div class="seed-entry-head">
           <span class="field-hint">Enter your 12 or 24 words</span>
           <button class="cold-inline-link" type="button" data-import-seed-paste>Paste</button>
+          <!-- K 5.6: a SeedQR (Standard or Compact) or KasSigner's Plain Text QR -->
+          <button class="cold-inline-link" type="button" data-import-seed-scan>Scan</button>
           <span class="seed-entry-count" data-import-seed-count>0/24</span>
         </div>
         <div class="seed-grid seed-entry-grid" data-import-seed-grid></div>
@@ -1907,6 +1913,8 @@
 
       <div class="modal-actions recovery-actions">
         <button class="secondary-button" type="button" data-copy-seed-phrase hidden>Copy 12 or 24 Words</button>
+        <!-- K 5.6 01fb2214: the words as a Standard SeedQR, for KasSigner -->
+        <button class="secondary-button" type="button" data-show-seedqr hidden>Show SeedQR for KasSigner</button>
         <button class="secondary-button" type="button" data-copy-seed-privatekey hidden>Copy Private Key Hex</button>
         <button class="primary-button" type="button" data-close-recovery>Done</button>
       </div>
