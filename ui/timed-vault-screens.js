@@ -50,6 +50,7 @@ const ICONS = {
   branch: icon('<path d="M12 21v-7M12 14 6 8M12 14l6-6M6 8V3.5M6 3.5 3.5 6M6 3.5 8.5 6M18 8V3.5M18 3.5 15.5 6M18 3.5 20.5 6"/>'),
   person: icon('<circle cx="12" cy="8" r="3.5"/><path d="M5 20c.7-4 3.4-6 7-6s6.3 2 7 6"/>'), circle: icon('<circle cx="12" cy="12" r="8"/>'), done: icon('<circle cx="12" cy="12" r="9"/><path d="m8 12.3 2.8 2.8L16.2 9.6"/>'),
   sliders: icon('<path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/>'),
+  chevronDown: icon('<path d="m6 9 6 6 6-6"/>'), chevronUp: icon('<path d="m6 15 6-6 6 6"/>'),
   octagonX: icon('<path d="M8.2 3h7.6L21 8.2v7.6L15.8 21H8.2L3 15.8V8.2z"/><path d="m9.5 9.5 5 5M14.5 9.5l-5 5"/>'),
   qr: icon('<rect x="3.5" y="3.5" width="6.5" height="6.5" rx="1"/><rect x="14" y="3.5" width="6.5" height="6.5" rx="1"/><rect x="3.5" y="14" width="6.5" height="6.5" rx="1"/><path d="M14 14h2.5v2.5H14zM18 18h2.5v2.5H18zM14 18.5v2M18.5 14h2"/>'),
   unsure: icon('<circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .8-1 1.5V14M12 17v.1"/>'),
@@ -171,6 +172,8 @@ export function timedVaultsPageHtml(manager, now = Date.now(), deps = {}) {
 const amountText = (sompi) => esc(vaultAmount(sompi));
 /** The Review's big amount on one line, smaller as it grows (K's minimumScaleFactor; audit 2026-12-18: "TKAS" wrapped). */
 const bigAmountHtml = (sompi) => { const text = vaultAmount(sompi); const size = text.length <= 12 ? 40 : text.length <= 16 ? 34 : text.length <= 20 ? 28 : 24; return `<p class="tv-review-amount" style="font-size:${size}px">${esc(text)}</p>`; };
+/** The lines of several transactions shown open (K VaultActionView `opened`): shut to start with, a tap on its chevron opens it. */
+const openedStepGroups = new Set();
 function stepsListHtml(plan, run) {
   const stateOf = (index) => run?.states?.[index] ?? "waiting";
   const lines = plan.groups.map((title, group) => ({ title, group, steps: plan.steps.map((entry, index) => (entry.group === group ? index : -1)).filter((index) => index >= 0) })).filter((line) => line.steps.length);
@@ -180,10 +183,14 @@ function stepsListHtml(plan, run) {
     const isUnsure = failure === SEND_OUTCOME_UNKNOWN_MESSAGE, working = line.steps.some((index) => stateOf(index) === "working");
     const mark = isUnsure ? `<i class="tv-step-mark unsure">${ICONS.unsure}</i>` : failure ? `<i class="tv-step-mark failed">${ICONS.stop}</i>` : sent.length === line.steps.length ? `<i class="tv-step-mark done">${ICONS.done}</i>` : working || sent.length ? '<span class="sk-spinner" aria-hidden="true"></span>' : `<i class="tv-step-mark">${ICONS.circle}</i>`;
     const count = line.steps.length > 1 ? `<em>${sent.length || working || failure ? `${sent.length} of ${line.steps.length}` : line.steps.length}</em>` : "";
-    return `<div class="tv-step">${mark}<span class="tv-step-title">${esc(line.title)}</span>${count}
+    // several: a bar in the accent (orange once one failed) and a chevron that opens its transactions, shut to start with (K)
+    const many = line.steps.length > 1, open = !many || openedStepGroups.has(line.group);
+    const toggle = many && sent.length ? `<button type="button" class="tv-step-toggle" data-tv-toggle="${line.group}" aria-expanded="${open}" aria-label="${open ? "Hide" : "Show"} transactions">${open ? ICONS.chevronUp : ICONS.chevronDown}</button>` : "";
+    return `<div class="tv-step">${mark}<span class="tv-step-title">${esc(line.title)}</span>${count}${toggle}
+      ${many && (sent.length || working) ? `<span class="tv-progress${failure ? " failed" : ""}"><i style="width:${((sent.length / line.steps.length) * 100).toFixed(1)}%"></i></span>` : ""}
       ${working && run?.isSlow ? '<p class="tv-step-note">The network is busy. K is waiting for it, so keep this screen open.</p>' : ""}
       ${failure && !isUnsure ? `<p class="tv-step-note red">${esc(failure)}</p>` : ""}
-      ${sent.map((txId) => `<button type="button" class="tv-tx" data-tv-tx="${esc(txId)}"><code>${esc(txId)}</code>${ICONS.open}</button>`).join("")}</div>`;
+      ${(open ? sent : []).map((txId) => `<button type="button" class="tv-tx" data-tv-tx="${esc(txId)}"><code>${esc(txId)}</code>${ICONS.open}</button>`).join("")}</div>`;
   }).join("")}</div>`;
 }
 function partyHtml(label, party, { change = false } = {}) {
@@ -208,6 +215,7 @@ function outcomeHtml(plan, run) {
  *  failed try); `ready`: one already made. `onChangeFrom`: Change on the From row, until something went. `onDone(plan, allSent)`. */
 function openPlanReview(manager, deps, { make, ready = null, onChangeFrom = null, onBack = null, onDone = () => {}, onClose = () => {} }) {
   ensureStyles();
+  openedStepGroups.clear();
   const backdrop = document.createElement("div");
   backdrop.className = "modal-backdrop tv-review-backdrop";
   backdrop.innerHTML = '<section class="contact-modal send-kaspa-modal tv-review-modal" role="dialog" aria-modal="true" aria-label="Review"><div class="tv-review-body" data-tv-review-body></div></section>';
@@ -256,7 +264,16 @@ function openPlanReview(manager, deps, { make, ready = null, onChangeFrom = null
     else if (event.target.closest("[data-tv-change]") && onChangeFrom && !tried) { closed = true; backdrop.remove(); onChangeFrom(); }
     else { const tx = event.target.closest("[data-tv-tx]"); if (tx && !run?.isBusy) openTx(deps, tx.dataset.tvTx); }
   });
-  backdrop.addEventListener("click", (event) => { const tx = event.target.closest("[data-tv-tx]"); if (tx && !body.contains(tx)) openTx(deps, tx.dataset.tvTx); });
+  backdrop.addEventListener("click", (event) => {
+    const tx = event.target.closest("[data-tv-tx]");
+    if (tx && !body.contains(tx)) { openTx(deps, tx.dataset.tvTx); return; }
+    const toggle = event.target.closest("[data-tv-toggle]");
+    if (!toggle) return;
+    const group = Number(toggle.dataset.tvToggle);
+    if (openedStepGroups.has(group)) openedStepGroups.delete(group); else openedStepGroups.add(group);
+    if (body.contains(toggle)) render();
+    else if (run && plan) { const html = outcomeHtml(plan, run); if (run.succeeded) swipe.setSucceeded(html); else swipe.setOutcome?.(html); }
+  });
   if (plan) render(); else work();
   return { close };
 }

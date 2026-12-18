@@ -154,4 +154,31 @@ await test("a vault's Send and Take Out are Send Kaspa's own steps, the vault as
   assert.match(app, /labelOf: \(address\) => vaultPartyName\(address\),/);
 });
 
+await test("a vault paid from a quantum-protected address sends its change to a fresh slot, as any send from it does (K pays it)", () => {
+  const pay = app.slice(app.indexOf("async function vaultPayFrom("), app.indexOf("/** A vault's notice"));
+  assert.match(pay, /const plan = await spendingChangePlan\(index, \{ purpose: "withdraw", destination: to, account, primaryFollows \}\);/);
+  assert.match(pay, /changeAddress: plan\.changeAddress, changeIfEmptied: plan\.changeIfEmptied,/);
+  assert.match(pay, /\.catch\(\(error\) => plan\.onError\(error\)\);/);
+  assert.match(pay, /runPostSubmitStep\("Change-address rotation", \(\) => plan\.settle\(result\)\);/);
+});
+
+await test("an Inheritance Vault's Receive is K's AddressReceiveView: Done on top, white QR, tap to copy, + Add Kaspa", () => {
+  const html = inheritance.slice(inheritance.indexOf("export function inheritanceReceiveHtml("), inheritance.indexOf("export function openInheritanceReceive("));
+  assert.match(html, /headRight: '<button type="button" class="ss-cancel" data-step="close">Done<\/button>'/);
+  assert.match(html, /<p class="inh-tap-hint">Tap anywhere to copy<\/p>/);
+  assert.match(html, /note\("warning", INHERITANCE_ICONS\.octagonX, T\.receiveChanges\)/);
+  assert.match(html, /bar: `<button type="button" class="ss-continue inh-add-kaspa" data-step="add">/);
+  assert.doesNotMatch(html, /ss-bar-cancel/);
+  assert.match(inheritanceCss, /\.inh-qr \{ padding: 18px; border-radius: 22px; background: #ffffff; \}/);
+});
+
+await test("a line of several transactions is shut until its chevron opens it, its bar in the accent (K VaultActionView)", () => {
+  assert.match(inheritance, /const many = line\.steps\.length > 1, open = !many \|\| openedStepLines\.has\(line\.title\);/);
+  assert.match(inheritance, /\$\{\(open \? sent : \[\]\)\.map\(\(txId\) =>/);
+  assert.match(timed, /const many = line\.steps\.length > 1, open = !many \|\| openedStepGroups\.has\(line\.group\);/);
+  assert.match(timed, /\$\{\(open \? sent : \[\]\)\.map\(\(txId\) =>/);
+  assert.match(inheritanceCss, /\.covenant-progress\.inh-progress i \{ background: var\(--kaspa-ink\); \}/);
+  assert.match(timedCss, /\.tv-progress\.failed i \{ background: var\(--ios-orange\); \}/);
+});
+
 console.log(`audit 2026-12-18: ${passed} passed`);

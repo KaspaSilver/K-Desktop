@@ -6457,10 +6457,16 @@ async function vaultPayers() {
 /** An ordinary send from one of the account's spending addresses: a vault's funding and backup. Returns its txid. */
 async function vaultPayFrom({ index, address, to, amountSompi, extraFeeSompi = 0n, expectedFeeSompi = null }) {
   const account = spendingSendAccount();
+  // its change as any send's from that address (spendingChangePlan): a quantum-protected payer's to a fresh slot, which K
+  // pays from too (audit 2026-12-18: "Couldn't prepare the next address" with no fresh slot asked for)
+  const primaryFollows = index === getSpendingState(account.owner).activeIndex;
+  const plan = await spendingChangePlan(index, { purpose: "withdraw", destination: to, account, primaryFollows });
   const result = await engine.sendFromSpending({
     ...spendingSignerArgs(account), index, destinationAddress: to, amountKas: kasTextFromSompi(BigInt(amountSompi)),
+    changeAddress: plan.changeAddress, changeIfEmptied: plan.changeIfEmptied,
     extraFeeSompi, expectedFeeSompi, expectedAddress: address || deriveSpendingAddressAt(index),
-  });
+  }).catch((error) => plan.onError(error));
+  runPostSubmitStep("Change-address rotation", () => plan.settle(result));
   const ids = (result?.txids || []).map(String).filter(Boolean);
   return ids.at(-1) || null;
 }
@@ -17747,10 +17753,10 @@ document.querySelector("[data-help-kusdt]")?.addEventListener("click", () => { o
 const APP_VERSION = "5.6";
 // The build shown: "5.5.1 (1)". Bumped by one on every push, so About says exactly which build is
 // running; it starts over at 1 with each new version (5.5 ran from 1 to 65).
-const APP_DISPLAY_BUILD = 14;
+const APP_DISPLAY_BUILD = 15;
 // Never shown, never reset: bumped by one on every push too, so an open K compares builds in order
 // (ui/app-update.js reads version.json's build) - a reset count would leave everyone behind.
-const APP_BUILD = 491;
+const APP_BUILD = 492;
 // "5.2.2 (194)", as iOS AppVersion.display writes it.
 const APP_VERSION_LABEL = `${APP_VERSION} (${APP_DISPLAY_BUILD})`;
 // The log across reloads starts with this page load's "Launch K …" line (iOS 8e1c3500).

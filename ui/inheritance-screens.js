@@ -49,7 +49,11 @@ export const INHERITANCE_ICONS = {
   refresh: icon('<path d="M20 12a8 8 0 1 1-2.3-5.6M20 4v4.5h-4.5"/>'), reset: icon('<path d="M4 12a8 8 0 1 0 2.3-5.6M4 4v4.5h4.5"/>'),
   sliders: icon('<path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/>'),
   lock: icon('<rect x="5" y="10.5" width="14" height="10" rx="2.5"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/>'),
-  wallet: icon('<rect x="3.5" y="6" width="17" height="13" rx="2.5"/><path d="M16 12.5h4.5M3.5 9.5h17"/>'),
+  // K's wallet.pass and lock.shield (audit 2026-12-18)
+  wallet: icon('<path d="M9.5 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2h-2.5a2.5 2.5 0 0 1-5 0Z"/><path d="M9 11h6M9 15h6"/>'),
+  octagonX: icon('<path d="M8.2 3h7.6L21 8.2v7.6L15.8 21H8.2L3 15.8V8.2z"/><path d="m9.5 9.5 5 5M14.5 9.5l-5 5"/>'),
+  chevronDown: icon('<path d="m6 9 6 6 6-6"/>'), chevronUp: icon('<path d="m6 15 6-6 6 6"/>'),
+  shieldLock: icon('<path d="M12 3 4.5 6v5.5c0 4.6 3.2 8.4 7.5 9.5 4.3-1.1 7.5-4.9 7.5-9.5V6z"/><rect x="9" y="10.5" width="6" height="5" rx="1"/><path d="M10.2 10.5V9a1.8 1.8 0 0 1 3.6 0v1.5"/>'),
   branch: icon('<circle cx="6" cy="5.5" r="2"/><circle cx="6" cy="18.5" r="2"/><circle cx="18" cy="8" r="2"/><path d="M6 7.5v9M18 10c0 4-6 3-11 7"/>'),
   copy: icon('<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5.5A1.5 1.5 0 0 0 14.5 4h-9A1.5 1.5 0 0 0 4 5.5v9A1.5 1.5 0 0 0 5.5 16H8"/>'),
   open: icon('<path d="M14 4h6v6M20 4l-9 9"/><path d="M18 14v4.5A1.5 1.5 0 0 1 16.5 20h-11A1.5 1.5 0 0 1 4 18.5v-11A1.5 1.5 0 0 1 5.5 6H10"/>'),
@@ -57,7 +61,7 @@ export const INHERITANCE_ICONS = {
   x: icon('<circle cx="12" cy="12" r="9"/><path d="m9 9 6 6M15 9l-6 6"/>'), up: icon('<circle cx="12" cy="12" r="9"/><path d="M12 16V8M8.5 11.5 12 8l3.5 3.5"/>'),
   backup: icon('<rect x="4" y="5" width="16" height="14" rx="2.5"/><path d="M4 12h16M8.5 15.5l2 2 4-4"/>'),
 };
-const ICON_OF = { hourglass: "hourglass", trusted: "trusted", back: "back", wallet: "wallet", lock: "lock" };
+const ICON_OF = { hourglass: "hourglass", trusted: "trusted", back: "back", wallet: "wallet", lock: "shieldLock" };
 
 /** K's words, in one place. */
 export const INHERITANCE_SCREEN_TEXT = Object.freeze({
@@ -141,6 +145,8 @@ const T = INHERITANCE_SCREEN_TEXT;
 let deps = {}, manager = null;
 export function initInheritanceScreens(dependencies) { deps = dependencies; manager = deps.manager; }
 const kas = (sompi) => inheritanceAmount(sompi);
+/** A balance as K's payer list writes it (KaspaUnit.plain): trailing zeros dropped, no grouping. */
+const ungroupedKas = (sompi) => inheritanceAmount(sompi).replace(/,/g, "");
 const worth = (sompi) => { try { return deps.worth?.(sompi) || ""; } catch { return ""; } };
 /** An address cut once in the middle (K VaultPayerList: truncationMode(.middle)). */
 const middleCut = (address) => { const text = String(address || ""); return text.length > 40 ? `${text.slice(0, 18)}…${text.slice(-19)}` : text; };
@@ -306,6 +312,8 @@ const partyHtml = (label, party, change = false) => `<div class="inh-party"><spa
   <span class="inh-party-label">${esc(label)}${change ? '<button type="button" class="inh-change" data-plan="change" aria-label="Change Address">Change</button>' : ""}</span>
   ${party.name ? `<strong>${esc(party.name)}</strong>` : ""}${party.address ? `<code class="inh-address">${esc(party.address)}</code>` : ""}${party.detail ? `<small>${esc(party.detail)}</small>` : ""}</span></div>`;
 /** A plan's transactions, a line for each kind, as each goes out (`run`: `runPlan`'s state, or null before). */
+/** The lines of several transactions shown open (K VaultActionView `opened`): shut to start with, a tap on its chevron opens it. */
+const openedStepLines = new Set();
 export function inheritanceStepsHtml(plan, run = null) {
   const lines = plan.groups.map((title, group) => ({ title, steps: plan.steps.map((step, index) => (step.group === group ? index : -1)).filter((index) => index >= 0) })).filter((line) => line.steps.length);
   return `<div class="sk-card inh-steps">${lines.map((line) => {
@@ -313,16 +321,21 @@ export function inheritanceStepsHtml(plan, run = null) {
     const failure = states.find((state) => state?.failed)?.failed, isWorking = states.includes("working"), isUnsure = Boolean(failure && run?.isUnsure);
     const mark = isUnsure ? INHERITANCE_ICONS.question : failure ? INHERITANCE_ICONS.x : sent.length === line.steps.length ? INHERITANCE_ICONS.check : isWorking || sent.length ? '<span class="sk-spinner" aria-hidden="true"></span>' : '<i class="inh-step-dot"></i>';
     const count = line.steps.length > 1 ? `<small>${sent.length || isWorking || failure ? `${sent.length} of ${line.steps.length}` : line.steps.length}</small>` : "";
-    return `<div class="inh-step${failure ? " failed" : sent.length === line.steps.length ? " done" : ""}${isUnsure ? " unsure" : ""}"><span class="inh-step-top"><span class="inh-step-mark">${mark}</span><span class="inh-step-title">${esc(line.title)}</span>${count}</span>
-      ${line.steps.length > 1 && (sent.length || isWorking) ? `<span class="covenant-progress"><i style="width:${((sent.length / line.steps.length) * 100).toFixed(1)}%"></i></span>` : ""}
+    // several: the chevron opens its transactions (K: shut to start with); the bar in the accent, orange once one failed
+    const many = line.steps.length > 1, open = !many || openedStepLines.has(line.title);
+    const toggle = many && sent.length ? `<button type="button" class="inh-step-toggle" data-plan="toggle" data-line="${esc(line.title)}" aria-expanded="${open}" aria-label="${open ? "Hide" : "Show"} transactions">${open ? INHERITANCE_ICONS.chevronUp : INHERITANCE_ICONS.chevronDown}</button>` : "";
+    return `<div class="inh-step${failure ? " failed" : sent.length === line.steps.length ? " done" : ""}${isUnsure ? " unsure" : ""}"><span class="inh-step-top"><span class="inh-step-mark">${mark}</span><span class="inh-step-title">${esc(line.title)}</span>${count}${toggle}</span>
+      ${many && (sent.length || isWorking) ? `<span class="covenant-progress inh-progress${failure ? " failed" : ""}"><i style="width:${((sent.length / line.steps.length) * 100).toFixed(1)}%"></i></span>` : ""}
       ${isWorking && run?.isSlow ? `<small class="inh-step-note">${esc(T.busy)}</small>` : ""}${failure && !isUnsure ? `<small class="inh-step-failure">${esc(failure)}</small>` : ""}
-      ${sent.map((txId) => `<button type="button" class="inh-tx" data-plan="tx" data-tx="${esc(txId)}"${run?.isBusy ? " disabled" : ""}><code>${esc(txId)}</code>${INHERITANCE_ICONS.open}</button>`).join("")}</div>`;
+      ${(open ? sent : []).map((txId) => `<button type="button" class="inh-tx" data-plan="tx" data-tx="${esc(txId)}"${run?.isBusy ? " disabled" : ""}><code>${esc(txId)}</code>${INHERITANCE_ICONS.open}</button>`).join("")}</div>`;
   }).join("")}</div>`;
 }
 /** The Review: what goes, from where, to where, what it costs, and its transactions. */
+/** The Review's amount on one line, smaller as it grows (K's minimumScaleFactor). */
+const reviewAmountSize = (text) => (text.length <= 12 ? 40 : text.length <= 16 ? 34 : text.length <= 20 ? 28 : 24);
 export function inheritancePlanHtml(plan, { run = null, canChange = false, problem = "" } = {}) {
   const none = !plan.steps.length, fiat = none ? "" : worth(plan.sompi);
-  return `<div class="inh-review"><div class="inh-review-head"><p>${esc(plan.headline)}</p>${none ? "" : `<strong class="inh-review-amount">${esc(kas(plan.sompi))}</strong>${fiat ? `<small>${esc(fiat)}</small>` : ""}`}</div>
+  return `<div class="inh-review"><div class="inh-review-head"><p>${esc(plan.headline)}</p>${none ? "" : `<strong class="inh-review-amount" style="font-size:${reviewAmountSize(kas(plan.sompi))}px">${esc(kas(plan.sompi))}</strong>${fiat ? `<small>${esc(fiat)}</small>` : ""}`}</div>
     ${none ? `<p class="inh-review-none">${esc(T.nothingSent)}</p>` : `<div class="sk-card inh-parties">${partyHtml("To", plan.to)}${plan.from.map((from) => partyHtml("From", from, plan.fromCanChange && canChange)).join("")}
       ${plan.through ? partyHtml("Through", { name: T.through, address: plan.through, icon: "branch", detail: T.throughNote }) : ""}
       <div class="inh-review-row"><span>Network Fee</span><span>${esc(kas(plan.fee))}</span></div>${plan.leavesYou ? `<div class="inh-review-row strong"><span>Total</span><span>${esc(kas(plan.sompi + plan.fee))}</span></div>` : ""}</div>
@@ -336,6 +349,7 @@ const outcomeHtml = (plan, run) => `${plan.steps.length ? inheritanceStepsHtml(p
  * the steps before it (a create's). `onDone(plan, allSent)`.
  */
 export function openPlan({ make, onBack = null, onChangeFrom = null, onDone = null }) {
+  openedStepLines.clear();
   const backdrop = document.createElement("div");
   backdrop.className = "modal-backdrop inh-plan-backdrop";
   backdrop.innerHTML = `<section class="contact-modal send-kaspa-modal inh-plan-modal" role="dialog" aria-modal="true" aria-label="Review"><div class="inh-plan-body" data-inh-plan-body></div></section>`;
@@ -387,8 +401,15 @@ export function openPlan({ make, onBack = null, onChangeFrom = null, onDone = nu
     if (button.dataset.plan === "again") void work();
     else if (button.dataset.plan === "change" && onChangeFrom && !tried) { close(); onChangeFrom(); }
     else if (button.dataset.plan === "tx") openTx(button.dataset.tx);
+    else if (button.dataset.plan === "toggle") { toggleLine(button.dataset.line); paint(); }
   });
-  card.addEventListener("click", (event) => { const tx = event.target.closest(".sk-swipe-outcome [data-plan='tx']"); if (tx) openTx(tx.dataset.tx); });
+  const toggleLine = (title) => { if (openedStepLines.has(title)) openedStepLines.delete(title); else openedStepLines.add(title); };
+  card.addEventListener("click", (event) => {
+    const tx = event.target.closest(".sk-swipe-outcome [data-plan='tx']");
+    if (tx) { openTx(tx.dataset.tx); return; }
+    const toggle = event.target.closest(".sk-swipe-outcome [data-plan='toggle']");
+    if (toggle && run) { toggleLine(toggle.dataset.line); const html = outcomeHtml(plan, run); if (run.succeeded) swipe.setSucceeded(html); else swipe.setOutcome(html); }
+  });
   paint();
   void work();
   return { close };
@@ -420,7 +441,7 @@ export function inheritanceCreateHtml(state) {
   const select = (name, values, value, unit) => `<select class="inh-select" data-inh-field="${name}"${state.isTest ? " disabled" : ""}>${values.map((n) => `<option value="${n}"${n === value ? " selected" : ""}>${n} ${unit}${n === 1 ? "" : "s"}</option>`).join("")}</select>`;
   return frame("Inheritance Vaults", `<h3 class="ss-question">${esc(T.limitQuestion)}</h3>
     <div class="sk-card inh-wheels${state.isTest ? " off" : ""}">${select("years", YEARS, state.years, "year")}${select("months", MONTHS, state.months, "month")}</div>
-    ${deps.isTestnet ? `<label class="sk-card inh-toggle"><span>${esc(T.testToggle)}</span><input type="checkbox" data-inh-field="test"${state.isTest ? " checked" : ""}></label>` : ""}
+    ${deps.isTestnet ? `<div class="sk-card inh-toggle"><span>${esc(T.testToggle)}</span><label class="switch-control"><input type="checkbox" data-inh-field="test" aria-label="${esc(T.testToggle)}"${state.isTest ? " checked" : ""}><span></span></label></div>` : ""}
     <div class="sk-card inh-limit">${limit < 1 && !state.isTest ? `<p class="inh-problem">${esc(T.atLeast)}</p>` : !valid ? `<p class="inh-problem">${esc(T.atMost)}</p>`
       : `<strong>${esc(inheritanceText.length(limit))}</strong><p>${esc(T.madeToday(inheritanceText.day(clock.now() + InheritanceID.firstDays(limit), clock)))}</p>`}</div>`, { back: "back", continueTitle: "Review", enabled: valid });
 }
@@ -432,7 +453,7 @@ function payerListHtml(list, loaded, picked) {
   // K's VaultPayerList, as Timed Vaults draws it: a card each, the check (filled when picked) first, then the name, the
   // balance under it and the address cut in the middle (audit 2026-12-18: a list with the check at the end)
   return `<div class="inh-payers">${list.map((payer) => `<button type="button" class="sk-card inh-payer${payer.index === picked ? " picked" : ""}" data-step="pick" data-index="${payer.index}" aria-pressed="${payer.index === picked}">
-    <i>${payer.index === picked ? INHERITANCE_ICONS.check : INHERITANCE_ICONS.circle}</i><span class="inh-payer-copy"><strong>${esc(payer.label || `Address #${payer.index + 1}`)}</strong><b>${esc(kas(payer.balanceSompi))}</b><code>${esc(middleCut(payer.address))}</code></span></button>`).join("")}</div>`;
+    <i>${payer.index === picked ? INHERITANCE_ICONS.check : INHERITANCE_ICONS.circle}</i><span class="inh-payer-copy"><strong>${esc(payer.label || `Address #${payer.index + 1}`)}</strong><b>${esc(ungroupedKas(payer.balanceSompi))}</b><code>${esc(middleCut(payer.address))}</code></span></button>`).join("")}</div>`;
 }
 function addressFieldHtml(name, value, problem, warning = "") {
   return `<textarea class="inh-field" data-inh-field="${name}" rows="2" spellcheck="false" autocapitalize="off" autocomplete="off" placeholder="${esc(`${deps.isTestnet ? "kaspatest" : "kaspa"}:…`)}">${esc(value)}</textarea>
@@ -515,14 +536,17 @@ export function openInheritanceCreate() {
 export function inheritanceReceiveHtml(id, { deposit = null, problem = "" } = {}) {
   if (!deposit) return stepScreenHtml({ title: problem ? T.title : "Receive Kaspa", body: problem ? `<h3 class="ss-question">${esc(problem)}</h3>` : '<span class="covenant-loading"><span class="sk-spinner" aria-hidden="true"></span>Finding its address…</span>', bar: "" });
   const balance = manager.balance(id);
+  // K's AddressReceiveView, as Timed Vaults draws it: Done at the top right, the vault's name and balance, a white QR, the
+  // address in full and "Tap anywhere to copy", the notes with their icons, + Add Kaspa (audit 2026-12-18)
+  const note = (kind, icon, text) => `<span class="receive-note" data-kind="${kind}"><span class="receive-note-icon">${icon}</span><span>${esc(text)}</span></span>`;
   return stepScreenHtml({
-    title: "Receive Kaspa", className: "inh-receive",
-    body: `<div class="inh-qr"><canvas width="480" height="480" data-inh-qr="${esc(deposit.address)}" role="img" aria-label="${esc(inheritanceText.title(id))}"></canvas></div>
-      <strong class="inh-receive-name">${esc(inheritanceText.title(id))}</strong>${balance != null ? `<small class="inh-receive-balance">${esc(kas(balance))}</small>` : ""}
-      <button type="button" class="inh-receive-address" data-step="copy" data-address="${esc(deposit.address)}"><code>${esc(deposit.address)}</code>${INHERITANCE_ICONS.copy}</button>
-      <ul class="sk-card inh-notes"><li class="allowed">${INHERITANCE_ICONS.check}<span>${esc(T.receiveOnly)}</span></li><li>${INHERITANCE_ICONS.info}<span>${esc(INHERITANCE_TEXT.depositNote(inheritanceText.day(deposit.day, id.clock)))}</span></li>
-      <li class="warning">${INHERITANCE_ICONS.warning}<span>${esc(T.receiveChanges)}</span></li></ul>`,
-    bar: `<button type="button" class="ss-bar-cancel" data-step="close">Done</button><button type="button" class="ss-continue" data-step="add">${INHERITANCE_ICONS.plus}Add Kaspa</button>`,
+    title: "Receive Kaspa", className: "inh-receive", back: null, cancelTitle: null,
+    headRight: '<button type="button" class="ss-cancel" data-step="close">Done</button>',
+    body: `<div class="inh-receive-top" data-step="copy" data-address="${esc(deposit.address)}" role="button" tabindex="0" aria-label="Copy the address"><strong class="inh-receive-name">${esc(inheritanceText.title(id))}</strong>${balance != null ? `<small class="inh-receive-balance">${esc(kas(balance))}</small>` : ""}
+      <div class="inh-qr"><canvas width="512" height="512" data-inh-qr="${esc(deposit.address)}" role="img" aria-label="${esc(inheritanceText.title(id))}"></canvas></div>
+      <code class="inh-receive-address">${esc(deposit.address)}</code><p class="inh-tap-hint">Tap anywhere to copy</p></div>
+      <div class="receive-notes inh-receive-notes">${note("allowed", INHERITANCE_ICONS.check, T.receiveOnly)}${note("info", INHERITANCE_ICONS.info, INHERITANCE_TEXT.depositNote(inheritanceText.day(deposit.day, id.clock)))}${note("warning", INHERITANCE_ICONS.octagonX, T.receiveChanges)}</div>`,
+    bar: `<button type="button" class="ss-continue inh-add-kaspa" data-step="add">${INHERITANCE_ICONS.plus}<span>Add Kaspa</span></button>`,
   });
 }
 export function openInheritanceReceive(raw) {

@@ -59,7 +59,9 @@
 .inh-review { display: grid; gap: 18px; }
 .inh-review-head { display: grid; justify-items: center; gap: 6px; padding-top: 8px; text-align: center; }
 .inh-review-head p { margin: 0; font-size: 15px; color: var(--muted); }
-.inh-review-amount { font-size: 40px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.inh-review-amount { font-size: 40px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+/* the Review is its own layer, outside the step screens: its icons drawn as theirs are (audit 2026-12-18: filled black) */
+.inh-plan-backdrop svg { fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
 .inh-review-none { margin: 0; text-align: center; font-weight: 600; }
 .inh-parties { display: grid; gap: 14px; padding: 14px; font-size: 15px; }
 .inh-party { display: flex; gap: 12px; align-items: flex-start; }
@@ -116,21 +118,30 @@
 /* Paste and Scan QR: Send's To pills, as K draws them (audit 2026-12-18) */
 .inh-field-buttons .sk-recipient-pill { flex: 0 0 auto; padding: 8px 14px; }
 .inh-chip { padding: 8px 14px; border: 0; border-radius: 10px; background: color-mix(in srgb, var(--kaspa-ink) 14%, transparent); color: var(--kaspa-ink); font: inherit; font-size: 15px; font-weight: 600; cursor: pointer; }
-.inh-wheels { display: flex; gap: 12px; padding: 14px; }
+/* side by side, and the testing row a label with its switch at the end, as K draws them (audit 2026-12-18) */
+.sk-card.inh-wheels { display: flex; flex-direction: row; gap: 12px; padding: 14px; }
 .inh-wheels.off { opacity: .4; }
 .inh-select { flex: 1; height: 44px; padding: 0 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-2, transparent); color: inherit; font: inherit; font-size: 17px; }
-.inh-toggle { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px; font-size: 15px; cursor: pointer; }
+.sk-card.inh-toggle { display: flex; flex-direction: row; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 16px; font-size: 16px; }
 .inh-limit { display: grid; gap: 4px; padding: 16px; }
 .inh-limit p { margin: 0; font-size: 15px; color: var(--muted); line-height: 1.4; }
 
 /* Receive */
-.inh-receive .ss-body { display: grid; justify-items: center; gap: 12px; }
-.inh-qr canvas { width: 220px; height: 220px; border-radius: 16px; }
-.inh-receive-name { font-size: 17px; }
-.inh-receive-balance { color: var(--muted); }
-.inh-receive-address { display: flex; align-items: center; gap: 8px; max-width: 100%; padding: 10px 14px; border: 0; border-radius: 12px; background: var(--surface-2, transparent); color: inherit; cursor: pointer; }
-.inh-receive-address code { font-size: 12px; word-break: break-all; text-align: left; }
-.inh-receive-address svg { flex: none; width: 16px; height: 16px; color: var(--kaspa-ink); }
+.inh-receive .ss-body { display: flex; flex-direction: column; gap: 14px; }
+.inh-receive-top { display: grid; justify-items: center; gap: 10px; text-align: center; cursor: pointer; }
+.inh-receive-name { font-size: 17px; font-weight: 600; color: var(--muted); }
+.inh-receive-balance { margin-top: -6px; font-size: 13px; font-weight: 600; color: var(--muted); font-variant-numeric: tabular-nums; }
+/* the QR on white, rounded (K's QR screens) */
+.inh-qr { padding: 18px; border-radius: 22px; background: #ffffff; }
+.inh-qr canvas { display: block; width: 236px !important; height: 236px !important; max-width: 100%; border-radius: 0; }
+.inh-receive-address { max-width: 100%; font-size: 14px; line-height: 1.4; color: var(--text); overflow-wrap: anywhere; word-break: break-all; }
+.inh-tap-hint { margin: 0; font-size: 13px; color: var(--muted); }
+.receive-notes.inh-receive-notes { max-width: none; background: var(--fill-tertiary, rgba(142,142,147,.12)); border: .8px solid var(--glass-stroke, transparent); }
+.inh-receive-notes .receive-note { color: var(--muted); font-size: 14px; }
+.inh-receive-notes .receive-note-icon { width: 18px; height: 18px; }
+.inh-receive-notes .receive-note[data-kind="info"] .receive-note-icon { color: var(--muted); }
+.ss-continue.inh-add-kaspa { display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
+.ss-continue.inh-add-kaspa svg { width: 20px; height: 20px; }
 .inh-notes { display: grid; gap: 10px; width: 100%; box-sizing: border-box; margin: 0; padding: 14px; list-style: none; }
 .inh-notes li { display: flex; gap: 10px; font-size: 14px; line-height: 1.4; }
 .inh-notes svg { flex: none; width: 18px; height: 18px; color: var(--kaspa-ink); }
@@ -190,3 +201,10 @@
 .inh-loss-tick input { width: 20px; height: 20px; accent-color: var(--ios-red); }
 /* Go to Manage Addresses when no address holds enough: K's 50-point accent capsule, full width (audit 2026-12-18). */
 .inh-manage.ss-continue { flex: 0 0 auto; display: block; width: 100%; height: 50px; }
+/* A Review over the screens it opened from (step screens sit at 2050): the create screen hid it (audit 2026-12-18). */
+.inh-plan-backdrop { z-index: 2100; }
+/* a line of several transactions: its chevron, and the bar in the accent (orange once one failed), as K draws them */
+.inh-step-toggle { display: grid; place-items: center; width: 28px; height: 28px; margin-left: 4px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--muted); cursor: pointer; }
+.inh-step-toggle svg { width: 16px; height: 16px; }
+.covenant-progress.inh-progress i { background: var(--kaspa-ink); }
+.covenant-progress.inh-progress.failed i { background: var(--ios-orange); }
