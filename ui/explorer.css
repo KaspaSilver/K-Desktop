@@ -267,3 +267,8 @@
 .kx-key-orange { color: var(--ios-orange, #ff9f0a); }
 .kx-key-green { color: var(--ios-green, #30d158); }
 .kx-key-gray { color: var(--muted); }
+
+/* K 5.6: the payload as text (Decode) and the Top Addresses list */
+.kx-payload.kx-payload-text { color: var(--text); }
+.kx-payload-actions { display: flex; gap: 20px; flex-wrap: wrap; }
+.kx-top-rank { min-width: 36px; font-size: 14px; font-weight: 600; color: var(--muted); }

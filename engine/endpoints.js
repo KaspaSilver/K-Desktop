@@ -74,7 +74,11 @@ export const ENDPOINT_DEFAULTS = IS_TESTNET ? TESTNET_ENDPOINT_DEFAULTS : MAINNE
 // A mainnet node: there is no default node on testnet (iOS hides it from the pickers there).
 // None on mainnet either since 2026-10-13: the owner dropped Kasia's node (it never answered), so
 // the "Better" choice is gone and Automatic Node Scan is the hosted mode.
-export const DEFAULT_TRUSTED_NODE = "";
+// Testnet-10's default (K 5.6, owner 2026-12-14): kaspa.stream's public node, as its resolvers hand out (K speaks its
+// /wrpc/json path; this client speaks Borsh, the same node's /wrpc/borsh). It's what testnet starts on, once; Automatic
+// Scan is still a choice.
+export const TESTNET_DEFAULT_NODE = "wss://alpha-10.kaspa.stream/kaspa/testnet-10/wrpc/borsh";
+export const DEFAULT_TRUSTED_NODE = IS_TESTNET ? TESTNET_DEFAULT_NODE : "";
 const RETIRED_NODE_URLS = ["wss://wrpc.kasia.fyi"];
 
 // Retired / superseded chat-indexer defaults. Drop any stored override still pointing at one of
@@ -120,6 +124,20 @@ let overrides = loadStored();
     changed = true;
   }
   if (changed) { try { localStorage.setItem(ENDPOINTS_KEY, JSON.stringify(overrides)); } catch {} }
+})();
+
+// Testnet kept from before it had a default node (scanning): the default, once (K 5.6 kachat_tn10_default_node_v1).
+(function testnetDefaultNodeOnce() {
+  if (!IS_TESTNET) return;
+  const flag = "kachat-tn10-default-node-v1";
+  try {
+    if (localStorage.getItem(flag)) return;
+    localStorage.setItem(flag, "1");
+    if (!String(overrides.trustedNode || "").trim()) {
+      overrides.trustedNode = TESTNET_DEFAULT_NODE;
+      localStorage.setItem(ENDPOINTS_KEY, JSON.stringify(overrides));
+    }
+  } catch { /* storage blocked: scanning, as before */ }
 })();
 
 // Someone who picked "Kasia Public Node" goes back to Automatic Node Scan: that node is retired.

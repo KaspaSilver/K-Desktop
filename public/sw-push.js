@@ -393,12 +393,17 @@
         const tipper = kaspaAddressFromXOnly(actor, prefixOf(account) || "kaspa");
         if (tipper && tipper !== account) {
           const amount = String(p.body || "").split(": ").pop().split(" ")[0];
-          out.title = actorName || nameFor(m, tipper);
-          out.options.body = /^\d+(\.\d+)?$/.test(amount) ? `Received a tip: ${amount} ${unit}` : "Received a tip";
+          // a Posts notice, never the tipper's chat (K 5.6 applyTipAsPostsNotice): being tipped starts no chat, and
+          // its row is filed in Your Address
+          out.title = "KaPost";
+          const tipText = /^\d+(\.\d+)?$/.test(amount) ? `Received a tip: ${amount} ${unit}` : "Received a tip";
+          const tipperName = actorName || nameFor(m, tipper);
+          out.options.body = tipperName ? `${tipperName}: ${tipText}` : tipText;
           out.options.tag = `kachat-chat-${tipper}`;
           out.options.renotify = true;
           out.options.silent = chatSilent(m, tipper);
-          out.options.data.route = { kind: "chatAddress", address: tipper };
+          const tipTarget = kapostsPushTarget(p);
+          out.options.data.route = tipTarget ? { kind: "kapost", txId: tipTarget } : { kind: "tab", tab: "kaposts" };
           out.options.data.tip = true;
           // It reads as a payment in the tipper's chat, so that chat's rules hold: nothing from a
           // blocked address or a contact set to Off (K 8cb4c88e applyKaPostsTip).

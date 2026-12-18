@@ -16,7 +16,7 @@
        fetched again once and the page reloads; see public/asset-repair.js. -->
   <script src="/asset-repair.js"></script>
   <title>K</title>
-  <link rel="stylesheet" href="./ui/styles.css?v=518" />
+  <link rel="stylesheet" href="./ui/styles.css?v=519" />
   <meta name="theme-color" content="#000000" />
   <link rel="manifest" href="manifest.json" />
   <!-- The app icon (K's globe, dark only since K b0f0a4e6) is the tab icon too. -->
@@ -773,18 +773,6 @@
             <span class="account-backup-card-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3l7.5 3v5.5c0 4.5-3 8.2-7.5 9.5-4.5-1.3-7.5-5-7.5-9.5V6z"/><path class="account-backup-card-mark-hygiene" d="m8.6 12.2 2.4 2.4 4.4-4.6"/></svg></span>
             <span class="account-backup-card-copy"><strong>Backup Hygiene</strong></span>
             <svg class="profile-manage-addresses-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>
-          </button>
-
-          <!-- Testnet only (iOS 182ae68, 2a81767): free TN10 coins for the chatting address from the
-               official faucet. It sits behind a Cloudflare check, so it opens in a new tab with the
-               kaspatest: address copied; a balance rise after you come back locks it for 24 h. -->
-          <button class="profile-card testnet-faucet-button" type="button" data-testnet-faucet hidden>
-            <span class="testnet-faucet-icon" data-testnet-faucet-icon aria-hidden="true"></span>
-            <span class="testnet-faucet-copy">
-              <strong>Claim Testnet Kaspa</strong>
-              <small data-testnet-faucet-note>Copies your chatting address and opens the TN10 faucet: paste it, pass the check and claim the most it offers.</small>
-            </span>
-            <svg class="testnet-faucet-open" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg>
           </button>
 
           <!-- Portfolio, Cold Storage, Your Usernames and Covenants as squares, two across in K's green (K 63daa3ed,

@@ -60,7 +60,7 @@ import { listPortfolios, addTransactionToPortfolio, portfolioIdsContainingTx } f
 // read through the namespace: a portfolio module without them (a test's stub) still links
 import * as portfolioModule from "./portfolio.js";
 import {
-  WALLET_SWAP_TEXT, WALLET_BUY_TEXT, WALLET_RECEIVE_TEXT, walletSwapChoices, walletBuyChoices, walletBuyNote, walletReceiveChoices, sideCoinPick, sideCoinQuestion,
+  WALLET_SWAP_TEXT, WALLET_BUY_TEXT, WALLET_RECEIVE_TEXT, WALLET_RECEIVE_KASPA_TEXT, walletSwapChoices, walletBuyChoices, walletBuyNote, walletReceiveChoices, walletReceiveKaspaChoices, sideCoinPick, sideCoinQuestion,
   deleteSwapsTitle, DELETE_SWAPS_MESSAGE,
 } from "./swap-start.js";
 import {
@@ -153,6 +153,7 @@ const ICONS = {
   flip: svg('<path d="M8 20V4M4 8l4-4 4 4"/><path d="M16 4v16M12 16l4 4 4-4"/>'),              // arrow.up.arrow.down
   chevronDown: svg('<path d="m6 9 6 6 6-6"/>', "swap-chevron"),
   chevronRight: svg('<path d="m9 6 6 6-6 6"/>'),
+  chevronLeft: svg('<path d="m15 6-6 6 6 6"/>'),
   check: svg('<path d="m5 12 5 5L20 7"/>', "swap-check"),
   trash: svg('<path d="M3.5 6.5h17"/><path d="M18.5 6.5V19a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2V6.5"/><path d="M8.5 6.5V4.5a1.5 1.5 0 0 1 1.5-1.5h4a1.5 1.5 0 0 1 1.5 1.5v2"/>'),
   plusCircle: svg('<circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/>'),
@@ -167,6 +168,9 @@ const ICONS = {
   checkCircle: svg('<circle cx="12" cy="12" r="9"/><path d="m8 12.5 3 3 5-6"/>'),
   lock: svg('<rect x="5" y="10.5" width="14" height="10" rx="2"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/>'),
   gift: svg('<path d="M4 11.5h16V20a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1zM3 7.5h18v4H3zM12 7.5V21"/><path d="M12 7.5C9 7.5 7 6.2 7 4.7A2 2 0 0 1 9 2.8c2 0 3 2.2 3 4.7Zm0 0c3 0 5-1.3 5-2.8a2 2 0 0 0-2-1.9c-2 0-3 2.2-3 4.7Z"/>'),
+  // Receive > Kaspa's two addresses (K 5.6: bubble.left.and.bubble.right.fill, lock.shield)
+  chats: svg('<path d="M3.5 5.5A1.5 1.5 0 0 1 5 4h9a1.5 1.5 0 0 1 1.5 1.5v6A1.5 1.5 0 0 1 14 13H8l-3.5 3v-3h0a1 1 0 0 1-1-1z"/><path d="M15.5 8H19a1.5 1.5 0 0 1 1.5 1.5v6a1 1 0 0 1-1 1v3L16 17h-5a1.5 1.5 0 0 1-1.5-1.5V13"/>'),
+  shield: svg('<path d="M12 3l7.5 3v5.5c0 4.5-3 8.2-7.5 9.5-4.5-1.3-7.5-5-7.5-9.5V6z"/><rect x="9" y="11" width="6" height="5" rx="1"/><path d="M10 11V9.5a2 2 0 0 1 4 0V11"/>'),
 };
 
 let deps = null;
@@ -2135,17 +2139,18 @@ function renderCoinPicker({ keepSearchFocus = false } = {}) {
 // the choices, Cancel at the bottom. Resolves the picked choice's id, or null when closed.
 function stepChoiceIcon(icon) {
   // Receive's Kaspa Gift (K 4ae506da: gift.fill)
-  if (icon === "gift") return `<span class="kusdt-choice-icon swap-step-sheet-icon">${ICONS.gift}</span>`;
+  if (icon === "gift" || icon === "chats" || icon === "shield") return `<span class="kusdt-choice-icon swap-step-sheet-icon">${ICONS[icon]}</span>`;
   return icon === "kusdt"
     ? `<span class="kusdt-choice-icon swap-step-sheet-icon">${kusdtCoinIconHtml(30)}</span>`
     : `<span class="kusdt-choice-icon swap-step-sheet-icon"><img class="swap-coin-icon" src="${kaspaLogoUrl}" alt="" /></span>`;
 }
-function openStepChoiceSheet({ title, question, choices, note = "" }) {
+function openStepChoiceSheet({ title, question, choices, note = "", back = false }) {
   if (!started) return Promise.resolve(null);
   closeSheet("step-choice");
   return new Promise((resolve) => {
-    sheetState["step-choice"] = { resolve, ids: new Set(choices.map((c) => c.id)) };
-    openSheet("step-choice", `<div class="swap-step-sheet-head"><h2>${esc(title)}</h2></div>
+    // `back`: a Back at the top left, answering "back" (a second question, as Receive > Kaspa's)
+    sheetState["step-choice"] = { resolve, ids: new Set([...choices.map((c) => c.id), ...(back ? ["back"] : [])]) };
+    openSheet("step-choice", `<div class="swap-step-sheet-head">${back ? `<button type="button" class="swap-step-sheet-back" data-swap-step-pick="back" aria-label="Back">${ICONS.chevronLeft}<span>Back</span></button>` : ""}<h2>${esc(title)}</h2></div>
       <div class="swap-step-sheet-body">
         <p class="kusdt-sheet-question swap-step-sheet-question">${esc(question)}</p>
         <div class="cold-action-rows swap-step-sheet-rows">
@@ -2168,6 +2173,10 @@ export function chooseWalletSwap() {
 /** The Wallet's Receive (K 4ae506da, 95e4fc40): "kaspa", "kusdt" or "gift", or null when closed. */
 export function chooseWalletReceive({ gifts = true } = {}) {
   return openStepChoiceSheet({ title: WALLET_RECEIVE_TEXT.title, question: WALLET_RECEIVE_TEXT.question, choices: walletReceiveChoices({ gifts }) });
+}
+/** Receive > Kaspa (K 5.6 1b1327c7): "chatting" or "kaspa" (a fresh quantum-resistant address), "back", or null. */
+export function chooseWalletReceiveKaspa() {
+  return openStepChoiceSheet({ title: WALLET_RECEIVE_TEXT.title, question: WALLET_RECEIVE_KASPA_TEXT.question, choices: walletReceiveKaspaChoices(), back: true });
 }
 /** The Wallet's Buy: "kaspaCard" or "kusdtCard", or null. On testnet nothing to pick: it says why. */
 export function chooseWalletBuy({ cardOffered = false } = {}) {

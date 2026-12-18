@@ -431,7 +431,10 @@
 /* The Wallet's Swap and Buy (K 5d9bb760 StepChoiceSheet): full height, as Send's "What are you
    sending?": the title in the step header, the big question, the choices, Cancel at the bottom. */
 .swap-sheet.swap-step-sheet { min-height: min(86vh, 720px); gap: 0; overflow: hidden; }
-.swap-step-sheet-head { padding: 2px 0 10px; text-align: center; }
+.swap-step-sheet-head { position: relative; padding: 2px 0 10px; text-align: center; }
+/* a second question's Back (Receive > Kaspa, K 5.6) */
+.swap-step-sheet-back { position: absolute; left: 0; top: 0; display: inline-flex; align-items: center; gap: 2px; border: 0; background: transparent; color: var(--kaspa-ink); font: inherit; font-size: 17px; cursor: pointer; padding: 0; }
+.swap-step-sheet-back svg { width: 22px; height: 22px; }
 .swap-step-sheet-head h2 { margin: 0; font-size: 17px; font-weight: 650; }
 .swap-step-sheet-body { flex: 1; min-height: 0; overflow-y: auto; padding: 8px 0 16px; }
 .swap-step-sheet-question { font-size: 24px; margin-bottom: 14px; }

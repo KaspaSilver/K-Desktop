@@ -124,7 +124,7 @@ test("3: no words, the Kaspa total is the chatting balance; a locked vault stays
 // K 5d9bb760: Receive's sheet opens on its first page; without words that's the Chatting Address
 // alone, with no buttons to switch.
 test("4: Receive without words goes straight to the Chatting Address", () => {
-  assert.deepEqual(receiveSwitcherPages(true).map((o) => o.id), ["kaspa", "kusdt"]);
+  assert.deepEqual(receiveSwitcherPages(true).map((o) => o.id), ["chatting", "kaspa", "kusdt"]);
   assert.deepEqual(receiveSwitcherPages(false).map((o) => o.id), ["chatting"]);
   const receive = fnOf(app, "openWalletReceive");
   // K 4ae506da: the choice comes first, except without words

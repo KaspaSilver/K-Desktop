@@ -44,10 +44,11 @@
 .ss-note.warn { color: var(--ios-orange, #ff9f0a); font-weight: 600; }
 .ss-note[hidden] { display: none; }
 
-/* iOS SendContinueButton: a teal capsule pinned at the bottom, beside Cancel on a first step. */
+/* iOS SendContinueButton: a teal capsule pinned at the bottom, beside Cancel on a first step. No bar behind it: the
+   button sits clean on the screen (K 5.6, owner 2026-12-14); the step's list ends above it, so nothing shows through. */
 .ss-bar {
   flex: 0 0 auto; display: flex; gap: 12px; padding: 8px 20px calc(8px + var(--sk-swipe-safe-bottom, 0px));
-  background: color-mix(in srgb, var(--sheet-bg, var(--panel)) 82%, transparent); backdrop-filter: blur(20px);
+  background: transparent;
 }
 .ss-continue, .ss-bar-cancel {
   flex: 1 1 0; height: 56px; border-radius: 999px; font: inherit; font-size: 17px; font-weight: 600; cursor: pointer;
@@ -206,3 +207,11 @@
   html.touch .modal-backdrop.as-sheet > .ss-host { height: calc(100dvh - 10px - var(--safe-top, 0px)); }
   html.touch .modal-backdrop.as-sheet > .ss-host .ss-head { padding-top: 14px; }
 }
+
+/* Request Payment's Exact Amount / Any Amount (K 5.6 c0c4ee64): Any Amount takes the keypad's room. */
+.payreq-amount-kind { margin-top: 4px; }
+.ss-keypad-stage[hidden], .ss-keypad[hidden] { display: none !important; }
+.payreq-any-amount { flex: 1 1 auto; min-height: 150px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 0 20px; text-align: center; }
+.payreq-any-amount[hidden] { display: none; }
+.payreq-any-amount strong { font-size: 34px; font-weight: 700; }
+.payreq-any-amount span { font-size: 15px; color: var(--muted); }

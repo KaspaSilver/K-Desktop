@@ -26,7 +26,7 @@ import { addressFromPrivateKey, passphraseFormForRecord, passphraseIsNfkd, norma
 import { QUANTUM_INDEX_BASE, QUANTUM_SCAN_FLOOR, QUANTUM_SCAN_LIMIT, QUANTUM_CHANGE_UNAVAILABLE, KIP22_SIGNATURE_SCRIPT_SIZE, isQuantumIndex, chainLocalIndex, addressNumber, spendingIndexTitle, visibilityPagerRange, spendingChainSummaries, spendingStateFromRecord, spendingRecordFromState, revealedSpendingIndices, spendingChangeIndex, freshChangeRequired, quantumSpentFromHistory, quantumRedeemScript, quantumAddressForRedeem } from "../engine/quantum.js";
 import { createGroupManager, setGroupBulkStorage, GROUP_BULK_STORE_KEYS } from "../engine/group-store.js";
 import { sompiFromUserText, kasTextFromSompi, kasToSompi, fiatTextFloorFromSompi, checkedUtxoAnswer, kasExact8Text } from "../engine/amounts.js";
-import { makePaymentRequest, signPaymentRequest, parsePaymentRequestLink, paymentRequestAmountText, paymentRequestUniversalLink, clampMemoText, memoCharacters, PAYMENT_REQUEST_MEMO_LIMIT } from "../engine/payment-request.js";
+import { makePaymentRequest, signPaymentRequest, parsePaymentRequestLink, isPaymentAddress, paymentRequestAmountText, paymentRequestAmountLabel, isAnyAmountRequest, paymentRequestUniversalLink, clampMemoText, memoCharacters, PAYMENT_REQUEST_MEMO_LIMIT } from "../engine/payment-request.js";
 import { onOwnChange, excludeReservedUtxos, excludeJustSpentUtxos, noteSpentOutpoints, excludeCovenantUtxos, totalUtxoSompi, isTransactionKnown, maxSendOutpointKeys, MAX_AMOUNT_CHANGED, MAX_AMOUNT_CHANGED_MESSAGE, MAX_SEND_INPUT_LIMIT, SEND_FEE_CHANGED, SEND_OUTCOME_UNKNOWN, SEND_OUTCOME_UNKNOWN_MESSAGE } from "../engine/transactions.js";
 import { isLeftoverSend, undeliveredRowFor, settleLeftoverGroupRows } from "./leftover-sends.js";
 import { FAILED_ROW_TAKEOVER_WINDOW_MS } from "./leftover-sends.js";
@@ -93,7 +93,6 @@ import { kaPostTermsHtml } from "./kapost-moderation.js";
 // requires it of apps with posts and rooms; Desktop doesn't, so nothing asks before signing in,
 // KaPost, Profile or a public room. The terms are still there to read, in Settings.
 import { expectSend, landed as flightLanded } from "./send-flight.js";
-import { createSenderCheck, SENDER_CHECK_KEY, SENDER_TAG, RECENT_WINDOW_MS as SENDER_CHECK_WINDOW_MS } from "./sender-check.js";
 import { isKachatBot, kachatBotFor, kachatBotName, kachatBotIconHtml, KACHAT_BOTS } from "./kachat-bots.js";
 import {
   configureAddressBook, addressBookName, addressBookEntry, addressBookEntries, addressBookPhoto, addressBookIsEmpty, archiveAddressBook,
@@ -162,7 +161,7 @@ import { growField } from "./grow-field.js";
 import { isLocalHostname } from "./nextcloud-availability.js";
 import { initNextcloud, noteContactActivity, resetNextcloudForAccount, uploadNextcloudMedia, isNextcloudConnected, nextcloudHostname, openNextcloudMediaPicker, nextcloudDirectOnly, storedNextcloudLoginsFor, revokeNextcloudLogins } from "./nextcloud.js";
 // Swap (K 5.4 SwapView): ChangeNOW for other coins and kUSDT through Trestly's pool; the Wallet's Swap button and the dock.
-import { initSwaps, refreshSwaps, resetSwapsForAccount, selectSwapCoin, openSwapFlow, chooseCardBuyAddress, chooseWalletSwap, chooseWalletBuy, chooseWalletReceive } from "./swaps.js";
+import { initSwaps, refreshSwaps, resetSwapsForAccount, selectSwapCoin, openSwapFlow, chooseCardBuyAddress, chooseWalletSwap, chooseWalletBuy, chooseWalletReceive, chooseWalletReceiveKaspa } from "./swaps.js";
 import { WALLET_SWAP_STARTS } from "./swap-start.js";
 import { kusdtWalletCore } from "../engine/kusdt-wallet-core.js";
 import { kusdtDeployment, formatKusdt } from "../engine/kusdt.js";
@@ -3314,7 +3313,7 @@ function buildPaymentRequestCard(request) {
   card.innerHTML = `<span class="internal-link-icon">${PAYMENT_REQUEST_ICON}</span>
     <span class="message-link-card-meta">
       <span class="message-link-card-site">Payment Request</span>
-      <strong>${escapeHtml(`${paymentRequestAmountText(request)} ${KAS_UNIT}`)}</strong>
+      <strong>${escapeHtml(paymentRequestAmountLabel(request, KAS_UNIT))}</strong>
       <small class="payment-request-card-lines">${lines.map((line) => escapeHtml(line)).join("<br>")}</small>
     </span>`;
   card.addEventListener("click", (event) => { event.stopPropagation(); openPaymentRequest(request); });
@@ -3365,7 +3364,7 @@ function syncComposerPayPreview(host, text) {
     <span class="composer-pay-preview-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 16.5v-9M8.2 11.3 12 7.5l3.8 3.8"/></svg></span>
     <span class="composer-pay-preview-copy">
       <small>Payment Request</small>
-      <strong>${escapeHtml(`${paymentRequestAmountText(link.request)} ${KAS_UNIT}`)}</strong>
+      <strong>${escapeHtml(paymentRequestAmountLabel(link.request, KAS_UNIT))}</strong>
       ${link.request.memo ? `<span>${escapeHtml(link.request.memo)}</span>` : ""}
     </span>
     <button type="button" class="composer-pay-preview-remove" data-composer-pay-remove aria-label="Remove"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="currentColor" stroke="none"/><path d="m9 9 6 6M15 9l-6 6"/></svg></button>` : "";
@@ -3394,7 +3393,7 @@ function paymentRequestSummaryHtml(request) {
     : '<p class="payment-request-unsigned"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5 2.5 20h19z"/><path d="M12 10v4.5M12 17.2v.3"/></svg>Not signed: who made this request can\'t be confirmed.</p>';
   return `
     <span class="payment-request-eyebrow">Requested</span>
-    <strong class="payment-request-amount">${escapeHtml(`${paymentRequestAmountText(request)} ${KAS_UNIT}`)}</strong>
+    <strong class="payment-request-amount">${escapeHtml(paymentRequestAmountLabel(request, KAS_UNIT))}</strong>
     ${request.memo ? `<p class="payment-request-memo">${escapeHtml(request.memo)}</p>` : ""}
     <p class="sk-caption">${request.toChattingAddress ? "Paid as a chat payment: it shows in your chat with them." : "Paid to their spending address."}</p>
     <hr class="payment-request-divider" />
@@ -3421,7 +3420,8 @@ function applyPaymentRequestToSendKaspa(request) {
   sendKaspaMaxMode = false;
   sendKaspaMaxPin = null;
   applySendKaspaUnit();
-  if (sendKaspaAmountInput) { sendKaspaAmountInput.value = paymentRequestAmountText(request); sendKaspaAmountInput.dispatchEvent(new Event("input")); }
+  // Any Amount: the payer types it on the keypad (K 5.6)
+  if (sendKaspaAmountInput) { sendKaspaAmountInput.value = isAnyAmountRequest(request) ? "" : paymentRequestAmountText(request); sendKaspaAmountInput.dispatchEvent(new Event("input")); }
   renderSendKaspaPaymentRequest();
 }
 /** A chatting-address request is paid as a chat payment, the memo encrypted to them inside it
@@ -3531,7 +3531,7 @@ function openPaymentRequestQrSheet(request) {
       <button class="create-chat-nav-button" type="button" data-payment-request-close>Done</button>
     </div>
     <div class="payment-request-qr-body">
-      <p class="payment-request-qr-amount">${escapeHtml(`${formatSompiPlain(request.amountSompi)} ${KAS_UNIT}`)}</p>
+      <p class="payment-request-qr-amount">${escapeHtml(isAnyAmountRequest(request) ? "Any Amount" : `${formatSompiPlain(request.amountSompi)} ${KAS_UNIT}`)}</p>
       ${request.memo ? `<p class="payment-request-qr-memo">${escapeHtml(request.memo)}</p>` : ""}
       <div class="payment-request-qr-card"><canvas width="512" height="512" data-payment-request-qr aria-label="Payment request QR code"></canvas></div>
       <p class="payment-request-qr-note">${escapeHtml(note)}</p>
@@ -3589,13 +3589,22 @@ function openCreatePaymentRequest() {
     className: "ss-amount-step",
     continueTitle: "Review",
     back: () => "destination",
-    canContinue: () => amountSompi() != null,
+    canContinue: () => anyAmount || amountSompi() != null,
     onContinue: () => steps.go("review"),
     onShow: () => { const pill = amountBody.querySelector("[data-payreq-paid-to]"); if (pill) pill.innerHTML = paidToPillHtml(); },
   });
+  // an exact amount on the keypad, or Any Amount: whoever pays picks it (K 5.6 c0c4ee64)
   amountBody.insertAdjacentHTML("beforeend", `
     <div class="ss-chips start"><span class="ss-chip" data-payreq-paid-to></span></div>
-    <div class="ss-keypad-stage">
+    <div class="sk-select-pills payreq-amount-kind" role="group" aria-label="Amount">
+      ${selectablePillHtml({ attr: "payreq-kind", value: "exact", title: "Exact Amount", selected: true })}
+      ${selectablePillHtml({ attr: "payreq-kind", value: "any", title: "Any Amount" })}
+    </div>
+    <div class="payreq-any-amount" data-payreq-any hidden>
+      <strong>Any Amount</strong>
+      <span>Whoever pays picks the amount.</span>
+    </div>
+    <div class="ss-keypad-stage" data-payreq-keypad-stage>
       ${amountEntryHtml({ prefix: "payreq", unitText: KAS_UNIT, ariaLabel: `Amount (${KAS_UNIT})`, attrs: { conversion: "payreq-fiat" } })}
     </div>
     ${keypadHtml()}`);
@@ -3645,6 +3654,8 @@ function openCreatePaymentRequest() {
   const shareButton = sheet.querySelector("[data-payreq-share]");
   const errorEl = sheet.querySelector("[data-payreq-error]");
   let destination = "fresh";
+  // Any Amount: no amount in the request, whoever pays picks it (K 5.6)
+  let anyAmount = false;
   // The brand-new address reserved for this request (reserveFreshSpendingAddresses) - only when it's
   // copied, shared or sent. Once per screen: Copy, Share and Send all reuse it, so no two requests
   // share an address.
@@ -3668,7 +3679,7 @@ function openCreatePaymentRequest() {
     return sompi != null && sompi > 0n ? sompi : null;
   };
   // Ready to hand out: an amount, and an address (or a fresh one to be made).
-  const canMake = () => amountSompi() != null && (destination === "fresh" || Boolean(chosenAddress));
+  const canMake = () => (anyAmount || amountSompi() != null) && (destination === "fresh" || Boolean(chosenAddress));
   const setError = (message) => {
     if (!errorEl) return;
     errorEl.textContent = message || "";
@@ -3700,7 +3711,9 @@ function openCreatePaymentRequest() {
     const amountHost = sheet.querySelector("[data-payreq-review-amount]");
     if (amountHost) {
       const fiat = sompi != null && price ? formatFiatValue(Number(sompi) / 1e8, price) : "";
-      amountHost.innerHTML = `<span class="ss-review-eyebrow">You're requesting</span>${sompi == null ? "" : `<strong class="ss-review-big">${escapeHtml(`${formatSompiPlain(sompi)} ${KAS_UNIT}`)}</strong>`}${fiat ? `<span class="ss-review-fiat">${escapeHtml(fiat)}</span>` : ""}`;
+      amountHost.innerHTML = anyAmount
+        ? '<span class="ss-review-eyebrow">You\'re requesting</span><strong class="ss-review-big">Any Amount</strong><span class="ss-review-fiat">Whoever pays picks the amount.</span>'
+        : `<span class="ss-review-eyebrow">You're requesting</span>${sompi == null ? "" : `<strong class="ss-review-big">${escapeHtml(`${formatSompiPlain(sompi)} ${KAS_UNIT}`)}</strong>`}${fiat ? `<span class="ss-review-fiat">${escapeHtml(fiat)}</span>` : ""}`;
     }
     const address = paidToAddress();
     const addressHost = sheet.querySelector("[data-payreq-review-address]");
@@ -3739,7 +3752,7 @@ function openCreatePaymentRequest() {
   // when it's paid to a spending address, which has no identity). A fresh address is reserved here,
   // the first time it's needed, and watched from then on so its payment shows the moment it lands.
   const makeRequest = async () => {
-    const sompi = amountSompi();
+    const sompi = anyAmount ? 0n : amountSompi();
     if (sompi == null) return null;
     let payTo;
     if (destination === "fresh") {
@@ -3771,6 +3784,19 @@ function openCreatePaymentRequest() {
   };
 
   sheet.addEventListener("click", (event) => {
+    const kind = event.target.closest("[data-payreq-kind]")?.dataset.payreqKind;
+    if (kind && !working && (kind === "any") !== anyAmount) {
+      anyAmount = kind === "any";
+      setSelectedPill(sheet, "payreq-kind", kind);
+      const any = sheet.querySelector("[data-payreq-any]");
+      if (any) any.hidden = !anyAmount;
+      const stage = sheet.querySelector("[data-payreq-keypad-stage]");
+      if (stage) stage.hidden = anyAmount;
+      const keypad = amountBody.querySelector(".ss-keypad");
+      if (keypad) keypad.hidden = anyAmount;
+      edited();
+      return;
+    }
     const dest = event.target.closest("[data-payreq-dest]")?.dataset.payreqDest;
     if (!dest || working) return;
     if (dest !== destination) {
@@ -3876,7 +3902,7 @@ function openOwnPaymentRequestSheet(request) {
     ${paymentRequestHeaderHtml("Your Payment Request", "Done")}
     <div class="sk-screen">
       <div class="payment-request-own-head">
-        <strong class="payment-request-own-amount">${escapeHtml(`${paymentRequestAmountText(request)} ${KAS_UNIT}`)}</strong>
+        <strong class="payment-request-own-amount">${escapeHtml(paymentRequestAmountLabel(request, KAS_UNIT))}</strong>
         ${request.memo ? `<p class="payment-request-memo">${escapeHtml(request.memo)}</p>` : ""}
       </div>
       <span class="payment-request-eyebrow">${request.toChattingAddress ? "Paid to your chatting address" : "Paid to your spending address"}</span>
@@ -5402,7 +5428,16 @@ function maybeNotifyIncoming(conversationEntry, contact, message) {
   // sender's address, the same one a closed-app push for this chat uses (public/sw-push.js), so a
   // push's "New message" and this one's real text replace each other instead of stacking.
   // A KaPost tip is one notice, "Received a tip", opening this chat (its KaPost banner is skipped).
-  tipCheck.then((tipPostId) => showAppNotification({
+  // A tip is a Posts notice (K 5.6): "KaPost", "Received a tip", opening the post; its row is in Your Address.
+  tipCheck.then((tipPostId) => showAppNotification(tipPostId && postsFeatureOn() ? {
+    title: "KaPost",
+    body: tipNotificationBody(message),
+    tag: `kachat-tip-${String(message.txid || message.id).toLowerCase()}`,
+    sender: contact?.address,
+    key: notificationKeyForMessage(message),
+    silent: mode !== "sound",
+    onClick: () => { setActiveAppTab("kaposts"); try { openKaPostFromNotification(tipPostId); } catch { /* KaPost not started */ } },
+  } : {
     title,
     body: tipPostId ? tipNotificationBody(message) : body,
     tag: `kachat-chat-${String(contact?.address || conversationEntry.id).toLowerCase()}`,
@@ -8733,7 +8768,7 @@ function webLinkPreviewLabel(text) {
   if (internal?.kind === "kapost") return "Shared a post";
   if (internal?.kind === "profile") return "Shared a KaChat profile";
   if (internal?.kind === "broadcast") return `Public chat room #${internal.channel}`;
-  if (internal?.kind === "pay") return kasLabel(`Payment request: ${paymentRequestAmountText(internal.request)} KAS`);
+  if (internal?.kind === "pay") return isAnyAmountRequest(internal.request) ? "Payment Request" : kasLabel(`Payment request: ${paymentRequestAmountText(internal.request)} KAS`);
   if (internal?.kind === "hub") return `Kaspa Hub: ${hubCardInfo(internal.slug)?.label || ""}`;
   if (internal?.kind === "giftAsk") return "Gift request link";
   return WEB_LINK_RE.test(String(text || "")) ? "📎 Sent a link" : null;
@@ -8755,7 +8790,7 @@ function chatListPreviewText(message) {
     // a bot's link names the bot (K 63daa3ed)
     if (internal.kind === "profile") return kachatBotFor(internal.address) ? `Bot: ${kachatBotFor(internal.address).name}` : "Shared a KaChat profile";
     if (internal.kind === "broadcast") return `Public chat room #${internal.channel}`;
-    if (internal.kind === "pay") return kasLabel(`Payment request: ${paymentRequestAmountText(internal.request)} KAS`);
+    if (internal.kind === "pay") return isAnyAmountRequest(internal.request) ? "Payment Request" : kasLabel(`Payment request: ${paymentRequestAmountText(internal.request)} KAS`);
     // "Kaspa Hub: KaPlay" (K 961fc05a ChatListView)
     if (internal.kind === "hub") return `Kaspa Hub: ${hubCardInfo(internal.slug)?.label || ""}`;
     if (internal.kind === "giftAsk") return "Gift request link"; // K b4ca4a7b ChatListView
@@ -10658,7 +10693,7 @@ function openAccountOverlay() {
 }
 
 // The Settings top bar (iOS SettingsView toolbar): the connection dot, the balance as
-// "x.xxxxxxxx KAS" (a click copies it: "Balance copied to clipboard."), Done.
+// "x.xxxxxxxx KAS" (a click copies the Chatting Address, K 5.6), Done.
 function settingsBalanceExact() {
   const kas = Number(currentBalanceKas);
   return currentBalanceKas === "--" || !Number.isFinite(kas) ? null : kas.toFixed(8);
@@ -10670,11 +10705,17 @@ function renderSettingsHeader() {
   paintConnectionDots();
 }
 document.querySelector("[data-settings-health-button]")?.addEventListener("click", () => openConnectionOverlay());
-document.querySelector("[data-settings-balance]")?.addEventListener("click", async () => {
-  const exact = settingsBalanceExact();
-  if (exact == null) return;
-  try { await copyTextToClipboard(exact); showCopyToast("Balance copied to clipboard."); } catch (error) { appendEngineLog(error.message); }
-});
+document.querySelector("[data-settings-balance]")?.addEventListener("click", () => copyChattingAddressFromBalance());
+
+/** A click on the balance copies the Chatting Address, wherever the balance shows, and a toast says what was copied:
+ *  "Chatting Address copied kaspa:xxxx...xxxx" (K 5.6 FundOrBalance, owner 2026-12-14). */
+async function copyChattingAddressFromBalance() {
+  const address = String(engine.address || "");
+  if (!address) return;
+  const [prefix, body = ""] = address.split(":");
+  const short = body.length > 8 ? `${prefix}:${body.slice(0, 4)}...${body.slice(-4)}` : address;
+  try { await copyTextToClipboard(address); showCopyToast(`Chatting Address copied ${short}`); } catch (error) { appendEngineLog(error.message); }
+}
 
 function closeAccountOverlay() {
   saveAccountNameOnLeaving();
@@ -13660,11 +13701,22 @@ async function openWalletReceive() {
   const hasWords = Boolean(activeAccountMnemonic());
   walletReceivePages = receiveSwitcherPages(hasWords);
   if (!hasWords) { showWalletReceivePage("chatting"); return; }
-  let pick = null;
-  try { pick = await chooseWalletReceive({ gifts: giftsOpen() }); } catch { pick = null; }
-  if (!pick || engine.address !== owner) return;
-  if (pick === "gift") { receiveGift(); return; }
-  showWalletReceivePage(pick);
+  for (;;) {
+    let pick = null;
+    try { pick = await chooseWalletReceive({ gifts: giftsOpen() }); } catch { pick = null; }
+    if (!pick || engine.address !== owner) return;
+    if (pick === "gift") { receiveGift(); return; }
+    if (pick === "kaspa") {
+      // which address it lands on: the Chatting Address or a fresh quantum-resistant one (K 5.6 1b1327c7)
+      let where = null;
+      try { where = await chooseWalletReceiveKaspa(); } catch { where = null; }
+      if (where === "back") continue;
+      if (!where || engine.address !== owner) return;
+      pick = where;
+    }
+    showWalletReceivePage(pick);
+    return;
+  }
 }
 /** One of Receive's pages, in the same sheet. */
 function showWalletReceivePage(page) {
@@ -13728,6 +13780,8 @@ function walletActionItems() {
     { id: "request", title: "Request Payment", icon: glyph('<path d="M6.5 3h7.8L18.5 7.2V20a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1Z"/><path d="M14 3v4.5h4.5M8.5 12h7M8.5 16h7"/>'), action: () => openCreatePaymentRequest() },
     { id: "swap", title: "Swap", icon: glyph('<path d="M4 8h15M15 4l4 4-4 4"/><path d="M20 16H5M9 12l-4 4 4 4"/>'), action: walletSwap },
     { id: "buy", title: "Buy with Debit Card", icon: glyph('<rect x="2.5" y="5" width="19" height="14" rx="2.5"/><path d="M2.5 9.5h19M6 15h4"/>'), action: walletBuy },
+    // testnet: Claim Testnet Kaspa (K 5.6)
+    ...testnetFaucet.menuItems(),
   ];
 }
 registerActionMenu("[data-wallet-transact]", { label: "Transact", width: 264, placement: "pill", intercept: () => !engine.address, items: walletActionItems });
@@ -17259,13 +17313,13 @@ document.querySelector("[data-help-kusdt]")?.addEventListener("click", () => { o
 
 // --- Settings > Help & About: Version (iOS d1844582 AccountAboutPage).
 // 5.5.1: the bug-fix release after 5.5 (65) (owner, 2026-12-09; K Android started 5.5.1 build 1 too).
-const APP_VERSION = "5.5.1";
+const APP_VERSION = "5.6";
 // The build shown: "5.5.1 (1)". Bumped by one on every push, so About says exactly which build is
 // running; it starts over at 1 with each new version (5.5 ran from 1 to 65).
-const APP_DISPLAY_BUILD = 22;
+const APP_DISPLAY_BUILD = 1;
 // Never shown, never reset: bumped by one on every push too, so an open K compares builds in order
 // (ui/app-update.js reads version.json's build) - a reset count would leave everyone behind.
-const APP_BUILD = 477;
+const APP_BUILD = 478;
 // "5.2.2 (194)", as iOS AppVersion.display writes it.
 const APP_VERSION_LABEL = `${APP_VERSION} (${APP_DISPLAY_BUILD})`;
 // The log across reloads starts with this page load's "Launch K …" line (iOS 8e1c3500).
@@ -17833,6 +17887,10 @@ function sendKaspaAmountProblem() {
   return sendKaspaGift && amount < GIFT_MINIMUM_SOMPI ? `A gift needs at least ${atLeast(GIFT_MINIMUM_SOMPI)}` : "";
 }
 
+/** The request being paid when its amount is fixed; an Any Amount one is typed on the keypad (K 5.6). */
+function sendKaspaFixedRequest() {
+  return sendKaspaPaymentRequest && !isAnyAmountRequest(sendKaspaPaymentRequest) ? sendKaspaPaymentRequest : null;
+}
 function sendKaspaAfterRecipient() { return sendKaspaSourceLocked || sendKaspaRule ? "amount" : "from"; }
 /** Where Back goes from a step (iOS backStep(from:)); null for the first one. */
 function sendKaspaBackFrom(step) {
@@ -18000,7 +18058,7 @@ if (sendKaspaAmountInput && window.matchMedia?.("(pointer: coarse)").matches) {
   sendKaspaAmountInput.inputMode = "none";
 }
 wireKeypad(sendKaspaAmountBody.querySelector(".ss-keypad"), (key) => {
-  if (!sendKaspaAmountInput || sendKaspaPaymentRequest || sendKaspaSlider.busy) return false;
+  if (!sendKaspaAmountInput || sendKaspaFixedRequest() || sendKaspaSlider.busy) return false;
   const next = applyKeypadKey(key, sendKaspaAmountInput.value, sendKaspaUnit === "fiat" && selectedCurrency !== "btc" ? 2 : 8);
   if (next === sendKaspaAmountInput.value) return false;
   // A key press stops treating the amount as Max (iOS onKeyTyped), and a Max still running.
@@ -18021,7 +18079,8 @@ function paintSendKaspaAmountStep() {
     }
     else chips.innerHTML = `${stepChipHtml({ label: "To", value: name || sendKaspaRecipient || "", isAddress: !name })}${stepChipHtml({ label: "From", value: sendKaspaSourceTitle() })}`;
   }
-  const request = sendKaspaPaymentRequest;
+  // a request's amount is fixed: no keypad, the request itself instead (Any Amount has the keypad, K 5.6)
+  const request = sendKaspaFixedRequest();
   const stage = sendKaspaAmountBody.querySelector("[data-send-kaspa-request-stage]");
   if (stage) stage.hidden = !request;
   if (sendKaspaAmountEntry) sendKaspaAmountEntry.hidden = Boolean(request);
@@ -20578,9 +20637,9 @@ function renderNodeChoice() {
   const current = custom || NODE_CHOICE_SCAN;
   const saved = loadSavedNodes();
   const options = [
-    { value: NODE_CHOICE_SCAN, label: "Automatic Scan (Recommended)" },
-    // The shipped default node is a mainnet node: not offered on testnet.
-    ...(DEFAULT_TRUSTED_NODE ? [{ value: DEFAULT_TRUSTED_NODE, label: "Kasia Public Node (Better)" }] : []),
+    // testnet-10 has a default node (K 5.6): it's the recommended one there, the scan a choice
+    { value: NODE_CHOICE_SCAN, label: DEFAULT_TRUSTED_NODE ? "Automatic Scan" : "Automatic Scan (Recommended)" },
+    ...(DEFAULT_TRUSTED_NODE ? [{ value: DEFAULT_TRUSTED_NODE, label: "Default (Recommended)" }] : []),
     ...saved.map((entry) => ({ value: nodeChoiceUrl(entry.address), label: entry.label || entry.address }))
       .filter((o) => !DEFAULT_TRUSTED_NODE || o.value.toLowerCase() !== DEFAULT_TRUSTED_NODE.toLowerCase()),
   ];
@@ -21142,7 +21201,6 @@ function updateWalletUi() {
   observeChattingBalanceForNotices();
   try { renderPaymentFromWarning(); } catch { /* the pay sheet isn't wired yet during early init */ }
   try { syncManageAddressBalance(); } catch { /* not yet wired during early init */ }
-  installTestnetFaucetButton.render?.(); // Claim Testnet Kaspa follows the loaded account
   // Only while the QR screen shows the chatting address itself - a Receive or spending QR keeps
   // its own address's balance.
   if (chattingAddressBalance && chattingAddressScreenAddress === address) {
@@ -22301,64 +22359,8 @@ function flightTail(area, idOf) {
     .map((row) => ({ id: idOf(row) || "", row, bubble: row.querySelector(".message-bubble"), incoming: row.classList.contains("incoming") }));
 }
 
-// --- Who sent it (K 1c54aa68 UnverifiedSenders; ui/sender-check.js) ------------------------------------------------
-// An incoming 1:1 row from the last day whose sender the message indexer named is checked afterwards against the
-// transaction's inputs: "Checking sender…" until settled, "Sender not verified" when settled unproven. A tag only.
-/** The rows to check: incoming messages and payments from the last day that name the chat's own contact as sender
- *  (a payment a notice filed from someone's spending address isn't checked against their chatting address). */
-function senderCheckRows() {
-  const out = [];
-  const me = String(engine.address || "").toLowerCase();
-  const cutoff = Date.now() - SENDER_CHECK_WINDOW_MS;
-  for (const entry of state.conversations || []) {
-    const contact = String(contactForConversation(entry)?.address || "").toLowerCase();
-    if (!contact || contact === me) continue;
-    const list = entry.messages || [];
-    for (let i = list.length - 1; i >= 0; i -= 1) {
-      const m = list[i];
-      const at = Number(m?.createdAt || 0);
-      if (at && at < cutoff) break;
-      if (m?.direction !== "incoming" || m.messageType === "handshake" || !/^[0-9a-f]{64}$/i.test(String(m.txid || ""))) continue;
-      if (["phone-backup", "manual-import", "incoming-preview"].includes(m.transport)) continue;
-      if (m.sender && String(m.sender).toLowerCase() !== contact) continue;
-      out.push({ txid: m.txid, contact, timeMs: at || Date.now() });
-    }
-  }
-  return out;
-}
-const senderCheck = createSenderCheck({
-  storage: localStorage,
-  account: () => engine.address,
-  rows: senderCheckRows,
-  prove: ({ txId, expected }) => engine.provenChainSender({ txId, expected }),
-  isActive: () => document.visibilityState === "visible" && Boolean(engine.address),
-  storageKey: () => accountScopedKey(SENDER_CHECK_KEY),
-  onChange: (txids) => {
-    const active = activeConversationId ? state.conversations.find((entry) => entry.id === activeConversationId) : null;
-    if (!active) return;
-    const changed = new Set(txids.map((t) => String(t).toLowerCase()));
-    if ((active.messages || []).some((m) => changed.has(String(m.txid || "").toLowerCase()))) renderMessages(active);
-  },
-});
-window.setInterval(() => { void senderCheck.pass(); }, 15_000);
-document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState !== "visible") return;
-  senderCheck.retryFreshRows();
-  window.setTimeout(() => { void senderCheck.pass(); }, 3_000);
-});
-/** The line under an incoming bubble while its sender is checked, or once settled unproven; null otherwise. */
-function senderTagElement(message) {
-  if (message?.direction !== "incoming") return null;
-  const tag = senderCheck.tag(message.txid);
-  if (!tag) return null;
-  const el = document.createElement("span");
-  el.className = `message-sender-tag ${tag === SENDER_TAG.notVerified ? "not-verified" : "checking"}`;
-  el.textContent = tag === SENDER_TAG.notVerified ? "Sender not verified" : "Checking sender…";
-  el.title = tag === SENDER_TAG.notVerified
-    ? "K couldn't confirm on the Kaspa network that this contact sent this message."
-    : "K is confirming on the Kaspa network that this contact sent this message.";
-  return el;
-}
+// Nothing about a sender being checked or verified shows (K 5.6 c0c4ee64, owner 2026-12-17: it only confused people):
+// the sender-checking tag and the background check behind it are gone; don't add either back.
 
 /** A 1:1 chat's stored message with this txid (or id), for a reply's quote; null when it isn't loaded. Indexed once per
  *  message list. */
@@ -22487,7 +22489,6 @@ function renderMessages(conversationEntry) {
     const giftCard = giftRequestCardFor(message);
     const rowExtras = JSON.stringify([
       giftCard,
-      message.direction === "incoming" ? senderCheck.tag(message.txid) : null,
       selectedMessageIds.has(message.id),
       conversationEntry.reactionsByTxId?.[message.txid || message.id] || null,
       localReactionStatusFor(`dm|${message.txid || message.id}|`) || null,
@@ -22827,7 +22828,7 @@ function renderMessages(conversationEntry) {
     // retry" is itself the retry); then "edited"; then a failed reaction's red "Retry".
     stack.append(...buildMessageTimeLines({
       createdAt: message.createdAt,
-      statusEl: deliveryIcon || senderTagElement(message),
+      statusEl: deliveryIcon,
       edited: message.edit?.text != null,
       failedReaction: localReaction?.status === "failed" ? localReaction : null,
     }));
@@ -24934,6 +24935,8 @@ async function sendTipNow(tipSompi) {
       id: nowId(), name: tip.displayName, nameIsCustom: Boolean(tip.displayName), address: tip.address,
       avatar: initialsFor(tip.displayName || tip.address), createdAt, updatedAt: createdAt,
       relationshipState: "legacy-manual", handshakeTxid: "",
+      // made only for this tip: its chat goes once the tip moves to Your Address and nothing else is in it (K 5.6)
+      createdByTip: true,
     };
     clearDeletedContactAddress(tip.address);
     state.contacts.push(contact);
@@ -25032,6 +25035,8 @@ async function sendTipNow(tipSompi) {
     // From a spending address the chatting address tells the chat about it, the memo with it, as
     // a chat payment from one does (iOS sendPayment(sourceSpendingIndex:), 927322b).
     if (tip.fundingAddress) sendSpendingPaymentNotice(conversationEntry, contact, { txId: txid, amountSompi: requestedSompi, memo });
+    // a tip goes to Your Address, never the chat with the poster (K 5.6 moveSentTipToOwnChat)
+    if (liveMessage.tipPostId) fileTipInOwnChat(conversationEntry, liveMessage);
     await refreshBalanceOnly({ quiet: true }).catch(() => {});
     // A private tip (another address) doesn't count on the post (KaPost 071e901).
     if (!tip.fundingAddress) { try { tip.onTipped?.(); } catch { /* the feed moved on */ } }
@@ -28655,8 +28660,19 @@ function paymentAmountForMessage(message) {
 // phrase (foreign/legacy data) — the bubble then falls back to plain text.
 function parsePaymentCardParts(message) {
   if (message?.messageType !== "payment" && message?.transport !== "kaspa-payment" && message?.transport !== "kaspa-payment-rest") return null;
-  const content = String(message?.text || "");
+  let content = String(message?.text || "");
   if (!content || content.length > 512) return null;
+  // "From: kaspa:…" / "To: kaspa:…" as the last line: the other side, for a payment filed in Your Address (a tip, or
+  // one from someone who isn't a contact; K 5.6 c0c4ee64 paymentCardParts counterparty)
+  let counterparty = null;
+  const newline = content.lastIndexOf("\n");
+  if (newline >= 0) {
+    const words = content.slice(newline + 1).trim().split(/\s+/);
+    if (words.length === 2 && words[0].endsWith(":") && isPaymentAddress(words[1].toLowerCase(), words[1].toLowerCase().startsWith("kaspatest:") ? "kaspatest" : "kaspa")) {
+      counterparty = words[1].toLowerCase();
+      content = content.slice(0, newline);
+    }
+  }
   const pieces = content.split(" — ");
   const head = pieces[0];
   const noteRaw = pieces.length > 1 ? pieces.slice(1).join(" — ") : null;
@@ -28668,7 +28684,7 @@ function parsePaymentCardParts(message) {
   // A token payment ("Sent 12.50 kUSDT", Send Dollars - KaChat iOS 5b7c772c): its coin and symbol
   // stand in for Kaspa's. null for a Kaspa payment.
   const token = tokenOfPaymentText(head);
-  return { amountText: amountToken, note: note || null, token, unit: token ? token.symbol : KAS_UNIT };
+  return { amountText: amountToken, note: note || null, token, unit: token ? token.symbol : KAS_UNIT, counterparty };
 }
 
 // Builds the payment card element. All content is set via textContent (never
@@ -28684,9 +28700,50 @@ const kaPostTipResolver = createTipResolver({
     if (!patch.tipPostId) return;
     const conversationEntry = state.conversations.find((entry) => entry.id === message.conversationId)
       || state.conversations.find((entry) => entry.messages?.includes(message));
+    // a tip is filed in Your Address, never the chat with the other person (K 5.6)
+    if (conversationEntry && fileTipInOwnChat(conversationEntry, message)) return;
     if (conversationEntry && activeConversationId === conversationEntry.id) renderMessages(conversationEntry);
   },
 });
+
+/**
+ * A Posts tip is never a chat with the other person (K 5.6 c0c4ee64, owner 2026-12-14): received or sent, its row
+ * leaves their chat for Your Address (your own chat), read, its text ending "From: <address>" / "To: <address>" so the
+ * card says "From @name" / "To @name". The chat it left hides it for good (a sync would bring it back), and goes when
+ * the tip was all it held and the tip itself made it (`createdByTip`, K's isAutoAdded). True when it moved.
+ */
+function fileTipInOwnChat(conversationEntry, message) {
+  const me = String(engine.address || "").toLowerCase();
+  const contact = contactForConversation(conversationEntry);
+  const other = String(contact?.address || "").toLowerCase();
+  if (!me || !message?.tipPostId || !other || other === me || !(conversationEntry.messages || []).includes(message)) return false;
+  const goneIncoming = unreadAmong(conversationEntry, new Set([message.id]));
+  conversationEntry.messages = conversationEntry.messages.filter((entry) => entry !== message);
+  conversationEntry.hiddenMessageKeys = [...new Set([...(conversationEntry.hiddenMessageKeys || []), ...[message.id, message.txid].filter(Boolean).map(String)])];
+  if (goneIncoming) conversationEntry.unreadCount = Math.max(0, Number(conversationEntry.unreadCount || 0) - goneIncoming);
+  conversationEntry.lastActivityAt = lastMessageFor(conversationEntry)?.createdAt || conversationEntry.createdAt;
+  conversationEntry.updatedAt = Date.now();
+  const own = ensureSelfConversation().conversationEntry;
+  const line = `${message.direction === "incoming" ? "From:" : "To:"} ${contact.address}`;
+  const text = String(message.text || "");
+  if (!(own.messages || []).some((entry) => entry.txid && entry.txid === message.txid)) {
+    const moved = { ...message, conversationId: own.id, contactId: own.contactId, text: text.endsWith(`\n${line}`) ? text : `${text}\n${line}` };
+    own.messages = [...(own.messages || []), moved].sort((a, b) => Number(a.createdAt || 0) - Number(b.createdAt || 0));
+    own.lastActivityAt = Math.max(Number(own.lastActivityAt || 0), Number(moved.createdAt || 0));
+    own.updatedAt = Date.now();
+  }
+  // (not while it's the chat on screen: it goes with the next tip, or stays as an empty chat)
+  if (!conversationEntry.messages.length && contact.createdByTip && activeConversationId !== conversationEntry.id) {
+    state.conversations = state.conversations.filter((entry) => entry !== conversationEntry);
+    if (!state.conversations.some((entry) => entry.contactId === contact.id)) state.contacts = state.contacts.filter((entry) => entry !== contact);
+    refreshSubscriptionAddresses({ restart: true });
+  }
+  persistState();
+  scheduleRenderChats();
+  if (activeConversationId === conversationEntry.id && state.conversations.includes(conversationEntry)) renderMessages(conversationEntry);
+  if (activeConversationId === own.id) renderMessages(own);
+  return true;
+}
 
 /** "Sent" / "Received", or "Sent tip" / "Received tip" for a KaPost tip (K PaymentCardHeading). */
 function paymentCardHeading(message, outgoing) {
@@ -28720,6 +28777,13 @@ function buildPaymentCard(parts, outgoing, message = null) {
   amount.className = "payment-card-amount";
   amount.textContent = `${parts.amountText} ${parts.unit || KAS_UNIT}`;
   body.append(label, amount);
+  if (parts.counterparty) {
+    // who it's from or to, plainly (K 5.6): their name when K knows one
+    const who = document.createElement("span");
+    who.className = "payment-card-counterparty";
+    who.textContent = `${outgoing ? "To" : "From"} ${displayNameForAddress({ address: parts.counterparty }) || shortAddress(parts.counterparty)}`;
+    body.append(who);
+  }
   if (parts.note) {
     const note = document.createElement("span");
     note.className = "payment-card-note";
@@ -31637,7 +31701,13 @@ function appendIncomingOrReactionMessage(conversationEntry, message) {
     addMessageToConversation(conversationEntry, message);
     return null;
   }
-  return addMessageToConversation(conversationEntry, message);
+  const added = addMessageToConversation(conversationEntry, message);
+  // a payment in someone's chat may be a Posts tip, which belongs in Your Address (K 5.6 noteTipReceived)
+  if (added && isPaymentBubble(message) && tipNeedsLookup(message) && contactForConversation(conversationEntry)?.address !== engine.address) {
+    const filed = (conversationEntry.messages || []).find((entry) => entry.id === message.id);
+    if (filed) kaPostTipResolver.resolve(filed);
+  }
+  return added;
 }
 
 // ---------------------------------------------------------------------------
@@ -35642,14 +35712,11 @@ document.querySelector("[data-logged-out-create-passphrase]")?.addEventListener(
 
 document.querySelector("[data-logged-out-import]")?.addEventListener("click", () => unlockBeforeAddingAccount(openImportAccountModal));
 
-// Clicking the toolbar balance copies it with its 8 decimals (iOS balanceToolbarView); nothing
-// while it is unknown ("--") or masked on Portfolio.
+// Clicking the toolbar balance copies the Chatting Address (K 5.6 FundOrBalance, owner 2026-12-14).
 toolbarBalance?.addEventListener("click", async () => {
   // the fund button at 0 KAS (K 09c9e601)
   if (toolbarBalance.classList.contains("toolbar-fund")) { openFundChattingAddress(); return; }
-  const exact = kasExact8Text(currentBalanceKas);
-  if (exact === "--" || !/\d/.test(toolbarBalanceValue?.textContent ?? toolbarBalance.textContent ?? "")) return;
-  try { await copyTextToClipboard(exact); showCopyToast("Balance copied to clipboard."); } catch (error) { appendEngineLog(error.message); }
+  await copyChattingAddressFromBalance();
 });
 
 toolbarBalance?.addEventListener("keydown", (event) => {
@@ -36195,28 +36262,17 @@ document.querySelector("[data-clear-local-state]")?.addEventListener("click", as
   setStatus("Local data cleared");
 });
 
-// Claim Testnet Kaspa (iOS 182ae68, 2a81767): Profile, testnet only. The official TN10 faucet sits
-// behind a Cloudflare check, so it is never claimed in the background: the button copies the
-// chatting address in its kaspatest: form and opens the faucet in a new tab. When the user comes
-// back, the chatting balance is watched for up to a minute; a rise means the claim landed and the
-// button locks for 24 hours (kept per address, with a countdown). No rise leaves it free.
-function installTestnetFaucetButton() {
-  const button = document.querySelector("[data-testnet-faucet]");
-  if (!button || !IS_TESTNET) return;
-  const FAUCET_URL = "https://faucet-tn10.kaspanet.io";
+// Claim Testnet Kaspa, in Wallet's Transact on testnet (K 5.6, owner 2026-12-14; a card on Wallet before). The TN10
+// faucet (faucet-tn10.kaspa.stream since K 5.6) sits behind a Cloudflare check, so it is never claimed in the
+// background: the choice copies the chatting address in its kaspatest: form and opens the faucet in a new tab. When the
+// user comes back, the chatting balance is watched for up to a minute; a rise means the claim landed and the choice is
+// off for 24 hours (kept per address), saying when it's back.
+const testnetFaucet = (() => {
+  const FAUCET_URL = "https://faucet-tn10.kaspa.stream";
   const LOCK_MS = 24 * 60 * 60 * 1000;
-  const icon = button.querySelector("[data-testnet-faucet-icon]");
-  const note = button.querySelector("[data-testnet-faucet-note]");
-  const ICONS = {
-    drop: '<svg viewBox="0 0 24 24"><path d="M12 2.5c-.3 0-.6.2-.8.4C9.3 5.4 5.5 10.6 5.5 14.5a6.5 6.5 0 0 0 13 0c0-3.9-3.8-9.1-5.7-11.6-.2-.2-.5-.4-.8-.4Z"/></svg>',
-    check: '<svg viewBox="0 0 24 24"><path fill-rule="evenodd" d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm4.7 7.7-5.5 5.5a1 1 0 0 1-1.4 0l-2.5-2.5a1 1 0 1 1 1.4-1.4l1.8 1.8 4.8-4.8a1 1 0 0 1 1.4 1.4Z"/></svg>',
-    hourglass: '<svg viewBox="0 0 24 24"><path d="M6 2h12v2h-1v3.2a3 3 0 0 1-.9 2.1L13.4 12l2.7 2.7a3 3 0 0 1 .9 2.1V20h1v2H6v-2h1v-3.2a3 3 0 0 1 .9-2.1l2.7-2.7-2.7-2.7A3 3 0 0 1 7 7.2V4H6V2Zm3 2v3.2c0 .3.1.5.3.7L12 10.6l2.7-2.7c.2-.2.3-.4.3-.7V4H9Z"/></svg>',
-  };
-  const DEFAULT_NOTE = "Copies your chatting address and opens the TN10 faucet: paste it, pass the check and claim the most it offers.";
   let checking = false;
   let balanceBefore = null;
   let awaitingReturn = false;
-
   // DSK-011: account-scoped, so removing the account wipes the lock with the rest of its data.
   // The old global key (kachat_tn10_faucet_claimed_<address>) is moved over on first read.
   const storageKey = (address) => accountScopedKey("kachat-tn10-faucet-claimed", address);
@@ -36239,21 +36295,6 @@ function installTestnetFaucetButton() {
     if (minutes < 60) return `${minutes}m`;
     return `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
   };
-  const render = () => {
-    button.hidden = !engine.address;
-    if (button.hidden) return;
-    const left = claimedAt() + LOCK_MS - Date.now();
-    const locked = left > 0;
-    button.classList.toggle("checking", checking);
-    button.classList.toggle("locked", locked && !checking);
-    button.disabled = checking || locked;
-    if (icon) icon.innerHTML = checking ? ICONS.hourglass : locked ? ICONS.check : ICONS.drop;
-    if (note) {
-      note.textContent = checking
-        ? "Waiting for the faucet's payment..."
-        : locked ? `Claimed. You can claim again in ${remainingText(left)}.` : DEFAULT_NOTE;
-    }
-  };
   const readBalanceSompi = async () => {
     if (!engine.address) return null;
     try {
@@ -36269,7 +36310,6 @@ function installTestnetFaucetButton() {
     const before = balanceBefore;
     const address = engine.address;
     checking = true;
-    render();
     try {
       for (let attempt = 0; attempt < 12; attempt += 1) {
         if (attempt > 0) await new Promise((resolve) => setTimeout(resolve, 5000));
@@ -36277,14 +36317,14 @@ function installTestnetFaucetButton() {
         const now = await readBalanceSompi();
         if (now !== null && now > before) {
           try { localStorage.setItem(storageKey(address), String(Date.now())); } catch { /* storage off */ }
-          refreshBalanceOnly(); // no toast: the button turning to "Claimed" says it (iOS checkForClaim)
+          refreshBalanceOnly();
+          showCopyToast("Testnet Kaspa received.");
           return;
         }
       }
     } finally {
       checking = false;
       balanceBefore = null;
-      render();
     }
   };
   const onReturn = () => {
@@ -36292,9 +36332,11 @@ function installTestnetFaucetButton() {
     awaitingReturn = false;
     checkForClaim();
   };
+  document.addEventListener("visibilitychange", onReturn);
+  window.addEventListener("focus", onReturn);
 
-  button.addEventListener("click", async () => {
-    if (!engine.address || button.disabled) return;
+  async function claim() {
+    if (!engine.address || checking) return;
     const tn10Address = reencodeAddress(engine.address, "kaspatest") || engine.address;
     // Open first, inside the click, so the browser doesn't block the new tab.
     window.open(FAUCET_URL, "_blank", "noopener");
@@ -36306,14 +36348,26 @@ function installTestnetFaucetButton() {
     }
     balanceBefore = await readBalanceSompi();
     awaitingReturn = balanceBefore !== null;
-  });
-  document.addEventListener("visibilitychange", onReturn);
-  window.addEventListener("focus", onReturn);
-  window.setInterval(render, 60_000);
-  installTestnetFaucetButton.render = render;
-  render();
-}
-installTestnetFaucetButton();
+  }
+
+  /** Transact's choice on testnet, off (with when it's back) for a day after a claim; none on mainnet. */
+  function menuItems() {
+    if (!IS_TESTNET || !engine.address) return [];
+    const left = claimedAt() + LOCK_MS - Date.now();
+    const locked = left > 0;
+    return [{
+      id: "faucet",
+      title: "Claim Testnet Kaspa",
+      hint: checking ? "Waiting for the faucet's payment..." : locked ? `Claimed. You can claim again in ${remainingText(left)}.` : "",
+      showsHint: locked || checking,
+      disabled: locked || checking,
+      startsGroup: true,
+      icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5c-.3 0-.6.2-.8.4C9.3 5.4 5.5 10.6 5.5 14.5a6.5 6.5 0 0 0 13 0c0-3.9-3.8-9.1-5.7-11.6-.2-.2-.5-.4-.8-.4Z" fill="currentColor" stroke="none"/></svg>',
+      action: () => { void claim(); },
+    }];
+  }
+  return { menuItems };
+})();
 
 const hasSavedAccounts = loadSavedAccounts().length > 0;
 if (localStorage.getItem(SESSION_LOGGED_OUT_KEY) === "true" || !hasSavedAccounts) {
@@ -36534,9 +36588,9 @@ queueMicrotask(async () => {
       openPaymentRequest,
       paymentRequestCardInfo: (request, onPrice) => ({
         own: isOwnPaymentRequest(request),
-        amountText: `${paymentRequestAmountText(request)} ${KAS_UNIT}`,
+        amountText: paymentRequestAmountLabel(request, KAS_UNIT),
         signer: request.creator ? paymentRequestPersonName(request.creator) : null,
-        fiatText: kasFiatTextNow(Number(request.amountSompi) / 1e8, onPrice),
+        fiatText: isAnyAmountRequest(request) ? null : kasFiatTextNow(Number(request.amountSompi) / 1e8, onPrice),
       }),
       openKaPostsNotificationSettings: () => {
         openAccountOverlay();

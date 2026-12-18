@@ -31,7 +31,7 @@ function test(name, fn) {
 test("the choice, in K's words and order (no Chatting Address); Kaspa Gift only where gifts are open; no words, no choice", () => {
   assert.equal(WALLET_RECEIVE_TEXT.question, "What do you want to receive?");
   assert.deepEqual(walletReceiveChoices().map((c) => [c.id, c.title, c.subtitle, c.icon]), [
-    ["kaspa", "Kaspa", "A fresh quantum-resistant address, for Kaspa only.", "kaspa"],
+    ["kaspa", "Kaspa", "Your Chatting Address, or a fresh quantum-resistant address.", "kaspa"],
     ["kusdt", "kUSDT", "A fresh regular address, for kUSDT and Kaspa.", "kusdt"],
     ["gift", "Kaspa Gift", "Scan the gift's QR code, or paste its link", "gift"],
   ]);

@@ -7,7 +7,8 @@
 //   kapay://pay/<address>?...  kachatwallet://pay/<address>?...    (KaPay's, read only: KaPay d9bec97)
 //
 // - the address without `kaspa:` on mainnet (like profile links), with `kaspatest:` on testnet;
-// - `amount` in KAS, at most 8 decimals, "." as the separator;
+// - `amount` in KAS, at most 8 decimals, "." as the separator; left out, the payer picks the amount (Any Amount,
+//   K 5.6 c0c4ee64: `amountSompi` 0n; apps before 5.6 don't read such a link as a request);
 // - `memo` optional, at most 140 characters, every byte outside A-Z a-z 0-9 - . _ ~ escaped;
 // - `chat=1` when the address is the requester's chatting address (paid as a chat payment, the
 //   memo encrypted inside); a spending address can't read a memo, so there it only tells the payer;
@@ -208,10 +209,14 @@ export function parsePaymentRequest(rawAddress, query, { hrp = ADDRESS_HRP } = {
     const item = items.find((entry) => entry.name.toLowerCase() === name);
     return item ? item.value : null;
   };
+  // no amount: Any Amount (0n); one given must be exact and positive
   const amountText = value("amount");
-  if (amountText == null || !/^[0-9.]*$/.test(amountText)) return null;
-  const sompi = sompiFromUserText(amountText);
-  if (sompi == null || sompi <= 0n) return null;
+  let sompi = 0n;
+  if (amountText != null) {
+    if (!/^[0-9.]*$/.test(amountText)) return null;
+    sompi = sompiFromUserText(amountText);
+    if (sompi == null || sompi <= 0n) return null;
+  }
   const unsigned = makePaymentRequest({ address: full, amountSompi: sompi, memo: value("memo") ?? "", toChattingAddress: value("chat") === "1" });
   const by = value("by");
   const sig = value("sig");
@@ -237,6 +242,16 @@ export function parsePaymentRequestLink(text, options = {}) {
   return parsePaymentRequest(rawAddress, match[2] || "", options);
 }
 
+/** No amount asked: whoever pays picks it (K 5.6, iOS isAnyAmount). */
+export function isAnyAmountRequest(request) {
+  return BigInt(request?.amountSompi ?? 0) === 0n;
+}
+
+/** "12.5 KAS", or "Any Amount" (iOS amountLabel). */
+export function paymentRequestAmountLabel(request, symbol = "KAS") {
+  return isAnyAmountRequest(request) ? "Any Amount" : `${paymentRequestAmountText(request)} ${symbol}`;
+}
+
 /** The amount in KAS, exact: "12.5", "0.00000001". */
 export function paymentRequestAmountText(request) {
   return kasTextFromSompi(request.amountSompi);
@@ -251,16 +266,17 @@ function encodeUnreserved(text) {
 /** The link's address segment and query, shared by both forms (iOS linkTail). */
 export function paymentRequestLinkTail(request) {
   const path = request.address.startsWith("kaspa:") ? request.address.slice("kaspa:".length) : request.address;
-  let query = `amount=${paymentRequestAmountText(request)}`;
+  // Any Amount leaves `amount` out
+  const parts = isAnyAmountRequest(request) ? [] : [`amount=${paymentRequestAmountText(request)}`];
   if (request.memo) {
-    try { query += `&memo=${encodeUnreserved(request.memo)}`; } catch { /* unencodable: no memo, as iOS */ }
+    try { parts.push(`memo=${encodeUnreserved(request.memo)}`); } catch { /* unencodable: no memo, as iOS */ }
   }
-  if (request.toChattingAddress) query += "&chat=1";
+  if (request.toChattingAddress) parts.push("chat=1");
   if (request.creator && request.signature) {
     const by = request.creator.startsWith("kaspa:") ? request.creator.slice("kaspa:".length) : request.creator;
-    query += `&by=${by}&sig=${request.signature}`;
+    parts.push(`by=${by}&sig=${request.signature}`);
   }
-  return `${path}?${query}`;
+  return parts.length ? `${path}?${parts.join("&")}` : path;
 }
 
 /** The link Copy and Share give out (iOS shareURLString). */

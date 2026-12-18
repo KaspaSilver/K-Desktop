@@ -1,5 +1,5 @@
 // K 1c54aa68 (seven whole-app audits, 2026-12-10): what Desktop took from it. Static checks of the wiring; the logic
-// has its own tests (test-sender-check, test-media-privacy, test-payment-storage-mass, test-room-deletes, ...).
+// has its own tests (test-media-privacy, test-payment-storage-mass, test-room-deletes, ...).
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");

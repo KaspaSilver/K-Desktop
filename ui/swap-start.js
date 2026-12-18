@@ -36,7 +36,7 @@ export const WALLET_RECEIVE_TEXT = Object.freeze({
   title: "Receive",
   question: "What do you want to receive?",
   kaspaTitle: "Kaspa",
-  kaspaSubtitle: "A fresh quantum-resistant address, for Kaspa only.",
+  kaspaSubtitle: "Your Chatting Address, or a fresh quantum-resistant address.",
   kusdtTitle: "kUSDT",
   kusdtSubtitle: "A fresh regular address, for kUSDT and Kaspa.",
   giftTitle: "Kaspa Gift",
@@ -55,6 +55,23 @@ export function walletReceiveChoices({ hasWords = true, gifts = true } = {}) {
     { id: "kusdt", title: T.kusdtTitle, subtitle: T.kusdtSubtitle, icon: "kusdt" },
     gifts ? { id: "gift", title: T.giftTitle, subtitle: T.giftSubtitle, icon: "gift" } : null,
   ].filter(Boolean);
+}
+
+/** Receive > Kaspa: which address it lands on, then its QR (K 5.6 1b1327c7 kaspaAddressChoice, owner 2026-12-14). */
+export const WALLET_RECEIVE_KASPA_TEXT = Object.freeze({
+  question: "Where should your Kaspa land?",
+  chattingTitle: "Chatting Address",
+  chattingSubtitle: "The address you chat from. It's the same every time.",
+  freshTitle: "Fresh Quantum-Resistant Address",
+  freshSubtitle: "A new address each time, for Kaspa only.",
+});
+/** Its two choices: "chatting" (the Chatting Address's QR) or "kaspa" (a fresh quantum-resistant address). */
+export function walletReceiveKaspaChoices() {
+  const T = WALLET_RECEIVE_KASPA_TEXT;
+  return [
+    { id: "chatting", title: T.chattingTitle, subtitle: T.chattingSubtitle, icon: "chats" },
+    { id: "kaspa", title: T.freshTitle, subtitle: T.freshSubtitle, icon: "shield" },
+  ];
 }
 
 /** What the Wallet's Swap opens (K SwapView.Start .swapKusdt / .swapOther). */

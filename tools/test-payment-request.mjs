@@ -7,7 +7,7 @@ import {
   makePaymentRequest, paymentRequestSigningString, paymentRequestDigest, signPaymentRequest,
   verifyPaymentRequestSignature, parsePaymentRequest, parsePaymentRequestLink, paymentRequestLinkTail,
   paymentRequestUniversalLink, paymentRequestAppLink, paymentRequestAmountText, cleanPaymentMemo,
-  clampMemoText, memoCharacters, isPaymentAddress, PAYMENT_REQUEST_MEMO_LIMIT,
+  clampMemoText, memoCharacters, isPaymentAddress, PAYMENT_REQUEST_MEMO_LIMIT, isAnyAmountRequest, paymentRequestAmountLabel,
 } from "../engine/payment-request.js";
 import { addressOf } from "../engine/kachat-names/registry-state.js";
 
@@ -125,8 +125,16 @@ test("addresses: checksum, network and length; amounts exact and positive", () =
   for (const amount of ["0", "0.0", "", "1,5", "-1", "1e3", "1.123456789", "+1", "１"]) {
     assert.equal(parsePaymentRequest(tail, `amount=${encodeURIComponent(amount)}`), null, amount);
   }
-  assert.equal(parsePaymentRequest(tail, "memo=x"), null);
-  assert.equal(parsePaymentRequest(tail, "amount"), null);
+  // no amount is Any Amount (K 5.6): the payer picks it; "amount" with no value reads as none, as iOS's URLComponents
+  assert.equal(parsePaymentRequest(tail, "memo=x").amountSompi, 0n);
+  assert.equal(parsePaymentRequest(tail, "amount").amountSompi, 0n);
+  const any = makePaymentRequest({ address: OTHER, amountSompi: 0n, memo: "tips" });
+  assert.equal(paymentRequestLinkTail(any), `${tail}?memo=tips`);
+  assert.equal(paymentRequestLinkTail(makePaymentRequest({ address: OTHER, amountSompi: 0n })), tail);
+  assert.equal(parsePaymentRequestLink(`https://share.kdigitalfreedom.app/pay/${tail}`).amountSompi, 0n);
+  assert.equal(isAnyAmountRequest(any), true);
+  assert.equal(paymentRequestAmountLabel(any), "Any Amount");
+  assert.equal(paymentRequestAmountLabel(makePaymentRequest({ address: OTHER, amountSompi: 150_000_000n })), "1.5 KAS");
   assert.equal(parsePaymentRequest(tail, "AMOUNT=2").amountSompi, 200_000_000n);
   assert.equal(parsePaymentRequest(tail, "amount=.5").amountSompi, 50_000_000n);
   assert.equal(parsePaymentRequest(tail, "amount=1&memo=%zz"), null);

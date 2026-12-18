@@ -342,13 +342,22 @@ async function fetchAllTimeHistory(currency) {
   return [...older, ...recent];
 }
 
+// One fetch per range at a time (K 5.6 ExplorerPriceHistoryCache): the Explorer warms Market Cap's first period as it
+// opens, and the chart asking meanwhile waits for that answer instead of asking CoinGecko again.
+const historyRunning = new Map();
 /** Price history for `days` (0 = all-time) in `currency`. CoinGecko first, Gate.io when it
  *  refuses. Returns `[[timestampMs, price], ...]`; on failure this exact range's cached points. */
 export async function fetchKasPriceHistory(days = 7, { currency = "usd", force = false } = {}) {
   const code = normalizeCurrency(currency);
   const cached = peekKasPriceHistory(days, code);
   if (!force && cached && Date.now() - cached.fetchedAt < MIN_REFRESH_MS) return cached.points;
-
+  const key = `${days}:${code}`;
+  if (!force && historyRunning.has(key)) return historyRunning.get(key);
+  const running = fetchKasPriceHistoryNow(days, code, cached).finally(() => historyRunning.delete(key));
+  historyRunning.set(key, running);
+  return running;
+}
+async function fetchKasPriceHistoryNow(days, code, cached) {
   let points = [];
   if (days === 0) {
     points = await fetchAllTimeHistory(code).catch(() => []);

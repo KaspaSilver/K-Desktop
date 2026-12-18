@@ -35,7 +35,7 @@ import {
   hashratePoints, pricePoints, priceDays, METRICS, metricPeriods, metricFormat, metricAxisLabel, chartSummary,
   chartChange, nearestPoint, KASPALYTICS_FEES, kaspalyticsPoints, feeSeries, K_ACTIVITY_PERIODS,
   activityFromStats, activityFromRich, RICH_PERIOD_NAMES, K_PERIOD_TEXT, HASHRATE_UNITS, dailyKasEstimate,
-  typedNumber, groupTyped, keyExposure, keyExposureTag, explorerUsdPrice, usdWorth,
+  typedNumber, groupTyped, keyExposure, keyExposureTag, explorerUsdPrice, usdWorth, payloadText, topAddressesFrom, fullDate,
 } from "../engine/explorer.js";
 
 const API_TIMEOUT_MS = 15_000;
@@ -83,6 +83,7 @@ const ICONS = {
   tray: svg('<path d="M3 13.5 5.5 5h13l2.5 8.5V19a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-5.5Z"/><path d="M3 13.5h5l1 2.5h6l1-2.5h5"/>'),
   gauge: svg('<path d="M4.2 17.5a9 9 0 1 1 15.6 0"/><path d="m12 13.5-3.5-4"/><circle cx="12" cy="13.5" r="1.3" fill="currentColor"/>'),
   chart: svg('<path d="M5 20V12M10 20V6M15 20v-9M20 20V4"/>'),
+  listNumber: svg('<path d="M10 6h10M10 12h10M10 18h10"/><path d="M4.5 4.5 5.5 4v4M4 13.5c0-.8.6-1.5 1.3-1.5s1.2.5 1.2 1.1c0 .9-2.5 1.9-2.5 2.9h2.5M4 18.2c.3-.4.7-.7 1.2-.7.6 0 1.1.4 1.1 1s-.5 1-1.1 1c.6 0 1.1.4 1.1 1s-.5 1-1.1 1c-.5 0-.9-.3-1.2-.7"/>'),
   hexgrid: svg('<circle cx="8" cy="8" r="2.6"/><circle cx="16" cy="8" r="2.6"/><circle cx="12" cy="15" r="2.6"/><circle cx="4" cy="15" r="2.6"/><circle cx="20" cy="15" r="2.6"/>'),
   search: svg('<circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/>'),
   clear: svg('<circle cx="12" cy="12" r="9.5" fill="currentColor" stroke="none"/><path d="m9 9 6 6M15 9l-6 6" style="stroke:var(--bg,#000)"/>'),
@@ -701,14 +702,15 @@ function paintHomeClock() {
   homeEl.querySelectorAll("[data-kx-ago]").forEach((el) => { el.textContent = ago(Number(el.dataset.kxAgo)); });
 }
 
-function tileHtml({ icon, title, value, detail, chart = null }) {
+function tileHtml({ icon, title, value, detail, chart = null, open = null }) {
   const iconHtml = icon === "kaspa" ? kaspaLogoImg(22) : `<span class="kx-tile-icon">${ICONS[icon] || ""}</span>`;
   const inner = `
-    <span class="kx-tile-head">${iconHtml}<span class="kx-tile-title">${esc(title)}</span>${chart ? `<span class="kx-chev">${ICONS.chevron}</span>` : ""}</span>
+    <span class="kx-tile-head">${iconHtml}<span class="kx-tile-title">${esc(title)}</span>${chart || open ? `<span class="kx-chev">${ICONS.chevron}</span>` : ""}</span>
     <span class="kx-tile-value">${esc(value)}</span>
     ${detail ? `<span class="kx-tile-detail">${esc(detail)}</span>` : ""}`;
-  return chart
-    ? `<button type="button" class="kx-tile kx-tile-button" data-kx-open="chart:${chart}">${inner}</button>`
+  const route = chart ? `chart:${chart}` : open;
+  return route
+    ? `<button type="button" class="kx-tile kx-tile-button" data-kx-open="${esc(route)}">${inner}</button>`
     : `<div class="kx-tile">${inner}</div>`;
 }
 
@@ -726,9 +728,11 @@ function tilesHtml(stats) {
     tileHtml({ icon: "bolt", title: "Hashrate", value: stats ? hashrateText(stats.hashrate) : dash, detail: "whole network", chart: "hashrate" }),
     tileHtml({ icon: "tray", title: "Mempool", value: stats ? grouped(stats.mempoolSize) : dash, detail: "transactions waiting" }),
     tileHtml({ icon: "gauge", title: "Network Fee", value: fee.value, detail: fee.detail, chart: "networkFees" }),
-    tileHtml({ icon: "kaspa", title: "KAS Price", value: stats ? `$${stats.priceUSD.toFixed(4)}` : dash, detail: "US dollars", chart: "price" }),
-    tileHtml({ icon: "hammer", title: "Block Reward", value: stats ? rewardText(stats.blockRewardSompi, KAS_UNIT) : dash, detail: stats ? `per block, lower in ${daysUntil(stats.nextRewardDrop)}` : "per block", chart: "blockReward" }),
+    // Market Cap in the KAS Price tile's place (the price's chart is Wallet's), and the richest addresses where Market
+    // Cap was (K 5.6, owner 2026-12-14)
     tileHtml({ icon: "chart", title: "Market Cap", value: stats ? compactUsd(stats.circulatingKas * stats.priceUSD) : dash, detail: "US dollars", chart: "marketCap" }),
+    tileHtml({ icon: "hammer", title: "Block Reward", value: stats ? rewardText(stats.blockRewardSompi, KAS_UNIT) : dash, detail: stats ? `per block, lower in ${daysUntil(stats.nextRewardDrop)}` : "per block", chart: "blockReward" }),
+    tileHtml({ icon: "listNumber", title: "Top Addresses", value: "1,000", detail: "holding the most Kaspa", open: "top:addresses" }),
   ].join("");
 }
 
@@ -1047,7 +1051,7 @@ function parseRoute(text) {
   if (at < 0) return null;
   const type = text.slice(0, at);
   const id = text.slice(at + 1);
-  return ["tx", "block", "address", "chart"].includes(type) && id ? { type, id } : null;
+  return ["tx", "block", "address", "chart", "top"].includes(type) && id ? { type, id } : null;
 }
 
 function openRoute(route) {
@@ -1060,7 +1064,7 @@ function openRoute(route) {
   if (route.type === "block") entry.page = "transactions";
   if (route.type === "address") { entry.page = "history"; entry.more = []; entry.nextBefore = undefined; entry.loadingMore = false; }
   if (route.type === "chart") Object.assign(entry, { period: "month", points: [], loading: true, failed: false, feeSource: null, selected: null });
-  if (route.type === "tx") entry.showPayload = false;
+  if (route.type === "tx") { entry.showPayload = false; entry.payloadDecoded = false; }
   routes.push(entry);
   updateLive();
   showPage();
@@ -1102,6 +1106,12 @@ async function loadRoute(entry) {
   if (entry.type === "chart") { await loadChart(entry); return; }
   try {
     if (entry.type === "tx") entry.value = await fetchTransaction(entry.id);
+    else if (entry.type === "top") {
+      // kaspa.stream's ranking of the addresses holding the most Kaspa (K 5.6 ExplorerTopAddressesView)
+      const list = topAddressesFrom(await apiGet("/addresses/top"), { isValid: (address) => isValidKaspaAddress(address) });
+      if (!list) throw new Error(UNREACHABLE);
+      entry.value = list;
+    }
     else if (entry.type === "block") entry.value = await fetchBlock(entry.id);
     else if (entry.type === "address") {
       [entry.value] = await Promise.all([fetchAddress(entry.id), ensureStats()]);
@@ -1114,12 +1124,12 @@ async function loadRoute(entry) {
   if (routes.at(-1) === entry) renderPage();
 }
 
-const PAGE_TITLES = { tx: "Transaction", block: "Block", address: "Address" };
+const PAGE_TITLES = { tx: "Transaction", block: "Block", address: "Address", top: "Top Addresses" };
 
 function pageHeaderHtml(entry) {
   const title = entry.type === "chart" ? METRICS[entry.id]?.title || "" : PAGE_TITLES[entry.type];
   const backTo = routes.length > 1 ? "Back" : "Explorer";
-  const copy = entry.type !== "chart" && entry.value
+  const copy = entry.type !== "chart" && entry.type !== "top" && entry.value
     ? `<button type="button" class="kx-icon-button" data-kx-copy="${esc(entry.id)}" aria-label="Copy" title="Copy">${ICONS.copy}</button>`
     : '<span class="kx-header-spacer" aria-hidden="true"></span>';
   return `
@@ -1145,10 +1155,24 @@ function renderPage() {
   } else if (!entry.value) body = `<div class="kx-page-loading"><span class="initial-sync-spinner" aria-hidden="true"></span></div>`;
   else if (entry.type === "tx") body = transactionPageHtml(entry);
   else if (entry.type === "block") body = blockPageHtml(entry);
+  else if (entry.type === "top") body = topAddressesPageHtml(entry);
   else body = addressPageHtml(entry);
   pageEl.__kxHtml = null;
   pageEl.innerHTML = `${pageHeaderHtml(entry)}<div class="kx-page-body">${body}</div>`;
   if (entry.type === "chart") wireChart(entry);
+}
+
+/** The 1,000 addresses holding the most Kaspa, from kaspa.stream's ranking (K 5.6, owner 2026-12-14); a row opens the
+ *  address. */
+function topAddressesPageHtml(entry) {
+  const { rows, updated } = entry.value;
+  return `<div class="kx-card kx-list">${rows.map((row) => `
+      <button type="button" class="kx-row" data-kx-open="address:${esc(row.address)}">
+        <span class="kx-top-rank kx-num">${row.rank}</span>
+        <span class="kx-row-body"><span class="kx-mono">${esc(shortId(row.address))}</span><strong class="kx-num">${esc(`${grouped(row.kas)} ${KAS_UNIT}`)}</strong></span>
+        <span class="kx-chev">${ICONS.chevron}</span>
+      </button>`).join("")}</div>
+    ${updated ? `<p class="kx-muted kx-small kx-hint">Ranked by kaspa.stream, ${esc(fullDate(updated))}.</p>` : ""}`;
 }
 
 function detailRowHtml(title, valueHtml, { open = null } = {}) {
@@ -1173,6 +1197,18 @@ function statusPillHtml(tx) {
 }
 
 // --- Transaction (K ExplorerTransactionView) ---------------------------------------------------
+
+/** The payload as hex, or as text when it reads as text (K 5.6 Decode; a K message is sealed: only its prefix reads). */
+function payloadBodyHtml(entry, hex) {
+  const decoded = payloadText(hex);
+  const showsText = Boolean(entry.payloadDecoded && decoded != null);
+  const shown = showsText ? decoded : hex;
+  return `<pre class="kx-payload${showsText ? " kx-payload-text" : ""}">${esc(shown)}</pre>
+    <div class="kx-payload-actions">
+      <button type="button" class="kx-link-button" data-kx-copy="${esc(shown)}">${ICONS.copy}${showsText ? "Copy Text" : "Copy Payload"}</button>
+      ${decoded != null ? `<button type="button" class="kx-link-button" data-kx-payload-decode>${entry.payloadDecoded ? "Show Hex" : "Decode"}</button>` : ""}
+    </div>`;
+}
 
 function transactionPageHtml(entry) {
   const tx = entry.value;
@@ -1218,8 +1254,7 @@ function transactionPageHtml(entry) {
         <strong>Payload</strong><span class="kx-muted kx-small">${grouped(tx.payloadHex.length / 2)} bytes</span>
         <span class="kx-chev kx-chev-down${entry.showPayload ? " open" : ""}">${ICONS.chevron}</span>
       </button>
-      ${entry.showPayload ? `<pre class="kx-payload">${esc(tx.payloadHex)}</pre>
-        <button type="button" class="kx-link-button" data-kx-copy="${esc(tx.payloadHex)}">${ICONS.copy}Copy Payload</button>` : ""}
+      ${entry.showPayload ? payloadBodyHtml(entry, tx.payloadHex) : ""}
     </div>` : "";
   return `
     <div class="kx-hero">
@@ -1747,6 +1782,7 @@ function onClick(event) {
   const copyButton = target.closest("[data-kx-copy]");
   if (copyButton) { copy(copyButton.dataset.kxCopy); return; }
   if (target.closest("[data-kx-retry]")) { const entry = routes.at(-1); if (entry) { if (entry.type !== "chart") { entry.value = null; renderPage(); } loadRoute(entry); } return; }
+  if (target.closest("[data-kx-payload-decode]")) { const entry = routes.at(-1); if (entry) { entry.payloadDecoded = !entry.payloadDecoded; renderPage(); } return; }
   if (target.closest("[data-kx-payload-toggle]")) { const entry = routes.at(-1); if (entry) { entry.showPayload = !entry.showPayload; renderPage(); } return; }
   if (target.closest("[data-kx-load-more]")) { const entry = routes.at(-1); if (entry) loadMore(entry); return; }
   if (target.closest("[data-kx-qr]")) { const entry = routes.at(-1); if (entry?.value?.address) showQr(entry.value.address); return; }
@@ -1871,6 +1907,8 @@ export function initExplorer(dependencies) {
 export function showExplorer() {
   if (!deps || !build()) return;
   active = true;
+  // the Market Cap chart's first period, fetched ahead while the home shows (K 5.6 warmMarketCap)
+  fetchKasPriceHistory(priceDays("month"), { currency: "usd" }).catch(() => {});
   paintSearch();
   paintHome();
   updateLive();

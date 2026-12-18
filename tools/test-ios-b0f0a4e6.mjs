@@ -121,15 +121,15 @@ await test("a KaPost push names the person; a tip push is the tipper's chat noti
   assert.equal(like.title, "KaPost");
   assert.equal(like.options.body, "Alice liked your post");
   const tip = PushMap.notificationFromPush({ type: "kaposts", actor_pubkey: key, body: "tipped your post: 0.2 KAS", kaposts_kind: "tip", tx_id: "e".repeat(64), post_id: "f".repeat(64) }, mirror, {});
-  assert.equal(tip.title, "Alice");
-  assert.equal(tip.options.body, "Received a tip: 0.2 KAS");
-  assert.equal(tip.options.tag, `kachat-chat-${ME}`, "the tipper's chat, as its payment push");
+  // a Posts notice since K 5.6 (applyTipAsPostsNotice), opening the post; the tag still pairs it with its payment push
+  assert.equal(tip.title, "KaPost");
+  assert.equal(tip.options.body, "Alice: Received a tip: 0.2 KAS");
+  assert.equal(tip.options.tag, `kachat-chat-${ME}`, "the tag its payment push uses");
   assert.equal(tip.options.data.key, "e".repeat(64));
-  assert.equal(tip.options.data.route.kind, "chatAddress");
+  assert.equal(tip.options.data.route.kind, "kapost");
   assert.equal(tip.options.data.tip, true);
   const unknown = PushMap.notificationFromPush({ type: "kaposts", actor_pubkey: key, body: "tipped your post", tx_id: "e".repeat(64) }, { account: "kaspa:qpme" }, {});
-  assert.equal(unknown.options.body, "Received a tip");
-  assert.equal(unknown.title.startsWith("kaspa:"), true, "no name: the short address");
+  assert.match(unknown.options.body, /^kaspa:.*: Received a tip$/, "no name: the short address");
 });
 
 await test("every push is noted half an hour by txid; the second of a tip's pushes is quiet", async () => {

@@ -433,7 +433,9 @@ await test("Not Accepted rows are dimmed and struck through; the home's tiles, s
   assert.match(ui, /\$\{notAccepted \? " kx-struck" : ""\}/);
   assert.match(css, /\.kx-not-accepted \{ opacity: \.5; \}/);
   assert.match(css, /\.kx-struck \{ text-decoration: line-through; \}/);
-  for (const title of ["Hashrate", "Mempool", "Network Fee", "KAS Price", "Block Reward", "Market Cap"]) assert.ok(ui.includes(`title: "${title}"`), title);
+  // K 5.6: Market Cap in KAS Price's place, Top Addresses where Market Cap was
+  const titles = [...ui.slice(ui.indexOf("function tilesHtml"), ui.indexOf("function supplyHtml")).matchAll(/title: "([^"]+)"/g)].map((m) => m[1]);
+  assert.deepEqual(titles, ["Hashrate", "Mempool", "Network Fee", "Market Cap", "Block Reward", "Top Addresses"]);
   assert.match(ui, /Circulating Supply/);
   assert.match(ui, /const HOME_PAGES = \[\["blocks", "Blocks"\], \["transactions", "Transactions"\], \["kActivity", "K Activity"\]\];/);
   assert.match(ui, /Live blocks from K's node · data from kaspa\.stream/);

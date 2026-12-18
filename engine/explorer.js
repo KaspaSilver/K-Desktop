@@ -626,17 +626,60 @@ export function shortId(text) {
 }
 
 const relative = new Intl.RelativeTimeFormat("en", { style: "short", numeric: "always" });
-/** "just now", "12 sec. ago", "3 min. ago", "2 hr. ago", "4 days ago" (K ExplorerFormat.ago). */
+/** "12/01/2026 1:00PM": the full date and time, 12-hour, in local time (K 5.6 ExplorerFormat.fullDate). */
+export function fullDate(time) {
+  const date = new Date(Number(time));
+  if (!Number.isFinite(date.getTime())) return "";
+  const two = (n) => String(n).padStart(2, "0");
+  const hours = date.getHours();
+  return `${two(date.getMonth() + 1)}/${two(date.getDate())}/${date.getFullYear()} ${hours % 12 || 12}:${two(date.getMinutes())}${hours < 12 ? "AM" : "PM"}`;
+}
+
+/** "just now", "12 sec. ago", "3 min. ago"; past an hour the full date and time (K 5.6, owner 2026-12-14: "1 day ago"
+ *  said too little). */
 export function ago(time, now = Date.now()) {
   const seconds = Math.max(0, (now - Number(time)) / 1000);
   if (seconds < 5) return "just now";
   if (seconds < 60) return relative.format(-Math.floor(seconds), "second");
   if (seconds < 3600) return relative.format(-Math.floor(seconds / 60), "minute");
-  if (seconds < 86_400) return relative.format(-Math.floor(seconds / 3600), "hour");
-  if (seconds < 7 * 86_400) return relative.format(-Math.floor(seconds / 86_400), "day");
-  if (seconds < 30 * 86_400) return relative.format(-Math.floor(seconds / (7 * 86_400)), "week");
-  if (seconds < 365 * 86_400) return relative.format(-Math.floor(seconds / (30 * 86_400)), "month");
-  return relative.format(-Math.floor(seconds / (365 * 86_400)), "year");
+  return fullDate(time);
+}
+
+/** A payload's bytes as text, when they're UTF-8 and at least 90% readable; null otherwise (K 5.6 payloadText, Decode). */
+export function payloadText(hex) {
+  const clean = String(hex || "");
+  if (!clean || clean.length % 2 || clean.length > 200_000 || /[^0-9a-f]/i.test(clean)) return null;
+  const bytes = new Uint8Array(clean.length / 2);
+  for (let i = 0; i < bytes.length; i += 1) bytes[i] = parseInt(clean.slice(i * 2, i * 2 + 2), 16);
+  let text;
+  try { text = new TextDecoder("utf-8", { fatal: true }).decode(bytes); } catch { return null; }
+  if (!text) return null;
+  const scalars = Array.from(text);
+  const readable = scalars.filter((ch) => ch === "\n" || ch === "\t" || ch === "\r" || !/[\p{Cc}\p{Cf}\p{Cn}\p{Co}\p{Cs}]/u.test(ch)).length;
+  return readable / scalars.length >= 0.9 ? text : null;
+}
+
+/** kaspa.stream's `/addresses/top` answer as K reads it (K 5.6 ExplorerAPI.topAddresses): the first 1,000 well-formed
+ *  rows on this network, ranked from 1, in whole KAS. `{ rows: [{ rank, address, kas }], updated }`, or null. */
+export function topAddressesFrom(answers, { isValid = () => true } = {}) {
+  const answer = Array.isArray(answers) ? answers[0] : null;
+  if (!answer || !Array.isArray(answer.ranking)) return null;
+  const seen = new Set();
+  const rows = answer.ranking
+    .filter((entry) => entry && Number.isFinite(Number(entry.rank)) && typeof entry.address === "string")
+    .sort((a, b) => Number(a.rank) - Number(b.rank))
+    .filter((entry) => {
+      const amount = Number(entry.amount);
+      if (!isValid(entry.address) || !Number.isFinite(amount) || amount < 0 || seen.has(entry.address)) return false;
+      seen.add(entry.address);
+      return true;
+    })
+    .slice(0, 1000)
+    .map((entry, i) => ({ rank: i + 1, address: entry.address, kas: Math.floor(Math.min(Number(entry.amount), 30_000_000_000)) }));
+  if (!rows.length) return null;
+  const stamp = Number(answer.timestamp);
+  const updated = Number.isFinite(stamp) && stamp > 0 ? (stamp > 100_000_000_000 ? stamp : stamp * 1000) : null;
+  return { rows, updated };
 }
 
 /** H/s with its unit, two decimals: "323.28 PH/s". */
