@@ -20,7 +20,7 @@ import { walletRowsToClear } from "./bell-removed.js";
 import { ownHistoryAmount } from "../engine/history-amounts.js";
 import { isHiddenPlaceholder, isHiddenPlaceholderMessage, newestVisibleMessage, upgradesPlaceholder, isCallSignal } from "./message-placeholders.js";
 import { accountGuard, accountScopedValue, accountStillSaved } from "./account-guard.js";
-import { NETWORK, IS_TESTNET, ADDRESS_PREFIX, KAS_UNIT, kasLabel, preferredNetwork, setPreferredNetwork, isNetworkAddress, isOnActiveNetwork, toActiveNetworkAddress, canonicalAccountAddress, reencodeAddress } from "../engine/network.js";
+import { NETWORK, IS_TESTNET, TESTNET_ONLY, ADDRESS_PREFIX, KAS_UNIT, kasLabel, preferredNetwork, setPreferredNetwork, isNetworkAddress, isOnActiveNetwork, toActiveNetworkAddress, canonicalAccountAddress, reencodeAddress } from "../engine/network.js";
 import { otherNetworkReason, isValidKaspaAddress as isWellFormedKaspaAddress, lowercasedKaspaAddress } from "../engine/network.js";
 import { addressFromPrivateKey, passphraseFormForRecord, passphraseIsNfkd, normalizePassphraseForm, WALLET_SOURCE_FAMILIES, sourceFamilyDisplayName, sourceFamilyImportSearchDepth, sourceFamilySupportsIndexScan, deriveAccountKpubs } from "../engine/wallet.js";
 import { openAccountKpubScreen } from "./account-kpub.js";
@@ -17446,10 +17446,10 @@ document.querySelector("[data-help-kusdt]")?.addEventListener("click", () => { o
 const APP_VERSION = "5.6";
 // The build shown: "5.5.1 (1)". Bumped by one on every push, so About says exactly which build is
 // running; it starts over at 1 with each new version (5.5 ran from 1 to 65).
-const APP_DISPLAY_BUILD = 4;
+const APP_DISPLAY_BUILD = 5;
 // Never shown, never reset: bumped by one on every push too, so an open K compares builds in order
 // (ui/app-update.js reads version.json's build) - a reset count would leave everyone behind.
-const APP_BUILD = 481;
+const APP_BUILD = 482;
 // "5.2.2 (194)", as iOS AppVersion.display writes it.
 const APP_VERSION_LABEL = `${APP_VERSION} (${APP_DISPLAY_BUILD})`;
 // The log across reloads starts with this page load's "Launch K …" line (iOS 8e1c3500).
@@ -26209,8 +26209,13 @@ function renderTestnetToggle() {
   const note = document.querySelector("[data-testnet-restart]");
   const text = document.querySelector("[data-testnet-restart-text]");
   const pending = preferred !== NETWORK;
-  if (note) note.hidden = !pending;
-  if (text) text.textContent = preferred === "testnet"
+  // the beta runs on Testnet only: the switch stays on, and says why (owner, 2026-12-18)
+  if (toggle) toggle.disabled = TESTNET_ONLY;
+  const reload = document.querySelector("[data-testnet-reload]");
+  if (reload) reload.hidden = TESTNET_ONLY;
+  if (note) note.hidden = !pending && !TESTNET_ONLY;
+  if (text) text.textContent = TESTNET_ONLY ? "This beta of K runs on Testnet only."
+    : preferred === "testnet"
     ? "Reload K to finish switching to Testnet."
     : "Reload K to finish switching back to Mainnet.";
 }

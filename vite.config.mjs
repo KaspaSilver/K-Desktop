@@ -124,8 +124,13 @@ function appVersionLabel() {
   };
 }
 
+// The 5.6 beta (branch 5.6, beta.kdigitalfreedom.app) runs on Testnet only: no mainnet, whatever Settings says (owner,
+// 2026-12-18). engine/network.js reads it. Set to false - or take this out - when 5.6 goes live on main.
+const TESTNET_ONLY = true;
+
 export default defineConfig({
   plugins: [nextcloudProxy(), appVersionLabel()],
+  define: { __K_TESTNET_ONLY__: JSON.stringify(TESTNET_ONLY) },
   // The Kaspa SDK is wasm-bindgen output, and its generated glue checks that an object handed
   // across the boundary is an instance of the expected class - reporting the constructor's NAME
   // when it is not. Minification renames classes, so on the built site `new Resolver()` arrived as

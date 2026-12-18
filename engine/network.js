@@ -10,7 +10,13 @@
 
 const NETWORK_KEY = "kachat-network-v1";
 
+/** A build that runs on Testnet only (the 5.6 beta, owner 2026-12-18): set by vite.config.mjs (TESTNET_ONLY). Testnet
+ *  whatever Settings says, and the switch can't change it. Plain node (the tests) has no such build: false. */
+// eslint-disable-next-line no-undef
+export const TESTNET_ONLY = typeof __K_TESTNET_ONLY__ !== "undefined" && __K_TESTNET_ONLY__ === true;
+
 function readStoredNetwork() {
+  if (TESTNET_ONLY) return "testnet";
   try { return localStorage.getItem(NETWORK_KEY) === "testnet" ? "testnet" : "mainnet"; }
   catch { return "mainnet"; }
 }
@@ -30,6 +36,7 @@ export const KAS_UNIT = IS_TESTNET ? "TKAS" : "KAS";
 /** The network the user picked in Settings - may differ from NETWORK until the next load. */
 export function preferredNetwork() { return readStoredNetwork(); }
 export function setPreferredNetwork(network) {
+  if (TESTNET_ONLY) return;
   try {
     if (network === "testnet") localStorage.setItem(NETWORK_KEY, "testnet");
     else localStorage.removeItem(NETWORK_KEY);
