@@ -165,6 +165,11 @@ function holdForSubmit(keys, now = Date.now()) {
 function releaseHeld(keys) {
   for (const key of keys || []) justSpent.delete(key);
 }
+/** Frees coins a send held back (a slow send the network dropped, K audit 2026-12-17-2 H1): the next pick may lead with
+ *  them again, so a resend spends the same coins and both can't land. */
+export function releaseSpentOutpoints(keys) {
+  for (const key of keys || []) { justSpent.delete(String(key)); justSpent.delete(String(key).toLowerCase()); }
+}
 /** "txid:index" keys of the outpoints a node's message names: a 64-hex id then its index, as
  *  "(txid, 1)", "(txid: 1)" or "txid:1" (KaPay iOS 3d126db outpointsNamed). */
 export function outpointsNamedIn(message) {

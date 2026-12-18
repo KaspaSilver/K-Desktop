@@ -17497,10 +17497,10 @@ document.querySelector("[data-help-kusdt]")?.addEventListener("click", () => { o
 const APP_VERSION = "5.6";
 // The build shown: "5.5.1 (1)". Bumped by one on every push, so About says exactly which build is
 // running; it starts over at 1 with each new version (5.5 ran from 1 to 65).
-const APP_DISPLAY_BUILD = 6;
+const APP_DISPLAY_BUILD = 7;
 // Never shown, never reset: bumped by one on every push too, so an open K compares builds in order
 // (ui/app-update.js reads version.json's build) - a reset count would leave everyone behind.
-const APP_BUILD = 483;
+const APP_BUILD = 484;
 // "5.2.2 (194)", as iOS AppVersion.display writes it.
 const APP_VERSION_LABEL = `${APP_VERSION} (${APP_DISPLAY_BUILD})`;
 // The log across reloads starts with this page load's "Launch K …" line (iOS 8e1c3500).
@@ -18564,7 +18564,8 @@ function sendKaspaEstimateFee(amountKas, selectedOutpoints) {
   // from the chatting address it carries the encrypted payment payload, memo included, and from a
   // spending address its change always rotates, so the estimate prices those (audit 2026-11-13).
   const request = sendKaspaPaymentRequest;
-  const asChatPayment = Boolean(request?.toChattingAddress && sendKaspaRecipient
+  // (a wallet-only account has no chats: a plain payment, K audit 2026-12-16)
+  const asChatPayment = Boolean(request?.toChattingAddress && sendKaspaRecipient && !walletOnlyActive()
     && request.address.toLowerCase() === String(sendKaspaRecipient).toLowerCase());
   if (sendKaspaSourceIndex == null) {
     let payloadBytes = 0;
@@ -19617,7 +19618,8 @@ const sendKaspaController = makeSendController({
     // A payment request to someone's chatting address goes as a chat payment, its memo inside,
     // from whichever address From names (iOS 6333dd3 sendPayment(sourceSpendingIndex:)).
     const request = sendKaspaPaymentRequest;
-    if (request?.toChattingAddress && request.address.toLowerCase() === String(destination || "").toLowerCase()) {
+    // a wallet-only account has no chats: it pays the address plainly (K audit 2026-12-16)
+    if (request?.toChattingAddress && !walletOnlyActive() && request.address.toLowerCase() === String(destination || "").toLowerCase()) {
       return payPaymentRequestAsChatPayment(request, {
         amountKas, feeKas, selectedOutpoints, sourceSpendingIndex: sendKaspaSourceIndex,
         expectedFeeSompi: kasToSompi(trimKas8(sendKaspaTotalFeeKas())),
@@ -29253,7 +29255,12 @@ function parsePaymentCardParts(message) {
   const newline = content.lastIndexOf("\n");
   if (newline >= 0) {
     const words = content.slice(newline + 1).trim().split(/\s+/);
-    if (words.length === 2 && words[0].endsWith(":") && isPaymentAddress(words[1].toLowerCase(), words[1].toLowerCase().startsWith("kaspatest:") ? "kaspatest" : "kaspa")) {
+    // only the row's own other side: a payer's memo could end in a line naming anyone (K audit 2026-12-16 T11)
+    const outgoing = message?.direction !== "incoming";
+    const side = (outgoing ? [message?.receiver, message?.receiverAddress] : [message?.sender, message?.senderAddress])
+      .map((value) => String(value || "").toLowerCase()).filter(Boolean);
+    if (words.length === 2 && words[0].endsWith(":") && isPaymentAddress(words[1].toLowerCase(), words[1].toLowerCase().startsWith("kaspatest:") ? "kaspatest" : "kaspa")
+      && side.includes(words[1].toLowerCase())) {
       counterparty = words[1].toLowerCase();
       content = content.slice(0, newline);
     }

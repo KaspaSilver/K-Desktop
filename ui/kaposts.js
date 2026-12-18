@@ -7327,6 +7327,16 @@ async function cancelScheduledPost(id) {
     // a cancel whose answer was lost: carried on when the indexer lists it cancelled (M5)
     isCancelledOnServer: (entry) => scheduledCancelledOnServer(entry.id, () => generation === scheduledGeneration),
     forgetLostCancel: (txId) => forgetLostScheduledCancel(txId, owner || undefined),
+    // at its time it may have just gone out: asked, never "cancelled" then (K audit 2026-12-17-2 M6)
+    hasGoneOut: (entry) => scheduledPostHasGoneOut({ engine: deps.engine, entry, address: owner }),
+    markSubmitted: (entry) => {
+      if (generation !== scheduledGeneration) return;
+      const row = scheduledPosts.find((e) => e.id === entry.id);
+      if (!row || row.status !== "scheduled") return;
+      row.status = "submitted";
+      row.submittedAt = Date.now();
+      saveScheduled();
+    },
     log: (line) => deps.appendEngineLog?.(line),
   });
   if (problem) deps.alertDialog?.({ title: "Posts", message: problem, confirmLabel: "OK" });

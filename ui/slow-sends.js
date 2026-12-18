@@ -7,7 +7,7 @@ import {
   slowSendItem, slowSendShownId, slowSendSompi, slowSendFee, slowSendOutputsAtFee, slowSendReplaces, slowSendQuote,
   slowSendFailure, SLOW_SENDS_KEPT,
 } from "../engine/slow-sends.js";
-import { noteSpentOutpoints, markUnknownOutcome, onSubmittedTransaction } from "../engine/transactions.js";
+import { noteSpentOutpoints, markUnknownOutcome, onSubmittedTransaction, releaseSpentOutpoints } from "../engine/transactions.js";
 
 const KEY_PREFIX = "kachat-slow-sends-v1-";
 const lower = (value) => String(value || "").trim().toLowerCase();
@@ -210,8 +210,11 @@ export function createSlowSends({ engine, storage = globalThis.localStorage, now
     save();
     call("settled", item);
     if (!there) return;
-    // sent again, it spends these same coins first, so both can't land
-    markUnknownOutcome(item.coins.map((coin) => `${lower(coin.txId)}:${coin.index}`), now());
+    // sent again, it spends these same coins first, so both can't land: no longer held back, and marked to lead the
+    // next pick (K audit 2026-12-17-2 H1: held, the next send picked the address's other coins)
+    const keys = item.coins.map((coin) => `${lower(coin.txId)}:${coin.index}`);
+    releaseSpentOutpoints(keys);
+    markUnknownOutcome(keys, now());
     call("dropped", item);
   }
 

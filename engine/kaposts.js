@@ -1212,6 +1212,7 @@ export async function submitKaPostUnquote({ engine, contentId }) {
 export const KAPOSTS_SCHEDULE_INDEXER_GRACE_MS = 150_000;
 export const KAPOSTS_SCHEDULED_SENDING_SOON = "Sending as soon as the network answers";
 export const KAPOSTS_SCHEDULED_ON_ITS_WAY = "This post is on its way right now, so it can't be cancelled.";
+export const KAPOSTS_SCHEDULED_CANCEL_GONE_OUT = "This post has already gone out, so it can't be cancelled.";
 export const KAPOSTS_SCHEDULED_CANCEL_UNREACHED = "Couldn't reach the server, so this post is still scheduled. Try again in a moment.";
 
 // Editing scheduled posts (K 5d9bb760, owner 2026-12-01): text and time, until 2 minutes before
@@ -1525,7 +1526,7 @@ export async function submitDueScheduledPosts({ readEntries, inFlight, editing =
 /** Cancels a post that has not gone out: told to the indexer if it holds it, then removed. Returns
  *  what to tell the person when it couldn't be, with the post still scheduled: an indexer that didn't
  *  answer will still send it (iOS ee5ec98 cancel). */
-export async function cancelScheduledEntry({ id, readEntries, inFlight, editing = null, cancelOnServer, remove, rememberCancel = null, isCancelledOnServer = async () => null, forgetLostCancel = () => {}, log = () => {} }) {
+export async function cancelScheduledEntry({ id, readEntries, inFlight, editing = null, cancelOnServer, remove, rememberCancel = null, isCancelledOnServer = async () => null, forgetLostCancel = () => {}, hasGoneOut = null, markSubmitted = () => {}, log = () => {} }) {
   if (inFlight.has(id)) return KAPOSTS_SCHEDULED_ON_ITS_WAY;
   // Not one whose edit is being saved: no cancel and no remove meanwhile (K 5d9bb760, M5).
   if (editing?.has?.(id)) return KAPOSTS_SCHEDULED_EDIT_SAVING;
@@ -1542,6 +1543,18 @@ export async function cancelScheduledEntry({ id, readEntries, inFlight, editing 
         // Only the indexer saying it doesn't hold it (NOT_FOUND) means nothing there to cancel. Any
         // other answer - a rate limit, a bad signature, a 5xx with a body - is no answer: it may
         // still send it (KaPost b78fdb0, which dropped the post on every answered error).
+        if (error?.apiCode === "NOT_FOUND" && current.onServer && typeof hasGoneOut === "function") {
+          // The indexer held it and now doesn't: maybe it just sent it, at its time. Never "cancelled" then, with its
+          // coins let go (K audit 2026-12-17-2 M6, as the edit's cancel asks).
+          let gone = null;
+          try { gone = await hasGoneOut(current); } catch { gone = null; }
+          if (gone === true) {
+            noteSpentOutpoints(current.spentOutpoints);
+            markSubmitted(current);
+            return KAPOSTS_SCHEDULED_CANCEL_GONE_OUT;
+          }
+          if (gone !== false) return KAPOSTS_SCHEDULED_CANCEL_UNREACHED;
+        }
         if (error?.apiCode !== "NOT_FOUND") {
           log(`Scheduled post cancel on the indexer failed: ${error?.message || error}`);
           if (current.onServer) {
