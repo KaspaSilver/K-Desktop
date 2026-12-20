@@ -124,9 +124,9 @@ function appVersionLabel() {
   };
 }
 
-// The 5.6 beta (branch 5.6, beta.kdigitalfreedom.app) runs on Testnet only: no mainnet, whatever Settings says (owner,
-// 2026-12-18). engine/network.js reads it. Set to false - or take this out - when 5.6 goes live on main.
-const TESTNET_ONLY = true;
+// true = a build that runs on Testnet only: no mainnet, whatever Settings says (engine/network.js reads it). The 5.6
+// beta ran that way from 2026-12-18; the owner put mainnet back on 2026-12-20, so Settings' Testnet switch works again.
+const TESTNET_ONLY = false;
 
 export default defineConfig({
   plugins: [nextcloudProxy(), appVersionLabel()],
