@@ -16,7 +16,7 @@
        fetched again once and the page reloads; see public/asset-repair.js. -->
   <script src="/asset-repair.js"></script>
   <title>K</title>
-  <link rel="stylesheet" href="./ui/styles.css?v=525" />
+  <link rel="stylesheet" href="./ui/styles.css?v=526" />
   <meta name="theme-color" content="#000000" />
   <link rel="manifest" href="manifest.json" />
   <!-- The app icon (K's globe, dark only since K b0f0a4e6) is the tab icon too. -->
@@ -302,7 +302,8 @@
                   <span data-conversation-avatar-initials></span>
                   <img data-conversation-avatar-image alt="" hidden />
                 </span>
-                <h1 data-conversation-name>Contact</h1>
+                <!-- the shield beside the name in a quantum-safe chat (K 4e2f96c6 ChatDetailView) -->
+                <span class="conversation-name-row"><h1 data-conversation-name>Contact</h1><span class="qs-header-shield" data-qs-header-shield role="img" aria-label="Quantum-Safe" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path class="fill" d="M12 2.6 4.6 5.4v5.9c0 4.6 3.1 8.4 7.4 9.9 4.3-1.5 7.4-5.3 7.4-9.9V5.4z"/><rect class="mark-fill" x="9" y="10.6" width="6" height="4.9" rx="1"/><path class="mark" d="M10.2 10.6V9.4a1.8 1.8 0 0 1 3.6 0v1.2"/></svg></span></span>
                 <p class="conversation-bio" data-conversation-bio hidden aria-hidden="true"></p>
               </button>
               <!-- Shown while a chess game with this contact is on (iOS "Open active chess game"). -->
@@ -984,6 +985,10 @@
             <div class="settings-list-card" data-settings-kpub-card>
               <button class="settings-list-row" type="button" data-settings-kpub><span class="settings-row-icon settings-row-icon-accent" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z"/><circle cx="12" cy="12" r="3"/></svg></span><span class="settings-row-copy"><strong>Extended Public Key</strong></span></button>
             </div>
+            <!-- quantum-safe private chats: where this account stands, how it works (K 4e2f96c6); not for a wallet-only account -->
+            <div class="settings-list-card" data-settings-quantum-safe-card>
+              <button class="settings-list-row" type="button" data-settings-open-subscreen="quantum-safe"><span class="settings-row-icon settings-row-icon-accent qs-row-icon" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="fill" d="M12 2.6 4.6 5.4v5.9c0 4.6 3.1 8.4 7.4 9.9 4.3-1.5 7.4-5.3 7.4-9.9V5.4z"/><rect class="mark-fill" x="9" y="10.6" width="6" height="4.9" rx="1"/><path class="mark" d="M10.2 10.6V9.4a1.8 1.8 0 0 1 3.6 0v1.2"/></svg></span><span class="settings-row-copy"><strong>Quantum-Safe Chats</strong></span><svg class="settings-dropdown-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
+            </div>
             </div>
             <p class="settings-group-label">Security</p>
             <div class="settings-list-card">
@@ -1083,6 +1088,7 @@
               <button class="settings-list-row settings-guide-row" type="button" data-help-welcome><span class="settings-row-icon settings-row-icon-accent" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3l1.7 4.6L18 9l-4.3 1.4L12 15l-1.7-4.6L6 9l4.3-1.4L12 3z"/><path d="M18.5 13.5l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8.8-2.2z"/></svg></span><span class="settings-row-copy"><strong>Welcome Guide</strong><small>The full first-run tour: wallet, chats, payments and more.</small></span><svg class="settings-dropdown-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
               <button class="settings-list-row settings-guide-row" type="button" data-help-kns><span class="settings-row-icon settings-row-icon-accent" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2.2"/><circle cx="8.6" cy="11" r="2"/><path d="M5.8 16c.6-1.5 1.6-2.2 2.8-2.2s2.2.7 2.8 2.2"/><path d="M14 9.6h4.4M14 12.6h4.4"/></svg></span><span class="settings-row-copy"><strong>.kachat Names Guide</strong><small>Claim a .kachat name, make it your name, and keep it.</small></span><svg class="settings-dropdown-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
               <button class="settings-list-row settings-guide-row" type="button" data-help-kusdt><span class="settings-row-icon settings-row-icon-accent" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.2"/><path d="M14.8 9.2c-.4-1-1.5-1.6-2.8-1.6-1.6 0-2.8.8-2.8 2.1 0 2.8 5.8 1.5 5.8 4.4 0 1.3-1.3 2.2-3 2.2-1.4 0-2.6-.7-3-1.8M12 6v1.6M12 16.3V18"/></svg></span><span class="settings-row-copy"><strong>kUSDT Guide</strong><small>What kUSDT is, where it lives, and how sending and swapping work.</small></span><svg class="settings-dropdown-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
+              <button class="settings-list-row settings-guide-row" type="button" data-settings-open-subscreen="quantum-safe"><span class="settings-row-icon settings-row-icon-accent qs-row-icon" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="fill" d="M12 2.6 4.6 5.4v5.9c0 4.6 3.1 8.4 7.4 9.9 4.3-1.5 7.4-5.3 7.4-9.9V5.4z"/><rect class="mark-fill" x="9" y="10.6" width="6" height="4.9" rx="1"/><path class="mark" d="M10.2 10.6V9.4a1.8 1.8 0 0 1 3.6 0v1.2"/></svg></span><span class="settings-row-copy"><strong>Quantum-Safe Chats</strong><small>How private chats are kept safe from quantum computers.</small></span><svg class="settings-dropdown-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
             </div>
             <p class="settings-group-label">About</p>
             <div class="settings-list-card">
@@ -1099,6 +1105,10 @@
           <!-- Settings > Appearance > Kaspa Hub (K 09c9e601 KaspaHubSettingsView, ui/hub-settings.js):
                a switch per section, dragged by its handle to reorder; nothing changes until Save,
                which applies everything and goes back. -->
+          <!-- Settings > Account > Quantum-Safe Chats, also Help & About's row (K 4e2f96c6 QuantumSafeChatsView). -->
+          <section class="settings-group" data-settings-subscreen="quantum-safe" data-settings-title="Quantum-Safe Chats">
+            <div data-quantum-safe-page></div>
+          </section>
           <section class="settings-group" data-settings-subscreen="kaspa-hub" data-settings-title="Kaspa Hub">
             <div class="connection-settings-head hub-settings-head">
               <button class="linklike-button connection-save-button" type="button" data-hub-settings-save>Save</button>
@@ -1258,6 +1268,20 @@
                  not on this server yet. The button asks the browser (a prompt needs a tap). -->
             <p class="settings-group-footer" data-web-push-status role="status">Notifications when K is closed: connecting...</p>
             <div class="settings-list-card" data-web-push-allow hidden><button class="settings-list-row" type="button"><span class="settings-row-copy"><strong>Allow Notifications</strong></span></button></div>
+            <!-- Show in Notifications (K 9ca47639, owner 2026-12-19): how much a notification shows, for every kind, the app's
+                 own and closed-app pushes alike (ui/notification-privacy.js). -->
+            <div class="settings-list-card">
+              <label class="settings-list-row settings-menu-row">
+                <span class="settings-row-copy"><strong>Show in Notifications</strong></span>
+                <span class="settings-menu-value"><span data-notification-preview-current>Name Only</span><svg class="settings-menu-updown" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 9.5 12 5.5l4 4M8 14.5l4 4 4-4"/></svg></span>
+                <select class="settings-menu-select" data-notification-preview aria-label="Show in Notifications">
+                  <option value="full">Name and Message</option>
+                  <option value="name">Name Only</option>
+                  <option value="none">Nothing</option>
+                </select>
+              </label>
+            </div>
+            <p class="settings-group-footer field-hint">What a notification shows can appear on your lock screen and stays in your device's notification history. Name Only shows who it's from, and Nothing only that K has something new.</p>
             <p class="settings-group-label">Sound &amp; Vibration</p>
             <div class="settings-list-card">
               <div class="settings-toggle-row"><span><strong>Play sound</strong></span><label class="switch-control"><input type="checkbox" data-pref-notification-sound checked><span></span></label></div>
@@ -2847,6 +2871,12 @@
             <svg class="chat-info-row-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 9h14M5 15h14M10 4 8 20M16 4l-2 16"/></svg>
             <span class="chat-info-row-title">Aliases</span>
             <svg class="chat-info-row-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg>
+          </button>
+          <!-- whether this chat is quantum-safe; a click says how it works (K 4e2f96c6 ChatInfoView) -->
+          <button class="chat-info-row" type="button" data-chat-info-encryption hidden>
+            <svg class="chat-info-row-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.8 4.8 5.6v5.8c0 4.5 3 8.3 7.2 9.8 4.2-1.5 7.2-5.3 7.2-9.8V5.6z"/><path d="M9.2 12.2l2 2 3.8-4"/></svg>
+            <span class="chat-info-row-title">Encryption</span>
+            <span class="chat-info-row-value" data-chat-info-encryption-value>Standard</span>
           </button>
           <button class="chat-info-row" type="button" data-chat-info-sheet="notifications">
             <svg class="chat-info-row-icon" viewBox="0 0 24 24" aria-hidden="true" data-chat-info-bell><path d="M18 15v-4a6 6 0 1 0-12 0v4l-2 3h16zM10 21h4"/></svg>

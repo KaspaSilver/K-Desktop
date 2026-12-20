@@ -35,6 +35,9 @@ function syncHarness(work) {
     appendEngineLog: (line) => log.push(line),
     syncOneConversationWork: (...args) => work(...args),
     stateWritesPausedForOtherTab: false, // the one-tab pause (audit 2026-11-29)
+    quantumSafe: { onLearned: () => {} }, // quantum-safe chats' key-learned refetch (K 4e2f96c6)
+    mayRewindForRecovery: () => true,
+    window: { setTimeout: (fn) => setTimeout(fn, 0) },
   };
   const names = Object.keys(env);
   const exportsList = "({ syncOneConversation, rewindConversationCursor, conversationRewindCount, conversationSyncInFlight })";

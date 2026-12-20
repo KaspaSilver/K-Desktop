@@ -165,6 +165,8 @@ async function handlePush(event) {
   } catch {
     mapped = { title: String(payload.title || "K"), options: { body: String(payload.body || "New notification"), tag: "kachat-push", icon: iconUrl(), data: { route: { kind: "tab", tab: "chats" }, key: "", push: true } }, badge: null, suppress: false };
   }
+  // Show in Notifications (K 9ca47639): what the setting allows, before anything shows it
+  try { self.KaChatPushMap.applyPreview(mapped, mirror.preview, iconUrl()); } catch { /* as mapped */ }
   let suppress = Boolean(mapped.suppress) || switchedOff;
   // Kept quiet by Who Can Message You?: filed for the app, which rings once it knows their name.
   if (mapped.hiddenRequest && !switchedOff) {

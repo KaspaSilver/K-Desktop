@@ -384,6 +384,9 @@ export async function syncConversationFromIndexer({
   const messages = [];
   let decryptFailures = 0;
   let nextCursor = plan.cursor;
+  // the earliest quantum-safe message whose chat key isn't here yet (its setup not read yet, K 4e2f96c6): the app fetches
+  // it again once the key comes in
+  let quantumSafeWaitingAt = null;
 
   const ordered = [...rows].sort((a, b) => Number(a.block_time || 0) - Number(b.block_time || 0));
   for (const row of ordered) {
@@ -394,7 +397,7 @@ export async function syncConversationFromIndexer({
 
     try {
       const payload = encryptedHexFromIndexerPayload(row.message_payload);
-      const clearText = await decryptMessage(payload.encryptedHex, privateKeyHex);
+      const clearText = await decryptMessage(payload.encryptedHex, privateKeyHex, { counterpart: contact.address, txid });
       if (typeof clearText !== "string" || !clearText.length) throw new Error("Decrypted message was empty.");
 
       const createdAt = blockTime > 0 ? blockTime : Date.now();
@@ -432,7 +435,8 @@ export async function syncConversationFromIndexer({
         acceptingBlock: row.accepting_block || null,
       });
       known.add(txid);
-    } catch {
+    } catch (error) {
+      if (error?.quantumSafeWaiting) quantumSafeWaitingAt = quantumSafeWaitingAt == null ? blockTime : Math.min(quantumSafeWaitingAt, blockTime);
       // The sender+alias endpoint can contain messages encrypted to another
       // recipient. Decryption failure is therefore a normal filtering signal.
       decryptFailures += 1;
@@ -441,6 +445,7 @@ export async function syncConversationFromIndexer({
 
   return {
     plan,
+    quantumSafeWaitingAt,
     cursor: plan.cursor,
     nextCursor,
     scanned: true,
@@ -495,6 +500,7 @@ export async function syncSentMessagesFromIndexer({
   const known = new Set(knownTxids);
   const messages = [];
   let nextCursor = Number(cursor) || 0;
+  let quantumSafeWaitingAt = null;
   for (const row of [...paged.rows].sort((a, b) => Number(a.block_time || 0) - Number(b.block_time || 0))) {
     const txid = String(row.tx_id || "");
     const blockTime = Number(row.block_time || 0);
@@ -504,8 +510,11 @@ export async function syncSentMessagesFromIndexer({
     let encryptedHex = "";
     try {
       ({ encryptedHex } = encryptedHexFromIndexerPayload(row.message_payload));
-      clearText = await decryptSent(encryptedHex, contact.address);
-    } catch { continue; }
+      clearText = await decryptSent(encryptedHex, contact.address, { txid });
+    } catch (error) {
+      if (error?.quantumSafeWaiting) quantumSafeWaitingAt = quantumSafeWaitingAt == null ? blockTime : Math.min(quantumSafeWaitingAt, blockTime);
+      continue;
+    }
     if (typeof clearText !== "string" || !clearText.length) continue;
     known.add(txid);
     messages.push({
@@ -518,7 +527,7 @@ export async function syncSentMessagesFromIndexer({
       createdAt: blockTime > 0 ? blockTime : Date.now(), updatedAt: Date.now(), acceptingBlock: row.accepting_block || null,
     });
   }
-  return { messages, nextCursor };
+  return { messages, nextCursor, quantumSafeWaitingAt };
 }
 
 export function isUsableWireAlias(alias) {
@@ -1416,12 +1425,12 @@ export async function fetchHeldPaymentRows(walletAddress, presentTxids = new Set
 
 // The memo an incoming payment carries (iOS PaymentPayload.message), decrypted from its
 // kchat:1:pay: payload; "" when there is no payload, no memo, or it can't be read.
-async function paymentMemoFromPayload(payloadHex, decryptMessage) {
+async function paymentMemoFromPayload(payloadHex, decryptMessage, { txid = null, counterpart = null } = {}) {
   if (typeof decryptMessage !== "function") return "";
   const encryptedHex = paymentPayloadEncryptedHex(payloadHex);
   if (!encryptedHex) return "";
   try {
-    const parsed = JSON.parse(String(await decryptMessage(encryptedHex) || ""));
+    const parsed = JSON.parse(String(await decryptMessage(encryptedHex, undefined, { txid, counterpart }) || ""));
     if (parsed?.type && parsed.type !== "payment") return "";
     return typeof parsed?.message === "string" ? parsed.message.replace(/\s*\n\s*/g, " ").trim() : "";
   } catch {
@@ -1431,8 +1440,8 @@ async function paymentMemoFromPayload(payloadHex, decryptMessage) {
 
 /** The memo of a chat payment this wallet sent, read back with the seed (iOS bfe9f022
  *  decryptSentPayment); "" when it has none or was sent before memos were recoverable. */
-export async function sentPaymentMemoFromPayload(payloadHex, recipientAddress, decryptSent) {
-  return paymentMemoFromPayload(payloadHex, (encryptedHex) => decryptSent(encryptedHex, recipientAddress));
+export async function sentPaymentMemoFromPayload(payloadHex, recipientAddress, decryptSent, { txid = null } = {}) {
+  return paymentMemoFromPayload(payloadHex, (encryptedHex, _key, options = {}) => decryptSent(encryptedHex, recipientAddress, options), { txid });
 }
 
 /**
@@ -1529,7 +1538,7 @@ export async function syncIncomingPaymentsFromRest({ conversationId, contact, wa
       if (sentSompi > 0n && !message && !isHeld) {
         const amountKas = kasTextFromSompi(sentSompi);
         let memo = "";
-        if (chatPayment && decryptSent) { try { memo = await sentPaymentMemoFromPayload(tx?.payload, contact.address, decryptSent); } catch { memo = ""; } }
+        if (chatPayment && decryptSent) { try { memo = await sentPaymentMemoFromPayload(tx?.payload, contact.address, decryptSent, { txid }); } catch { memo = ""; } }
         messages.push({
           id: `payment-${txid}`, conversationId, contactId: contact.id, direction: "outgoing",
           text: memo ? `Sent ${amountKas} ${KAS_UNIT} — ${memo}` : `Sent ${amountKas} ${KAS_UNIT}`, sender: walletAddress, receiver: contact.address,
@@ -1566,7 +1575,7 @@ export async function syncIncomingPaymentsFromRest({ conversationId, contact, wa
     // only: the amount is proven, a memo from the REST answer is not (the payload is part of what
     // could not be checked), so it is filed without one, as a plain payment (iOS 8116ab9 files it
     // with no payload).
-    const memo = confirmedByNodeOnly ? "" : await paymentMemoFromPayload(tx?.payload, decryptMessage);
+    const memo = confirmedByNodeOnly ? "" : await paymentMemoFromPayload(tx?.payload, decryptMessage, { txid, counterpart: contact.address });
     messages.push({
       id: `payment-${txid}`, conversationId, contactId: contact.id, direction: "incoming",
       text: memo ? `Received ${amountKas} ${KAS_UNIT} — ${memo}` : `Received ${amountKas} ${KAS_UNIT}`, sender: contact.address, receiver: walletAddress,

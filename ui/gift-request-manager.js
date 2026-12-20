@@ -30,6 +30,7 @@ const failure = {
   alreadyAsked: () => new GiftRequestError("alreadyAsked", "You've already asked for a gift with this link."),
   phoneRecords: () => new GiftRequestError("phoneRecords", "K couldn't read this browser's records. Try again."),
   anotherWaiting: () => new GiftRequestError("anotherWaiting", "Your other gift request is still waiting for its turn. Try again once it's sent."),
+  unchecked: () => new GiftRequestError("unchecked", "K couldn't check this link just now. Try again in a moment."),
 };
 /** A pushed request is read again after these many seconds until it's in (K deca63f2); a tap waits up to 25 s for it. */
 export const GIFT_REQUEST_FOLLOW_WAITS = [0, 3, 5, 8, 15, 30, 60, 120];
@@ -54,10 +55,18 @@ const sum = (coins) => coins.reduce((total, coin) => total + BigInt(coin.amountS
  * one to an asker after they asked is their gift, from any device); onGifted(request): one found Gifted that way;
  * onDropped(owner, message, account, why): a waiting request of this
  * account's that can't go any more (its row says why, K bf7867f7 M6); log(text).
+ * Quantum-safe pots (K 9ca47639, version 2): quantumSafe(): the owner's { keys, store } (a version 2 note is a box to
+ * its key) or null; ownKeyConfirmed(): whether this account's own key record is on chain and is its words' (only then
+ * does its link turn to version 2); lookupKey(address, { refresh }): someone's published key, { status, record }, or null
+ * when this account can't seal the quantum-safe way here.
  */
 export function createGiftRequestManager(deps, { storage = globalThis.localStorage, now = () => Date.now(), wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms)) } = {}) {
   let account = null, requests = [], deleted = [], deletedSet = new Set(), potSompi = null, isTaking = false;
   let lastRefresh = 0, refreshingFor = null, isRefreshing = false, isTakingOut = false, isMerging = false, asking = false;
+  /** Accounts whose own quantum-safe key a read found on chain (K quantumSafeConfirmed): only then does their link turn to
+   *  version 2 and the old pot's Kaspa move over, so nobody asking meets an empty pot while the record is on its way. */
+  const quantumSafeConfirmed = new Set();
+  const quantumSafeConfirmTried = new Map();
   const listeners = new Set();
   const changed = () => { for (const listener of [...listeners]) { try { listener(); } catch { /* a screen gone */ } } };
   const readJson = (key, fallback) => { try { return JSON.parse(storage.getItem(key) || "null") ?? fallback; } catch { return fallback; } };
@@ -87,7 +96,21 @@ export function createGiftRequestManager(deps, { storage = globalThis.localStora
     }
     writeJson(deps.scopedKey(GIFT_REQUESTS_KEY), { requests, deleted: deleted.slice(-2_000) });
   }
-  const pot = () => { const address = deps.account(); return address ? GiftRequestPot.forAddress(address) : null; };
+  /** The pot this account's link takes requests in now: version 2 once its quantum-safe key is on chain, else version 1. */
+  const pot = () => {
+    const address = deps.account();
+    return address ? GiftRequestPot.forAddress(address, quantumSafeConfirmed.has(String(address).toLowerCase()) ? 2 : 1) : null;
+  };
+  /** Whether this account's own key record is on chain, read fresh at most every five minutes until it's there. */
+  async function confirmQuantumSafe(owner) {
+    if (!owner || quantumSafeConfirmed.has(owner) || typeof deps.ownKeyConfirmed !== "function") return;
+    const tried = quantumSafeConfirmTried.get(owner);
+    if (tried && now() - tried < 300_000) return;
+    quantumSafeConfirmTried.set(owner, now());
+    let confirmed = false;
+    try { confirmed = Boolean(await deps.ownKeyConfirmed()); } catch { confirmed = false; }
+    if (confirmed && owner === account) quantumSafeConfirmed.add(owner);
+  }
 
   /** The pot's coins, then any request not read yet. `force` reads again within the half minute. A read already out for
    *  this account is the one answered: awaiting it waits for its rows (K deca63f2 follow reads until a request is in). */
@@ -103,17 +126,22 @@ export function createGiftRequestManager(deps, { storage = globalThis.localStora
   }
   async function readPot({ force = false } = {}) {
     load();
-    const owner = account, p = pot(), address = p?.address;
-    if (!owner || !address || refreshingFor === owner) return;
+    if (!account || refreshingFor === account) return;
     if (!force && lastRefresh && now() - lastRefresh < 30_000) return;
+    const owner = account;
     refreshingFor = owner; isRefreshing = true; changed();
     try {
-      let coins = null;
-      try { coins = await deps.utxos([address]); } catch (error) { deps.log?.(`Gift request pot not read: ${error?.message || error}`); }
-      if (coins && owner === account) {
+      await confirmQuantumSafe(owner);
+      const p = pot(), address = p?.address, otherAddress = p?.other.address;
+      if (owner !== account || !address || !otherAddress) return;
+      // both pots: the one the link uses now and the other (version 1's Kaspa moves to version 2, K 9ca47639)
+      let coins = null, otherCoins = null;
+      try { coins = await deps.utxos([address]); otherCoins = await deps.utxos([otherAddress]); } catch (error) { coins = null; deps.log?.(`Gift request pot not read: ${error?.message || error}`); }
+      if (coins && otherCoins && owner === account) {
         const ordinary = coins.filter((coin) => !coin.covenantId);
-        potSompi = sum(ordinary);
-        isTaking = coins.some(takesGiftRequests);
+        const otherOrdinary = otherCoins.filter((coin) => !coin.covenantId);
+        potSompi = sum(ordinary) + sum(otherOrdinary);
+        isTaking = coins.some((coin) => p.takesRequests(coin));
         if (potSompi > 0n && storage.getItem(deps.scopedKey(GIFT_REQUEST_POT_KEY)) !== address) {
           try { storage.setItem(deps.scopedKey(GIFT_REQUEST_POT_KEY), address); } catch { /* push only */ }
           deps.onPotUsed?.();
@@ -122,21 +150,35 @@ export function createGiftRequestManager(deps, { storage = globalThis.localStora
         // to spam each time, so five cap spam at about 1.8 KAS a day (K cbf88b2d; one coin before, audit 2026-12-05-2
         // H1). Specks someone sends aren't worth their fee.
         const worth = ordinary.filter((coin) => BigInt(coin.amountSompi) >= 1_000_000n);
+        // the old pot's Kaspa, once the link is version 2's (owner, 2026-12-19): moved over whole, with the owner's key
+        const otherWorth = otherOrdinary.filter((coin) => BigInt(coin.amountSompi) >= 1_000_000n);
+        if (p.version === 2 && otherWorth.length) await moveOver(otherWorth, p.other, address, owner);
         let daa = null;
         try { daa = BigInt(await deps.virtualDaa()); } catch { daa = null; }
         if (daa != null && owner === account) await keepCoins(worth, daa, owner, p);
         changed();
       }
-      let history = await deps.history(address, { maxTransactions: requests.length ? 200 : 1_000 });
-      // The newest 200 don't reach back to the newest request read: K was off a while on a busy link. Back to it, up to
-      // 1,000, as K does, or the older ones are never read (audit 2026-12-07 M7).
-      const newestKnown = requests.reduce((at, r) => Math.max(at, Number(r.at) || 0), 0);
-      const oldestRead = (history?.transactions || []).reduce((at, tx) => Math.min(at, Number(tx.block_time) || Infinity), Infinity);
-      if (requests.length && history?.truncated && oldestRead > newestKnown - 15 * 60_000) {
-        history = await deps.history(address, { maxTransactions: 1_000 });
-      }
+      // both pots' histories: a request to either is one (version 1's from K before 5.6 and K Android)
+      const readHistory = async (at) => {
+        let history = await deps.history(at, { maxTransactions: requests.length ? 200 : 1_000 });
+        // The newest 200 don't reach back to the newest request read: K was off a while on a busy link. Back to it, up to
+        // 1,000, as K does, or the older ones are never read (audit 2026-12-07 M7).
+        const newestKnown = requests.reduce((when, r) => Math.max(when, Number(r.at) || 0), 0);
+        const oldestRead = (history?.transactions || []).reduce((when, tx) => Math.min(when, Number(tx.block_time) || Infinity), Infinity);
+        if (requests.length && history?.truncated && oldestRead > newestKnown - 15 * 60_000) {
+          history = await deps.history(at, { maxTransactions: 1_000 });
+        }
+        return history;
+      };
+      const current = await readHistory(address);
+      const older = await readHistory(otherAddress);
+      const history = { transactions: [...(current?.transactions || []), ...(older?.transactions || [])], complete: Boolean(current?.complete && older?.complete) };
+      const potAddresses = new Set([address, otherAddress]);
       const key = deps.privateKey();
       if (owner !== account || !key) return;
+      // a version 2 note is a box to the owner's quantum-safe key
+      let quantumSafe = null;
+      try { quantumSafe = deps.quantumSafe?.() || null; } catch { quantumSafe = null; }
       // a read cut short is asked again soon, not in 30 s (K audit 2026-12-06 M5)
       if (history?.complete) lastRefresh = now();
       const known = new Set(requests.map((r) => r.id));
@@ -144,9 +186,10 @@ export function createGiftRequestManager(deps, { storage = globalThis.localStora
       for (const tx of history?.transactions || []) {
         const id = String(tx.transaction_id || "").toLowerCase();
         if (!id || tx.is_accepted === false || known.has(id) || deletedSet.has(id)) continue;
-        const input = (tx.inputs || []).find((i) => String(i.previous_outpoint_address || "").toLowerCase() === address);
+        const input = (tx.inputs || []).find((i) => potAddresses.has(String(i.previous_outpoint_address || "").toLowerCase()));
         if (!input || giftRequestEntry(input.signature_script) !== "ask") continue;
-        const note = openGiftRequestNote({ payloadHex: tx.payload, privateKey: key, pot: address });
+        // each note is signed for the pot it went to
+        const note = openGiftRequestNote({ payloadHex: tx.payload, privateKey: key, pot: String(input.previous_outpoint_address).toLowerCase(), quantumSafe });
         if (!note || note.a === owner) continue;
         found.push({ id, address: note.a, message: note.m, mark: note.d, at: Number(tx.block_time || tx.accepting_block_time) || now(), answer: { kind: "waiting" } });
         known.add(id);
@@ -229,7 +272,7 @@ export function createGiftRequestManager(deps, { storage = globalThis.localStora
     if (isMerging || isTakingOut || !coins.length) return;
     const total = sum(coins);
     const target = giftRequestCoinCount(total);
-    const usable = coins.filter(takesGiftRequests);
+    const usable = coins.filter((coin) => p.takesRequests(coin));
     // left alone unless a coin can't take a request, there are too many, or clearly too few for its size: a split's own
     // fee can't set off another split
     if (!(usable.length < coins.length || coins.length > GIFT_REQUEST_MOST_COINS || coins.length < target - 1)) return;
@@ -282,6 +325,21 @@ export function createGiftRequestManager(deps, { storage = globalThis.localStora
       await deps.submit(spend, "Gift request pot coins");
       if (spend.model?.outputs?.length > 1) { try { storage.setItem(splitKey, String(now())); } catch { /* the next check may split again */ } }
     } catch (error) { deps.log?.(`Gift request pot not rearranged: ${error?.message || error}`); } finally { isMerging = false; }
+  }
+
+  /** Version 1's Kaspa into version 2 (owner, 2026-12-19): taken out whole with the owner's key, to the new pot, where
+   *  keepCoins splits it. Never beside a rebuild or Take Out; a try that fails is tried again on the next read. */
+  async function moveOver(coins, old, to, owner) {
+    const key = deps.privateKey();
+    if (isMerging || isTakingOut || !coins.length || !key) return;
+    isMerging = true;
+    try {
+      const spend = old.takeOut({ coins: coins.slice(0, 40), to, key });
+      if (owner !== account) return;
+      deps.markOwn?.(spend.txId);
+      await deps.submit(spend, "Gift request pot moved to its quantum-safe version");
+      deps.log?.(`Gift requests: the old pot's Kaspa moved to the quantum-safe one (${spend.txId.slice(0, 12)}…).`);
+    } catch (error) { deps.log?.(`Gift request pot not moved over yet: ${error?.message || error}`); } finally { isMerging = false; }
   }
 
   /** Who asked: a username confirmed on chain, and whether the address had anything before asking. Once per request. */
@@ -407,8 +465,8 @@ export function createGiftRequestManager(deps, { storage = globalThis.localStora
    *  requests. What's left is read again after, never assumed. */
   async function takeOut() {
     load();
-    const owner = account, p = pot(), address = p?.address, key = deps.privateKey();
-    if (!owner || !address || !key) throw failure.signedOut();
+    const owner = account, current = pot(), key = deps.privateKey();
+    if (!owner || !current?.address || !key) throw failure.signedOut();
     // one at a time: a second tap does nothing (K 65001a63)
     if (isTakingOut) return;
     isTakingOut = true; changed();
@@ -417,14 +475,18 @@ export function createGiftRequestManager(deps, { storage = globalThis.localStora
       for (let i = 0; isMerging && i < 120; i += 1) await wait(250);
       if (isMerging || owner !== account) throw failure.busy();
       const spent = new Set();
-      for (let round = 0; round < 5; round += 1) {
-        const coins = (await deps.utxos([address])).filter((coin) => !coin.covenantId && !spent.has(idOf(coin)))
-          .sort((a, b) => (BigInt(b.amountSompi) > BigInt(a.amountSompi) ? 1 : -1)).slice(0, 40);
-        if (!coins.length || owner !== account) break;
-        const spend = p.takeOut({ coins, to: owner, key });
-        deps.markOwn?.(spend.txId);
-        try { await deps.submit(spend, "Gift request pot take out"); } catch (error) { if (!deps.acceptedTxId?.(error)) throw error; }
-        for (const coin of coins) spent.add(idOf(coin));
+      // both pots: what's left in version 1 comes out too (K 9ca47639)
+      for (const p of [current, current.other]) {
+        const address = p.address;
+        for (let round = 0; address && round < 5; round += 1) {
+          const coins = (await deps.utxos([address])).filter((coin) => !coin.covenantId && !spent.has(idOf(coin)))
+            .sort((a, b) => (BigInt(b.amountSompi) > BigInt(a.amountSompi) ? 1 : -1)).slice(0, 40);
+          if (!coins.length || owner !== account) break;
+          const spend = p.takeOut({ coins, to: owner, key });
+          deps.markOwn?.(spend.txId);
+          try { await deps.submit(spend, "Gift request pot take out"); } catch (error) { if (!deps.acceptedTxId?.(error)) throw error; }
+          for (const coin of coins) spent.add(idOf(coin));
+        }
       }
     } finally { isTakingOut = false; changed(); }
     if (owner !== account) return;
@@ -487,13 +549,50 @@ export function createGiftRequestManager(deps, { storage = globalThis.localStora
     return least === 0n ? null : now() + Number(least) * 100;
   };
 
+  /** The pot each link was found to use this run (potFor): what `prepare` seals for. */
+  const chosen = new Map();
+  /** Which of a link's two pots to ask (K 9ca47639 GiftRequestAsker.pot(for:), owner 2026-12-19): version 2, the note sealed
+   *  to the owner's quantum-safe key, once they have published one; version 1 when a read says they haven't (they can't open
+   *  a box). Null when that couldn't be read: nothing goes the old way by mistake. A request already started keeps to its
+   *  pot (`keeping`). No quantum-safe keys here at all (no words): version 1, as before. */
+  async function choosePot(ownerAddress, keeping = null) {
+    const owner = String(ownerAddress || "").toLowerCase();
+    let found = null;
+    if (keeping === 1) found = GiftRequestPot.forAddress(owner, 1);
+    else {
+      let lookup = null;
+      try { lookup = deps.lookupKey ? await deps.lookupKey(owner) : null; } catch { lookup = { status: "unknown" }; }
+      if (lookup == null) found = keeping === 2 ? null : GiftRequestPot.forAddress(owner, 1);
+      else if (lookup.status === "key") found = GiftRequestPot.forAddress(owner, 2);
+      else if (lookup.status === "none") found = keeping === 2 ? null : GiftRequestPot.forAddress(owner, 1);
+    }
+    if (found) chosen.set(owner, found);
+    return found;
+  }
+
   /** Whether the pot behind a link can pay for a request, and when its next turn is if not now. */
   async function status(ownerAddress) {
-    const p = GiftRequestPot.forAddress(ownerAddress), address = p?.address;
+    const me = deps.account()?.toLowerCase();
+    const waiting = me ? pendingFor(me) : null;
+    const keeping = waiting && waiting.owner === String(ownerAddress || "").toLowerCase() ? Number(waiting.potVersion || 1) : null;
+    let p = await choosePot(ownerAddress, keeping), address = p?.address;
     if (!address) return { status: "unknown", readyAt: null };
     let coins;
     try { coins = await deps.utxos([address]); } catch { return { status: "unknown", readyAt: null }; }
-    const usable = coins.filter(takesGiftRequests);
+    // version 1 closed while no key was known: the owner may have published one since, and moved the pot to version 2
+    // (K audit 2026-12-19)
+    if (p.version === 1 && keeping == null && !coins.some((coin) => p.takesRequests(coin)) && deps.lookupKey) {
+      try {
+        const fresh = await deps.lookupKey(ownerAddress, { refresh: true });
+        if (fresh?.status === "key") {
+          const p2 = GiftRequestPot.forAddress(ownerAddress, 2);
+          const coins2 = await deps.utxos([p2.address]);
+          chosen.set(String(ownerAddress).toLowerCase(), p2);
+          p = p2; coins = coins2;
+        }
+      } catch { /* version 1's answer stands */ }
+    }
+    const usable = coins.filter((coin) => p.takesRequests(coin));
     if (!usable.length) return { status: "closed", readyAt: null };
     let daa = null;
     try { daa = BigInt(await deps.virtualDaa()); } catch { daa = null; }
@@ -514,22 +613,33 @@ export function createGiftRequestManager(deps, { storage = globalThis.localStora
   /** Everything that can be told before anything waits: whose link, which account, asked before, another waiting, the
    *  note sealed. The Ask screen closes only once this is made, so what's wrong is said there (K audit 2026-12-06 M2). */
   async function prepare(ownerAddress, message) {
-    const p = GiftRequestPot.forAddress(ownerAddress), potAddress = p?.address;
-    if (!potAddress) throw failure.closed();
+    // the pot the screen's check (or a resume) found this run: not read yet, it says so
+    const p = chosen.get(String(ownerAddress || "").toLowerCase()) || await choosePot(ownerAddress);
+    if (!p) throw failure.unchecked();
+    const potAddress = p.address, linkKey = p.linkKey;
+    if (!potAddress || !linkKey) throw failure.closed();
     const me = deps.account()?.toLowerCase(), key = deps.privateKey();
     if (!me || !key) throw failure.signedOut();
     const owner = p.ownerAddress.toLowerCase();
     if (me === owner) throw failure.ownLink();
-    if (hasAsked(potAddress)) throw failure.alreadyAsked();
+    // a link's device records go by version 1's address, whichever pot is asked
+    if (hasAsked(linkKey)) throw failure.alreadyAsked();
     // one at a time: a second one while another waits was dropped, or took its place (K audit 2026-12-06 M3)
     if (asking) throw failure.anotherWaiting();
     const waiting = pendingFor(me);
     if (waiting && waiting.owner !== owner && now() - Number(waiting.since || 0) < 86_400_000) throw failure.anotherWaiting();
-    const mark = await markFor(potAddress);
+    const mark = await markFor(linkKey);
     if (!mark) throw failure.phoneRecords();
     const note = makeGiftRequestNote({ pot: potAddress, address: me, message, mark, key });
-    const payload = sealGiftRequestNote(note, { owner: p.owner, senderKey: key });
-    return { pot: p, potAddress, owner, account: me, message, payload };
+    let ownerKey = null;
+    if (p.version === 2) {
+      let lookup = null;
+      try { lookup = await deps.lookupKey?.(owner); } catch { lookup = null; }
+      ownerKey = lookup?.status === "key" ? lookup.record : null;
+      if (!ownerKey) throw failure.unchecked();
+    }
+    const payload = sealGiftRequestNote(note, { owner: p.owner, senderKey: key, version: p.version, ownerKey, ownerAddress: owner });
+    return { pot: p, potAddress, linkKey, owner, account: me, message, payload };
   }
 
   /** The request goes out, waiting for the pot's turn (`onWait` hears when it's expected): a promise of its txid, or
@@ -549,14 +659,17 @@ export function createGiftRequestManager(deps, { storage = globalThis.localStora
    *  pending. The transaction id once sent. */
   async function send(request, onWait) {
     const { pot: p, potAddress, owner, account: me, message, payload } = request;
+    const linkKey = request.linkKey || p.linkKey || potAddress;
     // the first time it was asked stays: a resume doesn't start its day over (K audit 2026-12-06 L10)
     const before = pendingFor(me);
     const earlier = before?.owner === owner ? before : null;
     const since = Number(earlier?.since) || now();
-    setPending(me, { account: me, owner, message, since, ...(earlier?.sentTxId ? { sentTxId: earlier.sentTxId } : {}) });
+    // the pot it was asked of: a resume keeps to it, so one request never goes to both (K potVersion)
+    const potVersion = p.version;
+    setPending(me, { account: me, owner, message, since, potVersion, ...(earlier?.sentTxId ? { sentTxId: earlier.sentTxId } : {}) });
     // what a request that went out does, once
     const finish = (txId) => {
-      noteAsked(potAddress);
+      noteAsked(linkKey);
       setPending(me, null);
       try { deps.onAsked?.(owner, me, message); } catch { /* the request went anyway */ }
       return txId;
@@ -586,7 +699,7 @@ export function createGiftRequestManager(deps, { storage = globalThis.localStora
       // a failed read waits and asks again: a network blip ended the wait with an error (K 1e8a5e22)
       let read;
       try { read = await deps.utxos([potAddress]); } catch { await wait(3_000); continue; }
-      const coins = read.filter(takesGiftRequests);
+      const coins = read.filter((coin) => p.takesRequests(coin));
       if (!coins.length) { setPending(me, null); throw failure.closed(); }
       // no DAA score: no countdown worked out from 0, which read a huge number (K audit 2026-12-06 L9)
       let daa;
@@ -608,11 +721,11 @@ export function createGiftRequestManager(deps, { storage = globalThis.localStora
       }
       onWait(null);
       // asked meanwhile (another tab, or a resume that won): nothing more to send (audit 2026-12-07 M6)
-      if (hasAsked(potAddress)) { setPending(me, null); throw failure.alreadyAsked(); }
+      if (hasAsked(linkKey)) { setPending(me, null); throw failure.alreadyAsked(); }
       const spend = p.ask({ coin, payload });
       lastCoin = idOf(coin);
       // saved before it goes: a resume after K closed looks for this on the pot before asking again
-      setPending(me, { account: me, owner, message, since, sentTxId: spend.txId });
+      setPending(me, { account: me, owner, message, since, potVersion, sentTxId: spend.txId });
       try {
         await deps.submit(spend, "Gift request");
       } catch (error) {
@@ -641,6 +754,7 @@ export function createGiftRequestManager(deps, { storage = globalThis.localStora
 
   /** Prepared and sent in one go (`onWait` hears when it's expected). */
   async function ask(ownerAddress, message, { onWait = () => {} } = {}) {
+    if (!chosen.has(String(ownerAddress || "").toLowerCase()) && !(await choosePot(ownerAddress))) throw failure.unchecked();
     const request = await prepare(ownerAddress, message);
     const sending = start(request, { onWait });
     if (!sending) throw failure.anotherWaiting();
@@ -656,16 +770,21 @@ export function createGiftRequestManager(deps, { storage = globalThis.localStora
     // the asker's row in the owner's chat says it didn't go, never "Sent" (K bf7867f7 M6)
     const drop = (why) => { setPending(me, null); try { deps.onDropped?.(saved.owner, saved.message, me, why); } catch { /* dropped anyway */ } };
     if (now() - Number(saved.since || 0) >= 86_400_000) { drop("This request couldn't go out. Ask again from the link."); return null; }
+    // the pot it was asked of (a request from before two pots is version 1's); not readable now, the next time
+    if (!(await choosePot(saved.owner, Number(saved.potVersion || 1)))) return null;
     try { return await prepare(saved.owner, saved.message); } catch (error) {
-      // signed out, another going, or this browser's records unreadable: the next time; anything else has nothing to send
-      if (!["signedOut", "anotherWaiting", "phoneRecords"].includes(error?.code)) drop(error?.message || "This request couldn't go out. Ask again from the link.");
+      // signed out, another going, this browser's records unreadable or the owner's key not read: the next time; anything
+      // else has nothing to send
+      if (!["signedOut", "anotherWaiting", "phoneRecords", "unchecked"].includes(error?.code)) drop(error?.message || "This request couldn't go out. Ask again from the link.");
       return null;
     }
   }
 
   return {
     load, refresh, knows, follow, waitForRequest, answer, noteGifts, delete: remove, clearIgnored, takeOut, addedToPot,
-    status, isUnused, prepare, start, ask, resumePending, hasAsked, potFor: (address) => GiftRequestPot.forAddress(address),
+    status, isUnused, prepare, start, ask, resumePending, hasAsked,
+    /** The pot a link was found to use (its `status` read it), else version 1's. */
+    potFor: (address) => chosen.get(String(address || "").toLowerCase()) || GiftRequestPot.forAddress(address),
     /** A request is going out from this browser right now. */
     isRunning: () => asking,
     /** The signed-in account's waiting request, or `account`'s. */
@@ -677,6 +796,13 @@ export function createGiftRequestManager(deps, { storage = globalThis.localStora
     potSompi: () => potSompi, isTaking: () => isTaking, isRefreshing: () => isRefreshing, isTakingOut: () => isTakingOut,
     /** This account's pot for the push service, once it was used. */
     registeredPot: () => (deps.account() ? storage.getItem(deps.scopedKey(GIFT_REQUEST_POT_KEY)) : null),
+    /** Both pots for the push service once one was used: requests can still come to version 1 from K before 5.6 and K
+     *  Android (K registeredPots). */
+    registeredPots: () => {
+      const address = deps.account();
+      if (!address || !storage.getItem(deps.scopedKey(GIFT_REQUEST_POT_KEY))) return [];
+      return [1, 2].map((version) => GiftRequestPot.forAddress(address, version)?.address).filter(Boolean);
+    },
     /** An account deleted from this browser: its waiting request goes (it's kept through Log Out, K audit 2026-12-06 L8). */
     forgetAccount: (address) => { if (address) setPending(address, null); },
     // isRefreshing too: the old account's read skips its own cleanup, and the spinner stayed (audit 2026-12-07 L14)

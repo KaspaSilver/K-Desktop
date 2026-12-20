@@ -515,8 +515,9 @@
     // pot: quiet.
     if (type === "gift_request") {
       const pot = lower(p.address);
-      const own = lower(m.giftRequestPot);
-      if (forAnotherAccount || otherNetwork(pot) || (own && pot && pot !== own)) out.suppress = true;
+      // both of the account's pots (K 9ca47639: version 2 is the quantum-safe one); an older mirror names one
+      const owns = Array.isArray(m.giftRequestPots) ? m.giftRequestPots.map(lower).filter(Boolean) : [lower(m.giftRequestPot)].filter(Boolean);
+      if (forAnotherAccount || otherNetwork(pot) || (owns.length && pot && owns.indexOf(pot) < 0)) out.suppress = true;
       out.title = "Gift Request";
       out.options.body = "Someone new asked you for a gift.";
       out.options.tag = `kachat-gift-request-${lower(p.tx_id) || pot}`;
@@ -625,5 +626,23 @@
     return next.length > 500 ? next.slice(next.length - 500) : next;
   }
 
-  root.KaChatPushMap = { isTrue, kapostsKindEnabled, holdsBackWhileOpen, roomPushWaitsForApp, ROOM_PUSH_WAIT_MS, noteHiddenRequest, notificationFromPush, routeKey, shortAddress, kasFromSompi, partBurstKey, applyPartBurst, PART_BURST_MS, kaspaAddressFromXOnly, kapostsKind, noteArrival, recordPushArrival, isTipPush, PUSH_ARRIVAL_MS };
+  // Show in Notifications (K 9ca47639 NotificationPrivacy; ui/notification-privacy.js is the same rule for the app's own):
+  // "full" as it is, "name" (the default) who it's from with "New message" / "New notification", "none" "K" and that
+  // line, with K's icon. `mapped` is changed in place; an empty one stays as it is.
+  const PREVIEW_MESSAGE_ROUTES = ["chat", "requests", "group", "room", "broadcast", "invite", "asked", "giftRequests"];
+  function applyPreview(mapped, preview, appIcon) {
+    if (!mapped || !mapped.options) return mapped;
+    const choice = preview === "full" || preview === "none" ? preview : "name";
+    if (choice === "full" || (!mapped.title && !mapped.options.body)) return mapped;
+    const route = mapped.options.data && mapped.options.data.route;
+    const generic = PREVIEW_MESSAGE_ROUTES.indexOf(String((route && route.kind) || "")) >= 0 ? "New message" : "New notification";
+    mapped.options.body = generic;
+    if (choice === "none") {
+      mapped.title = "K";
+      if (appIcon) mapped.options.icon = appIcon;
+    }
+    return mapped;
+  }
+
+  root.KaChatPushMap = { applyPreview, isTrue, kapostsKindEnabled, holdsBackWhileOpen, roomPushWaitsForApp, ROOM_PUSH_WAIT_MS, noteHiddenRequest, notificationFromPush, routeKey, shortAddress, kasFromSompi, partBurstKey, applyPartBurst, PART_BURST_MS, kaspaAddressFromXOnly, kapostsKind, noteArrival, recordPushArrival, isTipPush, PUSH_ARRIVAL_MS };
 })(typeof self !== "undefined" ? self : globalThis);

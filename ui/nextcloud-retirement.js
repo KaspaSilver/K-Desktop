@@ -14,6 +14,10 @@ import { nextcloudOffReason } from "./nextcloud-availability.js";
 
 const TRIES_KEY = "kachat-nextcloud-retire-tries-v1";
 const MAX_TRIES = 5;
+/** At most one try counted a day (K 9ca47639, audit 2026-12-19): a computer offline for an afternoon, or many reloads,
+ *  don't use the five up. */
+const LAST_TRY_KEY = "kachat-nextcloud-retire-last-try-v1";
+const TRY_GAP_MS = 20 * 3_600_000;
 // The other things a connection kept, none of them secret: the single-Portfolio file's merged
 // logins and this browser's upload id.
 const LEFTOVER_KEYS = ["kachat-nextcloud-single-portfolio-logins-v1", "kachat-nextcloud-upload-id"];
@@ -49,9 +53,13 @@ function revokeUrl(account) {
 }
 
 /** Revokes the app password on its server. True when it is gone there: 200, or 401 (it no longer
- *  signs in); false when the server couldn't be reached or refused. */
+ *  signs in); false when the server couldn't be reached or refused. A server that isn't https is forgotten unsent: the
+ *  password never goes in the clear, nor along a redirect (K 9ca47639, audit 2026-12-19). */
 export async function revokeAppPassword(account, log = null) {
   if (!account?.server || !account?.username || !account?.appPassword) return true;
+  let secure = false;
+  try { secure = new URL(String(account.server)).protocol === "https:"; } catch { secure = false; }
+  if (!secure) { log?.("[Nextcloud] Retiring: a login on a server that isn't https is forgotten without sending its password"); return true; }
   const url = revokeUrl(account);
   const headers = new Headers({
     Authorization: "Basic " + btoa(`${account.username}:${account.appPassword}`),
@@ -61,9 +69,10 @@ export async function revokeAppPassword(account, log = null) {
   // A relayed write names the Nextcloud it is for; the relay takes writes only to that origin (DSK-003).
   try { if (relayed) headers.set("x-kachat-nextcloud-origin", new URL(account.server).origin); } catch { /* not a URL: nothing to revoke */ }
   try {
+    // redirects refused, so the Authorization header goes only to the server named
     const response = await fetch(url, relayed
-      ? { method: "DELETE", headers }
-      : { method: "DELETE", headers, mode: "cors", credentials: "omit" });
+      ? { method: "DELETE", headers, redirect: "error" }
+      : { method: "DELETE", headers, mode: "cors", credentials: "omit", redirect: "error" });
     log?.(`[Nextcloud] Retiring: app password revoke answered HTTP ${response.status}`);
     return response.status === 200 || response.status === 401;
   } catch (error) {
@@ -114,11 +123,15 @@ const triedThisLoad = new Set();
  * the Nextcloud settings once none is left. Safe to call often (at load and whenever the vault opens
  * or locks): one run at a time, and each login is tried at most once per page load.
  */
-export async function retireNextcloud({ log = null, store = localStorage } = {}) {
+export async function retireNextcloud({ log = null, store = localStorage, now = () => Date.now() } = {}) {
   if (running) return;
   running = true;
   try {
     const tries = readTries(store);
+    // one try counted a day at most, whatever the number of loads
+    const lastTry = Number(store.getItem(LAST_TRY_KEY)) || 0;
+    const counts = now() - lastTry >= TRY_GAP_MS;
+    let counted = false;
     let left = 0;
     for (const key of storedLoginKeys(store)) {
       let account = null;
@@ -133,8 +146,9 @@ export async function retireNextcloud({ log = null, store = localStorage } = {})
       }
       if (triedThisLoad.has(key)) { left += 1; continue; }
       triedThisLoad.add(key);
-      const count = Number(tries[key] || 0) + 1;
+      const count = Number(tries[key] || 0) + (counts ? 1 : 0);
       tries[key] = count;
+      if (counts) counted = true;
       try { store.setItem(TRIES_KEY, JSON.stringify(tries)); } catch { /* counted again next time */ }
       if (await revokeAppPassword(account, log) || count >= MAX_TRIES) {
         store.removeItem(key);
@@ -144,8 +158,10 @@ export async function retireNextcloud({ log = null, store = localStorage } = {})
         left += 1;
       }
     }
+    if (counted) { try { store.setItem(LAST_TRY_KEY, String(now())); } catch { /* counted again */ } }
     if (left === 0) {
       store.removeItem(TRIES_KEY);
+      store.removeItem(LAST_TRY_KEY);
       for (const key of LEFTOVER_KEYS) store.removeItem(key);
     } else {
       try { store.setItem(TRIES_KEY, JSON.stringify(tries)); } catch { /* counted again next time */ }

@@ -127,6 +127,10 @@ function makeEngine({ account = ME } = {}) {
     if (sealed.to !== this.address) throw new Error("not ours");
     return sealed.body;
   };
+  // the store reads which way a control came (quantum-safe groups, K a943d638): today's way here
+  engine.decryptGroupControlDetailed = async function decryptGroupControlDetailed(encryptedHex) {
+    return { text: await this.decryptGroupControl(encryptedHex), quantumSafeKind: null };
+  };
   engine.xOnlyPubKeyForAddress = async (address) => {
     if (!PUB.has(address)) throw new Error("no pubkey");
     return PUB.get(address);

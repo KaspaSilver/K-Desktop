@@ -13935,3 +13935,36 @@ body.guest-explorer .app-detail > :not([data-app-tab-screen="explorer"]) { displ
 .sk-caption.sk-review-note { display: flex; align-items: flex-start; gap: 8px; text-align: left; }
 .sk-review-note-icon { flex: none; display: grid; place-items: center; width: 16px; height: 18px; color: var(--kaspa-ink); }
 .sk-review-note-icon svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+
+/* Quantum-safe chats (K 4e2f96c6 QuantumSafeViews): the shield (lock.shield.fill), the start line, the page */
+/* the shield sits in the name's pill, before its chevron (K: an Image beside the name inside the header pill) */
+.conversation-name-row { position: relative; display: flex; max-width: 100%; min-width: 0; }
+.conversation-identity .conversation-name-row h1 { min-width: 0; }
+.conversation-identity .conversation-name-row h1.qs-on { padding-right: 45px; }
+.qs-header-shield { position: absolute; right: 26px; top: calc(50% - 7px); z-index: 2; display: inline-grid; place-items: center; width: 14px; height: 14px; color: var(--kaspa); pointer-events: none; }
+.qs-header-shield[hidden] { display: none; }
+.qs-header-shield svg, .qs-start-icon svg, .qs-hero-icon svg, .qs-row-icon svg { width: 100%; height: 100%; display: block; }
+.qs-header-shield svg .fill, .qs-start-icon svg .fill, .qs-hero-icon svg .fill, .qs-row-icon svg .fill { fill: currentColor; stroke: none; }
+.qs-header-shield svg .mark-fill, .qs-start-icon svg .mark-fill, .qs-hero-icon svg .mark-fill, .qs-row-icon svg .mark-fill { fill: var(--bg, #000); stroke: none; }
+.qs-header-shield svg .mark, .qs-start-icon svg .mark, .qs-hero-icon svg .mark, .qs-row-icon svg .mark { fill: none; stroke: var(--bg, #000); stroke-width: 1.6; stroke-linecap: round; }
+.qs-row-icon { display: inline-grid; place-items: center; }
+.settings-row-icon.qs-row-icon svg { width: 22px; height: 22px; margin: 0 auto; }
+.group-manage-row-icon.qs-row-icon svg { width: 18px; height: 18px; }
+.qs-start-line-row { display: flex; justify-content: center; padding: 6px 0; }
+.qs-start-line { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border: .5px solid var(--primary-06, rgba(0,0,0,.06)); border-radius: 999px; background: color-mix(in srgb, var(--kaspa) 12%, transparent); color: var(--kaspa); font: inherit; font-size: 11px; font-weight: 650; text-align: center; cursor: pointer; }
+.qs-start-line:hover { background: color-mix(in srgb, var(--kaspa) 18%, transparent); }
+.qs-start-icon { flex: none; width: 12px; height: 12px; display: inline-grid; place-items: center; }
+.qs-page { display: grid; gap: 10px; }
+.qs-hero { display: grid; justify-items: center; gap: 10px; padding: 8px 6px 4px; text-align: center; }
+.qs-hero-icon { width: 44px; height: 44px; color: var(--kaspa); }
+.qs-hero h3 { margin: 0; font-size: 20px; font-weight: 650; }
+.qs-hero p { margin: 0; color: var(--muted); font-size: 14px; line-height: 1.4; }
+.qs-points { display: grid; gap: 0; padding: 4px 0; }
+.qs-point { display: flex; align-items: flex-start; gap: 12px; padding: 10px 16px; font-size: 14px; line-height: 1.4; }
+.qs-point + .qs-point { border-top: .5px solid var(--line); }
+.qs-point-icon { flex: none; width: 26px; height: 22px; display: grid; place-items: center; color: var(--kaspa); }
+.qs-point-icon svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.qs-step .ss-body { padding-bottom: 12px; }
+.chat-info-row-value { flex: none; max-width: 55%; color: var(--muted); font-size: 15px; text-align: right; }
+.group-manage-value-row .group-manage-row-value { margin-left: auto; color: var(--muted); font-weight: 400; }
+.group-manage-footer { margin: 6px 14px 0; color: var(--muted); font-size: 12px; line-height: 1.35; }

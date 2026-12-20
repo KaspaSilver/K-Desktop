@@ -5,7 +5,7 @@ import { borshEndpoint, clearNodeRegistry, connectRpc, createStandbyRpc, disconn
 import { keepaliveIntervalMs, keepaliveProbeDue, browserOffline, blockAddedSuspended, BLOCK_ADDED_HIDDEN_GRACE_MS } from "./node-keepalive.js";
 import { QUANTUM_CHANGE_UNAVAILABLE } from "./quantum.js";
 import { generateWallet, generateMnemonicWallet, generateMnemonicPhrase, importMnemonic, importMnemonicWithFamily, deriveIdentityAddressRange, importPrivateKey, deriveSpendingWallet, deriveSpendingAddressRange, spendingDerivationPath, normalizeSourceFamily, sourceFamilyPathDescription, WALLET_SOURCE_FAMILIES } from "./wallet.js";
-import { getBalance, sendKaspa, sendMaxKaspa, estimateMaxSend, sweepAllToSelf, estimateOnchainFee, estimateSendFeeDetail, sendPayloadTransaction , estimateOnchainFeeDetail, submitConfirmingAcceptance, excludeJustSpentUtxos, transactionSpends, SEND_OUTCOME_UNKNOWN, planMultiSend, buildMultiSendTx, multiSendLeaving, sanitizeUtxoEntries, excludeCovenantUtxos, excludeReservedUtxos, checkFeeAgainstReview, sendFeeChangedError, noteSubmittedTransaction, submittedTransactionSnapshot, isTransactionKnown } from "./transactions.js";
+import { sendPayloadToSelf, getBalance, sendKaspa, sendMaxKaspa, estimateMaxSend, sweepAllToSelf, estimateOnchainFee, estimateSendFeeDetail, sendPayloadTransaction , estimateOnchainFeeDetail, submitConfirmingAcceptance, excludeJustSpentUtxos, transactionSpends, SEND_OUTCOME_UNKNOWN, planMultiSend, buildMultiSendTx, multiSendLeaving, sanitizeUtxoEntries, excludeCovenantUtxos, excludeReservedUtxos, checkFeeAgainstReview, sendFeeChangedError, noteSubmittedTransaction, submittedTransactionSnapshot, isTransactionKnown } from "./transactions.js";
 import { buildRaisedSlowSend, slowSendOutputAddress, slowSendFailure } from "./slow-sends.js";
 import { kasToSompi, checkedUtxoAnswer, clampMessageFeeKas } from "./amounts.js";
 import { makeQrPayload, drawKaspaQr } from "./qr.js";
@@ -13,6 +13,8 @@ import { createMessageEnvelope, createEncryptedMessageEnvelope, createEncryptedH
 import { verifyIncomingPayment, buildConversationSyncPlan, syncConversationPreview, syncConversationFromIndexerWithLegacyAliases, syncIncomingHandshakesFromIndexer, syncOutgoingHandshakesFromIndexer, syncSentMessagesFromIndexer, sentPaymentMemoFromPayload, syncIncomingPaymentsFromRest, checkIncomingRestPayment, syncSelfStashFromChain, fetchSavedHandshakeNotes, testKasiaIndexer, probeInboxSupport, fetchInboxMessages, DEFAULT_KASIA_INDEXER_URL } from "./sync.js";
 import { KASIA_PROTOCOL, KASIA_INTEGRATION_STATUS, buildCommMessage, buildEncryptedCommMessage, makeKasiaCommPayload, parseKasiaPayloadHex, decodePayload, inboxTagFor, buildEncryptedPaymentPayload, sealPaymentRecord } from "./kasia-protocol.js";
 import { loadKasiaCipher, isKasiaCipherLoaded, encryptKasiaMessage, encryptKasiaContextualMessage, decryptKasiaMessage, decryptSentKasiaMessage, deriveKasiaAliases } from "./kasia-cipher.js";
+import { openQuantumSafe, sealQuantumSafe, sealSelf, boxTo, quantumSafeKind, bytesToHex as qsHex, hexToBytes as qsBytes } from "./quantum-safe.js";
+import { mediaEnvelopeFromFrame, mediaFrameForEnvelope } from "./media-frame.js";
 import { requireKaspa, NETWORK_ID } from "./utils.js";
 import { getEndpoint } from "./endpoints.js";
 import { queryGroupMessages, queryGroupMessagesSince, queryGroupControlByRecipient, queryGroupControlByRecipientPage, queryGroupControlBySender } from "./group-indexer.js";
@@ -1905,23 +1907,97 @@ export class KaspaEngine {
   async createEncryptedMessageEnvelope(details) {
     const peerAddress = details?.toAddress;
     const aliases = await this.deriveConversationAliases(peerAddress);
+    const { quantumSafeOffer = null, ...rest } = details || {};
     return createEncryptedMessageEnvelope({
-      ...details,
+      ...rest,
       alias: aliases.theirAlias,
       deterministicAliases: aliases,
       senderPrivateKeyHex: this.privateKeyHex,
+      sealMessage: (address, text) => this.sealForPeer(address, text, { offer: quantumSafeOffer }),
     });
   }
 
-  async decryptKasiaMessage(encryptedHex) {
+  // --- Quantum-safe chats (K 4e2f96c6, engine/quantum-safe.js). The app hands over its account's keys (from the
+  // words) through a provider: { keys, store, ledger, cannotReadNow } for the active account, or null (no words here,
+  // locked, a key-only account). Every 1:1 open tries a quantum-safe type first, then today's ECIES.
+
+  setQuantumSafeProvider(provider) { this.quantumSafeProvider = typeof provider === "function" ? provider : null; }
+
+  /** The active account's quantum-safe session, or null. */
+  quantumSafeSession() {
+    try {
+      const session = this.quantumSafeProvider?.() || null;
+      return session?.keys && session.keys.account === String(this.address || "").toLowerCase() ? session : null;
+    } catch { return null; }
+  }
+
+  /** What a quantum-safe blob reads as: text, or a binary media frame as its media JSON (K ChatService.sealedText). */
+  static quantumSafeText(plain) {
+    const media = mediaEnvelopeFromFrame(plain);
+    if (media != null) return media;
+    return new TextDecoder("utf-8", { fatal: true }).decode(plain);
+  }
+
+  /** `{ status, text?, chatKey?, box? }` for sealed hex: "not" (today's way), "opened" or "waiting" (its setup not read here yet). */
+  openQuantumSafeHex(encryptedHex, { counterpart = null, txid = null } = {}) {
+    const bytes = qsBytes(encryptedHex);
+    if (!bytes || quantumSafeKind(bytes) == null) return { status: "not" };
+    const session = this.quantumSafeSession();
+    if (!session || !this.privateKeyHex) return { status: "not" };
+    const result = openQuantumSafe(bytes, { keys: session.keys, store: session.store, privateKey: qsBytes(this.privateKeyHex), counterpart });
+    if (result.status !== "opened") return result;
+    let text;
+    try { text = KaspaEngine.quantumSafeText(result.plaintext); } catch { return { status: "not" }; }
+    if (txid) session.ledger?.note(txid);
+    return { ...result, text, kind: bytes[3] };
+  }
+
+  /** `options`: { counterpart (the other side, a setup needs it), txid (the quantum-safe ledger) }. */
+  async decryptKasiaMessage(encryptedHex, options = {}) {
     if (!this.privateKeyHex) throw new Error("Generate or import a private key first.");
+    const opened = this.openQuantumSafeHex(encryptedHex, options || {});
+    if (opened.status === "opened") return opened.text;
+    if (opened.status === "waiting") throw Object.assign(new Error("Waiting for this chat's quantum-safe key."), { quantumSafeWaiting: true });
     return decryptKasiaMessage(encryptedHex, this.privateKeyHex);
   }
 
   /** A message or payment memo this wallet sealed to `recipientAddress`, read back with the seed. */
-  async decryptSentMessage(encryptedHex, recipientAddress) {
+  async decryptSentMessage(encryptedHex, recipientAddress, options = {}) {
     if (!this.privateKeyHex) throw new Error("Generate or import a private key first.");
+    const opened = this.openQuantumSafeHex(encryptedHex, { ...(options || {}), counterpart: recipientAddress });
+    if (opened.status === "opened") return opened.text;
+    if (opened.status === "waiting") throw Object.assign(new Error("Waiting for this chat's quantum-safe key."), { quantumSafeWaiting: true });
     return decryptSentKasiaMessage(encryptedHex, this.privateKeyHex, recipientAddress);
+  }
+
+  /** Seals a 1:1 message, memo or payment record to `address` (K QuantumSafeSealing): with the chat's quantum-safe key,
+   *  as a setup when `offer` is for them, self-sealed in your own chat; otherwise today's way. `price`: only its size
+   *  matters (a fee estimate), so no chat key is kept from it. */
+  async sealForPeer(address, clearText, { offer = null, price = false } = {}) {
+    const session = this.quantumSafeSession();
+    if (session && this.privateKeyHex) {
+      const text = String(clearText ?? "");
+      const frame = mediaFrameForEnvelope(text);
+      const plain = frame || new TextEncoder().encode(text);
+      const blob = sealQuantumSafe(plain, address, {
+        context: { keys: session.keys, store: session.store, cannotReadNow: Boolean(session.cannotReadNow) },
+        senderPrivateKey: price ? null : qsBytes(this.privateKeyHex),
+        offer,
+      });
+      if (blob) return { encryptedHex: qsHex(blob), encryptedBytes: blob, mediaFrame: Boolean(frame), quantumSafe: true };
+    }
+    return encryptKasiaContextualMessage(address, clearText, this.privateKeyHex);
+  }
+
+  /** A note only this account reads (a self-stash note): self-sealed (type 3) with the key from its words when it has
+   *  them (K buildSelfStashTx), else today's way to its own key. */
+  async sealToSelf(text) {
+    const session = this.quantumSafeSession();
+    if (session) {
+      const blob = sealQuantumSafe(new TextEncoder().encode(String(text ?? "")), this.address, { context: { keys: session.keys, store: session.store } });
+      if (blob) return { encryptedHex: qsHex(blob), encryptedBytes: blob, quantumSafe: true };
+    }
+    return encryptKasiaMessage(this.address, text);
   }
 
   /** What this wallet sent to `contact` that the seed can read (engine/sync.js). */
@@ -1931,13 +2007,13 @@ export class KaspaEngine {
     const { theirAlias } = await this.deriveConversationAliases(details.contact?.address);
     return syncSentMessagesFromIndexer({
       ...details, walletAddress: this.address, alias: theirAlias,
-      decryptSent: (encryptedHex, recipientAddress) => this.decryptSentMessage(encryptedHex, recipientAddress),
+      decryptSent: (encryptedHex, recipientAddress, options) => this.decryptSentMessage(encryptedHex, recipientAddress, options),
     });
   }
 
   /** The memo of a chat payment this wallet sent, from its transaction's payload. */
   async sentPaymentMemo(payloadHex, recipientAddress) {
-    return sentPaymentMemoFromPayload(payloadHex, recipientAddress, (encryptedHex, address) => this.decryptSentMessage(encryptedHex, address));
+    return sentPaymentMemoFromPayload(payloadHex, recipientAddress, (encryptedHex, address, options) => this.decryptSentMessage(encryptedHex, address, options));
   }
 
   // --- Group chat adapters (thin wiring over the wallet, cipher, and indexer;
@@ -1983,14 +2059,38 @@ export class KaspaEngine {
   }
 
   // gctl control messages ride the existing 1:1 ECIES channel: encrypt the JSON
-  // to a member's address, decrypt an incoming one with our own key.
-  async encryptGroupControl(memberAddress, json) {
+  // to a member's address, decrypt an incoming one with our own key. A quantum-safe group's (K a943d638, `quantumSafe`):
+  // to someone else a box to their published key, to this account sealed with its own key from its words.
+  async encryptGroupControl(memberAddress, json, { quantumSafe = false } = {}) {
+    if (quantumSafe) {
+      const session = this.quantumSafeSession();
+      if (!session) throw new Error("This group is quantum-safe, and this device can't seal its keys.");
+      const to = String(memberAddress || "").toLowerCase();
+      const plain = new TextEncoder().encode(String(json));
+      if (to === session.account) return qsHex(sealSelf(plain, session.keys.selfKey));
+      const found = await session.directory.lookup(to);
+      if (found.status !== "key") throw Object.assign(new Error("Couldn't check whether a member can get quantum-safe keys. Try again."), { quantumSafeUnchecked: to });
+      return qsHex(boxTo(plain, found.record, to));
+    }
     const { encryptedHex } = await encryptKasiaMessage(memberAddress, json);
     return encryptedHex;
   }
   async decryptGroupControl(encryptedHex) {
+    return (await this.decryptGroupControlDetailed(encryptedHex)).text;
+  }
+  /** `{ text, quantumSafeKind }`: 3 (this account's own copy, self-sealed), 4 (a box to its key) or null (today's way). */
+  async decryptGroupControlDetailed(encryptedHex) {
     this.requireWallet();
-    return decryptKasiaMessage(encryptedHex, this.privateKeyHex);
+    const opened = this.openQuantumSafeHex(encryptedHex, {});
+    if (opened.status === "opened") return { text: opened.text, quantumSafeKind: opened.kind };
+    return { text: await decryptKasiaMessage(encryptedHex, this.privateKeyHex), quantumSafeKind: null };
+  }
+  /** `address`'s published quantum-safe key: { status: "key", record } | { status: "none" } | { status: "unknown" }; null
+   *  when this account can't seal the quantum-safe way here (no words). */
+  async quantumSafeLookup(address, { refresh = false } = {}) {
+    const session = this.quantumSafeSession();
+    if (!session) return null;
+    return session.directory.lookup(address, { refresh });
   }
 
   // Indexer scans (delegate to group-indexer, defaulting to the configured indexer).
@@ -2117,7 +2217,7 @@ export class KaspaEngine {
       note,
       amountSompi,
       // With our key, so the seed can read the memo back (iOS bfe9f022).
-      encryptMessage: (address, text) => encryptKasiaContextualMessage(address, text, this.privateKeyHex),
+      encryptMessage: (address, text) => this.sealForPeer(address, text),
     });
   }
 
@@ -2126,7 +2226,7 @@ export class KaspaEngine {
   async sealPaymentRecord({ receiver, note = "", amountSompi }) {
     // With our key, so the seed can read a tip's memo back, as a chat payment's (K 1c54aa68 sealedPaymentHex(
     // senderPrivateKey:), audit 2026-12-10-5): a random key left it readable by the author alone, forever.
-    return sealPaymentRecord({ receiver, note, amountSompi, encryptMessage: (address, text) => encryptKasiaContextualMessage(address, text, this.privateKeyHex) });
+    return sealPaymentRecord({ receiver, note, amountSompi, encryptMessage: (address, text) => this.sealForPeer(address, text) });
   }
 
   async createEncryptedHandshakeEnvelope(details) {
@@ -2157,15 +2257,27 @@ export class KaspaEngine {
     return createSelfStashEnvelope({
       ...rest,
       ownerAddress: owner,
+      // the account active when it was asked for: sealToSelf seals to this.address, checked to be `owner`
       encryptToSelf: async (text) => {
-        const result = await import("./kasia-cipher.js");
-        return result.encryptKasiaMessage(owner, text);
+        if (this.address !== owner) throw new Error(SELF_STASH_ACCOUNT_CHANGED);
+        return this.sealToSelf(text);
       },
     });
   }
 
   async sendSelfStashOnchain(details) {
     return sendSelfStashOnchain({ engine: this, ...details });
+  }
+
+  /** This account's quantum-safe key record (K publishQuantumSafeKeyIfNeeded): a self-send carrying `payloadBytes`, paid
+   *  from the chatting address with the fewest coins, largest first, at the least fee. Returns { txid, spentOutpoints }. */
+  async sendQuantumSafeKeyRecord(payloadBytes, { ownerAddress } = {}) {
+    if (sendAccountMismatch(ownerAddress, this.address)) throw new Error(SEND_ACCOUNT_CHANGED);
+    this.requireWallet();
+    await this.connect();
+    if (sendAccountMismatch(ownerAddress, this.address)) throw new Error(SEND_ACCOUNT_CHANGED);
+    const sendResult = await sendPayloadToSelf({ kaspa: this.kaspa, rpc: this.rpc, withRpc: this.withRpc.bind(this), privateKey: this.privateKey, sourceAddress: this.address, payload: payloadBytes, log: this.log });
+    return { txid: sendResult.txids?.[0] || "", spentOutpoints: sendResult.spentOutpoints || [] };
   }
 
   async syncSelfStashFromChain(details = {}) {
@@ -2175,7 +2287,7 @@ export class KaspaEngine {
       ...details,
       walletAddress: this.address,
       privateKeyHex: this.privateKeyHex,
-      decryptMessage: async (encryptedHex) => this.decryptKasiaMessage(encryptedHex),
+      decryptMessage: async (encryptedHex, _privateKeyHex, options) => this.decryptKasiaMessage(encryptedHex, options),
     });
   }
 
@@ -2189,7 +2301,7 @@ export class KaspaEngine {
       walletAddress: this.address,
       privateKeyHex: this.privateKeyHex,
       indexerUrl: getEndpoint("kasiaIndexer"),
-      decryptMessage: async (encryptedHex) => this.decryptKasiaMessage(encryptedHex),
+      decryptMessage: async (encryptedHex, _privateKeyHex, options) => this.decryptKasiaMessage(encryptedHex, options),
     });
   }
 
@@ -2223,7 +2335,7 @@ export class KaspaEngine {
       ...details,
       walletAddress: this.address,
       privateKeyHex: this.privateKeyHex,
-      decryptMessage: async (encryptedHex) => this.decryptKasiaMessage(encryptedHex),
+      decryptMessage: async (encryptedHex, _privateKeyHex, options) => this.decryptKasiaMessage(encryptedHex, options),
     });
   }
 
@@ -2236,9 +2348,9 @@ export class KaspaEngine {
   async syncIncomingPayments(details) {
     if (!this.address) throw new Error("Generate or import a wallet before payment sync.");
     // The decryptor reads the memo a payment carries in its payload (kchat:1:pay:), when it has one.
-    const decryptMessage = this.privateKeyHex ? async (encryptedHex) => this.decryptKasiaMessage(encryptedHex) : null;
+    const decryptMessage = this.privateKeyHex ? async (encryptedHex, _privateKeyHex, options) => this.decryptKasiaMessage(encryptedHex, options) : null;
     // what this wallet sent them from another device comes back with its memo too (K fetchOutgoingPayments)
-    const decryptSent = this.privateKeyHex ? (encryptedHex, address) => this.decryptSentMessage(encryptedHex, address) : null;
+    const decryptSent = this.privateKeyHex ? (encryptedHex, address, options) => this.decryptSentMessage(encryptedHex, address, options) : null;
     return syncIncomingPaymentsFromRest({
       ...details, walletAddress: this.address, decryptMessage, decryptSent,
       confirmUnspentPayment: (txid, walletAddress, amountSompi) => this.nodeConfirmsIncomingPayment(txid, walletAddress, amountSompi),
@@ -2293,7 +2405,7 @@ export class KaspaEngine {
       deterministicAliases: aliases,
       walletAddress: this.address,
       privateKeyHex: this.privateKeyHex,
-      decryptMessage: async (encryptedHex) => this.decryptKasiaMessage(encryptedHex),
+      decryptMessage: async (encryptedHex, _privateKeyHex, options) => this.decryptKasiaMessage(encryptedHex, options),
     });
   }
 

@@ -22,7 +22,11 @@ import { isHiddenPlaceholder, isHiddenPlaceholderMessage, newestVisibleMessage, 
 import { accountGuard, accountScopedValue, accountStillSaved } from "./account-guard.js";
 import { NETWORK, IS_TESTNET, TESTNET_ONLY, ADDRESS_PREFIX, KAS_UNIT, kasLabel, preferredNetwork, setPreferredNetwork, isNetworkAddress, isOnActiveNetwork, toActiveNetworkAddress, canonicalAccountAddress, reencodeAddress } from "../engine/network.js";
 import { otherNetworkReason, isValidKaspaAddress as isWellFormedKaspaAddress, lowercasedKaspaAddress } from "../engine/network.js";
-import { addressFromPrivateKey, passphraseFormForRecord, passphraseIsNfkd, normalizePassphraseForm, WALLET_SOURCE_FAMILIES, sourceFamilyDisplayName, sourceFamilyImportSearchDepth, sourceFamilySupportsIndexScan, deriveAccountKpubs } from "../engine/wallet.js";
+import { addressFromPrivateKey, passphraseFormForRecord, passphraseIsNfkd, normalizePassphraseForm, WALLET_SOURCE_FAMILIES, sourceFamilyDisplayName, sourceFamilyImportSearchDepth, sourceFamilySupportsIndexScan, deriveAccountKpubs, mnemonicSeed } from "../engine/wallet.js";
+import { createQuantumSafeAccounts } from "./quantum-safe-account.js";
+import { recordIsOurs } from "../engine/quantum-safe-directory.js";
+import { NOTIFICATION_PREVIEWS, notificationPreview, setNotificationPreview, isMessageNotification, applyNotificationPreview } from "./notification-privacy.js";
+import { quantumSafeChatStatus, quantumSafeChatsBody, openQuantumSafeInfo, quantumSafeStartLineHtml, QS_SHIELD_SVG } from "./quantum-safe-screens.js";
 import { openAccountKpubScreen } from "./account-kpub.js";
 import { openSeedQrScreen } from "./seedqr-screen.js";
 import { WALLET_ONLY_DOCK, isWalletOnlyAccount, setAccountKind, walletOnlyTabFor, watchWalletOnlyWords } from "./account-kind.js";
@@ -600,6 +604,49 @@ function accountScopedKey(baseKey, address = engine.address) {
   const clean = String(address || "").trim();
   return clean ? `${ACCOUNT_DATA_PREFIX}:${clean}:${baseKey}` : baseKey;
 }
+
+// Quantum-safe chats (K 4e2f96c6, 9ca47639; ui/quantum-safe-account.js): the account's keys from its words, its chat keys,
+// which messages were quantum-safe, others' published keys. No words here (locked, key-only, wallet-only): only today's
+// encryption is read and sent.
+const quantumSafe = createQuantumSafeAccounts({
+  storage: localStorage,
+  scopedKey: (base, address) => accountScopedKey(base, address),
+  account: () => engine.address || "",
+  seed: () => {
+    if (walletOnlyActive()) return null;
+    const words = activeAccountMnemonic();
+    if (!words || !engine.kaspa) return null;
+    try { return mnemonicSeed(engine.kaspa, words, activeAccountPassphrase(), activeAccountPassphraseForm()); } catch { return null; }
+  },
+  log: (line) => appendEngineLog(line),
+});
+engine.setQuantumSafeProvider(() => quantumSafe.session());
+/** The sheet the start line, a held message's Quantum-Safe row and the Encryption rows open. */
+const showQuantumSafeInfo = () => openQuantumSafeInfo(() => quantumSafe.status());
+/** Where a private chat stands (K QuantumSafeChatStatus). */
+const quantumSafeStatusWith = (address) => quantumSafeChatStatus({
+  hasChatKey: quantumSafe.isQuantumSafeWith(address),
+  peerKeyPinned: Boolean(quantumSafe.session() && quantumSafe.directory.pinned(address)),
+});
+/** The shield beside the open chat's name. */
+function refreshQuantumSafeHeader(contact = contactForConversation(state.conversations.find((entry) => entry.id === activeConversationId))) {
+  const shield = document.querySelector("[data-qs-header-shield]");
+  const on = Boolean(contact) && contact.address !== engine.address && quantumSafe.isQuantumSafeWith(contact.address);
+  if (shield) shield.hidden = !on;
+  conversationName?.classList.toggle("qs-on", on);
+}
+// a message newly marked quantum-safe, or a chat key that came in: the open chat works out its shield and line again
+let quantumSafeRepaintTimer = 0;
+function scheduleQuantumSafeRepaint() {
+  window.clearTimeout(quantumSafeRepaintTimer);
+  quantumSafeRepaintTimer = window.setTimeout(() => {
+    refreshQuantumSafeHeader();
+    const open = state.conversations.find((entry) => entry.id === activeConversationId);
+    if (open) renderMessages(open);
+  }, 300);
+}
+quantumSafe.onLedgerChange(scheduleQuantumSafeRepaint);
+quantumSafe.onLearned(scheduleQuantumSafeRepaint);
 
 // The Address Book (iOS 00767a4): one per wallet. Entries and tombstones are small and live in
 // localStorage; the photos you assign are larger and live in the IndexedDB-backed chat storage.
@@ -2262,6 +2309,18 @@ function removeAccountScopedLocalData(address, { spendingAddresses = [], keepCoi
     if (encoded) {
       try { localStorage.removeItem(`kachat-held-payments-v1:${String(encoded).toLowerCase()}`); } catch { /* not stored */ }
       try { localStorage.removeItem(kachatExpiredDismissStoreKey(encoded)); } catch { /* not stored */ }
+    }
+    // its quantum-safe chat keys, ledger and published flag (under the prefix, below), the setups it followed and which of
+    // its groups' epochs were quantum-safe (K 4e2f96c6: Delete Account removes them)
+    if (encoded) {
+      try { quantumSafe.forget(encoded); } catch { /* not stored */ }
+      try {
+        const epochs = JSON.parse(localStorage.getItem("kachat-pq-group-epochs-v1") || "null");
+        if (epochs && typeof epochs === "object" && !Array.isArray(epochs) && epochs[String(encoded).toLowerCase()]) {
+          delete epochs[String(encoded).toLowerCase()];
+          localStorage.setItem("kachat-pq-group-epochs-v1", JSON.stringify(epochs));
+        }
+      } catch { /* not stored */ }
     }
     // its last-known balances in memory too, and any write still pending for them (M11)
     try { spendingBalMemory.forget(accountScopedKey(SPENDING_BAL_CACHE_KEY, encoded)); } catch { /* not loaded */ }
@@ -5594,9 +5653,12 @@ async function showAppNotification({ title, body, tag, key = "", silent = false,
   // Push Notifications off silences every OS notification (iOS NotificationsHubPage footer).
   if (!pushNotificationsEnabled()) return false;
   if (key && !claimNotificationKey(`${tag || ""}|${key}`)) return false;
+  // Show in Notifications (K 9ca47639 NotificationPrivacy): every notification K shows passes it
+  const shown = applyNotificationPreview({ title, body }, { preview: notificationPreview(), isMessage: isMessageNotification({ route, sender }) });
+  title = shown.title;
   // The app icon (KaChat iOS 148a5331's globe), as the system shows it beside a push.
-  const options = { body: body || "", tag: tag || undefined, icon: "/icons/icon-192.png", silent: Boolean(silent) };
-  if (sender) { try { options.icon = (await senderPictures().pictureOf(sender)) || options.icon; } catch { /* K's icon */ } }
+  const options = { body: shown.body || "", tag: tag || undefined, icon: "/icons/icon-192.png", silent: Boolean(silent) };
+  if (sender && shown.showsSender) { try { options.icon = (await senderPictures().pictureOf(sender)) || options.icon; } catch { /* K's icon */ } }
   const registration = await notificationWorkerRegistration();
   if (registration) {
     // A closed-app push already put this very message up (its generic "New message"): this
@@ -5991,6 +6053,16 @@ function startGiftRequests() {
     // a gift from any device is found on the network: the card says Gifted here too, and the chat moves to Chats
     ownAddresses: () => ownWalletAddressSet(),
     onGifted: (request) => { acceptChat(request.address); renderChats(); rerenderGiftRequestRows(request.address); },
+    // quantum-safe pots (K 9ca47639): a version 2 note is a box to the owner's key; the link turns to version 2 once this
+    // account's own key is on chain; someone asking uses version 2 once the owner has a key
+    quantumSafe: () => { const session = quantumSafe.session(); return session ? { keys: session.keys, store: session.store } : null; },
+    ownKeyConfirmed: async () => {
+      const session = quantumSafe.session();
+      if (!session || !quantumSafe.isPublished(session.account)) return false;
+      const found = await quantumSafe.directory.lookup(session.account, { refresh: true });
+      return found.status === "key" && recordIsOurs(found.record, session.keys);
+    },
+    lookupKey: async (address, options = {}) => (quantumSafe.session() ? quantumSafe.directory.lookup(address, options) : null),
   });
   initGiftRequestScreens({
     manager: giftRequestManager, account: () => engine.address || null,
@@ -9544,6 +9616,33 @@ function rewindConversationCursor(conversationEntry, cursor) {
   conversationEntry.sync = { ...(conversationEntry.sync || {}), cursor };
   conversationRewinds.set(conversationEntry.id, (conversationRewinds.get(conversationEntry.id) || 0) + 1);
 }
+
+// Quantum-safe messages read before their chat's key (K 4e2f96c6 refetchAfterQuantumSafeKey): a restored device reads a
+// chat's two directions apart, so a reply can come before the setup that made its key. The earliest such message per chat
+// is remembered this session; once the key comes in, the chat goes back to it (both directions, a minute before) and is
+// fetched again. At most three times a session per chat (mayRewindForRecovery).
+const quantumSafeWaitingFloors = new Map();
+function noteQuantumSafeWaiting(conversationEntry, at) {
+  const time = Number(at);
+  if (!conversationEntry?.id || !Number.isFinite(time) || at == null) return;
+  const before = quantumSafeWaitingFloors.get(conversationEntry.id);
+  quantumSafeWaitingFloors.set(conversationEntry.id, before == null ? time : Math.min(before, time));
+}
+quantumSafe.onLearned(({ peer, account }) => {
+  if (String(engine.address || "").toLowerCase() !== account) return;
+  const conversationEntry = (state.conversations || []).find((entry) => String(contactForConversation(entry)?.address || "").toLowerCase() === peer);
+  const floor = conversationEntry ? quantumSafeWaitingFloors.get(conversationEntry.id) : null;
+  if (!conversationEntry || floor == null || !mayRewindForRecovery(conversationEntry)) return;
+  quantumSafeWaitingFloors.delete(conversationEntry.id);
+  const to = Math.max(0, floor - 60_000);
+  appendEngineLog("A quantum-safe chat key came in: fetching that chat again.");
+  window.setTimeout(() => {
+    if (!(state.conversations || []).includes(conversationEntry)) return;
+    if (Number(conversationEntry.sync?.cursor || 0) > to) rewindConversationCursor(conversationEntry, to);
+    if (Number(conversationEntry.sync?.sentCursor || 0) > to) conversationEntry.sync = { ...(conversationEntry.sync || {}), sentCursor: to };
+    rerunRewoundConversation(conversationEntry);
+  }, 0);
+});
 const conversationRewindCount = (id) => conversationRewinds.get(id) || 0;
 
 async function syncOneConversation(conversationEntry, { quiet = true, catchUp = false } = {}) {
@@ -9637,6 +9736,9 @@ async function syncOneConversationWork(conversationEntry, { quiet, catchUp, cont
     })
     : { messages: [], nextCursor: conversationEntry.sync?.cursor || 0, note: "No K indexer on this network yet." };
   if (!account.still()) return 0;
+  noteQuantumSafeWaiting(conversationEntry, result.quantumSafeWaitingAt);
+  // someone's message came in: a "no key" answer about them is asked again (they may have just updated K, K 4e2f96c6)
+  if ((result.messages || []).some((m) => m.direction === "incoming")) quantumSafe.directory.forgetNone(contact.address);
   let added = 0;
   let liveAdded = 0;
   let sentAdded = 0;
@@ -9708,6 +9810,7 @@ async function syncOneConversationWork(conversationEntry, { quiet, catchUp, cont
         cursor: conversationEntry.sync?.sentCursor || 0,
       });
       if (!account.still()) return added;
+      noteQuantumSafeWaiting(conversationEntry, sent.quantumSafeWaitingAt);
       for (const outgoing of sent.messages || []) {
         if (olderThanRetention(outgoing) || belowDeletionFloor(outgoing)) continue;
         const hiddenKeys = new Set((conversationEntry.hiddenMessageKeys || []).map(String));
@@ -10677,6 +10780,44 @@ async function restoreChatsFromPaymentHistory() {
   }
 }
 
+// K publishQuantumSafeKeyIfNeeded: from the chatting address, once it holds a confirmed coin.
+async function publishQuantumSafeKeyIfNeeded() {
+  if (walletOnlyActive() || !engine.address || !engine.privateKeyHex) return null;
+  const owner = engine.address;
+  return quantumSafe.publishIfNeeded({
+    privateKeyHex: () => (engine.address === owner ? engine.privateKeyHex : ""),
+    hasFunds: async () => {
+      try { return (await engine.getUtxosWithCovenants([owner])).some((utxo) => utxo.blockDaaScore == null || BigInt(utxo.blockDaaScore) > 0n); } catch { return false; }
+    },
+    send: async (payload) => {
+      const sent = await engine.sendQuantumSafeKeyRecord(payload, { ownerAddress: owner });
+      if (sent.txid) markOwnTransaction(sent.txid);
+      return sent;
+    },
+  });
+}
+// K QuantumSafeSetupWatch.check: a setup proven not to have landed takes its chat key with it.
+async function checkQuantumSafeSetups() {
+  const session = quantumSafe.session();
+  if (!session || !engine.address) return;
+  const owner = engine.address;
+  await session.watch.check({
+    landed: async (txid) => {
+      try { return await isTransactionKnown({ withRpc: engine.withRpc.bind(engine), txid, afterRejection: true }) ? true : false; } catch { return null; }
+    },
+    unspentOutpoints: async () => {
+      const utxos = await engine.getUtxosWithCovenants([owner]);
+      return new Set(utxos.map((utxo) => `${String(utxo.outpoint?.transactionId || "").toLowerCase()}:${utxo.outpoint?.index}`));
+    },
+    drop: (convIdHex, txid) => {
+      if (engine.address !== owner) return;
+      const bytes = Uint8Array.from(String(convIdHex).match(/../g) || [], (b) => parseInt(b, 16));
+      session.store.remove(bytes);
+      appendEngineLog(`A quantum-safe setup never landed (${String(txid).slice(0, 12)}…): its chat key goes, the next text starts again.`);
+    },
+  });
+}
+
 async function refreshAllConversations({ quiet = true } = {}) {
   if (stateWritesPausedForOtherTab) return 0; // another tab has this account (pauseForOtherTab)
   if (walletOnlyActive()) return 0; // a wallet-only account reads nothing social (K 5.6 WalletOnly)
@@ -10693,6 +10834,10 @@ async function refreshAllConversations({ quiet = true } = {}) {
   let sweepFailures = 0;
   try {
     ensureSelfChatForSync();
+    // this account's quantum-safe key record, once, silently; not waited for. With no indexer too (testnet): whether one is
+    // already there is read from the chain then (K 4e2f96c6, c1ce6667). And the setups it sent, followed until they land.
+    publishQuantumSafeKeyIfNeeded().catch(() => {});
+    checkQuantumSafeSetups().catch(() => {});
     // Indexer-backed passes only where there is an indexer (testnet has none yet).
     const hasIndexer = Boolean(currentIndexerUrl());
     if (hasIndexer) try { added += await syncIncomingHandshakeRequests({ quiet, catchUp }); }
@@ -17748,10 +17893,10 @@ document.querySelector("[data-help-kusdt]")?.addEventListener("click", () => { o
 const APP_VERSION = "5.6";
 // The build shown: "5.5.1 (1)". Bumped by one on every push, so About says exactly which build is
 // running; it starts over at 1 with each new version (5.5 ran from 1 to 65).
-const APP_DISPLAY_BUILD = 20;
+const APP_DISPLAY_BUILD = 21;
 // Never shown, never reset: bumped by one on every push too, so an open K compares builds in order
 // (ui/app-update.js reads version.json's build) - a reset count would leave everyone behind.
-const APP_BUILD = 497;
+const APP_BUILD = 498;
 // "5.2.2 (194)", as iOS AppVersion.display writes it.
 const APP_VERSION_LABEL = `${APP_VERSION} (${APP_DISPLAY_BUILD})`;
 // The log across reloads starts with this page load's "Launch K …" line (iOS 8e1c3500).
@@ -23397,6 +23542,10 @@ function renderMessages(conversationEntry) {
   const keptRows = new Map();
   const keptDays = new Map();
   let lastDayKey = "";
+  // the line "Messages from here on are quantum-safe" above the chat's first message sealed that way (K 4e2f96c6)
+  const quantumSafeLedger = requestContact && requestContact.address !== engine.address && quantumSafe.isQuantumSafeWith(requestContact.address)
+    ? quantumSafe.session()?.ledger : null;
+  const quantumSafeStartId = quantumSafeLedger ? messages.find((m) => m.txid && quantumSafeLedger.has(m.txid))?.id || null : null;
   windowed.forEach((message, index) => {
     // "Today"/"Yesterday"/date pill whenever the calendar day changes (iOS parity).
     const dayKey = new Date(Number(message.createdAt) || Date.now()).toDateString();
@@ -23405,6 +23554,12 @@ function renderMessages(conversationEntry) {
       const separator = threadRowCache.days.get(dayKey) || buildDaySeparatorElement(message.createdAt);
       keptDays.set(dayKey, separator);
       nodes.push(separator);
+    }
+    if (message.id === quantumSafeStartId) {
+      const line = document.createElement("div");
+      line.className = "qs-start-line-row";
+      line.innerHTML = quantumSafeStartLineHtml();
+      nodes.push(line);
     }
 
     // The row from the last render, when nothing it was drawn from has changed. A chess row reads
@@ -23867,6 +24022,8 @@ function openConversation(conversationId) {
 
   showInChatList(isKachatBot(contact.address) ? "bots" : "chats");
   hydrateConversationMessages(conversationEntry);
+  // their quantum-safe key, ahead of the next text, which then carries the setup without waiting on a read (K 4e2f96c6)
+  if (contact.address !== engine.address) quantumSafe.prefetch(contact.address);
   conversationEntry.unreadCount = 0;
   // Catches a manually-added contact who's since actually exchanged messages
   // both ways — the no-handshake warning shouldn't keep showing once that's
@@ -23880,6 +24037,7 @@ function openConversation(conversationId) {
   if (!markChatRowOpened(conversationId)) renderChats();
   setActiveConversationId(conversationId);
   conversationName.textContent = displayNameForAddress(contact);
+  refreshQuantumSafeHeader(contact);
   updateAvatarElement(conversationAvatarInitials, conversationAvatarImage, contact);
   updateConversationBio(contact);
   if (syncStatus) syncStatus.textContent = syncLabel(conversationEntry);
@@ -24005,6 +24163,13 @@ function openChatInfoFor(contact, conversationEntry) {
   for (const sheet of ["aliases", "notifications"]) {
     const row = document.querySelector(`[data-chat-info-sheet="${sheet}"]`);
     if (row) row.hidden = isSelf || isBot;
+  }
+  // whether this chat is quantum-safe (K 4e2f96c6 ChatInfoView's Encryption row); none for a wallet-only account
+  const encryptionRow = document.querySelector("[data-chat-info-encryption]");
+  if (encryptionRow) {
+    encryptionRow.hidden = isSelf || isBot || walletOnlyActive();
+    const value = encryptionRow.querySelector("[data-chat-info-encryption-value]");
+    if (value) value.textContent = quantumSafeStatusWith(contact.address).label;
   }
   const infoSection = document.querySelector("[data-chat-info-info-section]");
   if (infoSection) infoSection.hidden = isSelf || isBot;
@@ -24338,6 +24503,7 @@ function closeChatInfoSheet() {
 // Delegated: the rows live inside the overlay and a disabled row (no .kachat names) must not open
 // anything, which is what the `disabled` check is for.
 chatInfoOverlay?.addEventListener("click", (event) => {
+  if (event.target.closest("[data-chat-info-encryption]")) { showQuantumSafeInfo(); return; }
   const row = event.target.closest("[data-chat-info-sheet]");
   if (!row || row.disabled) return;
   openChatInfoSheet(row.dataset.chatInfoSheet);
@@ -26617,6 +26783,8 @@ function showSettingsCategory(index) {
   const page = inCategory ? settingsGroupsEls[index] : null;
   if (page?.querySelector("[data-posts-cooldown]")) paintPostsSettings();
   if (page?.querySelector("[data-pref-spending-receive]")) syncSpendingReceiveToggle(); // this account's Notify on receive
+  // quantum-safe chats are a chat thing: a wallet-only account has none (K 4e2f96c6, `!WalletOnly.isOn`)
+  page?.querySelectorAll("[data-settings-quantum-safe-card]").forEach((card) => { card.hidden = walletOnlyActive(); });
   setSettingsBackBar(inCategory, "Settings", settingsPageTitle(page));
   settingsGroupsEls.forEach((group, i) => { group.hidden = !inCategory || i !== index; });
   // Engineering diagnostics is Desktop-only, and iOS's Diagnostics page has nothing like it, so it
@@ -26743,6 +26911,7 @@ function showSettingsSubscreen(name, parentIndex) {
   if (name === "retention") refreshRetentionSelectionUi();
   if (name === "cache") renderCachePage();
   if (name === "kaspa-hub") openHubSettings(); // what is saved now (K 09c9e601)
+  if (name === "quantum-safe") { const page = document.querySelector("[data-quantum-safe-page]"); if (page) page.innerHTML = quantumSafeChatsBody(quantumSafe.status()); }
   // Unsaved edits are dropped on the way back in (iOS loadCurrentSettings onAppear).
   if (name === "connection-settings") {
     loadEndpointInputs();
@@ -28352,6 +28521,8 @@ searchInput.addEventListener("input", () => scheduleChatSearchRender());
 attachPinnedSearch(document.querySelector("[data-app-sidebar]"));
 
 messageArea.addEventListener("click", (event) => {
+  // the line where a chat turns quantum-safe: how it works (K QuantumSafeStartLine)
+  if (event.target.closest("[data-qs-info]")) { showQuantumSafeInfo(); return; }
   const bubble = event.target.closest("[data-message-id]");
   if (!bubble) return;
   // In selection mode a left-click toggles the checkbox. Otherwise message actions live on
@@ -28425,22 +28596,41 @@ async function runEngineSendPipeline(conversationId, messageId) {
       // First contact carries their inbox tag so they can find it (NO_HANDSHAKE_MESSAGING.md).
       inboxTag: await firstContactInboxTag(contact, conversationEntry),
     };
-    const envelope = await engine.createEncryptedMessageEnvelope(envelopeDetails);
-
-    updateMessageStatus(conversationId, messageId, { status: MESSAGE_STATUSES.SIGNING });
-    await engine.sendMessageOnchain({
-      envelope,
-      amountKas: onchainAmountKas(),
-      feeKas: message.feeOverrideKas || "0",
-      // Refused (thrown, before anything is signed) once the active account is another.
-      ownerAddress,
-      onStatus: (patch) => {
-        updateMessageStatus(conversationId, messageId, patch);
-        if (patch.protocolString) updateMessageStatus(conversationId, messageId, { protocolString: patch.protocolString });
-        if (patch.transport) updateMessageStatus(conversationId, messageId, { transport: patch.transport });
-        if (patch.note) setStatus(patch.note);
-      },
-    });
+    // a text (never a photo or voice note, which already fill their transaction) to someone with a published quantum-safe
+    // key, in a chat that has none yet, carries its setup (K 4e2f96c6, QUANTUM_SAFE_CHATS.md section 6)
+    const setupOffer = mediaFrameForEnvelope(String(message.text || "")) ? null : quantumSafe.setupOffer(contact.address);
+    const send = async (offer) => {
+      const envelope = await engine.createEncryptedMessageEnvelope({ ...envelopeDetails, quantumSafeOffer: offer });
+      updateMessageStatus(conversationId, messageId, { status: MESSAGE_STATUSES.SIGNING });
+      const sent = await engine.sendMessageOnchain({
+        envelope,
+        amountKas: onchainAmountKas(),
+        feeKas: message.feeOverrideKas || "0",
+        // Refused (thrown, before anything is signed) once the active account is another.
+        ownerAddress,
+        onStatus: (patch) => {
+          updateMessageStatus(conversationId, messageId, patch);
+          if (patch.protocolString) updateMessageStatus(conversationId, messageId, { protocolString: patch.protocolString });
+          if (patch.transport) updateMessageStatus(conversationId, messageId, { transport: patch.transport });
+          if (patch.note) setStatus(patch.note);
+        },
+      });
+      // the setup that went out, if this text carried one: its chat key seals everything after it, followed until it lands
+      if (offer && sent?.txid && quantumSafe.keepSetup(offer, envelope.encryptedHex, sent.txid, sent.sendResult?.spentOutpoints || [])) {
+        appendEngineLog(`The chat with ${contact.name || "them"} is quantum-safe from here on.`);
+      } else if (envelope.quantumSafe && sent?.txid) {
+        quantumSafe.session()?.ledger.note(sent.txid);
+      }
+      return sent;
+    };
+    try {
+      await send(setupOffer);
+    } catch (error) {
+      // a send that couldn't pay for the setup goes the old way; the next text tries again (K: never blocked by it)
+      if (!setupOffer || error?.code === SEND_OUTCOME_UNKNOWN || String(error?.message || "") === SEND_ACCOUNT_CHANGED) throw error;
+      appendEngineLog(`The quantum-safe setup didn't fit this send (${describeThrown(error)}): sent the old way, the next text tries again.`);
+      await send(null);
+    }
     // The one tagged first message is out: nothing after it to this address is tagged. Recorded
     // only on a successful submit, so a failed send doesn't use the tag up.
     if (envelopeDetails.inboxTag) noteInboxTagged(contact.address);
@@ -36728,6 +36918,22 @@ prefBindings.forEach(([selector, key, fallback]) => {
   });
 });
 renderWebPushStatus();
+// Show in Notifications (K 9ca47639): one app-wide choice; the push worker reads it from the mirror
+{
+  const select = document.querySelector("[data-notification-preview]");
+  const current = document.querySelector("[data-notification-preview-current]");
+  const paint = () => {
+    const value = notificationPreview();
+    if (select) select.value = value;
+    if (current) current.textContent = NOTIFICATION_PREVIEWS.find((option) => option.value === value)?.label || "Name Only";
+  };
+  paint();
+  select?.addEventListener("change", () => {
+    setNotificationPreview(select.value);
+    paint();
+    scheduleWebPushSync();
+  });
+}
 // The Notifications page tells a phone reader what it takes (a Safari tab cannot notify at all).
 {
   // Only where it applies: an iPhone/iPad browser tab. The home-screen app already has what it takes.
@@ -36923,7 +37129,8 @@ async function collectWebPushRegistration() {
     watchOnlyAddresses: watchOnly,
     // the gift and invite links waiting to be opened (K d866f750): a push names whoever opens one
     giftAddresses: waitingGiftLinksNewestFirst().slice(0, PUSH_LIMITS.giftAddresses),
-    giftRequestPots: (() => { try { const pot = giftsOpen() ? giftRequestManager?.registeredPot() : null; return pot ? [pot] : []; } catch { return []; } })(),
+    // both pots once one was used: requests still come to version 1 from older K (K registeredPots)
+    giftRequestPots: (() => { try { return giftsOpen() ? (giftRequestManager?.registeredPots?.() || []) : []; } catch { return []; } })(),
     // Play sound reaches the push service too (K 8cb4c88e notify_sound).
     notifySound: (accountShellPrefs.notificationSound ?? true) !== false,
   };
@@ -37045,6 +37252,8 @@ function webPushMirror() {
   try { ({ channels: rooms, hidden: roomsHidden } = broadcastPushWatch()); } catch { rooms = null; }
   return {
     account: (engine.address || "").toLowerCase(),
+    // Show in Notifications (K 9ca47639): the worker's pushes follow it too
+    preview: notificationPreview(),
     kapostsHidden,
     kapostsNames,
     rooms,
@@ -37075,6 +37284,7 @@ function webPushMirror() {
     invitePot: String(INVITES.potAddress || "").toLowerCase(),
     // this account's gift request pot: a `gift_request` push for another's is quiet (K b4ca4a7b)
     giftRequestPot: (() => { try { return giftRequestManager?.registeredPot() || ""; } catch { return ""; } })(),
+    giftRequestPots: (() => { try { return giftRequestManager?.registeredPots?.() || []; } catch { return []; } })(),
     // Who Can Message You? (K 518fdc8c): requests stay quiet, nameless first messages too.
     ...whoCanMessageMirror(),
   };
@@ -38343,6 +38553,9 @@ function getGroupManager() {
   if (!groupManager || groupManagerForAddress !== engine.address) {
     groupManager = createGroupManager(engine);
     groupManager.isInviterBlocked = (address) => isChatBlocked(address);
+    // quantum-safe groups (K a943d638): a refusal names the member; the line where a group turns quantum-safe
+    groupManager.memberLabel = (address) => { try { return groupSenderLabel(address); } catch { return ""; } };
+    groupManager.onTurnedQuantumSafe = (groupId, epoch) => appendGroupSystemMessage(groupId, QUANTUM_SAFE_LINE, Date.now(), `sys:${groupId}:pq:${epoch}`);
     groupManagerForAddress = engine.address;
   }
   return groupManager;
@@ -38859,6 +39072,8 @@ async function groupOpFeeHint(groupId, { controlTx = 0, photoTx = 0 }) {
 // iMessage-style membership line ("X was added/removed to the group chat"). Stored as a local
 // plaintext message flagged {system:true} and rendered centered. `key` is a stable dedup id
 // (groupId+epoch+addr) so the same event never duplicates across sync passes or reloads.
+/** The line where a chat's or group's messages start being quantum-safe (K QuantumSafeViews). */
+const QUANTUM_SAFE_LINE = "Messages from here on are quantum-safe";
 function appendGroupSystemMessage(groupId, text, createdAt, key) {
   return appendGroupMessage(groupId, {
     id: key || nowId(),
@@ -39998,6 +40213,11 @@ function openOneToOneMessageMenu(messageId, press, kindOverride = null) {
     reactionCount: giftRow ? 0 : (conversationEntry.reactionsByTxId?.[targetTxId] || []).length,
     onReactions: () => openReactionsSheet(conversationEntry, targetTxId),
   }).filter(Boolean);
+  // sealed the quantum-safe way: its held menu says so, opening how it works (K 4e2f96c6 MessageAction.quantumSafe)
+  const peerAddress = contactForConversation(conversationEntry)?.address;
+  if (message.txid && peerAddress && peerAddress !== engine.address && quantumSafe.isQuantumSafeWith(peerAddress) && quantumSafe.session()?.ledger.has(message.txid)) {
+    items.push({ label: "Quantum-Safe", hint: "Sealed with keys a quantum computer can't break.", icon: QS_SHIELD_SVG, onClick: showQuantumSafeInfo });
+  }
   if (!items.length) return;
   // The quick reactions on top, as in Public Chats (owner, Build 298): one click gives both.
   const myReaction = (conversationEntry.reactionsByTxId?.[targetTxId] || []).find((e) => e.reactorAddress === (engine.address || ""))?.emoji || null;
@@ -41229,6 +41449,11 @@ function openGroupManage(groupId) {
         ${memberRows}
       </details>
     </div>
+    <!-- QUANTUM_SAFE_CHATS.md section 9: a group turns quantum-safe by itself once every member has updated K (K a943d638) -->
+    <div class="group-manage-section">
+      <button type="button" class="group-manage-row group-manage-value-row" data-group-encryption><span class="group-manage-row-icon qs-row-icon">${QS_SHIELD_SVG}</span> Encryption<span class="group-manage-row-value">${mgr.isQuantumSafe?.(groupId) ? "Quantum-Safe" : "Standard"}</span></button>
+      ${mgr.isQuantumSafe?.(groupId) ? "" : `<p class="group-manage-footer">Becomes quantum-safe by itself once every member has updated K.</p>`}
+    </div>
     <div class="group-manage-section">
       <button type="button" class="group-manage-row" data-group-hidden-users><span class="group-manage-row-icon">${icEye}</span> Hidden Users</button>
     </div>
@@ -41283,6 +41508,12 @@ async function syncGroupsNow({ catchUp = false } = {}) {
   if (!account.still() || result?.skipped === "account-changed") return 0;
   const changed = applyGroupSyncResult(result, { catchUp });
   settleLeftoverGroupSends();
+  // the admin's groups every member of which can now get quantum-safe keys, beside the catch-up (K a943d638)
+  mgr.upgradeGroupsToQuantumSafeIfReady?.().then((upgraded) => {
+    if (!upgraded?.length || !account.still()) return;
+    if (activeGroupId) renderGroupMessages();
+    renderGroupList();
+  }).catch(() => {});
   return changed;
 }
 
@@ -41420,6 +41651,8 @@ function applyGroupSyncResult(result, { catchUp = false } = {}) {
       if (groupManageScreen && !groupManageScreen.hidden && activeGroupId === ev.groupId) { try { openGroupManage(activeGroupId); } catch {} }
       continue;
     }
+    // the line where an existing group's messages start being quantum-safe (members and the admin's other devices)
+    if (ev.turnedQuantumSafe) appendGroupSystemMessage(ev.groupId, QUANTUM_SAFE_LINE, lineAt, `sys:${ev.groupId}:pq:${ev.epoch}`);
     if (!isNews) continue;
     // A rename (admin changed the group name) — system line for members.
     if (ev.renamedTo) {
@@ -42923,6 +43156,7 @@ groupManageBody?.addEventListener("click", async (event) => {
   }
   const hiddenUsers = event.target.closest("[data-group-hidden-users]");
   if (hiddenUsers && activeGroupId) { openGroupHiddenUsersSheet(activeGroupId); return; }
+  if (event.target.closest("[data-group-encryption]")) { showQuantumSafeInfo(); return; }
   // Change the group photo (admin): pick a file, compress, and push to every member.
   const photoEdit = event.target.closest("[data-group-photo-edit]");
   if (photoEdit && activeGroupId) {

@@ -364,6 +364,7 @@ export async function buildEncryptedCommMessage({
   const recipientAlias = normalizeAlias(alias);
   const encryptedResult = await encryptMessage(normalizedReceiver, String(text || ""));
   const encryptedHex = String(encryptedResult?.encryptedHex || "");
+  const quantumSafe = Boolean(encryptedResult?.quantumSafe);
   if (!encryptedHex) throw new Error("Kasia cipher returned an empty encrypted message.");
 
   const encryptedBytes = hexToBytes(encryptedHex);
@@ -395,6 +396,7 @@ export async function buildEncryptedCommMessage({
     prefixHex: KASIA_PROTOCOL.prefix.hex,
     clearText: String(text || ""),
     encryptedHex,
+    quantumSafe,
     base64Body,
     protocolString,
     protocolBytes,

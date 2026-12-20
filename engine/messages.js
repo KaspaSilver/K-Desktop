@@ -58,7 +58,7 @@ export function createMessageEnvelope({ conversationId, contactId, toAddress, fr
 }
 
 
-export async function createEncryptedMessageEnvelope({ conversationId, contactId, toAddress, fromAddress = null, text, localNonce, createdAt = Date.now(), alias = "kachat", inboxTag = null, senderPrivateKeyHex = null }) {
+export async function createEncryptedMessageEnvelope({ conversationId, contactId, toAddress, fromAddress = null, text, localNonce, createdAt = Date.now(), alias = "kachat", inboxTag = null, senderPrivateKeyHex = null, sealMessage = null }) {
   const kasiaPayload = await buildEncryptedCommMessage({
     inboxTag,
     alias,
@@ -72,7 +72,9 @@ export async function createEncryptedMessageEnvelope({ conversationId, contactId
     // A photo or voice note is sealed as the binary media frame (iOS encryptContextualMessage);
     // the envelope's text - the bubble and the stored record - stays the media-file JSON.
     // With the sender's key the seed can read the message back (iOS bfe9f022).
-    encryptMessage: (address, clearText) => encryptKasiaContextualMessage(address, clearText, senderPrivateKeyHex),
+    // `sealMessage` (the engine's): quantum-safe when the chat has a key or this text carries its setup (K 4e2f96c6
+    // QuantumSafeSealing), today's way otherwise.
+    encryptMessage: sealMessage || ((address, clearText) => encryptKasiaContextualMessage(address, clearText, senderPrivateKeyHex)),
   });
   return {
     conversationId,
@@ -98,6 +100,7 @@ export async function createEncryptedMessageEnvelope({ conversationId, contactId
     receiver: kasiaPayload.receiver,
     checksum: kasiaPayload.checksum,
     encryptedHex: kasiaPayload.encryptedHex,
+    quantumSafe: Boolean(kasiaPayload.quantumSafe),
   };
 }
 

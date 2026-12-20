@@ -7,7 +7,7 @@ import { KAS_UNIT } from "../engine/network.js";
 import { userFacingError } from "./dialogs.js";
 import { askInPanel, noticeInPanel } from "./action-menu.js";
 import { qrHtml, paintGiftQr, copier, GIFT_ICON } from "./gift-screens.js";
-import { giftAskUrl, giftAskRowId, cutGiftRequestMessage, GIFT_REQUEST_MESSAGE_LIMIT, GIFT_REQUEST_USUAL_FEE } from "../engine/gift-request.js";
+import { giftAskUrl, giftAskRowId, cutGiftRequestMessage, GIFT_REQUEST_MESSAGE_LIMIT, giftRequestUsualFee } from "../engine/gift-request.js";
 
 const icon = (paths) => `<svg viewBox="0 0 24 24" aria-hidden="true">${paths}</svg>`;
 export const HAND_ICON = icon('<path d="M8 13V5.5a1.5 1.5 0 0 1 3 0V11"/><path d="M11 10V4a1.5 1.5 0 0 1 3 0v6"/><path d="M14 10V5.5a1.5 1.5 0 0 1 3 0V13"/><path d="M17 11.5a1.5 1.5 0 0 1 3 0V15a6 6 0 0 1-6 6h-1.5a6 6 0 0 1-4.8-2.4L4.3 14a1.5 1.5 0 0 1 2.3-1.9L8 13.5"/>');
@@ -69,7 +69,8 @@ export function openGiftRequests() {
     label: "Referral Link", page: true,
     html() {
       const pot = manager.potSompi(), taking = manager.isTaking(), out = manager.isTakingOut();
-      const about = pot != null && taking ? pot / GIFT_REQUEST_USUAL_FEE : null;
+      // version 2's real cost: a quantum-safe note is a box (K usualFeeSompi(version:))
+      const about = pot != null && taking ? pot / giftRequestUsualFee(manager.pot()?.version || 1) : null;
       return stepScreenHtml({
         title: "Referral Link", back: "close", cancelTitle: null, className: "gift-requests-page",
         headRight: `<button type="button" class="gr-help" data-step="help" aria-label="How Gift Requests Work" title="How Gift Requests Work">${ICONS.question}</button>`,
@@ -231,7 +232,8 @@ export function openGiftAsk(ownerAddress, { onDone = null, brandNew = false } = 
   if (!p) return null;
   const isOwn = owner === me;
   let username = null, message = "", phase = "ready", status = "checking", isNew = null, couldntCheck = false, problem = "", turnAt = null, leftUnopened = true;
-  const asked = () => Boolean(p.address && manager.hasAsked(p.address));
+  // a link's records go by version 1's address, whichever pot it asks (K linkKey)
+  const asked = () => Boolean(p.linkKey && manager.hasAsked(p.linkKey));
   const who = () => (username ? `@${username}` : shortAsk(owner));
   const canAsk = () => !isOwn && !asked() && isNew === true && status !== "closed" && status !== "checking";
   const clock = () => { const left = Math.max(0, Math.ceil((turnAt - Date.now()) / 1000)); return `${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`; };

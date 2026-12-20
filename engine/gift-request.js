@@ -12,15 +12,21 @@ import { p2shAddress, addressOf, keyOf, addressPrefix } from "./kachat-names/reg
 import { toActiveNetworkAddress } from "./network.js";
 import { signBytes, verifyBytes } from "./group.js";
 import { sealKasiaBytes, openKasiaBytes } from "./kasia-cipher.js";
+import { boxTo, openQuantumSafe, quantumSafeKind, QS_KIND } from "./quantum-safe.js";
 import { GIFT_LINK_HOST } from "./kaspa-gift.js";
 
 /** What one request may cost the pot at most, how often each coin can be asked with (DAA score, ten a second), and the
- *  least a request leaves on a coin: all as the contract has them. */
+ *  least a request leaves on a coin: all as the contract has them. Version 2 (K 9ca47639, contracts/gift_request_pot_v2.sil,
+ *  owner 2026-12-19) is version 1 with room for a note sealed to the owner's quantum-safe key: a cap of 0.005 KAS. */
 export const GIFT_REQUEST_MAX_FEE = 250_000n;
+export const GIFT_REQUEST_MAX_FEE_V2 = 500_000n;
+export const giftRequestMaxFee = (version = 1) => (Number(version) === 2 ? GIFT_REQUEST_MAX_FEE_V2 : GIFT_REQUEST_MAX_FEE);
 export const GIFT_REQUEST_GAP = 6_000n;
 export const GIFT_REQUEST_LEAST = 10_000_000n;
 /** About what a request costs the pot, for "About N requests" (a note of a few words is 0.0011 KAS, a full one 0.002). */
 export const GIFT_REQUEST_USUAL_FEE = 150_000n;
+/** Version 2's note is a quantum-safe box, about 1,160 bytes more: about 0.0037 KAS a request (K usualFeeSompi(version:)). */
+export const giftRequestUsualFee = (version = 1) => (Number(version) === 2 ? 375_000n : GIFT_REQUEST_USUAL_FEE);
 
 /** silverc's dispatch tags. */
 export const GIFT_REQUEST_TAGS = Object.freeze({ ask: "030e3147", takeOut: "8e53bef6" });
@@ -31,32 +37,53 @@ export const GIFT_REQUEST_HEAD = unhex(
   + "876900c2b9be0390d00394a26900c204809698" + "00a26975516776048e53bef6876375768201419d757620",
 );
 export const GIFT_REQUEST_TAIL = unhex("ac697551676a6868");
+/** Version 2's script is version 1's with MAX_FEE pushed as 500,000 instead of 250,000 (K headV2, checked against silverc
+ *  by K's GiftRequestSelfTest). */
+export const GIFT_REQUEST_HEAD_V2 = (() => {
+  const text = hex(GIFT_REQUEST_HEAD);
+  const at = text.indexOf("0390d003");
+  return unhex(`${text.slice(0, at)}0320a107${text.slice(at + 8)}`);
+})();
+const headFor = (version) => (version === 2 ? GIFT_REQUEST_HEAD_V2 : GIFT_REQUEST_HEAD);
 
-/** The pot of whoever's chatting address this is (a Schnorr address on this network), or null. */
+/** The pot of whoever's chatting address this is (a Schnorr address on this network), or null. `version` 1
+ *  (contracts/gift_request_pot.sil, notes sealed today's way) or 2 (the note a box to the owner's quantum-safe key). One
+ *  link, two pots: someone asking uses version 2 once the owner has published a quantum-safe key, and the owner's K reads
+ *  both and moves version 1's Kaspa over (ui/gift-request-manager.js). */
 export class GiftRequestPot {
-  constructor(owner) {
+  constructor(owner, version = 1) {
     if (!(owner instanceof Uint8Array) || owner.length !== 32) throw new ContractSpendError("That isn't a chatting address.");
+    if (version !== 1 && version !== 2) throw new ContractSpendError("That isn't a gift request pot.");
     this.owner = owner;
-    this.redeem = concat(GIFT_REQUEST_HEAD, owner, GIFT_REQUEST_TAIL);
+    this.version = version;
+    this.redeem = concat(headFor(version), owner, GIFT_REQUEST_TAIL);
     this.lockingScript = p2shScript(this.redeem);
   }
-  static forAddress(address) {
+  static forAddress(address, version = 1) {
     const key = keyOf(activeAskAddress(address) || "");
-    return key ? new GiftRequestPot(key) : null;
+    return key ? new GiftRequestPot(key, version) : null;
   }
   get ownerAddress() { return addressOf(this.owner); }
   get address() { return p2shAddress(this.lockingScript)?.toLowerCase() || null; }
+  get maxFee() { return giftRequestMaxFee(this.version); }
+  /** The same owner's pot of the other version. */
+  get other() { return new GiftRequestPot(this.owner, this.version === 2 ? 1 : 2); }
+  /** What a link's device records are kept by (asked before, its mark): version 1's address, whichever pot is asked. */
+  get linkKey() { return this.version === 1 ? this.address : this.other.address; }
+  /** A coin this pot's requests can use: ordinary, and able to pay one under its own contract's cap. */
+  takesRequests(coin) { return takesGiftRequests(coin, this.version); }
 
   /** A request: the coin back to the pot, less the network fee, with the sealed note. No key has a part in it.
    *  Coins: `{ transactionId, index, amountSompi }`. */
   ask({ coin, payload }) {
     const amount = BigInt(coin.amountSompi);
     const script = this.lockingScript;
+    const cap = this.maxFee;
     return buildContractSpend({
       coins: [coin], redeem: this.redeem, lockingScript: script, tag: unhex(GIFT_REQUEST_TAGS.ask), sigOps: 0,
       // the contract asks the coin to be GAP old
       sequence: GIFT_REQUEST_GAP, payload,
-      outputs: (fee) => (fee <= GIFT_REQUEST_MAX_FEE && amount >= fee + GIFT_REQUEST_LEAST ? [{ value: amount - fee, script }] : null),
+      outputs: (fee) => (fee <= cap && amount >= fee + GIFT_REQUEST_LEAST ? [{ value: amount - fee, script }] : null),
     });
   }
   /** Everything in these coins to one address, with the owner's key (the pot merged into one: to its own address). */
@@ -110,8 +137,8 @@ export const giftAskRowId = (account, owner, message) =>
  *  0e2946a6 GiftRequestChat.noteId). */
 export const giftNoteRowId = (text) => hex(sha256(new TextEncoder().encode(`kachat-gift-note:${String(text).toLowerCase()}`)));
 
-/** A coin a request can use: ordinary, and able to pay one. */
-export const takesGiftRequests = (coin) => !coin.covenantId && BigInt(coin.amountSompi) >= GIFT_REQUEST_LEAST + GIFT_REQUEST_MAX_FEE;
+/** A coin a request can use: ordinary, and able to pay one (each pot by its own contract's cap; version 1's by default). */
+export const takesGiftRequests = (coin, version = 1) => !coin.covenantId && BigInt(coin.amountSompi) >= GIFT_REQUEST_LEAST + giftRequestMaxFee(version);
 
 /** Which way a signature script spent a pot: a request is the tag first, taking out the 66-byte signature then the tag. */
 export function giftRequestEntry(signatureScriptHex) {
@@ -122,10 +149,17 @@ export function giftRequestEntry(signatureScriptHex) {
 }
 /** Whether a redeem script is a request pot's (whoever's): for histories and the Explorer. */
 export function isGiftRequestRedeem(redeem) {
+  return giftRequestRedeemVersion(redeem) != null;
+}
+/** The version of a pot's script (1 or 2), or null when it isn't one (K GiftRequestPot.version(ofRedeem:)). */
+export function giftRequestRedeemVersion(redeem) {
   const bytes = redeem instanceof Uint8Array ? redeem : unhex(String(redeem || ""));
-  if (bytes.length !== GIFT_REQUEST_HEAD.length + 32 + GIFT_REQUEST_TAIL.length) return false;
+  if (bytes.length !== GIFT_REQUEST_HEAD.length + 32 + GIFT_REQUEST_TAIL.length) return null;
   const same = (part, at) => part.every((byte, i) => bytes[at + i] === byte);
-  return same(GIFT_REQUEST_HEAD, 0) && same(GIFT_REQUEST_TAIL, bytes.length - GIFT_REQUEST_TAIL.length);
+  if (!same(GIFT_REQUEST_TAIL, bytes.length - GIFT_REQUEST_TAIL.length)) return null;
+  if (same(GIFT_REQUEST_HEAD, 0)) return 1;
+  if (same(GIFT_REQUEST_HEAD_V2, 0)) return 2;
+  return null;
 }
 
 // MARK: - The note
@@ -134,6 +168,9 @@ export const GIFT_REQUEST_MESSAGE_LIMIT = 100;
 /** So that a request always costs the pot less than the contract's MAX_FEE (audit 2026-12-05-2 L5). */
 export const GIFT_REQUEST_MESSAGE_BYTES = 300;
 export const GIFT_REQUEST_MAX_PAYLOAD = 700;
+/** A box is about 1,160 bytes more: version 2's request then costs about 0.0045 KAS at most, under its 0.005. */
+export const GIFT_REQUEST_MAX_PAYLOAD_V2 = 1_900;
+export const giftRequestMaxPayload = (version = 1) => (Number(version) === 2 ? GIFT_REQUEST_MAX_PAYLOAD_V2 : GIFT_REQUEST_MAX_PAYLOAD);
 const PREFIX = utf8("kchat:1:giftask:");
 const encoder = new TextEncoder();
 
@@ -161,22 +198,38 @@ export function makeGiftRequestNote({ pot, address, message, mark, key }) {
   note.s = hex(signBytes(giftRequestSigningHash({ pot, ...note }), key));
   return note;
 }
-/** The request's payload: the prefix, then the note sealed to the owner's x-only key and readable by the sender's words. */
-export function sealGiftRequestNote(note, { owner, senderKey }) {
+/** The request's payload: the prefix, then the note sealed to the owner's x-only key and readable by the sender's words;
+ *  for a version 2 pot (`version` 2) a box to the owner's published quantum-safe key (`ownerKey`, its record), which only
+ *  the owner's words open (K GiftRequestNote.sealed(for:ownerKey:senderKey:)). */
+export function sealGiftRequestNote(note, { owner, senderKey, version = 1, ownerKey = null, ownerAddress = null }) {
   const json = utf8(JSON.stringify({ a: note.a, m: note.m, d: note.d, s: note.s }));
-  const payload = concat(PREFIX, sealKasiaBytes(concat([0x02], owner), json, senderKey));
-  if (payload.length > GIFT_REQUEST_MAX_PAYLOAD) throw new GiftRequestError("tooLong", "Your message is too long. Make it shorter and try again.");
+  let sealed;
+  if (Number(version) === 2) {
+    if (!ownerKey) throw new GiftRequestError("unchecked", "K couldn't check this link just now. Try again in a moment.");
+    sealed = boxTo(json, ownerKey, String(ownerAddress || addressOf(owner)).toLowerCase());
+  } else {
+    sealed = sealKasiaBytes(concat([0x02], owner), json, senderKey);
+  }
+  const payload = concat(PREFIX, sealed);
+  if (payload.length > giftRequestMaxPayload(version)) throw new GiftRequestError("tooLong", "Your message is too long. Make it shorter and try again.");
   return payload;
 }
 /** The note in a request's payload to `pot`, opened with the owner's key: null for anything else, a note on another
  *  network, or one its address didn't sign. */
-export function openGiftRequestNote({ payloadHex, privateKey, pot }) {
+/** `quantumSafe` ({ keys, store }, the owner's): a version 2 note is a box to the owner's quantum-safe key. */
+export function openGiftRequestNote({ payloadHex, privateKey, pot, quantumSafe = null }) {
   try {
     const text = String(payloadHex || "");
-    if (text.length > GIFT_REQUEST_MAX_PAYLOAD * 4 || !/^[0-9a-f]*$/i.test(text)) return null;
+    if (text.length > GIFT_REQUEST_MAX_PAYLOAD_V2 * 4 || !/^[0-9a-f]*$/i.test(text)) return null;
     const payload = unhex(text);
     if (payload.length <= PREFIX.length || !PREFIX.every((byte, i) => payload[i] === byte)) return null;
-    const note = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(openKasiaBytes(payload.subarray(PREFIX.length), privateKey)));
+    const sealed = payload.subarray(PREFIX.length);
+    let opened = null;
+    if (quantumSafeKind(sealed) === QS_KIND.box) {
+      const result = openQuantumSafe(Uint8Array.from(sealed), { ...(quantumSafe || {}), privateKey });
+      if (result.status === "opened") opened = result.plaintext;
+    }
+    const note = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(opened || openKasiaBytes(sealed, privateKey)));
     if (!note || typeof note.a !== "string" || typeof note.m !== "string" || typeof note.d !== "string" || typeof note.s !== "string") return null;
     const address = activeAskAddress(note.a);
     const key = address && keyOf(address);

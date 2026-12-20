@@ -81,7 +81,7 @@ await test("asked for only when the chat has no payment of this device's on its 
   const app = read("ui/app.js");
   assert.match(app, /includeSent: !\(conversationEntry\.messages \|\| \[\]\)\.some\(\(m\) => m\.direction === "outgoing" && isPaymentLikeMessage\(m\) && !m\.txid && m\.status !== MESSAGE_STATUSES\.FAILED\),/);
   assert.match(app, /if \(incoming\.direction === "incoming" && incoming\.chatPayment && !catchUp/, "your own payment never rings");
-  assert.match(read("engine/index.js"), /decryptSent = this\.privateKeyHex \? \(encryptedHex, address\) => this\.decryptSentMessage\(encryptedHex, address\) : null;/);
+  assert.match(read("engine/index.js"), /decryptSent = this\.privateKeyHex \? \(encryptedHex, address, options\) => this\.decryptSentMessage\(encryptedHex, address, options\) : null;/);
 });
 
 await test("a sent payment filed in the chat answers the person's gift request at once", async () => {

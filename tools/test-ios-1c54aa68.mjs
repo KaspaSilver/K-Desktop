@@ -39,7 +39,9 @@ test(".kachat change under 0.2 KAS stays when its storage mass allows", () => {
   assert.match(read("engine/kachat-names/builder.js"), /if \(m != null && BigInt\(m\) <= MAX_CHANGE_STORAGE_MASS\) withChange = true;/);
 });
 test("a tip's memo is sealed with the sender's key, readable from the seed", () => {
-  assert.match(read("engine/index.js"), /sealPaymentRecord\(\{ receiver, note, amountSompi, encryptMessage: \(address, text\) => encryptKasiaContextualMessage\(address, text, this\.privateKeyHex\) \}\)/);
+  assert.match(read("engine/index.js"), /sealPaymentRecord\(\{ receiver, note, amountSompi, encryptMessage: \(address, text\) => this\.sealForPeer\(address, text\) \}\)/);
+  // today's way, when the chat isn't quantum-safe, is still sealed with the sender's key (K 4e2f96c6 sealForPeer)
+  assert.match(read("engine/index.js"), /return encryptKasiaContextualMessage\(address, clearText, this\.privateKeyHex\);/);
 });
 test("own gift link's Take It Back asks; a gift screen backs off and rests while hidden", () => {
   const gifts = read("ui/gift-screens.js");

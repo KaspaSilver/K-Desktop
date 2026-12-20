@@ -50,6 +50,12 @@ export const GROUP_INVITE_ANSWERS_KEY = "kachat-group-invite-answers-v1";
 // Where members stand on their invite: { [wallet]: { [groupId]: { [address]: "invited" | "joined" |
 // "declined" } } }. A member with no entry has no invite on record: groups from before invites.
 export const GROUP_MEMBER_STATUS_KEY = "kachat-group-member-status-v1";
+/** Which of each group's epochs had their keys sent the quantum-safe way, per account (K QuantumSafeGroupEpochs):
+ *  { "<account>": { "<groupId>": [epoch, …] } }. A group is quantum-safe while its current epoch is in here. */
+export const QS_GROUP_EPOCHS_KEY = "kachat-pq-group-epochs-v1";
+const QS_EPOCHS_KEPT = 64;
+/** A group whose upgrade failed is tried again after six hours (K quantumSafeUpgradeRetry). */
+const QS_UPGRADE_RETRY_MS = 6 * 3_600_000;
 // Replay protection (iOS 4f8e14bb CDGroupSeenMessageId), per wallet, in oldest-first order:
 // { [wallet]: { [groupId]: { [hash of sender, epoch, msg_id]: start of the claiming txid } } }.
 // A gcomm's signature covers those and not the transaction, so anyone can put the same bytes in a
@@ -413,6 +419,66 @@ export class GroupManager {
     if (!all[this.walletAddress]) all[this.walletAddress] = {};
     return { all, bucket: all[this.walletAddress] };
   }
+  // --- Quantum-safe groups (K a943d638, 9ca47639; QUANTUM_SAFE_CHATS.md section 9) ---
+
+  _qsEpochs() {
+    const all = loadJsonMap(QS_GROUP_EPOCHS_KEY);
+    const mine = all[String(this.walletAddress || "").toLowerCase()];
+    return mine && typeof mine === "object" && !Array.isArray(mine) ? mine : {};
+  }
+  /** Whether `groupId`'s `epoch` (its current one by default) had its keys sent the quantum-safe way. */
+  isQuantumSafe(groupId, epoch = null) {
+    const id = String(groupId || "").toLowerCase();
+    const at = epoch ?? this.getGroup(id)?.currentEpoch;
+    if (at == null) return false;
+    return (this._qsEpochs()[id] || []).includes(Number(at));
+  }
+  _noteQuantumSafeEpoch(groupId, epoch) {
+    const account = String(this.walletAddress || "").toLowerCase();
+    const id = String(groupId || "").toLowerCase();
+    if (!account || !id || !Number.isFinite(Number(epoch))) return;
+    const all = loadJsonMap(QS_GROUP_EPOCHS_KEY);
+    const mine = all[account] && typeof all[account] === "object" && !Array.isArray(all[account]) ? all[account] : {};
+    const list = Array.isArray(mine[id]) ? mine[id] : [];
+    if (list.includes(Number(epoch))) return;
+    mine[id] = [...list, Number(epoch)].sort((a, b) => a - b).slice(-QS_EPOCHS_KEPT);
+    all[account] = mine;
+    saveJsonMap(QS_GROUP_EPOCHS_KEY, all);
+  }
+  /** Whether a new epoch for `addresses` goes out the quantum-safe way: each has a published key. `refusing`: the group is
+   *  quantum-safe already, so one without a key (or who couldn't be checked) is refused by name, never let in today's way
+   *  (owner, 2026-12-19). False when this account can't seal here (no words). */
+  async _quantumSafeEpochDecision(addresses, { refusing = false } = {}) {
+    const me = String(this.walletAddress || "").toLowerCase();
+    const probe = await this.engine.quantumSafeLookup?.(me).catch(() => null);
+    if (probe == null) {
+      if (refusing) throw new Error("This group is quantum-safe, and this device can't seal its keys.");
+      return false;
+    }
+    const missing = [], unchecked = [];
+    for (const address of new Set((addresses || []).map((a) => String(a || "").toLowerCase()).filter(Boolean))) {
+      if (address === me) continue;
+      let found = null;
+      try { found = await this.engine.quantumSafeLookup(address); } catch { found = null; }
+      if (found?.status === "key") continue;
+      if (found?.status === "none") missing.push(address); else unchecked.push(address);
+    }
+    if (!missing.length && !unchecked.length) return true;
+    if (!refusing) return false;
+    const label = (address) => (typeof this.memberLabel === "function" ? this.memberLabel(address) : "") || `${address.slice(0, 12)}…${address.slice(-6)}`;
+    if (missing.length) throw Object.assign(new Error(`${label(missing[0])} can't join this quantum-safe group until they update K.`), { quantumSafeRefusal: true });
+    throw Object.assign(new Error(`Couldn't check whether ${label(unchecked[0])} can get quantum-safe keys. Try again.`), { quantumSafeRefusal: true });
+  }
+  /** The current epoch's root, or an older one's: archived first (a quantum-safe epoch's root is random), else from the
+   *  seed (an admin's older groups). */
+  _rootHexFor(record, epoch) {
+    if (Number(epoch) === Number(record.currentEpoch) && record.groupRootEpochHex) return record.groupRootEpochHex;
+    const archived = record.previousRootsHex?.[String(epoch)];
+    if (archived) return archived;
+    if (record.groupSeedHex) return G.bytesToHex(G.deriveGroupRootEpoch(G.hexToBytes(record.groupSeedHex), G.hexToBytes(record.groupId), Number(epoch)));
+    return null;
+  }
+
   listGroups() {
     const { bucket } = this._bucket();
     return Object.values(bucket).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
@@ -937,10 +1003,16 @@ export class GroupManager {
     if (roster.length < 2) throw new Error("A group needs at least one other member.");
     if (roster.length > 50) throw new Error("A group can have at most 50 members.");
 
+    // quantum-safe from the start when everyone it's made with has a published key; otherwise today's way, until they do
+    // (upgradeGroupsToQuantumSafeIfReady)
+    let quantumSafe = false;
+    try { quantumSafe = await this._quantumSafeEpochDecision(roster.map((m) => m.address)); } catch { quantumSafe = false; }
+    if (this.walletAddress !== adminAddress) throw new Error(SEND_ACCOUNT_CHANGED);
     const groupSeed = G.generateGroupSeed();
     const groupId = G.deriveGroupId(groupSeed);
     const epoch = 0;
-    const groupRootEpoch = G.deriveGroupRootEpoch(groupSeed, groupId, epoch);
+    // random in a quantum-safe group: never from a seed (see _bumpEpoch)
+    const groupRootEpoch = quantumSafe ? G.generateGroupSeed() : G.deriveGroupRootEpoch(groupSeed, groupId, epoch);
     const blindingKey = G.deriveBlindingKey(groupSeed, groupId);
     const deviceId = G.generateDeviceId();
     const adminSigningPub = this.selfPubHex();
@@ -965,6 +1037,7 @@ export class GroupManager {
       updatedAt: 0,
     };
     this._put(record);
+    if (quantumSafe) this._noteQuantumSafeEpoch(record.groupId, epoch);
     for (const member of roster) if (!member.isAdmin) this.markMemberInvited(record.groupId, member.address);
     report?.("#setup", "finished");
     // The group is already created and persisted. A failed invite broadcast (transient node
@@ -998,7 +1071,8 @@ export class GroupManager {
   async _distributeRoot(record, epoch, report = null) {
     const groupSeed = G.hexToBytes(record.groupSeedHex);
     const groupId = G.hexToBytes(record.groupId);
-    const groupRootEpoch = G.deriveGroupRootEpoch(groupSeed, groupId, epoch);
+    const groupRootEpoch = G.hexToBytes(this._rootHexFor(record, epoch));
+    const quantumSafe = this.isQuantumSafe(record.groupId, epoch);
     const blindingKey = G.hexToBytes(record.blindingKeyHex);
     const memberAddresses = record.members.map((m) => m.address);
     const payload = G.buildSignedRootPayload({
@@ -1018,7 +1092,7 @@ export class GroupManager {
       if (member.address === this.walletAddress) continue; // we already have the keys
       report?.(member.address, "started");
       try {
-        await this._sendControlToMember(member, json);
+        await this._sendControlToMember(member, json, { quantumSafe });
         report?.(member.address, "finished");
       } catch (error) {
         failures.push({ address: member.address, message: error?.message || String(error) });
@@ -1039,7 +1113,7 @@ export class GroupManager {
         groupSeed, // the extra field ONLY the self copy carries
         rosterVersion: await this._nextRosterVersion(record.groupId),
       });
-      await this._sendControlToMember(selfMember, JSON.stringify(selfPayload));
+      await this._sendControlToMember(selfMember, JSON.stringify(selfPayload), { quantumSafe });
       // Mark this epoch's recovery invite as published - on a fresh read, after every send above
       // (writing `record` back here would undo whatever landed meanwhile, DSK-053), and only while
       // it is still the current epoch (a later one needs its own).
@@ -1067,9 +1141,9 @@ export class GroupManager {
   // A send whose outcome is unknown may have landed, so it is never sent again (that would be a
   // second transaction and fee for the same control), and a retry never goes out once another
   // account is active (it would be signed and paid for by that account).
-  async _sendControlToMember(member, json, { attempts = 4, delayMs = 1800 } = {}) {
+  async _sendControlToMember(member, json, { attempts = 4, delayMs = 1800, quantumSafe = false } = {}) {
     const wallet = this.walletAddress;
-    const encryptedHex = await this.engine.encryptGroupControl(member.address, json);
+    const encryptedHex = await this.engine.encryptGroupControl(member.address, json, { quantumSafe });
     const wire = G.buildControlPayload({ recipientXOnlyPubKey: member.xOnlyPubKeyHex, encryptedHex });
     let lastError = null;
     for (let i = 0; i < attempts; i += 1) {
@@ -1098,6 +1172,10 @@ export class GroupManager {
     }
     onProgress?.({ stage: "Looking up the new member's key", done: 0, total: 1 });
     const xOnlyPubKeyHex = await this.engine.xOnlyPubKeyForAddress(addr);
+    // Whether the new keys go out the quantum-safe way: everyone who'll hold them has a published key. A quantum-safe
+    // group refuses anyone without one (owner, 2026-12-19): nothing is sent then.
+    const wasQuantumSafe = this.isQuantumSafe(groupId);
+    const quantumSafe = await this._quantumSafeEpochDecision([...this._requireAdmin(groupId).members.map((m) => m.address), addr], { refusing: wasQuantumSafe });
     // The lookup awaited: re-read the record and re-check before rotating (DSK-053), so a send or
     // control applied meanwhile is not written over by the copy read above.
     const record = await this._withGroupLock(() => {
@@ -1105,23 +1183,27 @@ export class GroupManager {
       if (fresh.members.some((m) => m.address === addr)) return null;
       if (fresh.members.length >= 50) throw new Error("A group can have at most 50 members.");
       fresh.members.push({ address: addr, xOnlyPubKeyHex, isAdmin: false });
-      return this._bumpEpoch(fresh);
+      return this._bumpEpoch(fresh, { quantumSafe });
     });
     if (!record) return this.getGroup(groupId);
+    if (quantumSafe) this._noteQuantumSafeEpoch(groupId, record.currentEpoch);
     this.markMemberInvited(groupId, addr);
-    return this._rotateEpoch(record, "add", onProgress, report);
+    return this._rotateEpoch(record, "add", onProgress, report, { turnedQuantumSafe: quantumSafe && !wasQuantumSafe });
   }
   async removeMember(groupId, address) {
     const addr = String(address || "").trim();
+    const wasQuantumSafe = this.isQuantumSafe(groupId);
+    const quantumSafe = await this._quantumSafeEpochDecision(this._requireAdmin(groupId).members.map((m) => m.address).filter((a) => a !== addr), { refusing: wasQuantumSafe });
     const record = await this._withGroupLock(() => {
       const fresh = this._requireAdmin(groupId);
       if (addr === fresh.adminAddress) throw new Error("The admin can't be removed.");
       fresh.formerMembers = withFormerMembers(fresh.formerMembers, fresh.members.filter((m) => m.address === addr), Number(fresh.currentEpoch || 0), 0);
       fresh.members = fresh.members.filter((m) => m.address !== addr);
-      return this._bumpEpoch(fresh);
+      return this._bumpEpoch(fresh, { quantumSafe });
     });
+    if (quantumSafe) this._noteQuantumSafeEpoch(groupId, record.currentEpoch);
     this._setMemberStatus(groupId, addr, null);
-    return this._rotateEpoch(record, "remove");
+    return this._rotateEpoch(record, "remove", null, null, { turnedQuantumSafe: quantumSafe && !wasQuantumSafe });
   }
   async renameGroup(groupId, name) {
     const record = await this._withGroupLock(() => {
@@ -1138,31 +1220,38 @@ export class GroupManager {
   // The state change of a rotation, on a record the caller just read inside the lock: next
   // epoch, its root, counter back to 0 (a new root is a new key, so msg_id 0 is fresh again).
   // Synchronous - the announcements and root sends follow in _rotateEpoch, outside the lock.
-  _bumpEpoch(record) {
+  _bumpEpoch(record, { quantumSafe = false } = {}) {
     const groupSeed = G.hexToBytes(record.groupSeedHex);
     const groupId = G.hexToBytes(record.groupId);
     const newEpoch = Number(record.currentEpoch || 0) + 1;
+    // the outgoing root stays, so this epoch's messages read afterwards: a quantum-safe root can't be worked out again
+    if (record.groupRootEpochHex && record.currentEpoch != null) record.previousRootsHex = { ...(record.previousRootsHex || {}), [String(record.currentEpoch)]: record.groupRootEpochHex };
     record.currentEpoch = newEpoch;
-    record.groupRootEpochHex = G.bytesToHex(G.deriveGroupRootEpoch(groupSeed, groupId, newEpoch));
+    // A quantum-safe epoch's root is random, never from the seed: an older group's seed went out today's way, and a
+    // recording of it would give every root it makes. Its copies on chain (members' boxes, the admin's own) bring it back.
+    record.groupRootEpochHex = G.bytesToHex(quantumSafe ? G.generateGroupSeed() : G.deriveGroupRootEpoch(groupSeed, groupId, newEpoch));
     record.msgCounter = 0; // counter resets when the epoch advances
     return this._put(record);
   }
 
   // Sends for a rotation already applied by _bumpEpoch. `record` is only read here (roster, seed,
   // photo of the epoch just rotated to); every later write goes onto a fresh read (DSK-053).
-  async _rotateEpoch(record, reason, onProgress = null, report = null) {
+  async _rotateEpoch(record, reason, onProgress = null, report = null, { turnedQuantumSafe = false } = {}) {
     const groupId = G.hexToBytes(record.groupId);
     const newEpoch = record.currentEpoch;
+    // K never reads a notice, and in a quantum-safe group nothing that can't open its keys needs one: not paid for
+    const sendsNotice = !this.isQuantumSafe(record.groupId, newEpoch);
+    if (turnedQuantumSafe) this.onTurnedQuantumSafe?.(record.groupId, newEpoch);
     // Announce, then hand out the new root (removed members never get it).
     const epochPayload = G.buildSignedEpochPayload({ groupId, epoch: newEpoch, reason, adminPrivateKey: this.engine.privateKeyHex });
     const epochJson = JSON.stringify(epochPayload);
     const others = record.members.filter((m) => m.address !== this.walletAddress);
     // Two transactions per member (the epoch announcement, then the new root) plus the photo
     // when the group has one - the bar is fed per transaction.
-    const total = others.length * 2 + (record.photoHex ? others.length : 0);
+    const total = others.length * (sendsNotice ? 2 : 1) + (record.photoHex ? others.length : 0);
     let done = 0;
     let index = 0;
-    for (const member of others) {
+    for (const member of sendsNotice ? others : []) {
       index += 1;
       onProgress?.({ stage: `Announcing the new group key (${index} of ${others.length})`, done, total });
       report?.(member.address, "started");
@@ -1216,9 +1305,8 @@ export class GroupManager {
     const member = record.members.find((m) => m.address === address);
     if (!member) throw new Error("That member is not in the group.");
     if (member.address === this.walletAddress) return record; // never invite ourselves
-    const groupSeed = G.hexToBytes(record.groupSeedHex);
     const groupIdBytes = G.hexToBytes(record.groupId);
-    const groupRootEpoch = G.deriveGroupRootEpoch(groupSeed, groupIdBytes, record.currentEpoch);
+    const groupRootEpoch = G.hexToBytes(this._rootHexFor(record, record.currentEpoch));
     const blindingKey = G.hexToBytes(record.blindingKeyHex);
     const payload = G.buildSignedRootPayload({
       groupId: groupIdBytes, epoch: record.currentEpoch, groupRootEpoch, blindingKey,
@@ -1226,7 +1314,9 @@ export class GroupManager {
       name: record.name, adminPrivateKey: this.engine.privateKeyHex,
       rosterVersion: await this._nextRosterVersion(record.groupId),
     });
-    await this._sendControlToMember(member, JSON.stringify(payload));
+    // a member taken out on a screen opened before the removal never gets the key again (K 9ca47639): read fresh
+    if (!this.getGroup(groupId)?.members?.some((m) => m.address === address)) return record;
+    await this._sendControlToMember(member, JSON.stringify(payload), { quantumSafe: this.isQuantumSafe(groupId) });
     return record;
   }
 
@@ -1252,15 +1342,51 @@ export class GroupManager {
       privateKey: this.engine.privateKeyHex,
     });
     const json = JSON.stringify(payload);
+    const quantumSafe = this.isQuantumSafe(record.groupId);
     let failures = 0;
     for (const member of record.members) {
       if (member.address === this.walletAddress) continue;
-      try { await this._sendControlToMember(member, json); } catch { failures += 1; }
+      try { await this._sendControlToMember(member, json, { quantumSafe }); } catch { failures += 1; }
     }
     // Also send a self-addressed copy so the SAME account's OTHER devices pick up the photo change
     // (they scan for controls addressed to their own key). Best-effort; not counted as a failure.
-    try { await this._sendControlToMember({ address: this.walletAddress, xOnlyPubKeyHex: this.selfPubHex() }, json); } catch {}
+    try { await this._sendControlToMember({ address: this.walletAddress, xOnlyPubKeyHex: this.selfPubHex() }, json, { quantumSafe }); } catch {}
     if (failures) { const e = new Error(`${failures} member(s) may not have received the photo yet.`); e.failures = failures; throw e; }
+  }
+
+  /** The admin's groups that aren't quantum-safe yet become so by themselves (owner, 2026-12-19) once every member has a
+   *  published key: a new epoch with no member change, a random root, each member's copy in a box, about 0.005 KAS a
+   *  member (K upgradeGroupsToQuantumSafeIfReady). One that fails is tried again six hours later. `busy(groupId)`: a
+   *  membership change of the app's own is on its way. */
+  async upgradeGroupsToQuantumSafeIfReady({ busy = () => false } = {}) {
+    if (this._upgradingGroups || !this.walletAddress) return [];
+    if ((await this.engine.quantumSafeLookup?.(this.walletAddress).catch(() => null)) == null) return [];
+    this._upgradingGroups = true;
+    const owner = this.walletAddress;
+    const upgraded = [];
+    this._qsUpgradeTriedAt ||= new Map();
+    try {
+      for (const group of this.listGroups()) {
+        if (this.walletAddress !== owner) return upgraded;
+        if (!group.isAdmin || !group.groupSeedHex || this.isQuantumSafe(group.groupId) || busy(group.groupId)) continue;
+        const tried = this._qsUpgradeTriedAt.get(group.groupId);
+        if (tried && Date.now() - tried < QS_UPGRADE_RETRY_MS) continue;
+        let ready = false;
+        try { ready = await this._quantumSafeEpochDecision(group.members.map((m) => m.address)); } catch { ready = false; }
+        if (!ready || this.walletAddress !== owner || this.isQuantumSafe(group.groupId) || busy(group.groupId)) continue;
+        this._qsUpgradeTriedAt.set(group.groupId, Date.now());
+        try {
+          const record = await this._withGroupLock(() => this._bumpEpoch(this._requireAdmin(group.groupId), { quantumSafe: true }));
+          this._noteQuantumSafeEpoch(group.groupId, record.currentEpoch);
+          await this._rotateEpoch(record, "rotate", null, null, { turnedQuantumSafe: true });
+          upgraded.push(group.groupId);
+          this.engine.log?.(`Group ${group.groupId.slice(0, 12)} is quantum-safe now.`);
+        } catch (error) {
+          this.engine.log?.(`Group ${group.groupId.slice(0, 12)} not made quantum-safe yet: ${error?.message || error}`);
+        }
+      }
+    } finally { this._upgradingGroups = false; }
+    return upgraded;
   }
 
   // --- send a message ---
@@ -1302,14 +1428,32 @@ export class GroupManager {
     // isn't ours fails ECIES and returns null, exactly as iOS relies on.
     if (parsed.recipientXOnlyPubKey && G.bytesToHex(parsed.recipientXOnlyPubKey) !== this.selfPubHex()) return null;
     let json;
-    try { json = await this.engine.decryptGroupControl(parsed.encryptedHex); }
-    catch { return null; } // not decryptable by us
+    let openedKind = null;
+    try {
+      const opened = this.engine.decryptGroupControlDetailed ? await this.engine.decryptGroupControlDetailed(parsed.encryptedHex) : { text: await this.engine.decryptGroupControl(parsed.encryptedHex), quantumSafeKind: null };
+      json = opened.text;
+      openedKind = opened.quantumSafeKind;
+    } catch { return null; } // not decryptable by us
     let payload;
     try { payload = JSON.parse(json); } catch { return null; }
 
     // Decryption above and the root's roster lookups run outside the group lock; the state change
     // itself is one locked, synchronous read-decide-write (DSK-053).
-    if (payload.type === "gctl_root") return this._applyRoot(payload, senderAddress, blockTime);
+    if (payload.type === "gctl_root") {
+      // Its keys came the quantum-safe way: that epoch is noted (a held invite's too, for when it's accepted). Only from what
+      // only the admin could have sent the way only a quantum-safe group sends it: on the admin's own devices its own copy
+      // (type 3, which needs the admin's words), on a member's a box (type 4); never a box on the admin's, which anyone can
+      // seal around a root the admin signed (K 9ca47639, audit 2026-12-19 High 1 and Medium 1).
+      const groupId = G.canonicalHex(payload.group_id);
+      const adminHere = G.canonicalHex(payload.admin_signing_pub) === String(this.selfPubHex()).toLowerCase();
+      const wasQuantumSafe = Boolean(this.getGroup(groupId)) && this.isQuantumSafe(groupId);
+      if (openedKind != null && openedKind === (adminHere ? 3 : 4) && G.verifyRootPayload({ ...payload, group_id: groupId, admin_signing_pub: G.canonicalHex(payload.admin_signing_pub) })) {
+        this._noteQuantumSafeEpoch(groupId, payload.epoch);
+      }
+      const result = await this._applyRoot(payload, senderAddress, blockTime);
+      if (result && openedKind != null && !wasQuantumSafe && result.kind === "root-updated" && this.isQuantumSafe(groupId)) result.turnedQuantumSafe = true;
+      return result;
+    }
     // You accepted this group on another device, or before restoring these words.
     if (payload.type === "gctl_invite_accept") {
       if (payload.signing_pub !== this.selfPubHex() || !G.verifyInviteAcceptPayload(payload)) return null;
@@ -1622,10 +1766,8 @@ export class GroupManager {
       // Need the epoch's root. Non-admins only hold the current epoch's root; the
       // admin can re-derive any epoch from the seed.
       let rootHex = null;
-      if (parsed.epoch === record.currentEpoch) rootHex = record.groupRootEpochHex;
-      else if (record.groupSeedHex) rootHex = G.bytesToHex(G.deriveGroupRootEpoch(G.hexToBytes(record.groupSeedHex), G.hexToBytes(record.groupId), parsed.epoch));
-      // Last resort for a non-admin: a retired root archived when its rotation arrived.
-      else rootHex = record.previousRootsHex?.[String(parsed.epoch)] || null;
+      // a retired root archived when its rotation arrived first (a quantum-safe epoch's is random), then the seed's
+      rootHex = this._rootHexFor(record, parsed.epoch);
       if (!rootHex) { if (rejections) rejections.noRootForEpoch += 1; return null; }
       let plaintext;
       try { plaintext = G.openGroupMessage(parsed, { groupId: G.hexToBytes(record.groupId), groupRootEpoch: G.hexToBytes(rootHex) }); }
@@ -1773,7 +1915,7 @@ export class GroupManager {
           rosterVersion: await this._nextRosterVersion(record.groupId),
         });
         if (switched()) return { controls: [], messages: [] };
-        await this._sendControlToMember({ address: this.walletAddress, xOnlyPubKeyHex: this.selfPubHex() }, JSON.stringify(selfPayload));
+        await this._sendControlToMember({ address: this.walletAddress, xOnlyPubKeyHex: this.selfPubHex() }, JSON.stringify(selfPayload), { quantumSafe: this.isQuantumSafe(record.groupId) });
         // The send awaited: mark it on a fresh read, never by writing `record` back (DSK-053), and
         // only if that epoch is still current (a rotation meanwhile needs its own invite).
         const epoch = record.currentEpoch;
