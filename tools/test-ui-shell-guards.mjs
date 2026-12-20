@@ -313,9 +313,8 @@ await test("photo: an account switch clears the staged photo, the recording and 
   assert.equal(cleared.length, 1);
 });
 
-await test("photo: a photo or video picked before a chat switch is not staged in the next chat", () => {
-  assert.match(extractFunction(app, "attachPhotoBlob"), /if \(activeConversationId !== conversationId\) \{ photoViaNextcloud = false; return false; \}/);
-  assert.match(extractFunction(app, "stageChatNextcloudVideo"), /if \(activeConversationId !== conversationId\) return;/);
+await test("photo: a photo picked before a chat switch is not staged in the next chat", () => {
+  assert.match(extractFunction(app, "attachPhotoBlob"), /if \(activeConversationId !== conversationId\) return false;/);
 });
 
 // --- 2. a hidden tab doesn't take the active account back ---------------------------------------

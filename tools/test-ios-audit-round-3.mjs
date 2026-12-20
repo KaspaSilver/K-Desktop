@@ -11,7 +11,6 @@ const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), "utf
 const app = read("ui/app.js");
 const kaposts = read("ui/kaposts.js");
 const registry = read("engine/kachat-names/registry.js");
-const nextcloud = read("ui/nextcloud.js");
 const tournaments = read("ui/chess-tournaments.js");
 const transactions = read("engine/transactions.js");
 let passed = 0;
@@ -85,11 +84,6 @@ test("accounts and tips", () => {
   // KaPost b78fdb0: an instant tip that can't go out is a red toast, not the tip sheet
   assert.match(app, /kaPostsTipSourceUnavailable\(\)\) \{\n\s+showKaPostsActionToast\("Tip didn't send: your Tips From address can't be read right now\.", null, \{ failure: true \}\);/);
   assert.match(app, /instantTipHolds\.set\(inFlightKey, Date\.now\(\) \+ INSTANT_TIP_HOLD_MS\)/);
-});
-
-test("Portfolio: a name just written is kept; plain files stop counting once one is encrypted", () => {
-  assert.match(nextcloud, /if \(writtenNames\.has\(String\(found\.file\.name\)\.toLowerCase\(\)\)\) continue;/);
-  assert.match(nextcloud, /result\.own\.some\(\(found\) => !found\.plain\)/);
 });
 
 test("KaPost: a retried reply stays a reply; a refresh keeps unsent replies", () => {

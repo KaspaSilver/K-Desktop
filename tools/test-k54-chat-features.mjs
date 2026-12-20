@@ -227,7 +227,8 @@ await test("the 1:1 +'s panel (K 1de489f0 plusItems): its order, and what each c
   assert.deepEqual(sendNext(), ["Kaspa|", "kUSDT", "Kaspa Gift"]);
   assert.deepEqual(sendNext({ activeAccountMnemonic: () => "" }), ["Kaspa|", "kUSDT"], "no words, no gift");
   assert.deepEqual(sendNext({ kusdtWallet: null }), ["Kaspa|", "Kaspa Gift"]);
-  assert.deepEqual(plusItems({ isNextcloudConnected: () => true })[5], "File");
+  // no File row since K fda98c49 (it was Nextcloud's)
+  assert.ok(!plusItems().includes("File"));
   assert.equal(plusItems({ inboxSupportKnown: () => false }).at(-1), "Send Handshake");
   assert.deepEqual(plusItems({ inboxSupportKnown: () => false, isPrivateChat: () => true }), all);
   // no Tip and no Request Payment in a chat (K bbb15042, owner 2026-12-04)

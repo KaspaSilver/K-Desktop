@@ -11,7 +11,6 @@ import {
   sharedContactsFileJson, mergeSharedContactsFile,
   ADDRESS_BOOK_ENTRIES_KEY, ADDRESS_BOOK_DELETED_KEY,
 } from "../ui/address-book-store.js";
-import { kaChatFolderFileName } from "../ui/nextcloud.js";
 
 class MemoryStorage {
   constructor() { this.map = new Map(); }
@@ -427,13 +426,6 @@ test("import refuses: not an export, wrong type or version, no addresses, no wal
   assert.throws(() => importAddressBookExport(JSON.stringify(ok)), /: Open a wallet first\.$/);
   wallet = WALLET_A;
   assert.deepEqual(importAddressBookExport(`﻿${JSON.stringify(ok)}`), { added: 1, updated: 0, skipped: 0 }, "a byte-order mark is fine");
-});
-
-test("Nextcloud: manual exports keep their spaces in the KaChat folder", () => {
-  assert.equal(kaChatFolderFileName("KaChat Contacts 2026-10-08T18-37-50Z.json", { keepSpaces: true }), "KaChat Contacts 2026-10-08T18-37-50Z.json");
-  assert.equal(kaChatFolderFileName("Long Term 2026-10-08T18-37-50Z.csv", { keepSpaces: true }), "Long Term 2026-10-08T18-37-50Z.csv");
-  assert.equal(kaChatFolderFileName("Größe: 1/2.csv", { keepSpaces: true }), "Größe_ 1_2.csv", "letters survive; each other character becomes _");
-  assert.equal(kaChatFolderFileName("Long Term.csv"), "Long_Term.csv", "other uploads unchanged");
 });
 
 test("other network (IOS-063): save refuses it, import skips and counts it, all-other-network is refused", () => {

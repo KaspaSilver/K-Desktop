@@ -114,7 +114,7 @@ await test("the composers: GIF tiles, always on chain, GIF Quality and its messa
   assert.match(app, /\{ id: "gif", title: "GIF", hint: "Send an animated GIF from your library\.", icon: ACTION_TILE_ICONS\.gif, action: pickComposerGif \}/);
   assert.match(html, /data-pending-photo-gif hidden aria-hidden="true">GIF</);
   assert.match(html, /data-group-pending-photo-gif hidden/);
-  assert.match(app, /\{ id: "gif", title: "GIF", hint: "Send an animated GIF from your library to the group\.", icon: ACTION_TILE_ICONS\.gif, action: \(\) => startGroupMedia\("gif", false\) \}/);
+  assert.match(app, /\{ id: "gif", title: "GIF", hint: "Send an animated GIF from your library to the group\.", icon: ACTION_TILE_ICONS\.gif, action: \(\) => startGroupMedia\("gif"\) \}/);
   assert.match(app, /askPhotoTier\("GIF Quality"\)/); // the app's panel (K 5d533a44)
   assert.match(app, /const GIF_NOT_ANIMATED_TEXT = "That isn't an animated GIF\. Please pick another\.";/);
   assert.match(app, /const GIF_TOO_LONG_TEXT = "This GIF is too long for that quality\. Pick a higher one, or a shorter GIF\.";/);

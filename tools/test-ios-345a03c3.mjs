@@ -133,10 +133,11 @@ await test("one chat per address: a tip looks for the chat again before it makes
 });
 
 await test("a link to this person's own network never opens by itself (L8)", () => {
-  const ctx = { URL, isLocalHostname: (h) => h === "192.168.1.1" || h === "nas.local", nextcloudHostname: () => "nas.local" };
+  const ctx = { URL, isLocalHostname: (h) => h === "192.168.1.1" || h === "nas.local" };
   vm.createContext(ctx); vm.runInContext(fnSource(app, "previewWouldReachLocalNetwork"), ctx);
   assert.equal(ctx.previewWouldReachLocalNetwork("http://192.168.1.1/x.png"), true);
-  assert.equal(ctx.previewWouldReachLocalNetwork("https://nas.local/s/abc"), false, "their own Nextcloud");
+  // no own-Nextcloud exception since K fda98c49: K has no server of its own to except
+  assert.equal(ctx.previewWouldReachLocalNetwork("https://nas.local/s/abc"), true, "a Nextcloud on this network too");
   assert.equal(ctx.previewWouldReachLocalNetwork("https://kaspa.org/x.png"), false);
 });
 

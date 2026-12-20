@@ -16,7 +16,7 @@
        fetched again once and the page reloads; see public/asset-repair.js. -->
   <script src="/asset-repair.js"></script>
   <title>K</title>
-  <link rel="stylesheet" href="./ui/styles.css?v=524" />
+  <link rel="stylesheet" href="./ui/styles.css?v=525" />
   <meta name="theme-color" content="#000000" />
   <link rel="manifest" href="manifest.json" />
   <!-- The app icon (K's globe, dark only since K b0f0a4e6) is the tab icon too. -->
@@ -361,10 +361,10 @@
                 <button type="button" data-handshake-warning-send>Send Handshake</button>
               </div>
               <!-- The "+" opens the app's panel over it (K 1de489f0, ui/app.js composerPlusItems). What a choice asks next -
-                   which dollars, on chain or Nextcloud, a chess time control - comes up in the same panel (K 4b37172c). -->
+                   which dollars, a chess time control - comes up in the same panel (K 4b37172c). -->
               <input type="file" accept="image/*" hidden data-photo-file-input />
-              <!-- "+" > Camera: a phone opens its camera; a computer opens the file chooser. Via
-                   Nextcloud it takes a video too (accept is set per send). -->
+              <!-- "+" > Camera: a phone opens its camera; a computer opens the file chooser. Photos
+                   only (K fda98c49). -->
               <input type="file" accept="image/*" capture="environment" hidden data-camera-file-input />
               <div class="reply-banner" data-reply-banner hidden>
                 <div class="reply-banner-body">
@@ -388,7 +388,7 @@
                     <!-- Inside the field, at its end (owner, Build 298). -->
                     <button type="button" class="composer-emoji composer-emoji-inline" data-composer-emoji aria-label="Emoji picker" title="Emoji"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M8.5 14.5c.9 1.2 2.1 1.8 3.5 1.8s2.6-.6 3.5-1.8M9 10h.01M15 10h.01"/></svg></button>
                     <div class="pending-photo-preview composer-field-row" data-pending-photo-preview hidden>
-                      <span class="pending-photo-thumb-wrap"><img data-pending-photo-thumb alt="" /><span class="pending-photo-gif" data-pending-photo-gif hidden aria-hidden="true">GIF</span><span class="pending-photo-play" data-pending-photo-play hidden aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M8 5.5v13l10.5-6.5Z"/></svg></span></span>
+                      <span class="pending-photo-thumb-wrap"><img data-pending-photo-thumb alt="" /><span class="pending-photo-gif" data-pending-photo-gif hidden aria-hidden="true">GIF</span></span>
                       <span class="composer-field-spinner" data-pending-photo-spinner hidden aria-hidden="true"></span>
                       <span class="pending-photo-meta" data-pending-photo-meta>Photo</span>
                       <button type="button" class="pending-photo-remove" data-pending-photo-remove aria-label="Remove photo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M7 7l1 13h8l1-13M10 11v5M14 11v5"/></svg></button>
@@ -467,7 +467,7 @@
                     <!-- Inside the field, at its end (owner, Build 298). -->
                     <button type="button" class="composer-emoji composer-emoji-inline" data-group-composer-emoji aria-label="Emoji picker" title="Emoji"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M8.5 14.5c.9 1.2 2.1 1.8 3.5 1.8s2.6-.6 3.5-1.8M9 10h.01M15 10h.01"/></svg></button>
                     <div class="pending-photo-preview composer-field-row" data-group-pending-photo-preview hidden>
-                      <span class="pending-photo-thumb-wrap"><img data-group-pending-photo-thumb alt="" /><span class="pending-photo-gif" data-group-pending-photo-gif hidden aria-hidden="true">GIF</span><span class="pending-photo-play" data-group-pending-photo-play hidden aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M8 5.5v13l10.5-6.5Z"/></svg></span></span>
+                      <span class="pending-photo-thumb-wrap"><img data-group-pending-photo-thumb alt="" /><span class="pending-photo-gif" data-group-pending-photo-gif hidden aria-hidden="true">GIF</span></span>
                       <span class="composer-field-spinner" data-group-pending-photo-spinner hidden aria-hidden="true"></span>
                       <span class="pending-photo-meta sending" data-group-pending-photo-meta>Photo ready to send</span>
                       <button type="button" class="pending-photo-remove group-photo-remove" data-group-pending-photo-remove aria-label="Remove photo"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="currentColor" stroke="none"/><path d="m9 9 6 6M15 9l-6 6"/></svg></button>
@@ -691,6 +691,14 @@
               <button type="button" data-kaposts-md="subtext" aria-label="Small text" title="Small text"><span class="kaposts-md-glyph kaposts-md-small">Aa</span></button>
               <button type="button" data-kaposts-md="link" aria-label="Link" title="Link"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 13.5a4 4 0 0 0 5.66 0l2.84-2.84a4 4 0 0 0-5.66-5.66l-1.42 1.42"/><path d="M14 10.5a4 4 0 0 0-5.66 0L5.5 13.34a4 4 0 0 0 5.66 5.66l1.42-1.42"/></svg></button>
             </div>
+            <div class="kaposts-composer-threadbar">
+              <!-- iOS extrasRow (K 70813bfb, owner 2026-12-18: all on one row): Poll and Schedule on the
+                   left, Add to thread on the right. Poll toggles to a filled "Remove poll"; Schedule opens the picker
+                   and reads "Reschedule" (filled) once a time is set, dimmed while a poll is on. -->
+              <button class="kaposts-chip" type="button" data-kaposts-poll-toggle><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20V10M12 20V4M19 20v-7"/></svg><span>Poll</span></button>
+              <button class="kaposts-chip" type="button" data-kaposts-schedule-toggle><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><span>Schedule</span></button>
+              <button class="kaposts-thread-add" type="button" data-kaposts-thread-add hidden>＋ Add to thread</button>
+            </div>
             <!-- Poll (iOS 3b1aecf): two to four options and a length; the question is the post. -->
             <div class="kaposts-poll-editor" data-kaposts-poll-editor hidden>
               <div class="kaposts-poll-options" data-kaposts-poll-options></div>
@@ -709,15 +717,6 @@
               </div>
               <p class="field-hint">Voting is one transaction per vote. The question is the post; the options go out with it. Two to four options, 40 characters each.</p>
             </div>
-            <div class="kaposts-composer-threadbar">
-              <!-- Live network-fee estimate while typing (Settings > Show Fee Estimate). -->
-              <span class="kaposts-composer-fee" data-kaposts-composer-fee hidden></span>
-              <!-- iOS extrasRow: Poll toggles to a filled "Remove poll"; Schedule opens the picker
-                   and reads "Reschedule" (filled) once a time is set, dimmed while a poll is on. -->
-              <button class="kaposts-chip" type="button" data-kaposts-poll-toggle><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20V10M12 20V4M19 20v-7"/></svg><span>Poll</span></button>
-              <button class="kaposts-chip" type="button" data-kaposts-schedule-toggle><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><span>Schedule</span></button>
-              <button class="kaposts-thread-add" type="button" data-kaposts-thread-add hidden>＋ Add to thread</button>
-            </div>
             <div class="kaposts-composer-quote" data-kaposts-composer-quote hidden></div>
             <!-- iOS scheduleRow: "Scheduled for ..." with a way to clear it. -->
             <div class="kaposts-schedule-row" data-kaposts-schedule-editor hidden>
@@ -725,6 +724,9 @@
               <strong data-kaposts-schedule-label></strong>
               <button class="kaposts-thread-segment-remove" type="button" data-kaposts-schedule-remove aria-label="Remove">&times;</button>
             </div>
+            <!-- iOS feeEstimateRow: the live network-fee estimate while typing (Settings > Show Fee
+                 Estimate), its own row at the foot, on the right. -->
+            <div class="kaposts-composer-fee" data-kaposts-composer-fee hidden></div>
           </div>
         </div>
 
@@ -1353,14 +1355,6 @@
               <button class="settings-list-row settings-action-row" type="button" data-shell-action="export-history"><span class="settings-row-icon settings-row-icon-accent" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M8.5 9.5H7a1.5 1.5 0 0 0-1.5 1.5v8A1.5 1.5 0 0 0 7 20.5h10a1.5 1.5 0 0 0 1.5-1.5v-8A1.5 1.5 0 0 0 17 9.5h-1.5"/><path d="M12 14.5V3M8.5 6.5 12 3l3.5 3.5"/></svg></span><span class="settings-row-copy"><strong>Export Chat History</strong></span></button>
               <button class="settings-list-row settings-action-row" type="button" data-shell-action="import-history"><span class="settings-row-icon settings-row-icon-accent" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M8.5 9.5H7a1.5 1.5 0 0 0-1.5 1.5v8A1.5 1.5 0 0 0 7 20.5h10a1.5 1.5 0 0 0 1.5-1.5v-8A1.5 1.5 0 0 0 17 9.5h-1.5"/><path d="M12 4v10.5M8.5 11 12 14.5l3.5-3.5"/></svg></span><span class="settings-row-copy"><strong>Import Chat History</strong></span></button>
               <input type="file" accept=".json,application/json" hidden data-chat-history-file />            </div>
-            <p class="settings-group-label">Cloud Storage</p>
-            <div class="settings-list-card">
-              <button class="settings-list-row" type="button" data-settings-open-subscreen="nextcloud">
-                <span class="settings-row-icon settings-row-icon-accent" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 9.5 7 4.5h10l2 5"/><rect x="4" y="9.5" width="16" height="6" rx="1.5"/><circle class="fill" cx="16.5" cy="12.5" r=".9"/><path d="M12 15.5v3.5M3.5 19h17"/><circle cx="12" cy="19" r="1.3"/></svg></span>
-                <span class="settings-row-copy"><strong>Nextcloud</strong></span>
-                <svg class="settings-dropdown-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
-              </button>
-            </div>
             <!-- For when messages are missing: its sheet asks first. -->
             <div class="settings-list-card settings-wipe-card">
               <button class="settings-list-row settings-action-row" type="button" data-shell-action="resync"><span class="settings-row-icon settings-row-icon-accent" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5.2 10a7 7 0 0 1 12.6-2.6"/><path class="fill" d="m19.6 5.2-.2 4.6-4.3-1.6z"/><path d="M18.8 14a7 7 0 0 1-12.6 2.6"/><path class="fill" d="m4.4 18.8.2-4.6 4.3 1.6z"/></svg></span><span class="settings-row-copy"><strong>Wipe and re-sync incoming messages</strong></span></button>
@@ -1384,14 +1378,6 @@
               <div class="settings-list-row settings-info-row"><span class="settings-row-icon settings-row-icon-accent" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="2.5" y="4.5" width="19" height="15" rx="2.5"/><circle cx="8.5" cy="9.9" r="2.2"/><path d="M5.1 16.4c.5-1.9 1.8-2.9 3.4-2.9s2.9 1 3.4 2.9"/><path d="M14.5 10h4M14.5 14h4"/></svg></span><span class="settings-row-copy"><strong>Contact Photos</strong></span><span class="settings-row-value" data-address-book-photos-size>…</span></div>
               <button class="settings-list-row danger-row" type="button" data-address-book-photos-remove hidden><span class="settings-row-copy"><strong>Remove Contact Photos</strong></span></button>
             </div>
-          </section>
-
-          <!-- Storage sub-screen (iOS Storage > Nextcloud). Excluded from the settings hub;
-               reached via the Nextcloud row on the Storage page. [data-nextcloud-settings]
-               must stay in the DOM permanently — nextcloud.js binds to it at init. -->
-          <section class="settings-group" data-settings-subscreen="nextcloud">
-            <p class="settings-group-label">Nextcloud</p>
-            <div data-nextcloud-settings></div>
           </section>
 
           <section class="settings-group" data-settings-subscreen="diagnostics">

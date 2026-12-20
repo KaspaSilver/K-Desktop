@@ -11,7 +11,6 @@
 //    "no totals" and a failed 30-day page falls back (L29); an offer seen again after `applied` forgot
 //    it isn't added twice (D3); Failures show a sentence, not their detail (L28); readOwnersOfNames
 //    says whether the read completed (S2's registry half);
-//  - Nextcloud: a backup writes only while the file is the one it read, else merges again (R7);
 //  - the indexer probe falls back from /metrics to /stats and /broadcast-channels (U1).
 // Pure functions under node, then source checks. No network. Run from the repo root:
 //
@@ -39,7 +38,6 @@ const read = (rel) => readFileSync(new URL(`../${rel}`, import.meta.url), "utf8"
 const ui = read("ui/kaposts.js");
 const engineSource = read("engine/kaposts.js");
 const registrySource = read("engine/kachat-names/registry.js");
-const nextcloud = read("ui/nextcloud.js");
 const market = read("ui/kachat-market.js");
 const namesLive = read("ui/kachat-names-live.js");
 const hubSettings = read("ui/hub-settings.js");
@@ -490,26 +488,6 @@ await test("readOwnersOfNames says whether every lookup answered", async () => {
   assert.equal(answered.complete, true, "an address that can't hold a name is a complete answer");
   assert.deepEqual([...answered.owners], [ok]);
   assert.deepEqual([...await registry.ownersOfNames([ok])], [ok]);
-});
-
-// --- Nextcloud: writes only over the file it read (R7) ---------------------------------------------------------
-
-await test("a backup writes only while the file is the one it read, else merges again (3 tries)", () => {
-  const changedSince = new Function(`return ${fnSource(nextcloud, "backupChangedSinceRead").replace(/^export /, "")}`)();
-  assert.equal(changedSince("a", "a"), false);
-  assert.equal(changedSince("a", "b"), true, "another device wrote it");
-  assert.equal(changedSince(null, "b"), true, "created meanwhile");
-  assert.equal(changedSince(null, null), false);
-  assert.equal(changedSince(undefined, "b"), false, "unknown: written as before");
-  assert.equal(changedSince("a", undefined), false);
-  const pass = fnSource(nextcloud, "performBackupPass");
-  const order = ["try { readETag = await fetchBackupETag(); } catch { readETag = undefined; }", "await downloadBackupFile(BACKUP_FILENAME)", "if (backupChangedSinceRead(readETag, currentETag)) {", "changed.backupChangedOnServer = true;", "let newETag = await uploadBackup(payload);"];
-  let at = -1;
-  for (const piece of order) { const next = pass.indexOf(piece, at + 1); assert.ok(next > at, `in order: ${piece}`); at = next; }
-  const backup = fnSource(nextcloud, "performBackup");
-  assert.match(backup, /if \(!error\?\.backupChangedOnServer\) throw error;/);
-  assert.match(backup, /if \(attempt >= BACKUP_CHANGED_RETRIES\) throw new Error\("Nextcloud returned HTTP 412\."\);/);
-  assert.match(nextcloud, /const BACKUP_CHANGED_RETRIES = 3;/);
 });
 
 // --- The indexer probe falls back from /metrics (U1) ---------------------------------------------------------

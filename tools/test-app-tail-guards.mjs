@@ -1,6 +1,6 @@
 // Guards in the last third of ui/app.js (payments, media, groups), run from their own source with
-// the page around them stubbed: a voice note whose Nextcloud upload fails still goes to the chat it
-// was recorded in; a group voice note goes to its own group (and not from another account); a group
+// the page around them stubbed: a voice note still being encoded goes to the chat it was recorded
+// in; a group voice note goes to its own group (and not from another account); a group
 // photo picked in one group isn't staged in the next; re-opening the open group keeps what is being
 // composed there; a chat payment's txid is stored as soon as the node has it; Save Audio never takes
 // a sender's non-audio file name.
@@ -83,80 +83,18 @@ class FakeFileReader {
 }
 const voiceFileName = extractFunction(app, "voiceFileName");
 
-// --- 1:1 voice note: Nextcloud failure falls back to the chain in the chat it was made in ---------
-await test("chat voice: a failed Nextcloud upload goes on chain to the chat it was recorded in", async () => {
+// --- 1:1 voice note: on chain, to the chat it was made in (K fda98c49: no Nextcloud since 5.6) -----
+await test("chat voice: a note still being encoded goes on chain to the chat it was recorded in", async () => {
   const panel = {};
-  const upload = deferred();
-  const queued = [];
-  const ctx = sandbox([extractFunction(app, "sendChatVoicePreview"), voiceFileName], {
-    voiceRecordingPanel: panel,
-    voicePreviews: new Map([[panel, { blob: { size: 2000 }, mimeType: "audio/webm" }]]),
-    activeConversationId: "chat-A",
-    voiceViaNextcloud: true,
-    isNextcloudConnected: () => true,
-    CHAT_VOICE_MAX_BYTES: 31000,
-    chatAudioMode: true,
-    uploadNextcloudMedia: () => upload.promise,
-    // "Send on Chain Instead?" answered yes (K 1c54aa68: it asks before a failed upload goes on chain)
-    confirmDialog: async () => true,
-    queueConversationMessage: (id, text) => queued.push({ id, text }),
-    userFacingError: (e) => e.message,
-    FileReader: FakeFileReader,
-    VoiceNotes: { longVoiceNotesSupported: () => false },
-  });
-  const sending = ctx.fns.sendChatVoicePreview();
-  // Another chat is opened while the upload runs; then the upload fails.
-  ctx.scope.activeConversationId = "chat-B";
-  upload.reject(new Error("offline"));
-  await sending;
-  assert.equal(queued.length, 1);
-  assert.equal(queued[0].id, "chat-A", "not the chat open now");
-  assert.match(queued[0].text, /"type":"file"/);
-});
-
-await test("chat voice: a failed Nextcloud upload asks first; Cancel sends nothing and puts the recording back (K 1c54aa68)", async () => {
-  const panel = {};
-  const queued = [];
-  const restored = [];
-  const previews = new Map([[panel, { blob: { size: 2000 }, mimeType: "audio/webm", seconds: 3 }]]);
-  const ctx = sandbox([extractFunction(app, "sendChatVoicePreview"), voiceFileName], {
-    voiceRecordingPanel: panel,
-    voicePreviews: previews,
-    clearVoicePreview: (p) => previews.delete(p),
-    activeConversationId: "chat-A",
-    voiceViaNextcloud: true,
-    isNextcloudConnected: () => true,
-    CHAT_VOICE_MAX_BYTES: 31000,
-    chatAudioMode: true,
-    uploadNextcloudMedia: () => Promise.reject(new Error("offline")),
-    confirmDialog: async () => false,
-    setVoicePreview: (p, entry) => restored.push(entry),
-    queueConversationMessage: (id, text) => queued.push({ id, text }),
-    userFacingError: (e) => e.message,
-    FileReader: FakeFileReader,
-    VoiceNotes: { longVoiceNotesSupported: () => false },
-  });
-  await ctx.fns.sendChatVoicePreview();
-  assert.equal(queued.length, 0, "nothing on chain");
-  assert.equal(restored.length, 1, "the recording is back to send again");
-});
-
-await test("chat voice: with the long-note encoder, a failed Nextcloud upload goes on chain as the parts", async () => {
-  const panel = {};
-  const upload = deferred();
+  const encode = deferred();
   const queued = [];
   const partsQueued = [];
   const ctx = sandbox([extractFunction(app, "sendChatVoicePreview"), voiceFileName], {
     voiceRecordingPanel: panel,
-    voicePreviews: new Map([[panel, { blob: { size: 400000 }, mimeType: "audio/webm" }]]),
+    voicePreviews: new Map([[panel, { blob: { size: 2000 }, mimeType: "audio/webm" }]]),
     activeConversationId: "chat-A",
-    voiceViaNextcloud: true,
-    isNextcloudConnected: () => true,
     CHAT_VOICE_MAX_BYTES: 31000,
     chatAudioMode: true,
-    uploadNextcloudMedia: () => upload.promise,
-    // "Send on Chain Instead?" answered yes (K 1c54aa68: it asks before a failed upload goes on chain)
-    confirmDialog: async () => true,
     queueConversationMessage: (id, text) => queued.push({ id, text }),
     queueOneToOneParts: (id, texts) => partsQueued.push({ id, texts }),
     userFacingError: (e) => e.message,
@@ -164,70 +102,72 @@ await test("chat voice: with the long-note encoder, a failed Nextcloud upload go
     VOICE_PATHS: { oneToOne: {} },
     VoiceNotes: {
       longVoiceNotesSupported: () => true,
-      prepareVoiceParts: async () => ({ parts: [new Uint8Array(3), new Uint8Array(2)] }),
+      prepareVoiceParts: () => encode.promise,
       voicePartEnvelopes: (parts) => parts.map((_, i) => `part-${i + 1}`),
     },
   });
   const sending = ctx.fns.sendChatVoicePreview();
+  // Another chat is opened while the note is encoded.
   ctx.scope.activeConversationId = "chat-B";
-  upload.reject(new Error("offline"));
+  encode.resolve({ parts: [new Uint8Array(3), new Uint8Array(2)] });
   await sending;
-  assert.equal(queued.length, 0, "never the raw recording, which no longer fits one transaction");
-  assert.deepEqual(partsQueued, [{ id: "chat-A", texts: ["part-1", "part-2"] }]);
+  assert.equal(queued.length, 0, "the parts, not the raw recording");
+  assert.deepEqual(partsQueued, [{ id: "chat-A", texts: ["part-1", "part-2"] }], "not the chat open now");
+});
+
+await test("chat voice: nothing is uploaded anywhere: no Nextcloud names are left in the send", () => {
+  const source = extractFunction(app, "sendChatVoicePreview");
+  assert.doesNotMatch(source, /Nextcloud|uploadNextcloudMedia|voiceViaNextcloud/);
 });
 
 // --- group voice note: its own group, its own account ---------------------------------------------
-function groupVoiceCtx({ via = true } = {}) {
-  const upload = deferred();
+function groupVoiceCtx() {
+  const encode = deferred();
   const wires = [];
   const ctx = sandbox([extractFunction(app, "sendGroupVoiceBlob"), voiceFileName], {
     engine: { address: "kaspa:me" },
     activeGroupId: "g1",
     groupVoiceMime: "audio/webm",
-    groupVoiceViaNextcloud: via,
-    isNextcloudConnected: () => true,
-    uploadNextcloudMedia: () => upload.promise,
-    // "Send on Chain Instead?" answered yes (K 1c54aa68: it asks before a failed upload goes on chain)
-    confirmDialog: async () => true,
     sendGroupWire: async (text, options) => { wires.push({ text, options }); return true; },
+    sendGroupParts: async (texts, options) => { wires.push({ texts, options }); return true; },
     userFacingError: (e) => e.message,
     FileReader: FakeFileReader,
-    VoiceNotes: { longVoiceNotesSupported: () => false },
+    VOICE_PATHS: { group: {} },
+    VoiceNotes: {
+      longVoiceNotesSupported: () => true,
+      prepareVoiceParts: () => encode.promise,
+      voicePartEnvelopes: (parts) => parts.map((_, i) => `part-${i + 1}`),
+    },
   });
-  return { ctx, upload, wires };
+  return { ctx, encode, wires };
 }
-await test("group voice: the link goes to the group it was recorded in, not the one open now", async () => {
-  const { ctx, upload, wires } = groupVoiceCtx();
+await test("group voice: the note goes to the group it was recorded in, not the one open now", async () => {
+  const { ctx, encode, wires } = groupVoiceCtx();
   const sending = ctx.fns.sendGroupVoiceBlob({ size: 10 }, 3, "g1");
   ctx.scope.activeGroupId = "g2";
-  upload.resolve("https://cloud.example/s/abc");
+  encode.resolve({ parts: [new Uint8Array(3)] });
   await sending;
   assert.equal(wires.length, 1);
-  assert.equal(wires[0].text, "https://cloud.example/s/abc");
+  assert.equal(wires[0].text, "part-1");
   assert.equal(wires[0].options.groupId, "g1");
 });
-await test("group voice: the on-chain fallback also keeps its group", async () => {
-  const { ctx, upload, wires } = groupVoiceCtx();
+await test("group voice: a long note's parts keep their group too", async () => {
+  const { ctx, encode, wires } = groupVoiceCtx();
   const sending = ctx.fns.sendGroupVoiceBlob({ size: 10 }, 3, "g1");
   ctx.scope.activeGroupId = "g2";
-  upload.reject(new Error("offline"));
+  encode.resolve({ parts: [new Uint8Array(3), new Uint8Array(2)] });
   await sending;
   assert.equal(wires.length, 1);
+  assert.deepEqual(wires[0].texts, ["part-1", "part-2"]);
   assert.equal(wires[0].options.groupId, "g1");
-  assert.match(wires[0].text, /"mimeType":"audio\/webm"/);
 });
 await test("group voice: nothing is sent once another account is active", async () => {
-  const { ctx, upload, wires } = groupVoiceCtx();
+  const { ctx, encode, wires } = groupVoiceCtx();
   const sending = ctx.fns.sendGroupVoiceBlob({ size: 10 }, 3, "g1");
   ctx.scope.engine = { address: "kaspa:other" };
-  upload.resolve("https://cloud.example/s/abc");
+  encode.resolve({ parts: [new Uint8Array(3)] });
   await sending;
   assert.equal(wires.length, 0);
-  const second = groupVoiceCtx({ via: false });
-  const fallback = second.ctx.fns.sendGroupVoiceBlob({ size: 10 }, 3, "g1");
-  second.ctx.scope.engine = { address: "kaspa:other" };
-  await fallback;
-  assert.equal(second.wires.length, 0);
 });
 await test("sendGroupWire: an explicit group is used even when another is open", async () => {
   const sent = [];
@@ -264,8 +204,6 @@ await test("group photo: a pick that finishes compressing after a group switch i
   const staged = [];
   const ctx = sandbox([extractFunction(app, "handleGroupMediaFile")], {
     activeGroupId: "g1",
-    groupPhotoViaNextcloud: false,
-    isNextcloudConnected: () => false,
     compressImageBlob: () => compress.promise,
     canAcceptGroupImageAttachment: () => true,
     setGroupPendingPhoto: (attachment, name) => staged.push({ attachment, name }),

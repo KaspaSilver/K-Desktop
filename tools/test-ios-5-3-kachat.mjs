@@ -101,11 +101,9 @@ await test(".kachat: a record that doesn't say registered but has an owner, and 
   assert.equal(IndexerAPI.nameInfo({ ...base, periodStart: -5 }), null);
 });
 
-await test("Disconnect says when the server kept its app password", () => {
-  const nc = read("ui/nextcloud.js");
+await test("a revoke counts as done on 200 or 401 (K fda98c49 NextcloudRetirement)", () => {
+  const nc = read("ui/nextcloud-retirement.js");
   assert.match(nc, /return response\.status === 200 \|\| response\.status === 401;/);
-  assert.match(nc, /title: "Couldn't Remove App Password",/);
-  assert.match(nc, /Delete it in Nextcloud under Settings > Security > Devices & sessions\./);
 });
 
 await test("Log Out and Delete Account take down notifications on screen", () => {

@@ -33,11 +33,10 @@ import { looksLikeName, notFoundMessage } from "../engine/name-services.js";
 import { closeActiveScanner, scanKaspaAddress } from "./qr-scan.js";
 import { saveFile } from "./save-file.js";
 import { transactionBelongsInHistory } from "../engine/sync.js";
-import { isNextcloudConnected, uploadToKaChatFolder, downloadNextcloudText, openNextcloudFilePicker, notePortfolioChanged } from "./nextcloud.js";
 import {
   PORTFOLIO_SEED_NAME, isPortfolioUuid, newPortfolioUuid, stampPortfolioChanges, mergePortfolioTombstones,
   mergePortfolioSync, portfolioSyncFromDesktop, portfolioSyncToDesktop, portfolioSyncFromArchive,
-  portfolioSyncToArchive, portfolioSyncForArchive, portfolioSyncForUpload, isPortfolioSyncEmpty,
+  portfolioSyncToArchive, portfolioSyncForArchive, isPortfolioSyncEmpty,
   portfolioCsvText, importPortfolioCsv, portfolioCsvImportMessage, PORTFOLIO_MAX_KAS,
   portfolioFiatCurrency, stampPortfolioFiatCurrency, portfolioFiatCurrencyMismatch, portfolioFeeFiatMismatch,
   PORTFOLIO_EMPTY_TEXT, portfolioSyncApplyable,
@@ -415,7 +414,6 @@ function saveState() {
   }
   writeState();
   savedPortfolios = snapshotPortfolios();
-  notePortfolioChanged();
 }
 
 function loadTombstones() {
@@ -439,7 +437,6 @@ function loadFees() {
 function saveFees() {
   stampPortfolioFiatCurrency([], fees, currencyCode());
   try { localStorage.setItem(deps.accountScopedKey(FEES_KEY), JSON.stringify(fees)); } catch { /* quota */ }
-  notePortfolioChanged();
 }
 
 /// A deleted portfolio's fees go with it (iOS forgetPortfolio). Its rows already do: they live
@@ -1280,8 +1277,6 @@ const PORTFOLIO_ACTION_ICONS = {
   arrows: ACTION_ICON('<path d="M4 8h15m0 0-3.5-3.5M19 8l-3.5 3.5"/><path d="M20 16H5m0 0 3.5-3.5M5 16l3.5 3.5"/>'),
   fileIn: ACTION_ICON('<path d="M12 4v10"/><path d="m8 10 4 4 4-4"/><path d="M5 15v3.5A1.5 1.5 0 0 0 6.5 20h11a1.5 1.5 0 0 0 1.5-1.5V15"/>'),
   fileOut: ACTION_ICON('<path d="M12 15V4"/><path d="m8 8 4-4 4 4"/><path d="M5 12v6.5A1.5 1.5 0 0 0 6.5 20h11a1.5 1.5 0 0 0 1.5-1.5V12"/>'),
-  cloudIn: ACTION_ICON('<path d="M7 18a4.5 4.5 0 0 1-.6-8.96A6 6 0 0 1 17.8 8.6 4.2 4.2 0 0 1 17.5 17"/><path d="M12 11v9"/><path d="m9 17 3 3 3-3"/>'),
-  cloudOut: ACTION_ICON('<path d="M7 18a4.5 4.5 0 0 1-.6-8.96A6 6 0 0 1 17.8 8.6 4.2 4.2 0 0 1 17.5 17"/><path d="M12 20v-9"/><path d="m9 14 3-3 3 3"/>'),
 };
 const FAB_PLUS_SVG = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>`;
 
@@ -1293,11 +1288,6 @@ export function portfolioActionItems() {
     item("address", "arrows", "Add Kaspa Address", "Track an address's balance as part of this portfolio.", () => openAddressImport()),
     item("import", "fileIn", "Import CSV", "Read transactions in from a file.", () => modalsEl.querySelector("[data-portfolio-csv-input]")?.click(), true),
     item("export", "fileOut", "Export CSV", "Write this portfolio's transactions out to a file.", () => exportCsv()),
-    // With a Nextcloud account connected (iOS aa5d783).
-    ...(isNextcloudConnected() ? [
-      item("nc-import", "cloudIn", "Import from Nextcloud", "Pick a CSV file from your Nextcloud.", () => importFromNextcloud()),
-      item("nc-export", "cloudOut", "Export to Nextcloud", "Save the CSV to the K folder in your Nextcloud.", () => exportToNextcloud()),
-    ] : []),
   ];
 }
 /** With no portfolio (every one deleted), the + asks for one first, then its choices open on it (K
@@ -2207,7 +2197,7 @@ function buildCsvExport() {
 }
 
 /** The export's file name: the name the portfolio has in the app ("Long Term.csv"), so each portfolio
- *  has its own file, recognizable in Downloads and Nextcloud; "Portfolio" when it has none (KaPay
+ *  has its own file, recognizable in Downloads; "Portfolio" when it has none (KaPay
  *  953b255). Characters a file name can't hold are dropped, and it stops at 60 characters. */
 function portfolioExportBaseName(portfolio) {
   // eslint-disable-next-line no-control-regex
@@ -2223,31 +2213,6 @@ async function exportCsv() {
   } catch {
     deps.showToast?.("Export failed. Couldn't write the CSV file");
   }
-}
-
-/** Same CSV as Export CSV, uploaded into the K folder of the connected Nextcloud. */
-async function exportToNextcloud() {
-  const built = buildCsvExport();
-  if (!built) return;
-  try {
-    const path = await uploadToKaChatFolder(new Blob([built.csv], { type: "text/csv" }), built.filename, "text/csv", { keepSpaces: true });
-    deps.showToast?.(`Saved to ${path} in Nextcloud.`);
-  } catch (error) {
-    deps.showToast?.(`Export to Nextcloud failed: ${error?.message || "unknown error"}`);
-  }
-}
-
-/** The picked file goes through the same import as a file from disk. */
-function importFromNextcloud() {
-  openNextcloudFilePicker({
-    allowedExtensions: ["csv", "txt"],
-    onPicked: async (file) => {
-      let result;
-      try { result = importCsvText(await downloadNextcloudText(file.path)); }
-      catch (error) { deps.showToast?.(`Import from Nextcloud failed: ${error?.message || "unknown error"}`, { style: "error" }); return; }
-      showImportToast(result);
-    },
-  });
 }
 
 /** Reads a CSV in (importPortfolioCsv in ui/portfolio-sync.js): each row goes to the portfolio its
@@ -3268,13 +3233,6 @@ export function portfolioArchive() {
 export function importPortfolioArchive(archive) {
   if (!deps) return false;
   return importPortfolioSync(portfolioSyncFromArchive(archive));
-}
-
-/** What this account keeps on Nextcloud: everything but an untouched "Portfolio 1" seed - unless
- *  the seed is needed to carry deletions (portfolioSyncForUpload). */
-export function portfolioBackupSync() {
-  if (!deps) return null;
-  return mergePortfolioSync([portfolioSyncForUpload(currentPortfolioSync())]);
 }
 
 /** Merges `incoming` in (per item the newest edit or deletion wins) and reloads. True when anything

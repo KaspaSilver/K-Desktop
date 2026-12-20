@@ -5,7 +5,7 @@
 // in the room header. Feature parity with mobile:
 // link previews in bubbles (same progressive Nextcloud probe as 1:1), reactions (same
 // cross-platform JSON payload as 1:1, sent as normal broadcast messages), and voice notes
-// via Nextcloud media upload.
+// on chain.
 
 import { expectSend, landed } from "./send-flight.js";
 import { giftLinkPreview, hasGiftLink } from "../engine/kaspa-gift.js";
@@ -73,8 +73,7 @@ const NOTIFY_KEY = "kachat-broadcast-notify-v1";            // account-scoped: {
 const LISTEN_KEY = "kachat-broadcast-listen-v1";            // account-scoped: { [channel]: true } — always-listen
 const INDEXER_KEY = "kachat-broadcast-indexer-v1";          // account-scoped: { [channel]: url } — per-room indexer override (Room Info)
 const JOINED_AT_KEY = "kachat-broadcast-joined-at-v1";      // account-scoped: { [channel]: ms } — when this device joined the room
-// A voice note that goes on-chain is capped hard (iOS BroadcastAudioRecording.maxDuration);
-// "Record via Nextcloud" runs to the app-wide Nextcloud cap instead.
+// A voice note goes on chain, capped hard (iOS BroadcastAudioRecording.maxDuration).
 // On chain a room note runs as long as 1 KAS of fees allows, 2:50, as tagged parts (KaPost
 // 1b15521, VoiceNotePolicy.publicChat); a browser without the encoder keeps the old 10 s note.
 const LEGACY_ONCHAIN_VOICE_MAX_SECONDS = 10;
@@ -108,11 +107,6 @@ const EDITS_KEY = `kachat-broadcast-edits-cache-v1${NET_SUFFIX}`;         // GLO
 // cache is shared by every account here, so the record that keeps a message out of it is too.
 const DELETES_KEY = `kachat-broadcast-deletes-v1${NET_SUFFIX}`;
 const POLL_MS = 8000;
-// Nextcloud carries the audio bytes - the same 5 minutes as every Nextcloud voice note in the app
-// (iOS ComposerMediaLimits.nextcloudVoiceSeconds); app.js hands its own figure over as a dep.
-const VOICE_MAX_DURATION_SECONDS = 300;
-// "Record via Nextcloud" chosen at the mic for the note being recorded (iOS nextcloudVoiceRequested).
-let voiceViaNextcloud = false;
 
 let deps = null;
 
@@ -3106,7 +3100,7 @@ async function editBroadcastFee() {
 
 
 // ---------------------------------------------------------------------------
-// Voice notes: on chain (10 s), or via Nextcloud when chosen at the mic
+// Voice notes: on chain
 // ---------------------------------------------------------------------------
 
 function updateVoiceButtonVisibility() {
@@ -3114,8 +3108,8 @@ function updateVoiceButtonVisibility() {
 }
 
 /** The composer's one button (iOS sendOrRecordButton): the mic while the field is empty, the
- *  send arrow once there is text. Nextcloud only changes where a voice note's bytes go. Every change
- *  of the field's text comes through here, so this is also where it grows. */
+ *  send arrow once there is text. Every change of the field's text comes through here, so this is
+ *  also where it grows. */
 function syncComposerButtons() {
   growField(composerInput);
   const hasText = Boolean(String(composerInput?.value || "").trim());
@@ -3160,21 +3154,18 @@ function showRecordingBar(state) { // "recording" | "encoding" | "ready" | null
   }
 }
 
-// A Nextcloud share link's worst-case payload size (iOS nextcloudLinkPayloadSize).
-const NEXTCLOUD_LINK_PAYLOAD_BYTES = 96;
 let recordingFeeBytes = null;
 /** The fee pill while recording (iOS updateRecordingFeeEstimate): the final size is not known
- *  until the note is done, so on chain it is 150 bytes plus 2870 per second recorded; via
- *  Nextcloud the chain only carries the share link. Asked once per new size. */
+ *  until the note is done, so it is 150 bytes plus 2870 per second recorded. Asked once per new
+ *  size. */
 function updateRecordingFeeEstimate(elapsedSeconds) {
   if (!deps.showFeeEstimate?.() || !deps.estimateFeeKas) return;
-  const viaNextcloud = voiceViaNextcloud && Boolean(deps.isNextcloudConnected?.());
-  // On chain with the long-note encoder: the parts the note makes so far, each its own
-  // transaction (KaPost estimatePublicChatVoiceFee), as base64 JSON in the room payload.
-  const partBytes = !viaNextcloud && VoiceNotes.longVoiceNotesSupported()
+  // With the long-note encoder: the parts the note makes so far, each its own transaction (KaPost
+  // estimatePublicChatVoiceFee), as base64 JSON in the room payload.
+  const partBytes = VoiceNotes.longVoiceNotesSupported()
     ? voicePartSizes(Math.max(1, Math.floor(Number(elapsedSeconds) || 0)), VOICE_PATHS.room).map((size) => 260 + 4 * Math.ceil(size / 3))
     : null;
-  const bytes = viaNextcloud ? NEXTCLOUD_LINK_PAYLOAD_BYTES : partBytes ? partBytes.join(",") : Math.floor(150 + Math.floor(Number(elapsedSeconds) || 0) * 2870);
+  const bytes = partBytes ? partBytes.join(",") : Math.floor(150 + Math.floor(Number(elapsedSeconds) || 0) * 2870);
   if (bytes === recordingFeeBytes) return;
   recordingFeeBytes = bytes;
   renderFeePill(feeOverrideKas ?? feeEstimateKas);
@@ -3229,9 +3220,8 @@ async function startVoiceRecording() {
   const recorder = ensureVoiceRecorder();
   // A second tap while the mic prompt is up is ignored rather than opening another stream.
   if (!recorder || recorder.isRecording() || recorder.isStarting?.()) return;
-  // On chain only, with no Nextcloud question at the mic (K 5d533a44: rooms record as 1:1 and groups do, on chain).
+  // On chain only (K 5d533a44: rooms record as 1:1 and groups do, on chain).
   discardVoicePreview();
-  voiceViaNextcloud = false;
   voiceRecordingChannel = activeChannel;
   voiceRecordedSeconds = 0;
   const error = await recorder.start();
@@ -3239,7 +3229,6 @@ async function startVoiceRecording() {
     if (error === "Microphone access was denied." && deps.showMicrophoneAccessAlert) deps.showMicrophoneAccessAlert();
     else deps.showToast?.(error);
     voiceRecordingChannel = null;
-    voiceViaNextcloud = false;
     return;
   }
   // Cancelled (trash, room left) while the mic prompt was up: nothing is recording.
@@ -3257,7 +3246,6 @@ async function handleVoiceRecordingFinished({ blob, mimeType, cancelled }) {
   const seconds = Math.round(Number(voiceRecordedSeconds) || 0);
   endRecordingFee();
   if (cancelled || !blob || !channel) {
-    voiceViaNextcloud = false;
     showRecordingBar(null);
     return;
   }
@@ -3323,32 +3311,8 @@ async function sendVoicePreview() {
   finally { URL.revokeObjectURL(preview.url); }
 }
 async function sendBroadcastVoice({ blob, mimeType, channel, seconds, envelopes: prepared = null }) {
-  // Via Nextcloud the bytes go to the server and the room gets the share link (an audio card on
-  // every client). Otherwise, or when the upload fails, the note goes on chain in the same
-  // envelope 1:1 and group voice notes use. Wording as iOS stopAndSendRecording.
-  const viaNextcloud = voiceViaNextcloud && Boolean(deps.isNextcloudConnected?.());
-  voiceViaNextcloud = false;
+  // On chain, in the same envelope 1:1 and group voice notes use. Wording as iOS stopAndSendRecording.
   try {
-    if (viaNextcloud) {
-      let url = null;
-      try {
-        showRecordingBar(null);
-        url = await deps.uploadNextcloudMedia(blob, `voice_${Date.now()}.${(deps.voiceFileName?.(mimeType) || "voice.webm").split(".").pop()}`, mimeType);
-      } catch (error) {
-        deps.appendEngineLog?.(`Broadcast voice note upload failed: ${error.message}`);
-        // The on-chain envelope is capped: a longer note would arrive cut short, so say so instead.
-        if (seconds > onchainVoiceMaxSeconds()) {
-          deps.showToast?.("Nextcloud upload failed, and the recording is too long to send on-chain.");
-          return;
-        }
-        deps.showToast?.("Nextcloud upload failed - sending on-chain instead");
-      }
-      if (url) {
-        await sendBroadcastText(channel, url);
-        renderChannelList();
-        return;
-      }
-    }
     // 16 kbps Opus in 60 ms frames, as parts of up to 14.5 s (KaPost 1b15521).
     if (prepared || VoiceNotes.longVoiceNotesSupported()) {
       const envelopes = prepared || VoiceNotes.voicePartEnvelopes((await VoiceNotes.prepareVoiceParts(blob, VOICE_PATHS.room)).parts);

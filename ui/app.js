@@ -114,7 +114,7 @@ import {
   initAddressBook, showAddressBook, hideAddressBook, resetAddressBookForAccount, openAddressBookEditor, refreshAddressBookEditorNameTools,
   pickFromAddressBook, pickManyFromAddressBook, refreshAddressBookStorageRow, ADDRESS_BOOK_ICONS,
 } from "./address-book.js";
-import { initPortfolio, refreshWalletPrice, showKasPrice, portfoliosTotalText, refreshPortfolio, resetPortfolioForAccount, portfolioBackupSync, importPortfolioSync, portfolioArchive, importPortfolioArchive, portfolioAmountsHidden } from "./portfolio.js";
+import { initPortfolio, refreshWalletPrice, showKasPrice, portfoliosTotalText, refreshPortfolio, resetPortfolioForAccount, portfolioArchive, importPortfolioArchive, portfolioAmountsHidden } from "./portfolio.js";
 import { initColdStorage, coldStorageAccountCount, refreshColdStorage, refreshColdStorageOnActivity, resetColdStorageForAccount, listColdWatchedAddresses, isColdKpub, dropColdUtxoLabelsOf, openMultisigWallet, openMultisigSend, repaintMultisig, presentColdQr, fetchActiveAddresses, addressHasHistory, openColdAccountForAddress, openColdAddressHistory, openTransactionActionsSheet } from "./coldstorage.js";
 import { scanKaspaAddress, scanQrCode } from "./qr-scan.js";
 import {
@@ -173,7 +173,8 @@ import { CHESS_ICON_HTML } from "./arcade-icon.js";
 import { registerActionMenu, attachHoldMenu, openMessageHold, stillWhileHeld, showActionMenu, closeActionMenu, actionMenuIsOpen, askInPanel, refreshActionMenu } from "./action-menu.js";
 import { growField } from "./grow-field.js";
 import { isLocalHostname } from "./nextcloud-availability.js";
-import { initNextcloud, noteContactActivity, resetNextcloudForAccount, uploadNextcloudMedia, isNextcloudConnected, nextcloudHostname, openNextcloudMediaPicker, nextcloudDirectOnly, storedNextcloudLoginsFor, revokeNextcloudLogins } from "./nextcloud.js";
+// K has no Nextcloud of its own since 5.6 (K fda98c49): a login left from before is revoked, then forgotten.
+import { retireNextcloud, nextcloudDirectOnly, storedNextcloudLoginsFor, revokeNextcloudLogins } from "./nextcloud-retirement.js";
 // Swap (K 5.4 SwapView): ChangeNOW for other coins and kUSDT through Trestly's pool; the Wallet's Swap button and the dock.
 import { initSwaps, refreshSwaps, resetSwapsForAccount, selectSwapCoin, openSwapFlow, chooseCardBuyAddress, chooseWalletSwap, chooseWalletBuy, chooseWalletReceive, chooseWalletReceiveKaspa } from "./swaps.js";
 import { WALLET_SWAP_STARTS } from "./swap-start.js";
@@ -246,7 +247,7 @@ import { createStoredZip } from "./zip-store.js";
 import { crashCapture } from "./crash-capture.js";
 import { fetchAddressActivity, runSpendingDiscovery, captureSpendingAccount, deriveSpendingAddressForAccount, deriveSpendingAddressesForAccount, probeFreshQuantumSlot, chooseReceiveAddress, revealSpendingIndexFor, setPrimarySpendingIndexFor, markQuantumSpentFor } from "./spending-discovery.js";
 import { restoreRememberedVaults } from "./vault-remember.js";
-import { configureKeyVault, hasAppPassword as vaultHasAppPassword, isAppLocked, unlockKeyVault, unlockKeyVaultFromSession, lockKeyVault, setAppPassword as vaultSetAppPassword, resetForgottenAppPassword, releaseAppPasswordIfUnused, forgetAccountSecrets, isPasswordStorageKey, isBiometricStorageKey, readAccountRecords, writeAccountRecords, persistedWalletRecordForStorage, readLegacyWalletKey, clearLegacyWalletKey, appPasswordLockoutMessage, MIN_APP_PASSWORD_LENGTH, writeKeyVaultHandoff, keyVaultStorageChanged, onKeyVaultLockedByAnotherTab, VAULT_HANDOFF_TTL_MS, LOCKED_IN_ANOTHER_TAB_MESSAGE, hasBiometricUnlock, biometricUnlockRetiredReason, loadBiometricRecord, removeBiometricUnlock, beginAccountVaultCarry, finishAccountVaultCarry, abandonAccountVaultCarry } from "./key-vault.js";
+import { configureKeyVault, hasAppPassword as vaultHasAppPassword, isAppLocked, unlockKeyVault, unlockKeyVaultFromSession, lockKeyVault, setAppPassword as vaultSetAppPassword, resetForgottenAppPassword, releaseAppPasswordIfUnused, forgetAccountSecrets, isPasswordStorageKey, isBiometricStorageKey, readAccountRecords, writeAccountRecords, persistedWalletRecordForStorage, readLegacyWalletKey, clearLegacyWalletKey, appPasswordLockoutMessage, MIN_APP_PASSWORD_LENGTH, writeKeyVaultHandoff, keyVaultStorageChanged, onKeyVaultLockedByAnotherTab, VAULT_HANDOFF_TTL_MS, LOCKED_IN_ANOTHER_TAB_MESSAGE, hasBiometricUnlock, biometricUnlockRetiredReason, loadBiometricRecord, removeBiometricUnlock, beginAccountVaultCarry, finishAccountVaultCarry, abandonAccountVaultCarry, onKeyVaultStateChanged } from "./key-vault.js";
 import { biometricName, biometricRowLabel, biometricButtonLabel, biometricEnvironmentProblem, canOfferBiometricUnlock, canAutoPromptBiometric, checkBiometricSupport, enrolBiometric, finishBiometricEnrolment, unlockWithBiometric, turnOffBiometricUnlock, BIOMETRIC_UNSUPPORTED_MESSAGE } from "./biometric-unlock.js";
 import { sameAccountAddress as sameStoredAccountAddress } from "../engine/network.js";
 import { openEmojiReactionPicker, openComposerEmojiPopover, closeComposerEmojiPopover, recordEmojiRecent } from "./emoji.js";
@@ -779,13 +780,6 @@ let activeConversationId = null;
 let currentBalanceKas = "--";
 // The composer only writes messages now; paying opens the Send KAS sheet (iOS 8d208b2).
 let composerMode = "message";
-// "Via Nextcloud" chosen in a "+" sheet for the photo / voice note being composed (iOS
-// nextcloudPhotoRequested / nextcloudVoiceRequested, 8b13460). Everything else - the on-chain rows,
-// paste, drop - goes on chain. Declared up here because clearPendingPhoto and the recorders read them.
-let photoViaNextcloud = false;
-let voiceViaNextcloud = false;
-let groupPhotoViaNextcloud = false;
-let groupVoiceViaNextcloud = false;
 // The chat the Send KAS sheet is open for (null while it is closed). Up here because
 // openConversation reads it.
 let paySheetConversationId = null;
@@ -1333,7 +1327,7 @@ document.querySelector("[data-password-forgot]")?.addEventListener("click", asyn
   closePasswordModal(false);
   const confirmed = await confirmDialog({
     title: "Forgot your password?",
-    message: "This account's keys on this device are encrypted with its password, and nobody can recover it, not even K. Resetting removes the password and the encrypted keys from this browser (any other saved account that still shares this password too), along with the encrypted Nextcloud app password (connect Nextcloud again afterwards). Your chats and settings stay. Afterwards, import the account again with its 12 or 24 words. Without those words, an account cannot be restored.",
+    message: "This account's keys on this device are encrypted with its password, and nobody can recover it, not even K. Resetting removes the password and the encrypted keys from this browser (any other saved account that still shares this password too). Your chats and settings stay. Afterwards, import the account again with its 12 or 24 words. Without those words, an account cannot be restored.",
     confirmLabel: "Reset Password",
     destructive: true,
   });
@@ -2123,7 +2117,7 @@ async function openSavedAccountDelete(account) {
   if (choice !== "remove") return;
   // Its own password first, as Settings > Delete Account asks (audit 2026-11-27): on the sign-in
   // screen anyone at the device could otherwise delete an account's sealed words, and the opened
-  // vault is what lets its Nextcloud sign-in be read and revoked.
+  // vault is what lets a Nextcloud sign-in an older build saved be read and revoked.
   if (vaultHasAppPassword(account.address)) {
     const ok = await requestPassword({
       mode: "verify",
@@ -2161,7 +2155,7 @@ function savedAccountShortAddress(address) {
  *  by address rather than under the account. Taken before anything locks or is erased. */
 function accountRemovalContext(address) {
   let nextcloudLogins = [];
-  try { nextcloudLogins = storedNextcloudLoginsFor(address); } catch { nextcloudLogins = []; }
+  try { nextcloudLogins = storedNextcloudLoginsFor(address, accountScopedKey); } catch { nextcloudLogins = []; }
   let spendingAddresses = [];
   let keepCoinLabels = false;
   try {
@@ -2446,7 +2440,7 @@ function removeSavedAccountFromDevice(account, context = null) {
   renderSavedAccountsScreen();
   // The app password its Nextcloud login held stops working too, as Disconnect does: the login on
   // this device is gone with the rest, and nothing left behind can still sign in.
-  return nextcloudLogins.length ? revokeNextcloudLogins(nextcloudLogins) : Promise.resolve();
+  return nextcloudLogins.length ? revokeNextcloudLogins(nextcloudLogins, appendEngineLog) : Promise.resolve();
 }
 
 let pendingSavedAccountRename = null;
@@ -4449,12 +4443,12 @@ function buildTapToLoadCard(url, conversationEntry, onApproved = null) {
   return card;
 }
 
-/** A link to a machine on this person's own network is never opened by itself, but for their own Nextcloud
- *  there: anyone can send one (K 345a03c3, audit 2026-12-03 L8). */
+/** A link to a machine on this person's own network is never opened by itself: anyone can send one
+ *  (K 345a03c3, audit 2026-12-03 L8; no own-Nextcloud exception since K fda98c49). */
 function previewWouldReachLocalNetwork(url) {
   let host = "";
   try { host = new URL(url).hostname; } catch { return true; }
-  return isLocalHostname(host) && host !== nextcloudHostname();
+  return isLocalHostname(host);
 }
 function buildLinkPreviewCard(url, { autoLoad = false, outgoing = false } = {}) {
   if (previewWouldReachLocalNetwork(url)) return null;
@@ -8696,7 +8690,6 @@ function activateWalletDataScope(address, { migrateLegacy = true } = {}) {
   // kUSDT's figures are the account's own (ui/kusdt-wallet.js drops the old ones on its next read);
   // its screens close.
   try { closeKusdtForAccountSwitch(); } catch { /* not yet initialized */ }
-  try { resetNextcloudForAccount(); } catch { /* not yet initialized */ }
   // The Address Book is per wallet: its screens go back to the list (the store reads the new
   // wallet's book on its next read).
   try { resetAddressBookForAccount(); } catch { /* not yet initialized */ }
@@ -17755,10 +17748,10 @@ document.querySelector("[data-help-kusdt]")?.addEventListener("click", () => { o
 const APP_VERSION = "5.6";
 // The build shown: "5.5.1 (1)". Bumped by one on every push, so About says exactly which build is
 // running; it starts over at 1 with each new version (5.5 ran from 1 to 65).
-const APP_DISPLAY_BUILD = 19;
+const APP_DISPLAY_BUILD = 20;
 // Never shown, never reset: bumped by one on every push too, so an open K compares builds in order
 // (ui/app-update.js reads version.json's build) - a reset count would leave everyone behind.
-const APP_BUILD = 496;
+const APP_BUILD = 497;
 // "5.2.2 (194)", as iOS AppVersion.display writes it.
 const APP_VERSION_LABEL = `${APP_VERSION} (${APP_DISPLAY_BUILD})`;
 // The log across reloads starts with this page load's "Launch K …" line (iOS 8e1c3500).
@@ -23849,8 +23842,8 @@ function openConversation(conversationId) {
   messageSelectionMode = false;
   selectedMessageIds.clear();
   updateSelectionUi();
-  // An edit or reply in progress belongs to the chat it was started in. So does a staged photo or
-  // Nextcloud upload (iOS keeps it in the ChatDetailView's own state, gone when the chat closes):
+  // An edit or reply in progress belongs to the chat it was started in. So does a staged photo
+  // (iOS keeps it in the ChatDetailView's own state, gone when the chat closes):
   // left in place, Send would put it on chain to the next chat's contact.
   if (conversationId !== activeConversationId) {
     cancelReply();
@@ -26543,7 +26536,7 @@ const settingsHubEl = (() => {
   return hub;
 })();
 
-// When a sub-screen (e.g. Storage > Nextcloud) is showing, back returns to its
+// When a sub-screen (e.g. Storage > Cache & Photos) is showing, back returns to its
 // parent category instead of the hub.
 let settingsSubscreenParentIndex = null;
 
@@ -27322,7 +27315,7 @@ function closeChatsForAccountSwitch() {
   step(() => closeChatInfo());
   step(() => { if (paySheetConversationId) closePaymentSheet(); });
   step(() => { if (composerInputField) { composerInputField.value = ""; autoGrowComposer(); } });
-  // A staged photo / Nextcloud upload and a recording (or one still waiting on the mic prompt)
+  // A staged photo and a recording (or one still waiting on the mic prompt)
   // belong to the old account's chat; Send must not carry them into the new account.
   step(() => clearPendingPhoto());
   step(() => exitChatAudioMode());
@@ -30262,7 +30255,7 @@ async function sendKasPayment(conversationId, rawAmount, { note = "", onSubmitte
 }
 
 // The "+" (K 1de489f0 plusItems, owner 2026-12-03; a sheet of tiles before): the app's panel over it, tapped or
-// held and slid to a choice. What a choice asks next (which dollars, on chain or Nextcloud, a chess time
+// held and slid to a choice. What a choice asks next (which dollars, a chess time
 // control) is a card in its place, with Cancel.
 const COMPOSER_PLUS_ICONS = {
   dollars: `<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.2"/><path d="M14.8 9.2c-.4-1-1.5-1.6-2.8-1.6-1.6 0-2.8.8-2.8 2.1 0 2.8 5.8 1.5 5.8 4.4 0 1.3-1.3 2.2-3 2.2-1.4 0-2.6-.7-3-1.8M12 6v1.6M12 16.3V18"/></svg>`,
@@ -30302,16 +30295,15 @@ function composerPlusItems() {
     ...(canGift ? [{ id: "gift", title: "Kaspa Gift", hint: "A QR code or link anyone can open. Yours again if they don't.", icon: GIFT_ICON, showsHint: true, action: () => openChatGift() }] : []),
   ];
   const items = [{ id: "send", title: "Send", hint: kusdtWallet ? "Send Kaspa, kUSDT or a Kaspa Gift." : "Send Kaspa or a Kaspa Gift.", picture: composerSendLogosHtml(), next }];
-  // with a Nextcloud server, on chain or via Nextcloud is the panel's next step too (K 4b37172c ComposerMediaRouteStep.choices)
-  const media = (kind) => (isNextcloudConnected() ? { next: mediaRouteItems(kind, "oneToOne", (viaNextcloud) => startComposerMedia(kind, viaNextcloud)) } : { action: () => startComposerMedia(kind, false) });
+  // media goes on chain, straight from its row (K fda98c49: no Nextcloud route since 5.6)
+  const media = (kind) => ({ action: () => startComposerMedia(kind) });
   items.push(
     { id: "camera", title: "Camera", hint: "Take a photo and send it.", icon: ACTION_TILE_ICONS.camera, ...media("camera") },
     { id: "photo", title: "Photo", hint: "Pick an image from your library and send it.", icon: ACTION_TILE_ICONS.photo, ...media("photo") },
-    // GIF (KaChat iOS d7c56280): always on chain, so no on-chain-or-Nextcloud step.
+    // GIF (KaChat iOS d7c56280): always on chain.
     { id: "gif", title: "GIF", hint: "Send an animated GIF from your library.", icon: ACTION_TILE_ICONS.gif, action: pickComposerGif },
     { id: "voice", title: "Voice Message", hint: "Record a voice message and send it.", icon: ACTION_TILE_ICONS.mic, ...media("voice") },
   );
-  if (isNextcloudConnected()) items.push({ id: "file", title: "File", hint: "Send any file from your Nextcloud. It shows as a preview.", icon: ACTION_TILE_ICONS.file, action: () => openNextcloudMediaPicker() });
   items.push(
     { id: "chess", title: "Play Chess", hint: "Invite this contact to a game on chain.", icon: CHESS_ICON_HTML, next: composerChessItems(), nextNote: "Timed games count down only while the board is open on your turn." },
   );
@@ -30508,71 +30500,22 @@ function openChatDollarSend() {
 
 function pickComposerGif() {
   if (!activeConversationId || !photoFileInput) return;
-  photoViaNextcloud = false;
   chatGifPick = true;
   photoFileInput.accept = "image/gif";
   photoFileInput.click();
 }
 
-// What each media row asks in its second step (iOS ComposerMediaRouteStep, a890102).
-const COMPOSER_MEDIA_ROUTE_COPY = {
-  camera: {
-    title: "Camera",
-    chainTitle: "Take On-Chain Photo", chainSubtitle: "Take a photo and send it on chain, compressed to fit.",
-    nextcloudTitle: "Take Photo via Nextcloud", nextcloudSubtitle: "Full quality, or a video. Uploads to your Nextcloud; the chat carries the link.",
-  },
-  photo: {
-    title: "Photo",
-    chainTitle: "Send Photo On-Chain", chainSubtitle: "Pick an image and send it on chain, compressed to fit.",
-    nextcloudTitle: "Send Photo or Video via Nextcloud", nextcloudSubtitle: "Full quality, or a video. Uploads to your Nextcloud; the chat carries the link.",
-  },
-  voice: {
-    title: "Voice Message",
-    // "Up to 2:50" in 1:1 and rooms, "Up to 1:50" in groups (iOS 7c5c22e3), filled in by
-    // voiceChainSubtitle; without the long-note encoder the old 25 s / 10 s notes.
-    chainTitle: "Record On-Chain", chainSubtitle: "Up to 10 seconds, sent on chain.",
-    directChainSubtitle: "Up to 25 seconds, sent on chain.",
-    nextcloudTitle: "Record via Nextcloud", nextcloudSubtitle: "Up to 5 minutes. Uploads to your Nextcloud; the chat carries the link.",
-  },
-};
-// A Nextcloud voice note runs to 5 minutes everywhere in the app (iOS ComposerMediaLimits).
-const NEXTCLOUD_VOICE_MAX_SECONDS = 300;
-
-/** "Up to 2:50, sent on chain." for a voice note on this path (iOS "Up to %@, sent on chain."). */
-function voiceChainSubtitle(path) {
-  if (!VoiceNotes.longVoiceNotesSupported()) return null;
-  return `Up to ${VoiceNotes.formatLimit(VOICE_PATHS[path].maxSeconds)}, sent on chain.`;
-}
-
-// On chain or via Nextcloud, as the + panel's next step (K 4b37172c ComposerMediaRouteStep.choices): no Cancel, the back
-// row returns and a click outside closes. `start(viaNextcloud)`.
-const MEDIA_ROUTE_ICONS = {
-  chain: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 13.5a4 4 0 0 0 6 .4l3-3a4 4 0 0 0-5.7-5.7l-1.7 1.7"/><path d="M14 10.5a4 4 0 0 0-6-.4l-3 3a4 4 0 0 0 5.7 5.7l1.7-1.7"/></svg>',
-  nextcloud: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M5 13 7.5 5.5A2 2 0 0 1 9.4 4h5.2a2 2 0 0 1 1.9 1.5L19 13M7 16.5h.01"/></svg>',
-};
-function mediaRouteItems(kind, voicePath, start) {
-  const copy = COMPOSER_MEDIA_ROUTE_COPY[kind];
-  const chainHint = (kind === "voice" && voiceChainSubtitle(voicePath)) || (voicePath === "oneToOne" && copy.directChainSubtitle) || copy.chainSubtitle;
-  return [
-    { id: "chain", title: copy.chainTitle, hint: chainHint, showsHint: true, icon: MEDIA_ROUTE_ICONS.chain, startsGroup: true, action: () => start(false) },
-    { id: "nextcloud", title: copy.nextcloudTitle, hint: copy.nextcloudSubtitle, showsHint: true, icon: MEDIA_ROUTE_ICONS.nextcloud, action: () => start(true) },
-  ];
-}
-
 const cameraFileInput = document.querySelector("[data-camera-file-input]");
-// iOS startMedia: the camera, the library, or a recording, with the route chosen for it. Videos
-// only exist via Nextcloud - no on-chain path fits one.
-function startComposerMedia(kind, viaNextcloud) {
+// iOS startMedia: the camera, the library, or a recording, all on chain. Photos only: K sends no
+// videos since 5.6 (K fda98c49; they only ever went via Nextcloud).
+function startComposerMedia(kind) {
   if (!activeConversationId) return;
-  const via = Boolean(viaNextcloud) && isNextcloudConnected();
   if (kind === "camera" || kind === "photo") {
     const input = kind === "camera" ? (cameraFileInput || photoFileInput) : photoFileInput;
     if (!input) return;
-    photoViaNextcloud = via;
-    input.accept = via ? "image/*,video/*" : "image/*";
+    input.accept = "image/*";
     input.click();
   } else if (kind === "voice") {
-    voiceViaNextcloud = via;
     startVoiceRecording();
   }
 }
@@ -31413,10 +31356,6 @@ async function compressImageBlob(blob, { targetBytes = photoQualityTargetBytes()
 
 function clearPendingPhoto() {
   pendingPhotoAttachment = null;
-  // Removing it cancels its Nextcloud upload: whatever comes back is ignored.
-  nextcloudStaged = null;
-  // A discarded photo drops the route it was picked with; a send snapshots it first.
-  photoViaNextcloud = false;
   setPendingPhotoSending(false);
   if (pendingPhotoPreview) pendingPhotoPreview.hidden = true;
   if (pendingPhotoThumb) pendingPhotoThumb.src = "";
@@ -31436,121 +31375,27 @@ function setPendingPhotoSending(sending) {
   renderPendingPhotoRow();
 }
 
-// --- Nextcloud staged media (iOS 7abc06e8 NextcloudStagedMedia) ----------------------------------
-// A photo or video picked "via Nextcloud" waits in the composer and starts uploading the moment it
-// is staged, not when Send is pressed; Send waits until the share link is back, then sends the
-// link. A photo that fails to upload goes on chain when sent; a video that fails is dropped, as
-// nothing else carries one. Removing the pending media cancels the upload. Shared shape for 1:1
-// and group chats: { id, kind: "image" | "video", phase: "uploading" | "ready" | "failed", url }.
-var nextcloudStaged = null; // var: clearPendingPhoto can run before this line at boot
-const NEXTCLOUD_STAGED_ICONS = {
-  ready: '<svg class="pending-photo-state ready" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 18.5h10.5a4 4 0 0 0 .6-7.95A5.5 5.5 0 0 0 7.5 9 4.75 4.75 0 0 0 7 18.5Z"/><path d="m9.5 13.6 2 2 3.5-3.7"/></svg>',
-  failed: '<svg class="pending-photo-state failed" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 18.5h10.5a4 4 0 0 0 .6-7.95A5.5 5.5 0 0 0 7.5 9 4.75 4.75 0 0 0 7 18.5Z"/><path d="M12 10.5v3.2M12 16v.1"/></svg>',
-};
-/** The pending row's label (iOS pendingPhotoRow): "Sending…" while it goes; with a Nextcloud
- *  upload, a spinner and "Uploading to Nextcloud…", then a check and "Photo" / "Video", or
- *  "Upload failed. Sends on chain." */
-function stagedMediaLabel(staged, sending, { group = false, gif = false } = {}) {
+/** The pending row's label (iOS pendingPhotoRow): "Photo" (or "GIF"), a spinner and "Sending…"
+ *  while it goes; in a group "Photo ready to send". */
+function pendingMediaLabel(sending, { group = false, gif = false } = {}) {
   if (sending) return { spinner: true, html: escapeHtml("Sending…"), cls: "sending" };
   const word = gif ? "GIF" : "Photo";
-  if (!staged) return { spinner: false, html: escapeHtml(group ? `${word} ready to send` : word) };
-  if (staged.phase === "uploading") return { spinner: true, html: escapeHtml("Uploading to Nextcloud…"), cls: "uploading" };
-  if (staged.phase === "ready") {
-    const word = staged.kind === "video" ? "Video" : "Photo";
-    return { spinner: false, html: `${NEXTCLOUD_STAGED_ICONS.ready}${escapeHtml(group ? `${word} ready to send` : word)}` };
-  }
-  return { spinner: false, html: `${NEXTCLOUD_STAGED_ICONS.failed}${escapeHtml("Upload failed. Sends on chain.")}`, cls: "failed" };
+  return { spinner: false, html: escapeHtml(group ? `${word} ready to send` : word) };
 }
 function renderPendingPhotoRow() {
-  const label = stagedMediaLabel(nextcloudStaged, pendingPhotoSending, { gif: Boolean(pendingPhotoAttachment?.isGif) });
+  const label = pendingMediaLabel(pendingPhotoSending, { gif: Boolean(pendingPhotoAttachment?.isGif) });
   const spinner = pendingPhotoPreview?.querySelector("[data-pending-photo-spinner]");
   if (spinner) spinner.hidden = !label.spinner;
-  const play = pendingPhotoPreview?.querySelector("[data-pending-photo-play]");
-  if (play) play.hidden = nextcloudStaged?.kind !== "video";
   if (pendingPhotoMeta) {
     pendingPhotoMeta.innerHTML = label.html;
-    pendingPhotoMeta.classList.toggle("sending", label.cls === "sending" || label.cls === "uploading");
-    pendingPhotoMeta.classList.toggle("failed", label.cls === "failed");
+    pendingPhotoMeta.classList.toggle("sending", label.cls === "sending");
   }
   syncComposerSlots();
-}
-/** Uploads `blob` while it waits in a composer. `getStaged` / `setStaged` read and write that
- *  composer's slot; `onFailed(error)` is the composer's say on a failure (a photo goes on chain, a
- *  video is dropped). */
-function startNextcloudStagedUpload({ kind, blob, filename, contentType, getStaged, setStaged, onChange, onFailed }) {
-  const staged = { id: nowId(), kind, phase: "uploading", url: null };
-  setStaged(staged);
-  onChange();
-  uploadNextcloudMedia(blob, filename, contentType).then((url) => {
-    if (getStaged()?.id !== staged.id) return;
-    setStaged({ ...staged, phase: "ready", url });
-    onChange();
-  }, (error) => {
-    if (getStaged()?.id !== staged.id) return;
-    appendEngineLog(`Nextcloud ${kind === "video" ? "video" : "photo"} upload failed: ${userFacingError(error)}`);
-    onFailed(error, staged);
-  });
-  return staged;
-}
-/** The first frame of a picked video, for the composer's thumbnail (iOS VideoThumbnail). */
-function videoThumbnailDataUrl(file) {
-  return new Promise((resolve) => {
-    const url = URL.createObjectURL(file);
-    const video = document.createElement("video");
-    let settled = false;
-    const done = (value) => { if (settled) return; settled = true; URL.revokeObjectURL(url); resolve(value); };
-    video.muted = true;
-    video.playsInline = true;
-    video.preload = "auto";
-    video.addEventListener("loadeddata", () => {
-      try {
-        const scale = Math.min(1, 300 / Math.max(video.videoWidth || 1, video.videoHeight || 1));
-        const canvas = document.createElement("canvas");
-        canvas.width = Math.max(1, Math.round((video.videoWidth || 1) * scale));
-        canvas.height = Math.max(1, Math.round((video.videoHeight || 1) * scale));
-        canvas.getContext("2d").drawImage(video, 0, 0, canvas.width, canvas.height);
-        done(canvas.toDataURL("image/jpeg", 0.8));
-      } catch { done(null); }
-    }, { once: true });
-    video.addEventListener("error", () => done(null), { once: true });
-    setTimeout(() => done(null), 5000);
-    video.src = url;
-  });
-}
-const VIDEO_PLACEHOLDER_THUMB = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48"><rect width="48" height="48" rx="8" fill="#3a3a3c"/><path d="M19 15v18l14-9Z" fill="#fff"/></svg>')}`;
-/** Video "via Nextcloud" for a file name and type (iOS: .mov / .mp4). */
-function nextcloudVideoUploadName(file) {
-  const mime = String(file?.type || "video/mp4");
-  const named = /\.([a-z0-9]{2,5})$/i.exec(String(file?.name || ""));
-  const ext = (named ? named[1] : (mime.split("/")[1] || "mp4")).toLowerCase().replace("quicktime", "mov");
-  return { filename: `video_${Math.floor(Date.now() / 1000)}.${ext}`, contentType: mime };
-}
-/** The 1:1 composer's upload, started as the photo or video is staged. */
-function startChatNextcloudUpload(kind, blob, filename, contentType) {
-  startNextcloudStagedUpload({
-    kind, blob, filename, contentType,
-    getStaged: () => nextcloudStaged,
-    setStaged: (value) => { nextcloudStaged = value; },
-    onChange: () => { renderPendingPhotoRow(); scheduleFeeEstimate(); },
-    onFailed: (error, staged) => {
-      if (kind === "video") {
-        clearPendingPhoto();
-        showCopyToast(`Couldn't send that video. (${userFacingError(error)})`);
-        return;
-      }
-      nextcloudStaged = { ...staged, phase: "failed" };
-      photoViaNextcloud = false;
-      renderPendingPhotoRow();
-      scheduleFeeEstimate();
-      showCopyToast("Nextcloud upload failed. Send puts the photo on chain instead.");
-    },
-  });
 }
 function setPendingPhoto(attachment) {
   // Only when the composer can take one (iOS canAcceptImageAttachment).
   if (!canAcceptChatImageAttachment()) return false;
   pendingPhotoAttachment = attachment;
-  nextcloudStaged = null;
   if (pendingPhotoThumb) pendingPhotoThumb.src = attachment.dataUrl;
   const gifBadge = document.querySelector("[data-pending-photo-gif]");
   if (gifBadge) gifBadge.hidden = !attachment.isGif;
@@ -31615,20 +31460,17 @@ function syncComposerSlots() {
       if (svg && composerSendIconState !== icon) { svg.innerHTML = COMPOSER_SEND_ICONS[icon]; composerSendIconState = icon; }
       send.classList.toggle("composer-send-stop", icon === "stop");
       send.classList.toggle("composer-send-mic", icon === "mic");
-      // A photo can't be sent twice while it goes (iOS canSend), nor before its Nextcloud upload
-      // is back (iOS 7abc06e8); nor a recording still encoding.
-      const uploading = hasPhoto && nextcloudStaged?.phase === "uploading";
-      send.disabled = (hasPhoto && pendingPhotoSending) || uploading || voiceState === "encoding";
-      send.classList.toggle("composer-send-busy", uploading);
+      // A photo can't be sent twice while it goes (iOS canSend), nor a recording still encoding.
+      send.disabled = (hasPhoto && pendingPhotoSending) || voiceState === "encoding";
       send.setAttribute("aria-label", icon === "stop" ? "Stop recording" : icon === "mic" ? "Record" : "Send");
     }
   } catch { /* the composer section may not be evaluated yet */ }
 }
 
 async function attachPhotoBlob(blob) {
-  if (!canAcceptChatImageAttachment()) { photoViaNextcloud = false; return false; }
-  // An animated GIF on chain goes as a GIF (KaChat iOS d7c56280); via Nextcloud it uploads as is.
-  if (String(blob?.type || "").toLowerCase() === "image/gif" && !(photoViaNextcloud && isNextcloudConnected())) {
+  if (!canAcceptChatImageAttachment()) return false;
+  // An animated GIF goes as a GIF (KaChat iOS d7c56280).
+  if (String(blob?.type || "").toLowerCase() === "image/gif") {
     if (await attachGifBlob(blob)) return true;
   }
   setStatus("Compressing photo…");
@@ -31636,18 +31478,14 @@ async function attachPhotoBlob(blob) {
   try {
     const attachment = await compressImageBlob(blob, { targetBytes: CHAT_PHOTO_TARGET_BYTES });
     // Picked in one chat, compressed after the switch to another: it isn't staged there.
-    if (activeConversationId !== conversationId) { photoViaNextcloud = false; return false; }
-    // Kept alongside the compressed envelope version so a photo sent via Nextcloud can
-    // upload the ORIGINAL full-quality file instead of the payload-sized recompression.
+    if (activeConversationId !== conversationId) return false;
+    // The original rides along: the quality picked at Send (High, Medium, Low) is made from it.
     attachment.originalBlob = blob;
     attachment.originalName = blob.name || "photo.jpg";
-    if (!setPendingPhoto(attachment)) { photoViaNextcloud = false; return false; }
+    if (!setPendingPhoto(attachment)) return false;
     setStatus(`Photo ready · ${(attachment.bytes / 1024).toFixed(1)} KB`);
-    // "Via Nextcloud": the full-quality original starts uploading now (iOS 7abc06e8).
-    if (photoViaNextcloud && isNextcloudConnected()) startChatNextcloudUpload("image", blob, attachment.originalName, blob.type || "image/jpeg");
     return true;
   } catch (error) {
-    photoViaNextcloud = false;
     appendEngineLog(`Photo attach failed: ${userFacingError(error)}`);
     showFailedToSend("Couldn't load that photo. Please try a PNG, JPEG, or HEIF image.");
     return false;
@@ -31776,7 +31614,6 @@ async function attachGifBlob(file, { picked = false } = {}) {
     return false;
   }
   if (activeConversationId !== conversationId) return false;
-  photoViaNextcloud = false;
   if (!setPendingPhoto(attachment)) return false;
   setStatus("GIF ready · press Send");
   return true;
@@ -31812,17 +31649,13 @@ function buildImageEnvelopeJson(attachment, fileName = "photo.jpg") {
 const VOICE_MAX_DURATION_SECONDS = 10;
 const CHAT_VOICE_MAX_DURATION_SECONDS = 25;
 const CHAT_VOICE_MAX_BYTES = 31000;
-// Nextcloud-uploaded voice notes aren't payload-bound - the server carries them - so a "Record via
-// Nextcloud" note runs to the app-wide 5 minutes (iOS ComposerMediaLimits.nextcloudVoiceSeconds).
 // Since iOS 7c5c22e3 an on-chain note is 16 kbps Opus in 60 ms frames, as long as 1 KAS of fees
 // allows: 2:50 in 1:1 and 1:50 in groups, sent as tagged parts. A browser without the WebCodecs
 // Opus encoder keeps the old single-message limits above.
 function voiceMaxDurationSeconds() {
-  if (voiceViaNextcloud && isNextcloudConnected()) return NEXTCLOUD_VOICE_MAX_SECONDS;
   return VoiceNotes.longVoiceNotesSupported() ? VOICE_PATHS.oneToOne.maxSeconds : CHAT_VOICE_MAX_DURATION_SECONDS;
 }
 function groupVoiceMaxDurationSeconds() {
-  if (groupVoiceViaNextcloud && isNextcloudConnected()) return NEXTCLOUD_VOICE_MAX_SECONDS;
   return VoiceNotes.longVoiceNotesSupported() ? VOICE_PATHS.group.maxSeconds : VOICE_MAX_DURATION_SECONDS;
 }
 /** The bitrate a recording is captured at: the final note is re-encoded at 16 kbps, so the
@@ -32144,7 +31977,6 @@ function exitChatAudioMode() {
   if (!chatAudioMode) return;
   chatAudioMode = false;
   chatVoiceEncoding = false;
-  voiceViaNextcloud = false; // the route belongs to this round of audio mode
   // Also a start still on the mic prompt: it must not go on to record with no field showing it.
   if (chatVoiceRecorder.isRecording() || chatVoiceRecorder.isStarting()) chatVoiceRecorder.stop(true);
   clearVoicePreview(voiceRecordingPanel);
@@ -32186,8 +32018,8 @@ async function handleChatVoiceRecordingFinished({ blob, mimeType, cancelled }) {
   const discard = !chatAudioMode;
   if (cancelled || discard || !blob || !activeConversationId) { clearVoicePreview(voiceRecordingPanel); renderChatVoiceField(); return; }
   // On chain: encoded to the parts it goes as ("Encoding…"), and the preview plays the note as
-  // it will be heard (iOS encodeParts). Via Nextcloud the recording goes as it is.
-  if (!(voiceViaNextcloud && isNextcloudConnected()) && VoiceNotes.longVoiceNotesSupported()) {
+  // it will be heard (iOS encodeParts).
+  if (VoiceNotes.longVoiceNotesSupported()) {
     const generation = chatVoiceGeneration;
     const conversationId = activeConversationId;
     chatVoiceEncoding = true;
@@ -32220,18 +32052,18 @@ async function sendChatVoicePreview() {
   const entry = voicePreviews.get(voiceRecordingPanel);
   // One send per preview: a second Send (double click, Enter-Enter) while this one waits does nothing.
   if (!entry || entry.sending || !activeConversationId) return;
-  // The chat it was recorded in: a Nextcloud upload that fails falls back to the chain seconds
-  // later, by when another chat (or account) may be open - it must not go there.
+  // The chat it was recorded in: the fee check below waits on the node, by when another chat (or
+  // account) may be open - it must not go there.
   const conversationId = activeConversationId;
-  // A long-note preview plays the joined parts; the recording itself is what Nextcloud gets.
+  // A long-note preview plays the joined parts; without them the recording itself goes.
   const blob = entry.recording || entry.blob;
   const mimeType = entry.recording ? entry.recordingMime : entry.mimeType;
   const parts = entry.parts;
   // On chain a note is capped at 31 KB (iOS maxAudioBytes); the recording stays to be discarded.
   const voiceTooLargeForChain = "This voice message is too large to send on chain. Please record a shorter one.";
-  if (!(voiceViaNextcloud && isNextcloudConnected()) && !parts && blob.size > CHAT_VOICE_MAX_BYTES) { showFailedToSend(voiceTooLargeForChain); return; }
+  if (!parts && blob.size > CHAT_VOICE_MAX_BYTES) { showFailedToSend(voiceTooLargeForChain); return; }
   // Every part's fee first, before a single one goes out (iOS sendVoiceNoteParts).
-  if (parts?.length > 1 && !(voiceViaNextcloud && isNextcloudConnected())) {
+  if (parts?.length > 1) {
     entry.sending = true;
     const sizes = oneToOnePartPayloadSizes(parts.map((part) => part.length));
     const fees = await Promise.all(sizes.map((size) => engine.estimateMessageFee(size).catch(() => null)));
@@ -32247,41 +32079,7 @@ async function sendChatVoicePreview() {
   clearVoicePreview(voiceRecordingPanel);
   renderChatVoiceField();
 
-  // "Record via Nextcloud" (chosen in the "+" sheet): upload the recording and send its share
-  // link (renders as an audio card + player on the recipient's side). Failure falls back to the
-  // on-chain envelope.
-  const viaNextcloud = voiceViaNextcloud && isNextcloudConnected();
-  voiceViaNextcloud = false;
-  if (viaNextcloud) {
-    setStatus("Uploading voice note to Nextcloud…");
-    try {
-      const url = await uploadNextcloudMedia(blob, `voice_${Date.now()}.${voiceFileName(mimeType).split(".").pop()}`, mimeType);
-      queueConversationMessage(conversationId, url, { replyTo });
-      setStatus("Voice note sent via Nextcloud.");
-      return;
-    } catch (error) {
-      appendEngineLog(`Nextcloud voice upload failed: ${userFacingError(error)}`);
-      // On chain only when asked: it goes as several paid parts (K 1c54aa68, audit 2026-12-10-5 M10). Cancel puts the
-      // recording back, and Send tries Nextcloud again.
-      const onChain = await confirmDialog({
-        title: "Send on Chain Instead?",
-        message: "Nextcloud couldn't take this voice note. It can go on the Kaspa network instead, as several messages, each with a small network fee.",
-        confirmLabel: "Send on Chain",
-        cancelLabel: "Cancel",
-      });
-      if (!onChain) {
-        if (activeConversationId === conversationId && !voicePreviews.get(voiceRecordingPanel)) {
-          chatAudioMode = true;
-          voiceViaNextcloud = true;
-          setVoicePreview(voiceRecordingPanel, { blob: entry.blob, mimeType: entry.mimeType, seconds: entry.seconds, parts: entry.parts, recording: entry.recording, recordingMime: entry.recordingMime }, entry.prefix);
-          renderChatVoiceField();
-        }
-        return;
-      }
-    }
-  }
-  // A Nextcloud note whose upload failed goes on chain as the long-note parts, not as the raw
-  // recording (captured above 6 kbps, it would not fit one transaction).
+  // Without parts yet (the encoder couldn't run ahead): encoded now, to the parts it goes as.
   let chainParts = parts;
   if (!chainParts && VoiceNotes.longVoiceNotesSupported()) {
     try { chainParts = (await VoiceNotes.prepareVoiceParts(blob, VOICE_PATHS.oneToOne)).parts; }
@@ -33526,50 +33324,28 @@ async function sendReaction(conversationEntry, targetMessage, emoji) {
 
 pendingPhotoRemove?.addEventListener("click", clearPendingPhoto);
 
-// A video picked "via Nextcloud" (camera or library) waits in the composer like a photo - its first
-// frame as the thumbnail - and starts uploading right away; Send sends the link (iOS 7abc06e8
-// stageNextcloudVideo; it used to send on its own the moment it was picked). No on-chain video.
-async function stageChatNextcloudVideo(file) {
-  if (!canAcceptChatImageAttachment()) return;
-  const conversationId = activeConversationId;
-  const thumbnail = await videoThumbnailDataUrl(file);
-  if (activeConversationId !== conversationId) return; // the chat changed while the frame loaded
-  if (!setPendingPhoto({ dataUrl: thumbnail || VIDEO_PLACEHOLDER_THUMB, bytes: 0, isVideo: true })) return;
-  photoViaNextcloud = true; // what goes is the link (the fee estimate prices that)
-  const { filename, contentType } = nextcloudVideoUploadName(file);
-  startChatNextcloudUpload("video", file, filename, contentType);
-}
-
-// The "+" sheet's Camera and Photo both land here, on chain or via Nextcloud as chosen there.
+// The "+" sheet's Camera and Photo both land here, on chain.
 let chatGifPick = false;
 async function handleComposerMediaFile(input) {
   const file = input?.files?.[0];
   const gifPick = chatGifPick;
   chatGifPick = false;
   if (input) { input.value = ""; input.accept = "image/*"; }
-  if (!file) { photoViaNextcloud = false; return; }
+  if (!file) return;
   if (gifPick) { await attachGifBlob(file, { picked: true }); return; }
-  if (String(file.type || "").startsWith("video/")) {
-    const via = photoViaNextcloud && isNextcloudConnected();
-    photoViaNextcloud = false;
-    if (!via) { showCopyToast("Videos go via Nextcloud only. Pick a photo to send it on chain."); return; }
-    if (!activeConversationId) return;
-    await stageChatNextcloudVideo(file);
-    return;
-  }
+  // Photos only (K fda98c49: K sends no videos since 5.6).
+  if (!String(file.type || "").startsWith("image/")) { showCopyToast("Pick a photo to send it on chain."); return; }
   await attachPhotoBlob(file);
 }
 photoFileInput?.addEventListener("change", () => handleComposerMediaFile(photoFileInput));
 cameraFileInput?.addEventListener("change", () => handleComposerMediaFile(cameraFileInput));
-// A closed chooser drops the route it was opened with (iOS: the camera's onCancel).
+// A closed chooser forgets it was a GIF pick (iOS: the camera's onCancel).
 [photoFileInput, cameraFileInput].forEach((input) => input?.addEventListener("cancel", () => {
   input.accept = "image/*";
   chatGifPick = false;
-  if (!pendingPhotoAttachment) photoViaNextcloud = false;
 }));
 
-// Paste (and drop / share) go on chain (iOS 8b13460): only the "+" sheet's "via Nextcloud" rows
-// upload to the server.
+// Paste (and drop / share) go on chain too (iOS 8b13460).
 composer.elements.message?.addEventListener("paste", async (event) => {
   const items = Array.from(event.clipboardData?.items || []);
   const imageItem = items.find((item) => item.type?.startsWith("image/"));
@@ -33577,7 +33353,6 @@ composer.elements.message?.addEventListener("paste", async (event) => {
   event.preventDefault();
   const file = imageItem.getAsFile();
   if (!file) return;
-  photoViaNextcloud = false;
   await attachPhotoBlob(file);
 });
 
@@ -33610,7 +33385,6 @@ document.addEventListener("keydown", (event) => {
     const file = Array.from(event.dataTransfer?.files || []).find((f) => String(f.type || "").startsWith("image/"));
     if (!file || !canAcceptChatImageAttachment()) return;
     event.preventDefault();
-    photoViaNextcloud = false;
     await attachPhotoBlob(file);
   });
 }
@@ -33738,10 +33512,8 @@ function composerFeeEstimateIsCurrent(length, lastLength, lastFeeKas) {
 }
 
 // What the fee pill is for (iOS shouldShowFeeBubble): a pending photo, a recording, or the typed
-// text. Via Nextcloud the chain only carries the share link (iOS nextcloudLinkPayloadSize, 96).
-// Show Fee Estimate covers text; a photo or voice message on chain costs enough more that its fee
-// always shows (iOS d1844582).
-const NEXTCLOUD_LINK_PAYLOAD_BYTES = 96;
+// text. Show Fee Estimate covers text; a photo or voice message on chain costs enough more that its
+// fee always shows (iOS d1844582).
 function composerFeeSubject() {
   // A declined chat has no composer, so no fee pill either (iOS: !isDeclined).
   if (composer?.classList.contains("composer-declined")) return null;
@@ -33749,7 +33521,6 @@ function composerFeeSubject() {
     if (chatAudioMode) {
       const voiceState = chatVoiceState();
       if (voiceState === "idle") return null;
-      if (voiceViaNextcloud && isNextcloudConnected()) return feeEstimateEnabled() ? { payloadBytes: NEXTCLOUD_LINK_PAYLOAD_BYTES, length: -1 } : null;
       const entry = voicePreviews.get(voiceRecordingPanel);
       // Long notes: every part is its own transaction (iOS updateRecordingFeeEstimate).
       if (entry?.parts || (!entry && VoiceNotes.longVoiceNotesSupported())) {
@@ -33765,7 +33536,6 @@ function composerFeeSubject() {
     if (pendingPhotoAttachment) {
       // A GIF's size is only known once its quality is picked: the GIF Quality sheet shows each fee.
       if (pendingPhotoAttachment.isGif) return null;
-      if (photoViaNextcloud && isNextcloudConnected()) return feeEstimateEnabled() ? { payloadBytes: NEXTCLOUD_LINK_PAYLOAD_BYTES, length: -1 } : null;
       const envelope = buildImageEnvelopeJson(pendingPhotoAttachment);
       // What actually goes out: the binary media frame, or the JSON text if it cannot be framed.
       const frameBytes = mediaFrameForEnvelope(envelope)?.length;
@@ -33910,22 +33680,9 @@ composer.addEventListener("submit", async (event) => {
     if (pendingPhotoSending) return;
     const attachment = pendingPhotoAttachment;
     const conversationId = activeConversationId;
-    const staged = nextcloudStaged;
-    // Still uploading to Nextcloud: Send waits for the link (iOS 7abc06e8).
-    if (staged?.phase === "uploading") return;
     hideFeeEstimateBanner();
     // What was typed stays in the composer under the photo row and comes back once the photo is
     // sent (iOS: the photo is its own message, the text is never dropped or sent with it).
-    // Via Nextcloud: the share link the upload brought back (it renders as a media bubble on the
-    // recipient's side). A photo whose upload failed goes on chain, so it never silently vanishes.
-    if (staged?.phase === "ready" && staged.url) {
-      expectSend(input, messageArea);
-      queueConversationMessage(conversationId, staged.url, { replyTo: takeReply(conversationId) });
-      setStatus(staged.kind === "video" ? "Video sent via Nextcloud." : "Photo sent via Nextcloud.");
-      clearPendingPhoto();
-      return;
-    }
-    if (attachment.isVideo) { clearPendingPhoto(); return; }
     // On chain: the quality first (iOS PhotoQualitySheet). Cancel keeps the photo staged.
     setPendingPhotoSending(true);
     try {
@@ -36492,8 +36249,8 @@ async function openDeleteAccountSheet() {
 // Out nothing is saved first, and the page reloads at the end: whatever was still in flight or
 // waiting on a timer for this account ends there instead of writing it back.
 //
-// The app password its Nextcloud login holds is revoked, as Disconnect revokes it and as every
-// removal path does on iOS (d23e6f7a, KaPay 1652437); the encrypted backup stays on the server.
+// A Nextcloud login an older build saved and the retirement hasn't reached yet has its app password
+// revoked as it goes (ui/nextcloud-retirement.js); files on the server stay.
 async function deleteCurrentAccount() {
   const address = String(engine.address || "").trim();
   if (!address) return;
@@ -37906,13 +37663,9 @@ queueMicrotask(async () => {
       hasKachatName: (address) => Boolean(address && kachatCachedLabel(address)),
       buildVoicePlayer,
       isPreviewableUrl,
-      // Voice notes: same MediaRecorder wrapper + Nextcloud upload as the 1:1 composer. A room
-      // draws its own recording bar and sends on stop (iOS recordingBar), so no preview bar here.
+      // Voice notes: same MediaRecorder wrapper as the 1:1 composer, on chain. A room draws its own
+      // recording bar and sends on stop (iOS recordingBar), so no preview bar here.
       createVoiceRecorder,
-      // Public chats' mic asks on chain or via Nextcloud while a server is connected (iOS 8b13460).
-      isNextcloudConnected,
-      nextcloudVoiceMaxSeconds: NEXTCLOUD_VOICE_MAX_SECONDS,
-      uploadNextcloudMedia,
       // Reactions: identical wire parser and fixed tapback set across all clients.
       parseReactionEnvelope,
       // Getter, not a snapshot: the set is user-customizable (Settings > Chats).
@@ -38155,33 +37908,14 @@ queueMicrotask(async () => {
     });
   } catch (error) { appendEngineLog(`initSwaps did not start: ${error?.message || error}`); }
   try { initKusdt(); } catch (error) { appendEngineLog(`kUSDT did not start: ${error?.message || error}`); }
+  // K has no Nextcloud of its own since 5.6 (K fda98c49 NextcloudRetirement): every login left in
+  // this browser has its app password revoked, then is forgotten with the rest of its settings. A
+  // login sealed with an account's password waits for that account to be unlocked.
   try {
-    initNextcloud({
-      accountScopedKey, escapeHtml, appendEngineLog,
-      showToast: showCopyToast,
-      queueConversationMessage,
-      // "Send from Nextcloud" staging: the picked file's share link lands in the composer for
-      // review instead of auto-sending — the user presses send themselves.
-      stageComposerText: (text) => {
-        // Added after whatever is typed (iOS stageNextcloudLink), never in its place.
-        try { exitChatAudioMode(); } catch { /* voice section not evaluated yet */ }
-        const input = composer?.elements?.message;
-        if (!input) return;
-        input.value = input.value ? `${input.value} ${text}` : text;
-        input.dispatchEvent(new Event("input", { bubbles: true }));
-        input.focus();
-      },
-      // The contacts file's envelope (NEXTCLOUD_SYNC.md §3). Writers always encrypt; the reader throws
-      // on another wallet's file or a failed decrypt, so a sync aborts before it writes anything.
-      sealBackupPayload: sealSharedBackupJson,
-      // The Portfolio's files beside it (KaPay 953b255), in the same envelope. Without the key the
-      // Portfolio backup reads and writes nothing.
-      backupKeyAvailable: () => Boolean(String(engine.privateKeyHex || "").trim()),
-      portfolioBackupSync,
-      importPortfolioSync,
-      openBackupPayload: openSharedBackupJson,
-    });
-  } catch (error) { appendEngineLog(`initNextcloud did not start: ${error?.message || error}`); }
+    const retire = () => { retireNextcloud({ log: appendEngineLog }).catch(() => {}); };
+    retire();
+    onKeyVaultStateChanged(retire);
+  } catch (error) { appendEngineLog(`Nextcloud retirement did not start: ${error?.message || error}`); }
 
   // Chess Online is one screen: whatever goes wrong there must not stop the rest of startup.
   try { initChessTournamentsSafe(); routeLaunchChallengeLink(); } catch (error) { appendEngineLog(`Chess Online did not start: ${error?.message || error}`); }
@@ -38450,8 +38184,6 @@ queueMicrotask(async () => {
           if (activeGroupId) renderGroupMessages();
         } catch { /* not ready */ }
         try { refreshChatInfoAddressBookRow(); } catch { /* not ready */ }
-        // A user edit owes the backup an upload; a restore came FROM the backup (iOS didChange).
-        if (kind !== "restore") { try { noteContactActivity(); } catch { /* not connected */ } }
       },
     });
     configureSendAddressBook({
@@ -39653,11 +39385,10 @@ function hideGroupFeePill() {
 // Typing waits for a 0.6 s pause and skips the estimate while within 24 bytes of the estimated
 // length; other callers force it (see scheduleFeeEstimate, iOS 0977a5b).
 // What the group fee pill is for (iOS shouldShowFeeBubble): a pending photo, a recording, or the
-// typed text. Show Fee Estimate covers text and Nextcloud links; on chain media always shows.
+// typed text. Show Fee Estimate covers text; on chain media always shows.
 function groupFeeSubjectText() {
   try {
     if (groupVoiceBusy()) {
-      if (groupVoiceViaNextcloud && isNextcloudConnected()) return feeEstimateEnabled() ? "x".repeat(NEXTCLOUD_LINK_PAYLOAD_BYTES) : "";
       if (VoiceNotes.longVoiceNotesSupported()) return { partsPayloadBytes: groupVoicePartPayloads() };
       const preview = groupVoicePreviewEntry();
       const audioBytes = preview?.blob?.size ?? Math.ceil(((Date.now() - groupVoiceStartMs) / 1000) * VOICE_AUDIO_BITS_PER_SECOND / 8);
@@ -39665,7 +39396,6 @@ function groupFeeSubjectText() {
     }
     if (groupPendingPhoto) {
       if (groupPendingPhoto.attachment?.isGif) return "";
-      if (groupPhotoViaNextcloud && isNextcloudConnected()) return feeEstimateEnabled() ? "x".repeat(NEXTCLOUD_LINK_PAYLOAD_BYTES) : "";
       return buildImageEnvelopeJson(groupPendingPhoto.attachment, groupPendingPhoto.fileName);
     }
   } catch { /* voice / photo sections not evaluated yet */ }
@@ -42515,17 +42245,6 @@ groupComposer?.addEventListener("submit", async (event) => {
     if (groupPendingPhotoSending) return;
     const pending = groupPendingPhoto;
     const { attachment, fileName } = pending;
-    // "Via Nextcloud" chosen in the "+" sheet: the upload started as it was staged and Send waits
-    // for its share link (iOS 7abc06e8); a photo whose upload failed goes on chain.
-    const staged = groupNextcloudStaged;
-    if (staged?.phase === "uploading") return;
-    if (attachment.isVideo && !(staged?.phase === "ready" && staged.url)) { clearGroupPendingPhoto(); return; }
-    if (staged?.phase === "ready" && staged.url) {
-      setGroupPendingPhotoSending(true);
-      await sendGroupWire(staged.url);
-      if (groupPendingPhoto === pending) clearGroupPendingPhoto();
-      return;
-    }
     // On chain: the quality first, then the binary frame inside gcomm (iOS 7c5c22e3).
     const gid = activeGroupId;
     setGroupPendingPhotoSending(true);
@@ -42620,12 +42339,12 @@ groupComposerInput?.addEventListener("paste", async (event) => {
   if (!file) return;
   event.preventDefault();
   if (!canAcceptGroupImageAttachment()) return;
-  groupPhotoViaNextcloud = false;
   // A pasted animated GIF goes as a GIF (KaChat iOS d7c56280).
   if (String(file.type || "").toLowerCase() === "image/gif" && await attachGroupGif(file)) return;
   const gid = activeGroupId;
   try {
     const attachment = await compressImageBlob(file);
+    // The original rides along: the quality picked at Send is made from it.
     attachment.originalBlob = file;
     attachment.originalName = file.name || "photo.jpg";
     // Pasted in one group, compressed after the switch to another: it isn't staged there.
@@ -42645,62 +42364,39 @@ groupCancelReplyBtn?.addEventListener("click", () => {
 });
 
 const groupCameraInput = document.querySelector("[data-group-camera-input]");
-// iOS GroupChatDetailView.startMedia: the camera, the library or a recording, on chain or via
-// Nextcloud as chosen. Videos only go via Nextcloud.
+// iOS GroupChatDetailView.startMedia: the camera, the library or a recording, on chain. Photos
+// only: K sends no videos since 5.6 (K fda98c49; they only ever went via Nextcloud).
 let groupGifPick = false;
-function startGroupMedia(kind, viaNextcloud) {
+function startGroupMedia(kind) {
   if (!activeGroupId) return;
   if (kind === "gif") {
     if (!groupPhotoInput) return;
-    groupPhotoViaNextcloud = false;
     groupGifPick = true;
     groupPhotoInput.accept = "image/gif";
     groupPhotoInput.click();
     return;
   }
-  const via = Boolean(viaNextcloud) && isNextcloudConnected();
   if (kind === "camera" || kind === "photo") {
     const input = kind === "camera" ? (groupCameraInput || groupPhotoInput) : groupPhotoInput;
     if (!input) return;
-    groupPhotoViaNextcloud = via;
-    input.accept = via ? "image/*,video/*" : "image/*";
+    input.accept = "image/*";
     input.click();
   } else if (kind === "voice") {
-    groupVoiceViaNextcloud = via;
     startGroupVoice();
   }
 }
-// The "+" (K 1de489f0 plusItems): the panel over it, as a 1:1 chat's - Camera, Photo, GIF, Voice Message, and
-// File once a Nextcloud server is connected. No Send Kaspa or chess: a group has no single recipient. With
-// Nextcloud connected, Camera / Photo / Voice Message ask on chain or via Nextcloud; without it they go
-// straight on chain.
-/** A group's media row: straight on chain, or with a Nextcloud server the route as the panel's next step (K 4b37172c). */
-function groupMedia(kind) {
-  return isNextcloudConnected() ? { next: mediaRouteItems(kind, "group", (viaNextcloud) => startGroupMedia(kind, viaNextcloud)) } : { action: () => startGroupMedia(kind, false) };
-}
+// The "+" (K 1de489f0 plusItems): the panel over it, as a 1:1 chat's - Camera, Photo, GIF and Voice
+// Message, all on chain (no File since K fda98c49). No Send Kaspa or chess: a group has no single
+// recipient.
 function groupPlusItems() {
   if (!activeGroupId) return [];
-  const items = [
-    { id: "camera", title: "Camera", hint: "Take a photo and send it to the group.", icon: ACTION_TILE_ICONS.camera, ...groupMedia("camera") },
-    { id: "photo", title: "Photo", hint: "Pick an image from your library and send it to the group.", icon: ACTION_TILE_ICONS.photo, ...groupMedia("photo") },
-    // KaChat iOS d7c56280: always on chain, so no on-chain-or-Nextcloud step.
-    { id: "gif", title: "GIF", hint: "Send an animated GIF from your library to the group.", icon: ACTION_TILE_ICONS.gif, action: () => startGroupMedia("gif", false) },
-    { id: "voice", title: "Voice Message", hint: "Record a voice message and send it to the group.", icon: ACTION_TILE_ICONS.mic, ...groupMedia("voice") },
+  return [
+    { id: "camera", title: "Camera", hint: "Take a photo and send it to the group.", icon: ACTION_TILE_ICONS.camera, action: () => startGroupMedia("camera") },
+    { id: "photo", title: "Photo", hint: "Pick an image from your library and send it to the group.", icon: ACTION_TILE_ICONS.photo, action: () => startGroupMedia("photo") },
+    // KaChat iOS d7c56280: always on chain.
+    { id: "gif", title: "GIF", hint: "Send an animated GIF from your library to the group.", icon: ACTION_TILE_ICONS.gif, action: () => startGroupMedia("gif") },
+    { id: "voice", title: "Voice Message", hint: "Record a voice message and send it to the group.", icon: ACTION_TILE_ICONS.mic, action: () => startGroupMedia("voice") },
   ];
-  if (isNextcloudConnected()) items.push({ id: "file", title: "File", hint: "Send any file from your Nextcloud. It shows as a preview.", icon: ACTION_TILE_ICONS.file, action: pickGroupFile });
-  return items;
-}
-function pickGroupFile() {
-  openNextcloudMediaPicker({
-    onPicked: (url) => {
-      // The share link lands in the group composer for review; Send is still yours to press.
-      if (!groupComposerInput) return;
-      const current = groupComposerInput.value;
-      groupComposerInput.value = current ? `${current.replace(/\s+$/, "")} ${url}` : url;
-      groupComposerInput.focus();
-      groupComposerInput.dispatchEvent(new Event("input", { bubbles: true }));
-    },
-  });
 }
 registerActionMenu("[data-group-plus]", { label: "Send", placement: "above", width: 236, items: groupPlusItems, onOpen: putComposerKeyboardAway });
 
@@ -42713,13 +42409,8 @@ const groupPendingPhotoMeta = document.querySelector("[data-group-pending-photo-
 const groupPendingPhotoRemove = document.querySelector("[data-group-pending-photo-remove]");
 let groupPendingPhoto = null;
 let groupPendingPhotoSending = false;
-/** The staged media's Nextcloud upload (iOS 7abc06e8; see startNextcloudStagedUpload). */
-var groupNextcloudStaged = null; // var: read by the slot sync, which can run before this line
 function clearGroupPendingPhoto() {
   groupPendingPhoto = null;
-  // Removing it cancels its upload: whatever comes back is ignored.
-  groupNextcloudStaged = null;
-  groupPhotoViaNextcloud = false;
   setGroupPendingPhotoSending(false);
   if (groupPendingPhotoPreview) groupPendingPhotoPreview.hidden = true;
   const gifBadge = document.querySelector("[data-group-pending-photo-gif]");
@@ -42727,52 +42418,23 @@ function clearGroupPendingPhoto() {
   syncGroupComposerSlots();
   try { scheduleGroupFeeEstimate(); } catch { /* fee section not evaluated yet */ }
 }
-// iOS photoPreviewRow: "Photo ready to send", then "Sending photo…" while it goes; with a
-// Nextcloud upload, "Uploading to Nextcloud…", then "Photo ready to send" / "Video ready to send",
-// or "Upload failed. Sends on chain." (iOS 7abc06e8).
+// iOS photoPreviewRow: "Photo ready to send", then "Sending photo…" while it goes.
 function setGroupPendingPhotoSending(sending) {
   groupPendingPhotoSending = Boolean(sending);
   renderGroupPendingPhotoRow();
 }
 function renderGroupPendingPhotoRow() {
   const label = groupPendingPhotoSending
-    ? { spinner: false, html: escapeHtml(groupNextcloudStaged?.kind === "video" ? "Sending video…" : groupPendingPhoto?.attachment?.isGif ? "Sending GIF…" : "Sending photo…") }
-    : stagedMediaLabel(groupNextcloudStaged, false, { group: true, gif: Boolean(groupPendingPhoto?.attachment?.isGif) });
-  if (groupPendingPhotoMeta) {
-    groupPendingPhotoMeta.innerHTML = label.html;
-    groupPendingPhotoMeta.classList.toggle("failed", label.cls === "failed");
-  }
+    ? { spinner: false, html: escapeHtml(groupPendingPhoto?.attachment?.isGif ? "Sending GIF…" : "Sending photo…") }
+    : pendingMediaLabel(false, { group: true, gif: Boolean(groupPendingPhoto?.attachment?.isGif) });
+  if (groupPendingPhotoMeta) groupPendingPhotoMeta.innerHTML = label.html;
   const spinner = document.querySelector("[data-group-pending-photo-spinner]");
   if (spinner) spinner.hidden = !label.spinner;
-  const play = document.querySelector("[data-group-pending-photo-play]");
-  if (play) play.hidden = groupNextcloudStaged?.kind !== "video";
   if (groupPendingPhotoRemove) groupPendingPhotoRemove.disabled = groupPendingPhotoSending;
   syncGroupComposerSlots();
 }
-/** The group composer's upload, started as the photo or video is staged. */
-function startGroupNextcloudUpload(kind, blob, filename, contentType) {
-  startNextcloudStagedUpload({
-    kind, blob, filename, contentType,
-    getStaged: () => groupNextcloudStaged,
-    setStaged: (value) => { groupNextcloudStaged = value; },
-    onChange: () => { renderGroupPendingPhotoRow(); try { scheduleGroupFeeEstimate(); } catch { /* not ready */ } },
-    onFailed: (error, staged) => {
-      if (kind === "video") {
-        clearGroupPendingPhoto();
-        showCopyToast(`Couldn't send that video. (${userFacingError(error)})`);
-        return;
-      }
-      groupNextcloudStaged = { ...staged, phase: "failed" };
-      groupPhotoViaNextcloud = false;
-      renderGroupPendingPhotoRow();
-      try { scheduleGroupFeeEstimate(); } catch { /* not ready */ }
-      showCopyToast("Nextcloud upload failed. Send puts the photo on chain instead.");
-    },
-  });
-}
 function setGroupPendingPhoto(attachment, fileName) {
   groupPendingPhoto = { attachment, fileName };
-  groupNextcloudStaged = null;
   if (groupPendingPhotoThumb) groupPendingPhotoThumb.src = attachment.dataUrl;
   const gifBadge = document.querySelector("[data-group-pending-photo-gif]");
   if (gifBadge) gifBadge.hidden = !attachment.isGif;
@@ -42799,9 +42461,7 @@ function syncGroupComposerSlots() {
     if (emoji) emoji.hidden = recording || hasPhoto;
     syncComposerPayPreview(document.querySelector("[data-group-composer-pay-preview]"), recording || hasPhoto ? "" : groupComposerInput?.value);
     const send = groupComposer.querySelector(".composer-send");
-    // Not before a staged photo's Nextcloud upload is back (iOS 7abc06e8).
-    const uploading = hasPhoto && groupNextcloudStaged?.phase === "uploading";
-    if (send) { send.disabled = groupVoiceEncoding || (hasPhoto && groupPendingPhotoSending) || uploading; send.classList.toggle("composer-send-busy", uploading); }
+    if (send) send.disabled = groupVoiceEncoding || (hasPhoto && groupPendingPhotoSending);
   } catch { /* group section not evaluated yet */ }
 }
 groupPendingPhotoRemove?.addEventListener("click", clearGroupPendingPhoto);
@@ -42832,7 +42492,6 @@ async function attachGroupGif(file, { picked = false } = {}) {
   }
   if (activeGroupId !== gid || !canAcceptGroupImageAttachment()) return false;
   setGroupPendingPhoto(attachment, "animation.gif");
-  groupPhotoViaNextcloud = false;
   setStatus("GIF ready · press Send");
   return true;
 }
@@ -42841,41 +42500,24 @@ async function handleGroupMediaFile(input) {
   const gifPick = groupGifPick;
   groupGifPick = false;
   if (input) { input.value = ""; input.accept = "image/*"; }
-  if (!file || !activeGroupId) { groupPhotoViaNextcloud = false; return; }
+  if (!file || !activeGroupId) return;
   if (gifPick) { await attachGroupGif(file, { picked: true }); return; }
-  // An animated GIF on chain goes as a GIF; via Nextcloud it uploads as is.
-  if (String(file.type || "").toLowerCase() === "image/gif" && !(groupPhotoViaNextcloud && isNextcloudConnected()) && await attachGroupGif(file)) return;
+  // Photos only (K fda98c49: K sends no videos since 5.6).
+  if (!String(file.type || "").startsWith("image/")) { showCopyToast("Pick a photo to send it on chain."); return; }
+  // An animated GIF goes as a GIF.
+  if (String(file.type || "").toLowerCase() === "image/gif" && await attachGroupGif(file)) return;
   // The group it was picked in: one opened while the file loads doesn't get it.
   const gid = activeGroupId;
-  if (String(file.type || "").startsWith("video/")) {
-    const via = groupPhotoViaNextcloud && isNextcloudConnected();
-    groupPhotoViaNextcloud = false;
-    if (!via) { showCopyToast("Videos go via Nextcloud only. Pick a photo to send it on chain."); return; }
-    // Waits in the composer, uploading, like a photo (iOS 7abc06e8).
-    if (!canAcceptGroupImageAttachment()) return;
-    const thumbnail = await videoThumbnailDataUrl(file);
-    if (activeGroupId !== gid || !canAcceptGroupImageAttachment()) return;
-    const { filename, contentType } = nextcloudVideoUploadName(file);
-    setGroupPendingPhoto({ dataUrl: thumbnail || VIDEO_PLACEHOLDER_THUMB, bytes: 0, isVideo: true }, filename);
-    groupPhotoViaNextcloud = true; // what goes is the link (the fee estimate prices that)
-    startGroupNextcloudUpload("video", file, filename, contentType);
-    return;
-  }
   try {
     setStatus("Compressing photo…");
     const attachment = await compressImageBlob(file);
-    // The original rides along so a photo sent via Nextcloud uploads at full quality.
+    // The original rides along: the quality picked at Send is made from it.
     attachment.originalBlob = file;
     attachment.originalName = file.name || "photo.jpg";
-    const via = groupPhotoViaNextcloud;
-    if (activeGroupId !== gid || !canAcceptGroupImageAttachment()) { groupPhotoViaNextcloud = false; return; }
+    if (activeGroupId !== gid || !canAcceptGroupImageAttachment()) return;
     setGroupPendingPhoto(attachment, file.name || "photo.jpg");
-    groupPhotoViaNextcloud = via;
     setStatus(`Photo ready · ${(attachment.bytes / 1024).toFixed(1)} KB · press Send`);
-    // "Via Nextcloud": the full-quality original starts uploading now (iOS 7abc06e8).
-    if (via && isNextcloudConnected()) startGroupNextcloudUpload("image", file, attachment.originalName, file.type || "image/jpeg");
   } catch (error) {
-    groupPhotoViaNextcloud = false;
     appendEngineLog(`Group photo attach failed: ${userFacingError(error)}`);
     setGroupSendError("Couldn't load that photo. Please try another.");
   }
@@ -42885,7 +42527,6 @@ groupCameraInput?.addEventListener("change", () => handleGroupMediaFile(groupCam
 [groupPhotoInput, groupCameraInput].forEach((input) => input?.addEventListener("cancel", () => {
   input.accept = "image/*";
   groupGifPick = false;
-  if (!groupPendingPhoto) groupPhotoViaNextcloud = false;
 }));
 
 // Group voice notes (iOS ca013fc8, as in 1:1): the button beside the bar stops the recording (as
@@ -42988,13 +42629,12 @@ function cancelGroupVoice() {
   groupVoiceRecorder = null; groupVoiceChunks = [];
   groupVoiceGeneration += 1;
   groupVoiceEncoding = false;
-  groupVoiceViaNextcloud = false;
   clearVoicePreview(groupVoicePanel);
   renderGroupVoiceRow();
   scheduleGroupFeeEstimate();
 }
 // Stop into the preview: the recording is encoded to the parts it goes as on chain, and the
-// preview plays the note as it will be heard. Via Nextcloud it goes as recorded.
+// preview plays the note as it will be heard.
 async function finishGroupVoice() {
   stopGroupVoiceTimer();
   const recorder = groupVoiceRecorder;
@@ -43012,13 +42652,13 @@ async function finishGroupVoice() {
   groupVoiceChunks = [];
   const abandoned = () => generation !== groupVoiceGeneration || !activeGroupId || activeGroupId !== gid;
   if (abandoned() || !chunks.length) {
-    groupVoiceEncoding = false; groupVoiceViaNextcloud = false;
+    groupVoiceEncoding = false;
     renderGroupVoiceRow(); scheduleGroupFeeEstimate(); return;
   }
   const mime = groupVoiceMime || "audio/webm";
   const blob = new Blob(chunks, { type: mime });
   let entry = { blob, mimeType: mime, seconds: durationSec };
-  if (!(groupVoiceViaNextcloud && isNextcloudConnected()) && VoiceNotes.longVoiceNotesSupported()) {
+  if (VoiceNotes.longVoiceNotesSupported()) {
     try {
       const prepared = await VoiceNotes.prepareVoiceParts(blob, VOICE_PATHS.group);
       entry = { blob: prepared.previewBlob, mimeType: "audio/wav", seconds: Math.round(prepared.seconds), parts: prepared.parts, recording: blob, recordingMime: mime };
@@ -43029,12 +42669,12 @@ async function finishGroupVoice() {
   }
   if (generation !== groupVoiceGeneration) return;
   groupVoiceEncoding = false;
-  if (abandoned()) { groupVoiceViaNextcloud = false; renderGroupVoiceRow(); scheduleGroupFeeEstimate(); return; }
+  if (abandoned()) { renderGroupVoiceRow(); scheduleGroupFeeEstimate(); return; }
   if (!entry) { setGroupSendError("Audio encoding failed. Please record again."); renderGroupVoiceRow(); scheduleGroupFeeEstimate(); return; }
   setVoicePreview(groupVoicePanel, entry, "group-voice");
   scheduleGroupFeeEstimate();
 }
-/** Send on the preview (iOS sendRecording): the parts on chain, or the recording via Nextcloud. */
+/** Send on the preview (iOS sendRecording): the parts on chain. */
 async function sendGroupVoicePreview() {
   const entry = groupVoicePreviewEntry();
   const gid = activeGroupId;
@@ -43042,7 +42682,7 @@ async function sendGroupVoicePreview() {
   if (!entry || entry.sending || !gid) return;
   const blob = entry.recording || entry.blob;
   const parts = entry.parts || null;
-  if (parts?.length > 1 && !(groupVoiceViaNextcloud && isNextcloudConnected())) {
+  if (parts?.length > 1) {
     entry.sending = true;
     const fees = await Promise.all(groupPartPayloadSizes(parts.map((part) => part.length)).map((size) => engine.estimateMessageFee(size).catch(() => null)));
     // Trashed, or another group opened, meanwhile: it no longer goes anywhere.
@@ -43061,34 +42701,14 @@ async function sendGroupVoicePreview() {
 function groupPartPayloadSizes(partSizes) {
   return partSizes.map((size) => (9 + 142 + size + 16) * 2 + 391);
 }
-// `groupId`: the group it was recorded in. The upload (or its fallback) takes seconds, and the
-// note still goes there - never to whichever group, or account, is open by then.
+// `groupId`: the group it was recorded in. Encoding takes seconds, and the note still goes there -
+// never to whichever group, or account, is open by then.
 async function sendGroupVoiceBlob(blob, durationSec, groupId = activeGroupId, { parts = null, mime: recordedMime = null } = {}) {
   const owner = engine.address || "";
   const mime = recordedMime || groupVoiceMime;
   const stillOwner = () => (engine.address || "") === owner;
-  // "Record via Nextcloud" (chosen in the "+" sheet): the server carries it, the group gets the link.
-  const viaNextcloud = groupVoiceViaNextcloud && isNextcloudConnected();
-  groupVoiceViaNextcloud = false;
-  if (viaNextcloud) {
-    try {
-      const url = await uploadNextcloudMedia(blob, `voice_${Date.now()}.${voiceFileName(mime).split(".").pop()}`, mime || "audio/webm");
-      if (stillOwner()) await sendGroupWire(url, { errorPrefix: "Failed to send voice message: ", groupId });
-      return;
-    } catch (error) {
-      appendEngineLog(`Nextcloud voice upload failed: ${userFacingError(error)}`);
-      // On chain only when asked: it goes as several paid parts (K 1c54aa68, audit 2026-12-10-5 M10)
-      const onChain = await confirmDialog({
-        title: "Send on Chain Instead?",
-        message: "Nextcloud couldn't take this voice note. It can go on the Kaspa network instead, as several messages, each with a small network fee.",
-        confirmLabel: "Send on Chain",
-        cancelLabel: "Cancel",
-      });
-      if (!onChain || !stillOwner()) return;
-    }
-  }
-  // On chain: 16 kbps Opus parts, sealed as the binary media frame (iOS 7c5c22e3). A Nextcloud
-  // note whose upload failed (or whose server went away) is encoded to them first.
+  // On chain: 16 kbps Opus parts, sealed as the binary media frame (iOS 7c5c22e3), encoded first
+  // when the preview had none.
   if (!parts?.length && VoiceNotes.longVoiceNotesSupported()) {
     try { parts = (await VoiceNotes.prepareVoiceParts(blob, VOICE_PATHS.group)).parts; }
     catch (error) { appendEngineLog(`Group voice note encoding failed: ${describeThrown(error)}`); if (activeGroupId === groupId) setGroupSendError("Audio encoding failed. Please record again."); return; }

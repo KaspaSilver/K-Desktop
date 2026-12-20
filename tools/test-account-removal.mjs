@@ -256,6 +256,7 @@ test("every removal path revokes the Nextcloud app password, with what it read b
     refreshPasswordStatus: () => {},
     renderSavedAccountsScreen: () => {},
     revokeNextcloudLogins: async (logins) => { calls.push(`revoke:${logins.map((l) => l.appPassword).join(",")}`); },
+    appendEngineLog: () => {},
   };
   const { removeSavedAccountFromDevice } = build(source, env, "{ removeSavedAccountFromDevice }");
   // The sign-in screen's Delete: read here.

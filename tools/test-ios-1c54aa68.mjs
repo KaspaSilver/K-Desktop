@@ -99,8 +99,8 @@ test("KaPost mentions once per x-only key; an early group edit kept; unknown-out
   assert.match(app, /if \(!target\) \{ applyGroupEdit\(decoded\.groupId, editEnvelope\.targetTxId/);
   assert.match(read("engine/transactions.js"), /const UNKNOWN_OUTCOME_HOLD_MS = 24 \* 60 \* 60 \* 1000;/);
 });
-test("a voice note Nextcloud couldn't take asks before going on chain", () => {
-  assert.equal((app.match(/title: "Send on Chain Instead\?"/g) || []).length, 2);
+test("no Nextcloud voice upload is left to fail (K fda98c49 retired the question with it)", () => {
+  assert.equal((app.match(/title: "Send on Chain Instead\?"/g) || []).length, 0);
 });
 test("Combine Coins doesn't mark its own coins as an unknown send", () => {
   assert.match(read("engine/kusdt-transfer.js"), /marksUnknownOutcome: prepared\.kind !== "combine"/);

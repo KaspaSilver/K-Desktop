@@ -5448,7 +5448,7 @@ body.session-logged-out [data-account-rename-modal] {
 .kaposts-meter-ring .track { stroke: rgba(255,255,255,.18); }
 .kaposts-meter-ring .fill { stroke: currentColor; stroke-linecap: round; transition: stroke-dashoffset .15s ease-out; }
 .kaposts-meter-count { font-variant-numeric: tabular-nums; }
-.kaposts-composer-fee { margin-right: auto; align-self: center; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.kaposts-composer-fee { display: block; text-align: right; margin-top: 6px; padding: 4px 0; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
 
 .kaposts-toasts {
   position: sticky; bottom: 8px; display: flex; flex-direction: column; align-items: center; gap: 8px;
@@ -5917,7 +5917,7 @@ button.quick-reaction-slot { cursor: pointer; padding: 0; line-height: 1; }
 .broadcast-message.mine.link-card-only .broadcast-time { color: var(--muted); }
 .broadcast-message.mine.link-card-only .broadcast-message-head strong { color: var(--kaspa-ink); }
 
-/* Broadcast voice notes: on-chain (10s) by default, via Nextcloud when media send is on */
+/* Broadcast voice notes: on chain */
 .broadcast-voice-btn { flex: 0 0 auto; }
 .voice-recording-panel [data-broadcast-voice-time] {
   font-variant-numeric: tabular-nums;
@@ -6145,8 +6145,7 @@ button.quick-reaction-slot { cursor: pointer; padding: 0; line-height: 1; }
 .settings-list-card > .settings-dropdown-row + .settings-dropdown-row { border-top: 0; }
 
 /* Hub row icons (iOS settingsCategoryRow tint) — the leading icon is accent
-   colored; used both by generated hub rows and static rows like Storage's
-   Nextcloud sub-screen row. */
+   colored; used both by generated hub rows and static rows. */
 .settings-hub-icon { display: inline-flex; align-items: center; justify-content: center; width: 22px; flex: 0 0 auto; }
 .settings-hub-icon svg,
 .settings-hub-row .settings-hub-icon svg { width: 18px; height: 18px; fill: none; stroke: var(--kaspa-ink); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
@@ -6265,7 +6264,10 @@ button.quick-reaction-slot { cursor: pointer; padding: 0; line-height: 1; }
   flex: 0 0 auto; border: 0; background: transparent; color: var(--muted); font-size: 15px; cursor: pointer;
 }
 .kaposts-thread-segment-remove:hover { color: var(--ink); }
-.kaposts-composer-threadbar { display: flex; justify-content: flex-end; margin-top: 6px; }
+/* K 70813bfb: Poll and Schedule on the left, Add to thread on the right, on one row. */
+.kaposts-composer-threadbar { display: flex; justify-content: flex-start; margin-top: 6px; }
+.kaposts-composer-threadbar > button { white-space: nowrap; flex-shrink: 0; }
+.kaposts-composer-threadbar .kaposts-thread-add { margin-left: auto; }
 .kaposts-thread-add {
   border: 1px solid rgba(112,199,186,.3); background: rgba(112,199,186,.1); color: var(--kaspa-ink);
   font-size: 12.5px; font-weight: 700; padding: 6px 12px; border-radius: 999px; cursor: pointer;
@@ -6818,47 +6820,7 @@ button.quick-reaction-slot { cursor: pointer; padding: 0; line-height: 1; }
   color: var(--ios-red); font: inherit; font-size: 12px; font-weight: 700;
 }
 
-/* Nextcloud (connect card, folder browser, photo grid) */
-.nc-connect-card { display: flex; flex-direction: column; gap: 10px; padding: 14px; }
-.nc-picker-modal { width: min(100%, 520px); max-height: min(90vh, 720px); display: flex; flex-direction: column; }
-.nc-picker-head { display: flex; align-items: center; gap: 10px; }
-.nc-picker-actions { display: flex; align-items: center; gap: 10px; }
-.nc-picker-body { flex: 1; min-height: 200px; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; }
-.nc-picker-error { margin: 8px 2px; }
-.nc-folder-row {
-  display: flex; align-items: center; gap: 12px; width: 100%;
-  padding: 11px 12px; border: 0; border-radius: 10px;
-  background: transparent; color: var(--text); font-size: 14px; text-align: left; cursor: pointer;
-}
-.nc-folder-row:hover { background: var(--surface-1, rgba(255,255,255,.05)); }
-.nc-folder-row svg { width: 19px; height: 19px; fill: none; stroke: var(--kaspa-ink); stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto; }
-.nc-folder-row span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.nc-folder-row .nc-chevron { stroke: var(--muted); width: 16px; height: 16px; }
-.nc-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 3px; padding: 4px 0; }
-.nc-cell {
-  position: relative; aspect-ratio: 1; border: 0; border-radius: 8px; cursor: pointer;
-  background: var(--surface-1, rgba(255,255,255,.06)) center/cover no-repeat;
-  display: flex; align-items: center; justify-content: center; overflow: hidden;
-}
-.nc-cell.has-thumb .nc-cell-icon { display: none; }
-.nc-cell-icon svg { width: 26px; height: 26px; fill: none; stroke: var(--muted); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
-.nc-play {
-  position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
-  color: #fff; font-size: 22px; text-shadow: 0 1px 6px rgba(0,0,0,.6); pointer-events: none;
-}
-.nc-cell-busy {
-  position: absolute; inset: 0; background: rgba(0,0,0,.5);
-}
-.nc-cell-busy::after {
-  content: ""; position: absolute; top: 50%; left: 50%; width: 20px; height: 20px;
-  margin: -10px 0 0 -10px; border: 2.5px solid rgba(255,255,255,.35); border-top-color: #fff;
-  border-radius: 50%; animation: nc-spin .8s linear infinite;
-}
-@keyframes nc-spin { to { transform: rotate(360deg); } }
-.nc-empty { margin: 24px 0; text-align: center; color: var(--muted); font-size: 13.5px; }
-.nc-file-row small { color: var(--muted); font-size: 11.5px; flex: 0 0 auto; }
-
-/* Non-media Nextcloud previews (recipient side) */
+/* Non-media Nextcloud previews (a share someone sent) */
 .message-link-audio { display: block; width: min(100%, 280px); margin-top: 8px; }
 .message-attachment-card {
   display: inline-flex; align-items: center; gap: 12px;
@@ -6950,7 +6912,7 @@ button.quick-reaction-slot { cursor: pointer; padding: 0; line-height: 1; }
 .cold-scan-hint { margin: 0; color: #fff; font-size: 13.5px; font-weight: 650; text-shadow: 0 1px 6px rgba(0,0,0,.6); }
 
 /* Reusable password reveal: input + trailing eye button (ui/onboarding-run.js
-   installs the toggle). Used by the Nextcloud app-password input. */
+   installs the toggle). */
 .password-field-wrap { position: relative; display: block; }
 .password-field-wrap .field-input { width: 100%; padding-right: 42px; }
 .password-eye-btn {
@@ -10503,15 +10465,6 @@ body.chats-tab .app-detail { background: var(--bg-plain); }
 .profile-about-card .profile-about-row:first-child { border-radius: 18px 18px 0 0; }
 .profile-about-card .profile-about-row:last-child { border-radius: 0 0 18px 18px; }
 
-/* Nextcloud file pick (Portfolio > Import from Nextcloud): CSVs in accent, everything else dimmed. */
-.nc-plain-file { text-align: left; }
-.nc-plain-file svg { color: var(--muted); }
-.nc-plain-file.pickable svg { color: var(--kaspa-ink); }
-.nc-plain-file:disabled { cursor: default; opacity: .5; }
-.nc-plain-file-copy { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
-.nc-plain-file-copy > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.nc-plain-file-copy small { color: var(--muted); font-size: 12px; }
-
 /* Address screens: History / UTXOs / .kachat on the underline tab bar (iOS b96d727, 718b88c). */
 /* An address's History / UTXOs / Usernames: the cycle button, leading (K PageCycleBar). */
 .cycle-bar.address-cycle { margin: 4px 16px 0; }
@@ -10619,9 +10572,7 @@ body.chats-tab .app-detail { background: var(--bg-plain); }
 .testnet-restart-note > svg path { stroke: #fff; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .testnet-restart-note > span { flex: 1; min-width: 0; }
 .testnet-reload-button { flex: 0 0 auto; border: 0; border-radius: 999px; padding: 6px 12px; background: var(--ios-orange); color: #fff; font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; }
-.nc-testnet-off .settings-page-form strong { font-weight: 600; }
-/* Nextcloud on a hosted site: where to run KaChat yourself instead. */
-.nc-hosted-off .settings-page-form a, .app-dialog-message a { color: var(--accent); text-decoration: underline; }
+.app-dialog-message a { color: var(--accent); text-decoration: underline; }
 
 /* Profile hero: the .kachat profile's Linktree link (testnet). */
 .profile-hero-linktree { display: inline-flex; align-items: center; gap: 6px; font-size: 15px; font-weight: 600; color: var(--kaspa-ink); text-decoration: none; }
@@ -11234,7 +11185,6 @@ button.kl-tile:focus-visible, .kl-tile-open:focus-visible { outline: 2px solid v
 }
 .ab-link-button.danger { color: var(--ios-red); }
 .ab-photo-section .create-chat-help { text-align: center; }
-/* Import or Export sheet (iOS 87b2a0b): the "Connect Nextcloud" line under the rows. */
 .ab-address-fixed { border: 0; border-radius: 15px; background: var(--surface-2); color: var(--muted); }
 .ab-address-input { display: block; resize: none; font-size: 15px; line-height: 1.35; padding-top: 14px; }
 .ab-address-tools { grid-template-columns: repeat(2, 1fr); }
@@ -12836,10 +12786,8 @@ body.settings-tab [data-account-overlay] .settings-done-button { visibility: hid
 .chat-circle-person img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .chat-circle-person.avatar-fallback { background: rgba(112,199,186,.2); color: var(--kaspa-ink); }
 .chat-circle-person.avatar-fallback svg { width: 55%; height: 55%; }
-/* Nextcloud media waiting in the composer (iOS 7abc06e8): a play mark on a video's first frame,
-   the upload's state beside it, and Send held back until the link is back. */
+/* A pending photo's thumbnail, with its GIF badge over it. */
 .pending-photo-thumb-wrap { position: relative; display: inline-flex; flex: 0 0 auto; }
-.pending-photo-play { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; }
 /* "GIF" on a pending GIF's thumbnail (KaChat iOS d7c56280 GIFBadge). */
 .pending-photo-gif { position: absolute; left: 3px; bottom: 3px; padding: 1px 4px; border-radius: 4px; background: rgba(0,0,0,.55); color: #fff; font: 800 10px/1.2 ui-rounded, -apple-system, system-ui, sans-serif; pointer-events: none; }
 .pending-photo-gif[hidden] { display: none; }
@@ -12847,12 +12795,7 @@ body.settings-tab [data-account-overlay] .settings-done-button { visibility: hid
 .wallet-scan-note { display: flex; align-items: center; gap: 8px; margin: 8px 4px 0; }
 .wallet-scan-note[hidden] { display: none; }
 .wallet-scan-note .sk-spinner { width: 14px; height: 14px; }
-.pending-photo-play svg { width: 14px; height: 14px; fill: #fff; filter: drop-shadow(0 1px 2px rgba(0,0,0,.6)); }
 .pending-photo-meta { display: inline-flex; align-items: center; gap: 5px; }
-.pending-photo-state { flex: 0 0 18px; width: 18px; height: 18px; fill: none; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
-.pending-photo-state.ready { stroke: var(--kaspa-ink); }
-.pending-photo-state.failed { stroke: var(--ios-orange, #ff9f0a); }
-.composer-send.composer-send-busy { opacity: .5; }
 
 /* Groups in the chat list and their invites (iOS d1844582, bfe9f022). */
 /* A public room's row: # for its avatar, in the circles' tint. */

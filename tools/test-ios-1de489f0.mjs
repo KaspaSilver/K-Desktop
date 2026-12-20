@@ -79,15 +79,15 @@ await test("the + panel: over its button, following it, rows closing up; nothing
   const picked = vm.runInNewContext(`const ACTION_PICKS_FROM_PX = 16; ${fnSource(menu, "pickedBy")}; pickedBy`, { itemUnder: () => "row" });
   assert.equal(picked({ x: 0, y: 0 }, { clientX: 10, clientY: 10 }), null);
   assert.equal(picked({ x: 0, y: 0 }, { clientX: 10, clientY: -20 }), "row");
-  assert.doesNotMatch(html + app + read("ui/nextcloud.js"), /data-composer-plus-menu|data-group-plus-menu|data-nextcloud-pick/, "the tiles are gone");
+  assert.doesNotMatch(html + app, /data-composer-plus-menu|data-group-plus-menu|data-nextcloud-pick/, "the tiles are gone");
   // chess (K 345a03c3), which dollars and on chain or Nextcloud (K 4b37172c) all ask in the panel itself now
   assert.equal((html.match(/data-composer-step-cancel>Cancel</g) || []).length, 0, "no step cards left");
 });
 
 await test("Contacts' + is the panel; Portfolio's has one Add Kaspa Address, with your own on its screen", () => {
-  const titles = (connected) => [...vm.runInNewContext(`${fnSource(contacts, "contactsActionItems")}; contactsActionItems()`, { ICONS: {}, isNextcloudConnected: () => connected, chooseImportFile() {} })].map((item) => item.title);
-  assert.deepEqual(titles(false), ["Add Contact", "Import File", "Export File"]);
-  assert.deepEqual(titles(true).slice(3), ["Import from Nextcloud", "Export to Nextcloud"]);
+  const titles = () => [...vm.runInNewContext(`${fnSource(contacts, "contactsActionItems")}; contactsActionItems()`, { ICONS: {}, chooseImportFile() {} })].map((item) => item.title);
+  // no Nextcloud import / export since K fda98c49
+  assert.deepEqual(titles(), ["Add Contact", "Import File", "Export File"]);
   assert.match(contacts, /registerActionMenu\("\[data-ab-actions\]"/);
   const portfolio = read("ui/portfolio.js");
   assert.doesNotMatch(portfolio, /Add Chatting Address/);

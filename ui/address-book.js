@@ -21,7 +21,6 @@ import { attachPinnedSearch } from "./pinned-search.js";
 import { userFacingError } from "./dialogs.js";
 import { saveFile } from "./save-file.js";
 import { registerActionMenu, closeActionMenu } from "./action-menu.js";
-import { isNextcloudConnected, uploadToKaChatFolder, downloadNextcloudText, openNextcloudFilePicker } from "./nextcloud.js";
 import { nameNotFoundText } from "./send-kaspa-components.js";
 
 const svg = (body, extra = "") => `<svg viewBox="0 0 24 24" aria-hidden="true"${extra}>${body}</svg>`;
@@ -40,8 +39,6 @@ const ICONS = {
   importExport: svg('<path d="M13 13V3"/><path d="m9.5 6.5 3.5-3.5 3.5 3.5"/><path d="M16.5 9.5H18A1.5 1.5 0 0 1 19.5 11v6.5A1.5 1.5 0 0 1 18 19H8a1.5 1.5 0 0 1-1.5-1.5V11A1.5 1.5 0 0 1 8 9.5h1.5"/><path d="M4 12.5V20a1.5 1.5 0 0 0 1.5 1.5H15"/>'),
   fileIn: svg('<path d="M12 4v10"/><path d="m8 10 4 4 4-4"/><path d="M5 15v3.5A1.5 1.5 0 0 0 6.5 20h11a1.5 1.5 0 0 0 1.5-1.5V15"/>'),
   fileOut: svg('<path d="M12 15V4"/><path d="m8 8 4-4 4 4"/><path d="M5 12v6.5A1.5 1.5 0 0 0 6.5 20h11a1.5 1.5 0 0 0 1.5-1.5V12"/>'),
-  cloudIn: svg('<path d="M7 18a4.5 4.5 0 0 1-.6-8.96A6 6 0 0 1 17.8 8.6 4.2 4.2 0 0 1 17.5 17"/><path d="M12 11v9"/><path d="m9 17 3 3 3-3"/>'),
-  cloudOut: svg('<path d="M7 18a4.5 4.5 0 0 1-.6-8.96A6 6 0 0 1 17.8 8.6 4.2 4.2 0 0 1 17.5 17"/><path d="M12 20v-9"/><path d="m9 14 3-3 3 3"/>'),
   back: svg('<path d="m15 5-7 7 7 7"/>'),
   copy: svg('<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5.5A1.5 1.5 0 0 0 14.5 4h-9A1.5 1.5 0 0 0 4 5.5v9A1.5 1.5 0 0 0 5.5 16H8"/>'),
   check: svg('<path d="M20 6 9 17l-5-5"/>'),
@@ -358,10 +355,8 @@ export function resetAddressBookForAccount() {
 // The floating + (K 1de489f0 actionItems, owner 2026-12-02; a sheet before)
 // ---------------------------------------------------------------------------------------------
 //
-// The app's panel of choices rises out of it (ui/action-menu.js): Add Contact, Import File / Export File,
-// and with Nextcloud connected Import from Nextcloud / Export to Nextcloud. The file is the store's export
-// JSON; Export to Nextcloud puts it in the K folder with its spaces kept, one new file per tap
-// (NEXTCLOUD_SYNC.md §1), and Import from Nextcloud picks a .json starting in that folder.
+// The app's panel of choices rises out of it (ui/action-menu.js): Add Contact, Import File / Export File.
+// The file is the store's export JSON (no Nextcloud import / export since K fda98c49).
 
 let ioFileInput = null;
 function chooseImportFile() {
@@ -383,10 +378,6 @@ export function contactsActionItems() {
     { id: "add", icon: ICONS.plus, title: "Add Contact", hint: "Save a Kaspa address with a name you'll recognize.", action: () => openAddressBookEditor({ address: null }) },
     { id: "import", icon: ICONS.fileIn, title: "Import File", hint: "Add contacts from a contacts export.", startsGroup: true, action: chooseImportFile },
     { id: "export", icon: ICONS.fileOut, title: "Export File", hint: "Save your contacts, with their photos, to a file.", action: () => exportToFile() },
-    ...(isNextcloudConnected() ? [
-      { id: "nc-import", icon: ICONS.cloudIn, title: "Import from Nextcloud", hint: "Pick a contacts export from your Nextcloud.", action: () => importFromNextcloud() },
-      { id: "nc-export", icon: ICONS.cloudOut, title: "Export to Nextcloud", hint: "Save it to the K folder in your Nextcloud, to import on any device.", action: () => exportToNextcloud() },
-    ] : []),
   ];
 }
 // Contact Actions, a pill at the bottom center (K 5.6, owner 2026-12-17)
@@ -395,8 +386,6 @@ registerActionMenu("[data-ab-actions]", { label: "Contact Actions", width: 272, 
 // iOS shows failures as .error toasts; `style` asks the host for that look.
 const toast = (message, style = "success") => { try { deps?.showToast?.(message, { style }); } catch { /* no toast */ } };
 const errorToast = (message) => toast(message, "error");
-// Nextcloud failures read like iOS's UserFacingError.message(for:).
-const errorText = (error) => userFacingError(error);
 
 /** The export as { filename, json }, or null (with the toast said) when there is nothing to write. */
 function buildExport() {
@@ -414,29 +403,6 @@ async function exportToFile() {
   if (!built) return;
   try { await saveFile(built.filename, "application/json", built.json); }
   catch { errorToast("Export failed. Couldn't write the file."); }
-}
-
-async function exportToNextcloud() {
-  const built = buildExport();
-  if (!built) return;
-  try {
-    const path = await uploadToKaChatFolder(new Blob([built.json], { type: "application/json" }), built.filename, "application/json", { keepSpaces: true });
-    toast(`Saved to ${path} in Nextcloud.`);
-  } catch (error) {
-    errorToast(`Export to Nextcloud failed: ${errorText(error)}`);
-  }
-}
-
-function importFromNextcloud() {
-  openNextcloudFilePicker({
-    allowedExtensions: ["json"],
-    onPicked: async (file) => {
-      let text;
-      try { text = await downloadNextcloudText(file.path, { maxBytes: 50_000_000 }); }
-      catch (error) { errorToast(`Import from Nextcloud failed: ${errorText(error)}`); return; }
-      runImport(text);
-    },
-  });
 }
 
 async function onImportFileChosen() {
