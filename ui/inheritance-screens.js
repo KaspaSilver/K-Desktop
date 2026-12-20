@@ -181,6 +181,9 @@ export function inheritanceCovenantRowHtml() {
   return `<button type="button" class="gift-row covenant-kind inh-row" data-covenant-row="inheritance"><span class="gift-row-icon inh-row-icon">${INHERITANCE_ICONS.people}${dot ? '<i class="inh-dot" aria-label="Needs a look"></i>' : ""}</span><span class="gift-row-copy"><strong>${esc(T.title)}</strong>${total > 0n ? `<em>${esc(kas(total))}</em>` : ""}</span>${INHERITANCE_ICONS.chevron}</button>`;
 }
 
+/** On mainnet (K 7ad2f09c, owner 2026-12-20): Inheritance Vaults there to see, dimmed with a Testnet Only tag, opening nothing. */
+export const inheritanceTestnetOnlyRowHtml = () => `<div class="gift-row covenant-kind covenant-testnet-only" data-covenant-testnet-only="inheritance"><span class="gift-row-icon">${INHERITANCE_ICONS.people}</span><span class="gift-row-copy"><strong>${esc(T.title)}</strong></span><span class="covenant-testnet-tag">Testnet Only</span></div>`;
+
 // MARK: - The vaults, and what's been left to someone here (K InheritanceView)
 
 export const inheritanceIntroHtml = () => `

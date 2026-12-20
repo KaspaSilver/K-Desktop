@@ -31,10 +31,10 @@ import { openAccountKpubScreen } from "./account-kpub.js";
 import { openSeedQrScreen } from "./seedqr-screen.js";
 import { WALLET_ONLY_DOCK, isWalletOnlyAccount, setAccountKind, walletOnlyTabFor, watchWalletOnlyWords } from "./account-kind.js";
 import { createInheritanceVaults, removeInheritanceData } from "./inheritance-vaults.js";
-import { initInheritanceScreens, inheritanceCovenantRowHtml, openInheritanceVaults } from "./inheritance-screens.js";
+import { initInheritanceScreens, inheritanceCovenantRowHtml, inheritanceTestnetOnlyRowHtml, openInheritanceVaults } from "./inheritance-screens.js";
 import "./inheritance-vaults.css";
 import { createTimedVaults, vaultWaitTitle, vaultWaitLength } from "./timed-vaults.js";
-import { openTimedVaultsScreen, timedVaultsCovenantRowHtml, holdBannerHtml } from "./timed-vault-screens.js";
+import { openTimedVaultsScreen, timedVaultsCovenantRowHtml, timedVaultsTestnetOnlyRowHtml, holdBannerHtml } from "./timed-vault-screens.js";
 import { createSlowSends, slowSendAmountOf } from "./slow-sends.js";
 import { openRaiseFee } from "./raise-fee.js";
 import { slowSendWaitingText, slowSendSompi, SLOW_SEND_RAISE_TEXT } from "../engine/slow-sends.js";
@@ -172,7 +172,7 @@ import { initGiftScreens, openGifts, openGiftsGiven, openGift, openGiftLink, rec
 import { setOwnCovenants } from "../engine/covenant-reader.js";
 import { createWaitingPeriodManager } from "./waiting-period-manager.js";
 import { WAIT_MINIMUM_DEPOSIT_SOMPI } from "../engine/waiting-period.js";
-import { initCovenantScreens, covenantsTabHtml, openWaitingPeriods, waitTitle, ruleReviewNote, DEPOSIT_REVIEW_NOTE, holdOutcomeHtml } from "./covenant-screens.js";
+import { initCovenantScreens, covenantsTabHtml, covenantsTestnetSwitchHtml, openWaitingPeriods, waitTitle, ruleReviewNote, DEPOSIT_REVIEW_NOTE, holdOutcomeHtml } from "./covenant-screens.js";
 import { CHESS_ICON_HTML } from "./arcade-icon.js";
 import { registerActionMenu, attachHoldMenu, openMessageHold, stillWhileHeld, showActionMenu, closeActionMenu, actionMenuIsOpen, askInPanel, refreshActionMenu } from "./action-menu.js";
 import { growField } from "./grow-field.js";
@@ -14083,7 +14083,11 @@ function renderCovenantsTab() {
   let extraRows = "";
   if (vaultsOpen() && timedVaults) { try { extraRows += timedVaultsCovenantRowHtml(timedVaults); } catch { /* not ready */ } }
   if (vaultsOpen() && inheritanceVaults) { try { extraRows += inheritanceCovenantRowHtml(); } catch { /* not ready */ } }
-  covenantsTabEl.innerHTML = covenantsTabHtml({ gifts, extraRows });
+  // on mainnet both vaults are there to see, tagged Testnet Only, and Settings' Testnet switch sits under the rows (K 7ad2f09c)
+  if (!IS_TESTNET) extraRows += timedVaultsTestnetOnlyRowHtml() + inheritanceTestnetOnlyRowHtml();
+  const preferred = preferredNetwork();
+  const footer = covenantsTestnetSwitchHtml({ on: preferred === "testnet", pending: preferred !== NETWORK, locked: TESTNET_ONLY });
+  covenantsTabEl.innerHTML = covenantsTabHtml({ gifts, extraRows, footer });
 }
 /** Covenants shown: drawn, and what it holds read again. */
 function showCovenantsTab() {
@@ -14093,7 +14097,15 @@ function showCovenantsTab() {
   if (vaultsOpen()) { try { inheritanceVaults?.run({ look: true }); } catch { /* not started */ } }
   if (vaultsOpen()) { try { timedVaults?.run(); } catch { /* not started */ } }
 }
+covenantsTabEl?.addEventListener("change", (event) => {
+  const toggle = event.target.closest("[data-covenants-testnet]");
+  if (!toggle) return;
+  setPreferredNetwork(toggle.checked ? "testnet" : "mainnet");
+  renderTestnetToggle();
+  renderCovenantsTab();
+});
 covenantsTabEl?.addEventListener("click", (event) => {
+  if (event.target.closest("[data-covenants-testnet-reload]")) { reloadKaChat(); return; }
   const row = event.target.closest("[data-covenant-row]");
   if (!row || !engine.address) return;
   if (row.dataset.covenantRow === "gifts") openGiftsGiven();
@@ -17944,10 +17956,10 @@ document.querySelector("[data-help-kusdt]")?.addEventListener("click", () => { o
 const APP_VERSION = "5.6";
 // The build shown: "5.5.1 (1)". Bumped by one on every push, so About says exactly which build is
 // running; it starts over at 1 with each new version (5.5 ran from 1 to 65).
-const APP_DISPLAY_BUILD = 23;
+const APP_DISPLAY_BUILD = 24;
 // Never shown, never reset: bumped by one on every push too, so an open K compares builds in order
 // (ui/app-update.js reads version.json's build) - a reset count would leave everyone behind.
-const APP_BUILD = 500;
+const APP_BUILD = 501;
 // "5.2.2 (194)", as iOS AppVersion.display writes it.
 const APP_VERSION_LABEL = `${APP_VERSION} (${APP_DISPLAY_BUILD})`;
 // The log across reloads starts with this page load's "Launch K …" line (iOS 8e1c3500).
@@ -26877,6 +26889,7 @@ document.addEventListener("visibilitychange", () => {
 document.querySelector("[data-pref-testnet]")?.addEventListener("change", (event) => {
   setPreferredNetwork(event.target.checked ? "testnet" : "mainnet");
   renderTestnetToggle();
+  renderCovenantsTab();
 });
 document.querySelector("[data-testnet-reload]")?.addEventListener("click", () => { reloadKaChat(); });
 renderTestnetToggle();

@@ -122,6 +122,8 @@ export function timedVaultsCovenantRowHtml(manager) {
   const total = manager.totalSompi(), dot = manager.onHold() > 0;
   return `<button type="button" class="gift-row covenant-kind tv-covenant-row" data-covenant-row="timed-vaults"><span class="gift-row-icon tv-row-icon">${ICONS.vault}${dot ? '<i class="tv-red-dot" data-red-dot aria-hidden="true"></i>' : ""}</span><span class="gift-row-copy"><strong>Timed Vaults</strong>${total > 0n ? `<em>${esc(vaultAmount(total))}</em>` : ""}</span>${ICONS.chevron}</button>`;
 }
+/** On mainnet (K 7ad2f09c, owner 2026-12-20): Timed Vaults there to see, dimmed with a Testnet Only tag, opening nothing. */
+export const timedVaultsTestnetOnlyRowHtml = () => `<div class="gift-row covenant-kind covenant-testnet-only" data-covenant-testnet-only="timed-vaults"><span class="gift-row-icon">${ICONS.vault}</span><span class="gift-row-copy"><strong>Timed Vaults</strong></span><span class="covenant-testnet-tag">Testnet Only</span></div>`;
 /** "Kaspa Is on Hold to Send" (K VaultHoldDropBanner): "" with nothing on hold, or while Timed Vaults is up. */
 export function holdBannerHtml(manager, now = Date.now()) {
   const waiting = manager?.waiting() || [];

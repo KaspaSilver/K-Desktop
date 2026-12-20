@@ -57,13 +57,23 @@ export const holdOutcomeHtml = (hold) => `<div class="covenant-outcome"><strong>
 /** Covenants (K 52d9b709 MoneyRulesView, owner 2026-12-07: a Kaspa Hub section, a Wallet square before): Kaspa Gifts
  *  first, so the Kaspa under that covenant is seen there, then Waiting Period once it's out or while it holds Kaspa.
  *  Each row is `data-covenant-row`: "gifts" or "waiting". `gifts`: `{ lockedSompi, count }`, the gifts given. */
-export function covenantsTabHtml({ gifts = { lockedSompi: 0n, count: 0 }, extraRows = "" } = {}) {
+/** Settings > Advanced's Testnet switch, under Covenants' rows too (K 7ad2f09c MoneyRulesView.testnetSwitch, owner
+ *  2026-12-20): the vaults are on Testnet only for now. As there, it's applied when K loads next, so it says so and offers
+ *  Reload Now. `on`: Testnet is the choice; `pending`: that isn't what K runs on now; `locked`: a Testnet-only build. */
+const TESTNET_GLYPH = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 3.5h5M14.5 3.5h5"/><path d="M5.5 3.5v15a1.5 1.5 0 0 0 3 0v-15M15.5 3.5v15a1.5 1.5 0 0 0 3 0v-15"/><path class="fill" d="M5.5 11h3v7.5a1.5 1.5 0 0 1-3 0z"/><path d="M5.5 7h1.5M5.5 9h1"/><path d="M17 7h1.5M17.5 9h1M17 11h1.5"/></svg>`;
+export function covenantsTestnetSwitchHtml({ on = false, pending = false, locked = false } = {}) {
+  const note = on ? "Reload K to finish switching to Testnet." : "Reload K to finish switching back to Mainnet.";
+  return `<div class="sk-card covenant-testnet-card"><label class="covenant-testnet-top"><span class="covenant-testnet-label">${TESTNET_GLYPH}<strong>Testnet</strong></span><span class="switch-control testnet-switch"><input type="checkbox" data-covenants-testnet${on ? " checked" : ""}${locked ? " disabled" : ""}><span></span></span></label>
+    <p class="covenant-testnet-text">Try Timed Vaults and Inheritance Vaults on Testnet, with Kaspa that has no value.</p>
+    ${pending && !locked ? `<div class="testnet-restart-note covenant-testnet-note"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M16 9.5A4.5 4.5 0 1 0 16.5 13" fill="none"/><path d="M16.5 6.5v3.2h-3.2" fill="none"/></svg><span>${note}</span><button type="button" class="testnet-reload-button" data-covenants-testnet-reload>Reload Now</button></div>` : ""}</div>`;
+}
+export function covenantsTabHtml({ gifts = { lockedSompi: 0n, count: 0 }, extraRows = "", footer = "" } = {}) {
   if (!manager) return "";
   const total = manager.total(), showsWaiting = !COVENANTS_COMING_SOON || hasKaspaUnderRules();
   const giftsLine = gifts.lockedSompi > 0n ? `${kas(gifts.lockedSompi)} waiting to be opened` : gifts.count ? `${gifts.count} Given` : "";
   const row = (kind, glyph, title, detail) => `<button type="button" class="gift-row covenant-kind" data-covenant-row="${kind}"><span class="gift-row-icon">${glyph}</span><span class="gift-row-copy"><strong>${esc(title)}</strong>${detail ? `<em>${esc(detail)}</em>` : ""}</span>${ICONS.chevron}</button>`;
   return `<p class="gift-line covenant-intro">Rules for your Kaspa that Kaspa's network itself keeps, so nobody can get around them.</p>
-    ${row("gifts", ICONS.gift, "Kaspa Gifts", giftsLine)}${extraRows}${showsWaiting ? row("waiting", ICONS.hourglass, "Waiting Period", total > 0n ? kas(total) : "") : ""}`;
+    ${row("gifts", ICONS.gift, "Kaspa Gifts", giftsLine)}${extraRows}${showsWaiting ? row("waiting", ICONS.hourglass, "Waiting Period", total > 0n ? kas(total) : "") : ""}${footer}`;
 }
 
 // MARK: - The waiting periods set up, each with what it holds, and the sends on hold

@@ -708,6 +708,8 @@ export function createInheritanceVaults(deps, { storage = globalThis.localStorag
     if (!isComingSoon) await restore().catch(() => false);
     await refresh({ all: true });
     await refreshLeft({ look: true, all: true });
+    // what each one found holds, read now: a find alone left a new one off the list until the screen was opened again (K a82875ce)
+    await refreshLeft();
     tellReady();
     remind();
     changed();
