@@ -162,9 +162,11 @@ export const holdLeavesAt = (hold) => hold.startedAt + hold.wait * 1000;
 
 /** When a device with none of an account's vaults looks for them on chain again (K VaultLook). */
 function vaultLook(now) {
-  let next = 0, empties = 0, failures = 0;
+  let next = 0, empties = 0, failures = 0, beganAt = -Infinity;
   return {
-    isDue: () => now() >= next, began() { next = now() + 15_000; },
+    isDue: () => now() >= next, began() { beganAt = now(); next = now() + 15_000; },
+    /** The screen opened: it looks now, not at the hourly look, though never twice within 15 s. */
+    asked() { if (now() - beganAt >= 15_000) next = Math.min(next, now()); },
     foundNone() { empties += 1; next = now() + (empties === 1 ? MINUTE : HOUR); },
     triesAgain() { failures += 1; return failures <= 6; },
   };
@@ -673,16 +675,22 @@ export function createTimedVaults(deps, { storage = globalThis.localStorage, now
     });
     holds = [...holds.filter((entry) => entry.txId !== hold.txId), hold];
     for (const coin of spent) spentHere.add(coin);
+    // out of the vault's balance as it goes on hold, so nothing counts it twice meanwhile (Covenants read the vault plus it)
+    const before = balances.get(vault.raw);
+    if (before != null) { const left = before - spend.fee - hold.sompi; balances.set(vault.raw, left > 0n ? left : 0n); }
     save();
     // its key is about to be seen: nothing goes there any more, whatever becomes of this
     advance(vault, found.rule.index + 1);
     try { await submit(spend, "Withdrawal put on hold"); } catch (error) {
-      if (!isUnknown(error) && stillOwner(owner)) { holds = holds.filter((entry) => entry.txId !== hold.txId); for (const coin of spent) spentHere.delete(coin); save(); }
+      if (!isUnknown(error) && stillOwner(owner)) {
+        holds = holds.filter((entry) => entry.txId !== hold.txId); for (const coin of spent) spentHere.delete(coin);
+        if (before != null) balances.set(vault.raw, before);
+        save();
+      }
       throw error;
     }
     if (!stillOwner(owner)) return hold;
     update(hold.txId, { isUnsure: false });
-    if (balances.has(vault.raw)) { const left = balances.get(vault.raw) - spend.fee - hold.sompi; balances.set(vault.raw, left > 0n ? left : 0n); }
     startLoop();
     changed();
     return { ...hold, isUnsure: false };
@@ -1191,10 +1199,12 @@ export function createTimedVaults(deps, { storage = globalThis.localStorage, now
 
   // MARK: Running
 
-  /** On opening K, coming back to it, and while it's open. One tab at a time. */
-  function run() {
+  /** On opening K, coming back to it, and while it's open. One tab at a time. `look`: the Timed Vaults screen opened, so with
+   *  no setup here the chain is asked now (a vault another device made shows without Scan for Past Vaults). */
+  function run({ look = false } = {}) {
     const owner = load();
     if (!owner || !rootOf() || isActing) return Promise.resolve();
+    if (look && !setups().size) restoreLook.asked();
     if (running?.owner === owner) return running.task;
     const work = () => runNow(owner).catch((error) => log(`run: ${error?.message || error}`));
     const locks = globalThis.navigator?.locks;

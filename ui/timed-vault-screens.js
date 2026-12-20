@@ -229,7 +229,7 @@ export function reviewHtml(plan, run, { canChange = false } = {}) {
     ${plan.note ? `<p class="tv-note">${esc(plan.note)}</p>` : ""}</div>`;
 }
 function outcomeHtml(plan, run) {
-  return `${plan.steps.length ? stepsListHtml(plan, run) : ""}${!run.allSent && !run.isUnsure ? '<p class="tv-note orange">Some transactions didn\'t go out. What didn\'t go is still where it was.</p>' : ""}${run.outcome ? `<p class="tv-note">${esc(run.outcome)}</p>` : ""}`;
+  return `${plan.steps.length ? stepsListHtml(plan, run) : ""}${!run.isBusy && !run.allSent && !run.isUnsure ? '<p class="tv-note orange">Some transactions didn\'t go out. What didn\'t go is still where it was.</p>' : ""}${run.outcome ? `<p class="tv-note">${esc(run.outcome)}</p>` : ""}`;
 }
 
 /** One vault action: its Review, then its transactions going out (K VaultActionView). `make()` works the plan out (again after a
@@ -427,7 +427,7 @@ export function openTimedVaultsScreen(host, manager, deps = {}) {
   manager.setListShown(true);
   const unsubscribe = manager.subscribe(() => screen.update());
   const timer = setInterval(() => { screen.update(); if (!document.hidden) { manager.run(); manager.safeHoldings(); } }, 30_000);
-  manager.run().then(() => manager.safeHoldings()).then(() => screen.update());
+  manager.run({ look: true }).then(() => manager.safeHoldings()).then(() => screen.update());
   return { close: () => screen.close() };
 }
 registerActionMenu("[data-tv-actions]", {
@@ -665,20 +665,38 @@ function openReceive(manager, deps, vault) {
     },
     on: {
       copy: async () => { try { await (deps.copy ? deps.copy(deposit.address) : navigator.clipboard.writeText(deposit.address)); deps.toast?.("Copied"); } catch { /* not allowed */ } },
-      add: () => deps.openDeposit?.({ address: deposit.address, name: vaultWaitTitle(vault.wait), vault }),
+      // the address of this moment, not the one the sheet opened on: another device may have moved the vault on meanwhile
+      add: async () => {
+        await manager.refresh().catch(() => {});
+        if (resolving) await resolving; else if (moved()) await resolve();
+        if (screen.open && deposit?.kind === "address") deps.openDeposit?.({ address: deposit.address, name: vaultWaitTitle(vault.wait), vault });
+      },
     },
-    onClosed: () => { clearInterval(timer); },
+    onClosed: () => { clearInterval(timer); unsubscribe(); },
   });
-  // what arrives shows while it's up
-  const timer = setInterval(() => { if (deposit?.kind === "address" && !document.hidden) manager.refresh().then(() => screen.update()); }, 8_000);
-  (async () => {
-    // its backup may take a moment to land
-    while (screen.open && (!deposit || deposit.kind === "backingUp")) {
-      deposit = await manager.depositAddress(vault);
+  // the vault moved on to its next address (a withdrawal here or on another device): the old one is never shown to pay into
+  const moved = () => deposit?.kind === "address" && Boolean(manager.knownAddress(vault)) && manager.knownAddress(vault) !== deposit.address;
+  let resolving = null;
+  function resolve() {
+    resolving ??= (async () => {
+      deposit = null;
       screen.update();
-      if (deposit.kind === "backingUp") await new Promise((resolve) => setTimeout(resolve, 3000));
-    }
-  })();
+      // its backup may take a moment to land
+      while (screen.open && (!deposit || deposit.kind === "backingUp")) {
+        deposit = await manager.depositAddress(vault);
+        screen.update();
+        if (deposit.kind === "backingUp") await new Promise((done) => setTimeout(done, 3000));
+      }
+    })().finally(() => { resolving = null; });
+    return resolving;
+  }
+  const unsubscribe = manager.subscribe(() => { if (screen.open && !resolving && moved()) resolve(); });
+  // what arrives shows while it's up, and where it goes now
+  const timer = setInterval(() => {
+    if (deposit?.kind !== "address" || document.hidden || resolving) return;
+    manager.refresh().then(() => { if (moved()) resolve(); else screen.update(); });
+  }, 8_000);
+  resolve();
 }
 
 // MARK: - Send and Take Out (K WithdrawKaspaView with a rule)

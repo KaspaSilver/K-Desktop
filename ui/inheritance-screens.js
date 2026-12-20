@@ -24,7 +24,7 @@
 import { presentStep, stepScreenHtml as baseStepScreenHtml, escapeText as esc } from "./step-screen.js";
 // K's vault screens keep Cancel at the top (SendStepHeader with onCancel), Continue alone at the bottom (audit 2026-12-18)
 const stepScreenHtml = (options) => baseStepScreenHtml({ cancelOnTop: true, ...options });
-import { askInPanel, noticeInPanel, registerActionMenu } from "./action-menu.js";
+import { actionMenuIsOpen, askInPanel, noticeInPanel, registerActionMenu } from "./action-menu.js";
 import { userFacingError } from "./dialogs.js";
 import { createSwipeUpScreen, SEND_ICONS } from "./send-kaspa-components.js";
 import { InheritanceID, InheritanceClock } from "../engine/inheritance-vault.js";
@@ -192,7 +192,7 @@ function endLineHtml(day, id, at = Date.now()) {
   const left = inheritanceText.left(day, id.clock, at), whole = Math.max(1, InheritanceID.firstDays(id.months)) * id.clock.millis;
   const gone = left == null ? 1 : 1 - (id.clock.date(day) - at) / whole, isNear = day - id.clock.now(at) <= Math.min(30, id.limitDays / 3);
   const wait = left == null ? inheritanceText.wait(day, id.clock, at) : null;
-  return `<div class="inh-end"><span class="inh-end-top"><strong>${esc(`${left == null ? "Ended" : "Ends"} ${inheritanceText.day(day, id.clock)}`)}</strong>${left ? `<small class="${isNear ? "near" : ""}">${esc(left)}</small>` : ""}</span>
+  return `<div class="inh-end" data-inh-end="${day}:${id.raw}" data-inh-over="${left != null ? 0 : wait ? 1 : 2}"><span class="inh-end-top"><strong>${esc(`${left == null ? "Ended" : "Ends"} ${inheritanceText.day(day, id.clock)}`)}</strong>${left ? `<small class="${isNear ? "near" : ""}">${esc(left)}</small>` : ""}</span>
     <span class="covenant-progress inh-progress${left == null ? " over" : isNear ? " near" : ""}" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(Math.min(1, Math.max(0, gone)) * 100)}"><i style="width:${(Math.min(1, Math.max(0, gone)) * 100).toFixed(1)}%"></i></span>
     ${wait ? `<p class="inh-warn">${esc(T.clockBehind(wait))}</p>` : ""}</div>`;
 }
@@ -267,17 +267,35 @@ export function openInheritanceVaults() {
       claim: (button) => openInheritanceClaim(button.dataset.left),
       repair: () => openInheritanceRepair(),
     },
-    onClosed: () => { clearInterval(timer); clearInterval(fast); unsubscribe(); mainScreen = null; },
+    onClosed: () => { clearInterval(timer); clearInterval(fast); clearInterval(tick); unsubscribe(); mainScreen = null; },
   });
   mainScreen = screen;
   const unsubscribe = manager.subscribe(() => screen.update());
-  const timer = setInterval(() => { screen.update(); if (!document.hidden) manager.run(); }, 20_000);
+  // what a node holds now, whatever a run in progress is still busy with: another device's check-in or End Early shows
+  // within a beat (test 2026-12-20: the old balance stayed for minutes, also after opening again)
+  const reread = () => manager.refresh().then(() => manager.refreshLeft()).then(() => screen.update()).catch(() => {});
+  const timer = setInterval(() => { screen.update(); if (!document.hidden) { manager.run(); reread(); } }, 20_000);
+  const inMinutes = () => [...manager.vaults(), ...manager.left().map(manager.leftVault)].some((id) => id.clock === InheritanceClock.minutes);
   // a testnet vault counted in minutes: its card keeps up
   const fast = setInterval(() => {
-    if (document.hidden || ![...manager.vaults(), ...manager.left().map(manager.leftVault)].some((id) => id.clock === InheritanceClock.minutes)) return;
-    manager.refresh().then(() => manager.refreshLeft()).then(() => screen.update());
+    if (document.hidden || !inMinutes()) return;
+    reread();
   }, 5_000);
+  // and its countdown counts each second to the end, not only when a read comes back (it sat at "3 seconds" past it)
+  // (only that line is redrawn, so a button being pressed isn't replaced under the pointer; the whole card once it ends)
+  const tick = setInterval(() => {
+    if (document.hidden || !inMinutes()) return;
+    for (const line of screen.layer.querySelectorAll("[data-inh-end]")) {
+      const [day, raw] = line.dataset.inhEnd.split(":").map(Number);
+      const id = new InheritanceID(raw);
+      if (id.clock !== InheritanceClock.minutes) continue;
+      const fresh = endLineHtml(day, id);
+      if (!fresh.includes(`data-inh-over="${line.dataset.inhOver}"`)) { if (!actionMenuIsOpen()) screen.update(); return; }
+      line.outerHTML = fresh;
+    }
+  }, 1_000);
   manager.run({ look: true });
+  reread();
 }
 async function scan() {
   if (isScanning) return;
@@ -354,7 +372,7 @@ export function inheritancePlanHtml(plan, { run = null, canChange = false, probl
       <h4 class="inh-review-steps"><span>Transactions</span><span>${plan.steps.length}</span></h4>${inheritanceStepsHtml(plan, run)}`}
     ${plan.note ? `<p class="inh-review-note">${esc(plan.note)}</p>` : ""}${problem ? `<p class="inh-problem" role="alert">${esc(problem)}</p><button type="button" class="inh-link" data-plan="again">Try Again</button>` : ""}</div>`;
 }
-const outcomeHtml = (plan, run) => `${plan.steps.length ? inheritanceStepsHtml(plan, run) : ""}${!run.allSent && !run.isUnsure ? `<p class="inh-warn">${esc(T.notAllWent)}</p>` : ""}${run.outcome ? `<p class="inh-note">${esc(run.outcome)}</p>` : ""}`;
+const outcomeHtml = (plan, run) => `${plan.steps.length ? inheritanceStepsHtml(plan, run) : ""}${!run.isBusy && !run.allSent && !run.isUnsure ? `<p class="inh-warn">${esc(T.notAllWent)}</p>` : ""}${run.outcome ? `<p class="inh-note">${esc(run.outcome)}</p>` : ""}`;
 
 /**
  * One vault action: worked out (`make()`), its Review, a swipe up, each transaction as it goes out. `onBack`, `onChangeFrom`:
@@ -569,23 +587,43 @@ export function openInheritanceReceive(raw) {
     onPaint: (root) => { const canvas = root.querySelector("[data-inh-qr]"); if (canvas) Promise.resolve(deps.drawQr?.(canvas, canvas.dataset.inhQr)).catch(() => {}); },
     on: {
       copy: (button) => copy(button.dataset.address),
-      add: () => deps.openSend?.({ prefillAddress: deposit.address, prefillName: inheritanceText.title(id), recipientIsFixed: true, onClosed: () => manager.refresh().then(() => screen.update()) }),
+      // the address of this moment, not the one the sheet opened on: a check-in on another device moves it
+      add: async () => {
+        await manager.refresh().catch(() => {});
+        if (resolving) await resolving; else if (moved()) await resolve();
+        if (!screen.open || !deposit) return;
+        deps.openSend?.({ prefillAddress: deposit.address, prefillName: inheritanceText.title(id), recipientIsFixed: true, onClosed: () => manager.refresh().then(() => screen.update()) });
+      },
     },
-    onClosed: () => clearInterval(refresher),
+    onClosed: () => { clearInterval(refresher); unsubscribe(); },
   });
-  (async () => {
-    while (!deposit && screen.open) {
-      try { deposit = await manager.depositAddress(id); problem = ""; } catch (error) {
-        problem = userFacingError(error);
-        screen.update();
-        // its backup may take a moment to land
-        if (error?.code !== "backingUp") return;
-        await new Promise((resolve) => setTimeout(resolve, 3_000));
+  // what's held now ends on another day than the one shown (a check-in here or elsewhere, or the day turned): its address is
+  // worked out again, never left up to be paid into
+  const moved = () => Boolean(deposit) && manager.depositDay(id) != null && manager.depositDay(id) !== deposit.day;
+  let resolving = null;
+  function resolve() {
+    resolving ??= (async () => {
+      deposit = null; problem = "";
+      screen.update();
+      while (!deposit && screen.open) {
+        try { deposit = await manager.depositAddress(id); problem = ""; } catch (error) {
+          problem = userFacingError(error);
+          screen.update();
+          // its backup may take a moment to land
+          if (error?.code !== "backingUp") return;
+          await new Promise((done) => setTimeout(done, 3_000));
+        }
       }
-    }
-    screen.update();
-    refresher = setInterval(() => { if (!document.hidden) manager.refresh().then(() => screen.update()); }, 8_000);
-  })();
+      screen.update();
+    })().finally(() => { resolving = null; });
+    return resolving;
+  }
+  const unsubscribe = manager.subscribe(() => { if (screen.open && !resolving && moved()) resolve(); });
+  refresher = setInterval(() => {
+    if (document.hidden || resolving || !deposit) return;
+    manager.refresh().then(() => { if (moved()) resolve(); else screen.update(); });
+  }, 8_000);
+  resolve();
 }
 
 // MARK: - What's left to an address that isn't in K (K InheritanceLookUpView)

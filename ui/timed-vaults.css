@@ -294,5 +294,5 @@
 .tv-reset-done-body p { margin: 0; font-size: 15px; line-height: 1.4; color: var(--muted); }
 /* K's SendContinueButton with a secondary: the main button, then Not Now under it in the accent */
 .tv-reset-done .ss-bar { flex-direction: column; align-items: stretch; gap: 10px; }
-.tv-reset-done .ss-bar > button { width: 100%; }
+.tv-reset-done .ss-bar > button { width: 100%; flex: 0 0 auto; }
 .tv-reset-done .ss-bar-cancel { color: var(--kaspa-ink); }

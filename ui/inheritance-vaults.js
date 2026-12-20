@@ -807,8 +807,11 @@ export function createInheritanceVaults(deps, { storage = globalThis.localStorag
         sums = sumsOf(everywhere);
         for (const day of sums.keys()) note(day, id);
       }
-      // checked in just now: for a moment no node lists its Kaspa
-      if (!sums.size && held.get(id.raw)?.size && now() - (checkingIn.get(id.raw) || 0) < 3 * MINUTE) continue;
+      // checked in just now: for a moment no node lists its Kaspa. Only until its new day shows: after that, empty is empty (End
+      // Early or a check-in on another device, test 2026-12-20: the old balance stayed up to three minutes)
+      const checkIn = checkingIn.get(id.raw);
+      if (checkIn && sums.has(checkIn.day)) checkingIn.delete(id.raw);
+      else if (!sums.size && held.get(id.raw)?.size && checkIn && now() - checkIn.at < 3 * MINUTE) continue;
       noteHolding(id, sums.size > 0);
       setHeld(id, sums);
     }
@@ -1066,7 +1069,7 @@ export function createInheritanceVaults(deps, { storage = globalThis.localStorag
       async send() {
         if (!still(owner)) throw signedOut();
         before();
-        if (move) { if (move.kind === "checkedIn") checkingIn.set(move.id.raw, now()); else checkingIn.delete(move.id.raw); }
+        if (move) { if (move.kind === "checkedIn") checkingIn.set(move.id.raw, { at: now(), day: move.day }); else checkingIn.delete(move.id.raw); }
         const kept = new Set(spentHere);
         markSpent(built);
         try { deps.markOwn?.(built.txId); } catch { /* fine */ }
@@ -2038,7 +2041,9 @@ export function createInheritanceVaults(deps, { storage = globalThis.localStorag
     // send guards
     refusal, isVaultAddress, hasEnded, depositNote, addresses, goneAddresses: () => [...saved.gone],
     // screens
-    depositAddress, addressLines, addressBalances, backupLines, moves: (id) => { load(); return moves(id); }, allMoves: () => { load(); return [...saved.moves]; },
+    depositAddress, addressLines,
+    /** The day Kaspa sent in now would end on, by what's held: a Receive showing another (a check-in elsewhere) works it out again. */
+    depositDay: (id) => { const sums = held.get(id.raw); return sums ? inheritanceDepositDay(sums, { today: id.clock.now(now()), whole: InheritanceID.firstDays(id.months), isTest: id.isTest }) : null; }, addressBalances, backupLines, moves: (id) => { load(); return moves(id); }, allMoves: () => { load(); return [...saved.moves]; },
     readHistory, lookUp, stopFollowing, scanForPast, trustedCheck, resetCheck,
     reminders: () => [...saved.reminders],
     // actions

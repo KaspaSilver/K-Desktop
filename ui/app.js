@@ -249,7 +249,7 @@ import { startAppUpdateChecks } from "./app-update.js";
 import { saveFile } from "./save-file.js";
 import { createStoredZip } from "./zip-store.js";
 import { crashCapture } from "./crash-capture.js";
-import { fetchAddressActivity, runSpendingDiscovery, captureSpendingAccount, deriveSpendingAddressForAccount, deriveSpendingAddressesForAccount, probeFreshQuantumSlot, chooseReceiveAddress, revealSpendingIndexFor, setPrimarySpendingIndexFor, markQuantumSpentFor } from "./spending-discovery.js";
+import { fetchAddressActivity, runSpendingDiscovery, applySpendingDiscovery, applyQuantumDiscovery, captureSpendingAccount, deriveSpendingAddressForAccount, deriveSpendingAddressesForAccount, probeFreshQuantumSlot, chooseReceiveAddress, revealSpendingIndexFor, setPrimarySpendingIndexFor, markQuantumSpentFor } from "./spending-discovery.js";
 import { restoreRememberedVaults } from "./vault-remember.js";
 import { configureKeyVault, hasAppPassword as vaultHasAppPassword, isAppLocked, unlockKeyVault, unlockKeyVaultFromSession, lockKeyVault, setAppPassword as vaultSetAppPassword, resetForgottenAppPassword, releaseAppPasswordIfUnused, forgetAccountSecrets, isPasswordStorageKey, isBiometricStorageKey, readAccountRecords, writeAccountRecords, persistedWalletRecordForStorage, readLegacyWalletKey, clearLegacyWalletKey, appPasswordLockoutMessage, MIN_APP_PASSWORD_LENGTH, writeKeyVaultHandoff, keyVaultStorageChanged, onKeyVaultLockedByAnotherTab, VAULT_HANDOFF_TTL_MS, LOCKED_IN_ANOTHER_TAB_MESSAGE, hasBiometricUnlock, biometricUnlockRetiredReason, loadBiometricRecord, removeBiometricUnlock, beginAccountVaultCarry, finishAccountVaultCarry, abandonAccountVaultCarry, onKeyVaultStateChanged } from "./key-vault.js";
 import { biometricName, biometricRowLabel, biometricButtonLabel, biometricEnvironmentProblem, canOfferBiometricUnlock, canAutoPromptBiometric, checkBiometricSupport, enrolBiometric, finishBiometricEnrolment, unlockWithBiometric, turnOffBiometricUnlock, BIOMETRIC_UNSUPPORTED_MESSAGE } from "./biometric-unlock.js";
@@ -6514,6 +6514,7 @@ let inheritanceVaults = null;
 function vaultsOpen() { return IS_TESTNET && covenantsOpen(); }
 /** The account's own spending addresses with what each holds: who can pay for a vault (never the Chatting Address). */
 async function vaultPayers() {
+  await findAddressesMadeElsewhere().catch(() => false);
   const indices = [...spendingRevealedIndices()];
   const rows = indices.map((index) => ({ index, address: deriveSpendingAddressAt(index) })).filter((row) => row.address);
   let balances = new Map();
@@ -14395,6 +14396,56 @@ document.querySelector("[data-wallet-refresh]")?.addEventListener("click", async
 // addresses past the revealed range (one you hid stays hidden), then the balances again.
 const WALLET_SWEEP_EVERY_MS = 10 * 60 * 1000;
 const walletSweepAt = new Map();
+// Addresses another device on the same words made (a phone's change and fresh addresses, past this one's end of each chain):
+// the next ones on both chains read from a node, the funded ones shown, window after window until one holds nothing (a gap
+// limit, as K's discoverSpendingAddresses). Before an address list is shown, at most once a minute per account (test
+// 2026-12-20: Add Kaspa said "None of your addresses hold Kaspa" with the account's Kaspa on the phone's #8 to #10).
+const LOOK_AHEAD_WINDOW = 20, LOOK_AHEAD_EVERY_MS = 60_000;
+const lookAheadAt = new Map(), lookingAhead = new Map();
+function findAddressesMadeElsewhere() {
+  const wallet = engine.address;
+  // one under way: a list opened meanwhile waits for it rather than showing without what it finds
+  if (wallet && lookingAhead.has(wallet)) return lookingAhead.get(wallet);
+  if (!wallet || !activeAccountMnemonic() || spendingDiscovering) return Promise.resolve(false);
+  if (Date.now() - (lookAheadAt.get(wallet) || 0) < LOOK_AHEAD_EVERY_MS) return Promise.resolve(false);
+  lookAheadAt.set(wallet, Date.now());
+  const running = lookAhead(wallet).finally(() => lookingAhead.delete(wallet));
+  lookingAhead.set(wallet, running);
+  return running;
+}
+async function lookAhead(wallet) {
+  let account = null;
+  try { account = captureActiveSpendingAccount(); } catch { account = null; }
+  if (!account || account.owner !== wallet) return false;
+  const still = () => engine.address === wallet && spendingAccountStillSaved(wallet);
+  let found = false;
+  try {
+    for (let round = 0; round < 25 && still(); round += 1) {
+      const st = getSpendingState(wallet);
+      const regularFrom = st.maxIndex + 1, quantumFrom = QUANTUM_INDEX_BASE + st.qMaxIndex + 1;
+      const derived = [
+        ...((await deriveSpendingAddressesInRangeFor(account, regularFrom, regularFrom + LOOK_AHEAD_WINDOW)) || new Map()),
+        ...((await deriveSpendingAddressesInRangeFor(account, quantumFrom, quantumFrom + LOOK_AHEAD_WINDOW)) || new Map()),
+      ].filter(([, address]) => address);
+      if (!derived.length || !still()) break;
+      const balances = await spendingBalancesBatchSompi(derived.map(([, address]) => address));
+      const funded = derived.filter(([, address]) => Number(balances.get(address) || 0) > 0).map(([index]) => index);
+      if (!funded.length || !still()) break;
+      const regular = funded.filter((index) => !isQuantumIndex(index)), quantum = funded.filter((index) => isQuantumIndex(index));
+      if (regular.length) saveSpendingState(applySpendingDiscovery(getSpendingState(wallet), { lastMatchIndex: Math.max(...regular), matchedIndices: new Set(regular) }, { newOnly: true }), wallet);
+      if (quantum.length) saveSpendingState(applyQuantumDiscovery(getSpendingState(wallet), { matchedIndices: new Set(quantum), highestUsed: Math.max(...quantum) - QUANTUM_INDEX_BASE }, QUANTUM_INDEX_BASE, { newOnly: true }), wallet);
+      found = true;
+    }
+  } catch (error) {
+    lookAheadAt.delete(wallet); // no node answered: tried again next time
+    appendEngineLog(`Looking for addresses made elsewhere failed: ${userFacingError(error)}`);
+  }
+  if (found && engine.address === wallet) {
+    if (spendingManageScreen && !spendingManageScreen.hidden) renderSpendingList();
+    refreshSpendingSummary();
+  }
+  return found;
+}
 async function walletRefreshSweep() {
   const wallet = engine.address;
   if (!wallet || !activeAccountMnemonic() || spendingDiscovering) return;
@@ -17893,10 +17944,10 @@ document.querySelector("[data-help-kusdt]")?.addEventListener("click", () => { o
 const APP_VERSION = "5.6";
 // The build shown: "5.5.1 (1)". Bumped by one on every push, so About says exactly which build is
 // running; it starts over at 1 with each new version (5.5 ran from 1 to 65).
-const APP_DISPLAY_BUILD = 22;
+const APP_DISPLAY_BUILD = 23;
 // Never shown, never reset: bumped by one on every push too, so an open K compares builds in order
 // (ui/app-update.js reads version.json's build) - a reset count would leave everyone behind.
-const APP_BUILD = 499;
+const APP_BUILD = 500;
 // "5.2.2 (194)", as iOS AppVersion.display writes it.
 const APP_VERSION_LABEL = `${APP_VERSION} (${APP_DISPLAY_BUILD})`;
 // The log across reloads starts with this page load's "Launch K …" line (iOS 8e1c3500).
@@ -20245,6 +20296,9 @@ function openSendKaspaModal(options = {}) {
   sendKaspaGift = options?.gift ? { lifetime: GIFT_USUAL_LIFETIME, day: earliestGiftDay(), draft: null, owner: engine.address } : null;
   sendKaspaGiftLinkTarget = options?.gift && typeof options.onGiftLink === "function" ? options.onGiftLink : null;
   sendKaspaChoosingFrom = false;
+  // set again below from this opening's options: the last Add Kaspa's fixed To mustn't title, lock or fill this one
+  sendKaspaFixedRecipient = null;
+  sendKaspaPrefill = null;
   renderSendKaspaPaymentRequest();
   sendKaspaSwipe.reset();
   sendKaspaSwipe.setKasUnit(KAS_UNIT);
@@ -20363,7 +20417,8 @@ async function loadOwnAddressEntries() {
   catch { chattingSompi = sompiFromUserText(String(currentBalanceKas ?? "")) ?? null; }
   return {
     chatting: engine.address ? { address: engine.address, balanceSompi: chattingSompi } : null,
-    spending: await loadSpendingSourceEntries(),
+    // what another device on these words made first (findAddressesMadeElsewhere)
+    spending: await findAddressesMadeElsewhere().catch(() => false).then(() => loadSpendingSourceEntries()),
   };
 }
 // The same at once from the balances saved last time (K 09c9e601 cachedSpendingAddressList): every
