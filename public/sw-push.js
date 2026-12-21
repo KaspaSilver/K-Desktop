@@ -576,6 +576,16 @@
     if (type === "group_message" && lower(p.blinded_group_id)) return `group:${lower(p.blinded_group_id)}`;
     return null;
   }
+  // A gift request's note is sealed to the account, so nothing here can tell a real one from anything else, and the pot pays its
+  // sender's fee: one ring every 30 minutes, the rest quiet, and K lists what's real when it's opened (K audit 2026-12-20 M6).
+  const GIFT_REQUEST_RING_MS = 30 * 60 * 1000;
+  function giftRequestRings(payload, lastRangAt, now) {
+    const p = payload && typeof payload === "object" ? payload : {};
+    if (String(p.type || "") !== "gift_request") return null;
+    const last = Number(lastRangAt);
+    return !Number.isFinite(last) || last <= 0 || last > now || now - last >= GIFT_REQUEST_RING_MS;
+  }
+
   /** Makes `mapped` quiet when the burst's last push was under 60 s before `now`. */
   function applyPartBurst(mapped, lastAt, now) {
     const last = Number(lastAt);
@@ -644,5 +654,5 @@
     return mapped;
   }
 
-  root.KaChatPushMap = { applyPreview, isTrue, kapostsKindEnabled, holdsBackWhileOpen, roomPushWaitsForApp, ROOM_PUSH_WAIT_MS, noteHiddenRequest, notificationFromPush, routeKey, shortAddress, kasFromSompi, partBurstKey, applyPartBurst, PART_BURST_MS, kaspaAddressFromXOnly, kapostsKind, noteArrival, recordPushArrival, isTipPush, PUSH_ARRIVAL_MS };
+  root.KaChatPushMap = { applyPreview, isTrue, kapostsKindEnabled, holdsBackWhileOpen, roomPushWaitsForApp, ROOM_PUSH_WAIT_MS, noteHiddenRequest, notificationFromPush, routeKey, shortAddress, kasFromSompi, partBurstKey, applyPartBurst, PART_BURST_MS, giftRequestRings, GIFT_REQUEST_RING_MS, kaspaAddressFromXOnly, kapostsKind, noteArrival, recordPushArrival, isTipPush, PUSH_ARRIVAL_MS };
 })(typeof self !== "undefined" ? self : globalThis);

@@ -25,7 +25,7 @@ import { createSwipeUpScreen, SWIPE_UP_LABELS, SEND_ICONS } from "./send-kaspa-c
 import { reviewRowHtml, reviewPartyHtml } from "./send-steps.js";
 import { isBip39Word, bip39Matches } from "./bip39-english.js";
 import {
-  vaultAmount, vaultWaitTitle, vaultWaitHeading, vaultWaitLength, vaultTimeLeft, holdIsKnown, holdWasStartedHere, holdOutcome, holdLeavesAt, FAILURES,
+  vaultAmount, vaultWaitTitle, vaultWaitHeading, vaultWaitLength, vaultTimeLeft, holdIsKnown, holdWasStartedHere, holdLetsThroughBySelf, holdOutcome, holdLeavesAt, FAILURES,
 } from "./timed-vaults.js";
 import { VAULT_MINIMUM_WAIT, VAULT_MAXIMUM_WAIT, VAULT_RECOVERY_WORD_COUNT, VAULT_MINIMUM_DEPOSIT_SOMPI } from "../engine/timed-vault.js";
 import { VAULT_MARKER_PAYER_SOMPI } from "../engine/timed-vault-data.js";
@@ -129,7 +129,7 @@ export function holdBannerHtml(manager, now = Date.now()) {
   const waiting = manager?.waiting() || [];
   if (!waiting.length || manager.isListShown()) return "";
   const first = waiting[0], total = waiting.reduce((sum, hold) => sum + hold.sompi, 0n);
-  const time = holdLeavesAt(first) <= now ? (holdWasStartedHere(first) ? "Ready to leave the next time K is open." : "Not started on this device")
+  const time = holdLeavesAt(first) <= now ? (holdLetsThroughBySelf(first) ? "Ready to leave the next time K is open." : holdWasStartedHere(first) ? "Its wait is over, so it can leave at any moment." : "Not started on this device")
     : `${waiting.length > 1 ? "Next one sends" : "Sends"} in ${vaultTimeLeft(holdLeavesAt(first), now)}.`;
   return `<button type="button" class="tv-hold-banner" data-vault-hold-banner><span class="tv-hold-banner-icon">${ICONS.hourglass}</span><span class="tv-hold-banner-copy"><strong>Kaspa Is on Hold to Send</strong><em>${esc(time)}</em><small>${esc(`${vaultAmount(total)} waiting to leave your Timed Vault. Tap to see it or cancel it.`)}</small></span></button>`;
 }
@@ -140,12 +140,13 @@ function holdLine(manager, hold, now) {
   if (!holdIsKnown(hold)) return FAILURES.unknownRecipient;
   if (hold.isUnsure) return "Checking…";
   const left = vaultTimeLeft(holdLeavesAt(hold), now);
-  if (!left) return holdWasStartedHere(hold) ? "Its wait is over. K is sending it." : "Its wait is over, so it can leave at any moment.";
+  if (!left) return holdLetsThroughBySelf(hold) ? "Its wait is over. K is sending it." : "Its wait is over, so it can leave at any moment.";
   return `Leaves in ${left}`;
 }
+/** K never lets through by itself what it didn't start, nor what a stop was tried on (K audit 2026-12-20 M10): Send It instead. */
 function holdCardHtml(manager, hold, now) {
   const isBusy = manager.isBusy(hold.txId), done = Math.min(100, Math.max(0, ((now - hold.startedAt) / (hold.wait * 10))));
-  const leading = holdIsKnown(hold) ? (!holdWasStartedHere(hold) && holdLeavesAt(hold) <= now ? '<button type="button" class="tv-hold-button" data-step="send-it" data-tx="TX">Send It</button>' : '<button type="button" class="tv-hold-button" data-step="hurry" data-tx="TX">Speed Up</button>') : "";
+  const leading = holdIsKnown(hold) ? (!holdLetsThroughBySelf(hold) && holdLeavesAt(hold) <= now ? '<button type="button" class="tv-hold-button" data-step="send-it" data-tx="TX">Send It</button>' : '<button type="button" class="tv-hold-button" data-step="hurry" data-tx="TX">Speed Up</button>') : "";
   return `<div class="sk-card tv-hold"><span class="tv-hold-top"><strong>${esc(vaultAmount(hold.sompi))}</strong>${ICONS.hourglass}</span>
     <span class="tv-hold-to">To <b>${esc(manager.titleOf(hold))}</b></span>
     <span class="tv-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(done)}"><i style="width:${done.toFixed(1)}%"></i></span>
@@ -403,7 +404,7 @@ export function openTimedVaultsScreen(host, manager, deps = {}) {
       "send-it": async (button) => {
         const hold = holdOf(button);
         if (!hold) return;
-        const answer = await askInPanel({ title: "Send This Now?", note: `${vaultAmount(hold.sompi)} goes to ${manager.titleOf(hold)} and can't be cancelled after that. It wasn't started on this device.`, choices: [{ id: "send", title: "Send It", icon: ICONS.up }, { id: "no", title: "Cancel", icon: ICONS.xmark, startsGroup: true }] });
+        const answer = await askInPanel({ title: "Send This Now?", note: `${vaultAmount(hold.sompi)} goes to ${manager.titleOf(hold)} and can't be cancelled after that.${holdWasStartedHere(hold) ? "" : " It wasn't started on this device."}`, choices: [{ id: "send", title: "Send It", icon: ICONS.up }, { id: "no", title: "Cancel", icon: ICONS.xmark, startsGroup: true }] });
         if (answer !== "send") return;
         const problem = await manager.sendNow(hold);
         if (problem) noticeInPanel("Not Sent Yet", problem);
@@ -544,8 +545,15 @@ function openRecoverySetup(manager, deps, onDone) {
       async "paste-trusted"() { try { trustedText = String(await navigator.clipboard.readText()).trim(); } catch { /* nothing */ } screen.update(); },
       async "scan-trusted"() { const scanned = await deps.scanAddress?.().catch(() => null); if (scanned) { trustedText = String(scanned).trim().split("?")[0]; screen.update(); } },
       async "copy-words"() {
-        // testnet only (owner, 2026-12-17), to try vaults without writing words down
-        try { await navigator.clipboard.writeText(made.words.map((word, i) => `${i + 1}. ${word}`).join("\n")); copied = true; screen.update(); setTimeout(() => { copied = false; if (screen.open) screen.update(); }, 2000); } catch { /* not allowed */ }
+        // testnet only (owner, 2026-12-17), to try vaults without writing words down. Off the clipboard again after a minute, unless
+        // something else was copied since (K audit 2026-12-20)
+        const text = made.words.map((word, i) => `${i + 1}. ${word}`).join("\n");
+        try { await navigator.clipboard.writeText(text); copied = true; screen.update(); setTimeout(() => { copied = false; if (screen.open) screen.update(); }, 2000); } catch { return; /* not allowed */ }
+        setTimeout(async () => {
+          let there = null;
+          try { there = await navigator.clipboard.readText(); } catch { /* it won't say: cleared all the same */ }
+          if (there === null || there === text) { try { await navigator.clipboard.writeText(""); } catch { /* not allowed */ } }
+        }, 60_000);
       },
       async seedqr() { const { openSeedQrScreen } = await import("./seedqr-screen.js"); openSeedQrScreen({ words: made.words, warning: "This code is your vault's Recovery Phrase. Anyone who scans it can sweep your vault and take it. Show it only to your KasSigner." }); },
       next: () => {
@@ -574,8 +582,8 @@ function openRecoverySetup(manager, deps, onDone) {
     },
   });
   function close() { manager.setSettingUp(false); made = null; screen.mayClose = () => true; screen.close(); clearInterval(poll); }
-  // the balances, again every 10 s while it's up, so Kaspa sent to one shows
-  const poll = setInterval(() => { if (!screen.open) { clearInterval(poll); return; } if (step === "payer" && !document.hidden) load(); }, 10_000);
+  // the balances, again every 30 s while it's up, so Kaspa sent to one shows (K audit 2026-12-20: every 10 s before)
+  const poll = setInterval(() => { if (!screen.open) { clearInterval(poll); return; } if (step === "payer" && !document.hidden) load(); }, 30_000);
   load();
 }
 const WHEEL = { days: [0, 30], hours: [0, 23], minutes: [0, 59] };
@@ -630,7 +638,7 @@ function openSetUp(manager, deps) {
     loaded = true;
     if (screen.open) screen.update();
   };
-  const poll = setInterval(() => { if (!screen.open) { clearInterval(poll); return; } if (step === "payer" && !document.hidden) load(); }, 10_000);
+  const poll = setInterval(() => { if (!screen.open) { clearInterval(poll); return; } if (step === "payer" && !document.hidden) load(); }, 30_000);
   function close() { screen.mayClose = () => true; screen.close(); clearInterval(poll); }
 }
 
@@ -993,8 +1001,8 @@ function openReset(manager, deps) {
     },
     onClosed: () => clearInterval(timer),
   });
-  // again every 10 s while it's up: Kaspa on its way out is seen to have gone
+  // again every 30 s while it's up (K audit 2026-12-20: every 10 s before): Kaspa on its way out is seen to have gone
   const read = async () => { const found = await manager.resetPlaces(); if (!screen.open) return; if (found) places = found; failed = !found; screen.update(); };
-  const timer = setInterval(() => { if (!document.hidden) read(); }, 10_000);
+  const timer = setInterval(() => { if (!document.hidden) read(); }, 30_000);
   read();
 }

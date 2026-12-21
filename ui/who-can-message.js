@@ -7,6 +7,9 @@
 // One app setting, as on K (UserDefaults.standard there): not per account. Pure apart from the
 // storage passed in, so tools/test-k54-chat-features.mjs checks it in Node.
 
+/** 2026-10-01 00:00 UTC, the day Message Requests came in (K 5.2, ChatRequestState.shipped). */
+export const MESSAGE_REQUESTS_SHIPPED_MS = 1_790_812_800_000;
+
 export const WHO_CAN_MESSAGE_KEY = "kachat-who-can-message-v1";
 export const WHO_CAN_MESSAGE_ANYONE = "anyone";
 export const WHO_CAN_MESSAGE_USERNAMES = "usernames";

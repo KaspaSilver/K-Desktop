@@ -4,7 +4,7 @@
 // Saved per account, so a reload goes on watching. The math and the build are engine/slow-sends.js.
 
 import {
-  slowSendItem, slowSendShownId, slowSendSompi, slowSendFee, slowSendOutputsAtFee, slowSendReplaces, slowSendQuote,
+  slowSendItem, slowSendShownId, slowSendSompi, slowSendFee, slowSendOutputsAtFee, slowSendAmountIsFixed, slowSendReplaces, slowSendQuote,
   slowSendFailure, SLOW_SENDS_KEPT,
 } from "../engine/slow-sends.js";
 import { noteSpentOutpoints, markUnknownOutcome, onSubmittedTransaction, releaseSpentOutpoints } from "../engine/transactions.js";
@@ -241,7 +241,7 @@ export function createSlowSends({ engine, storage = globalThis.localStorage, now
     if (item.isSpentOn) throw slowSendFailure("dependedOn");
     const wanted = BigInt(fee);
     const outputs = slowSendOutputsAtFee(item, wanted);
-    if (!outputs) throw slowSendFailure("notEnough");
+    if (!outputs) throw slowSendFailure(slowSendAmountIsFixed(item) ? "amountFixed" : "notEnough");
     if (!slowSendReplaces(engine.kaspa, item, wanted)) throw slowSendFailure("tooLow");
     const old = slowSendShownId(item);
     let txid;

@@ -5,7 +5,7 @@ import { borshEndpoint, clearNodeRegistry, connectRpc, createStandbyRpc, disconn
 import { keepaliveIntervalMs, keepaliveProbeDue, browserOffline, blockAddedSuspended, BLOCK_ADDED_HIDDEN_GRACE_MS } from "./node-keepalive.js";
 import { QUANTUM_CHANGE_UNAVAILABLE } from "./quantum.js";
 import { generateWallet, generateMnemonicWallet, generateMnemonicPhrase, importMnemonic, importMnemonicWithFamily, deriveIdentityAddressRange, importPrivateKey, deriveSpendingWallet, deriveSpendingAddressRange, spendingDerivationPath, normalizeSourceFamily, sourceFamilyPathDescription, WALLET_SOURCE_FAMILIES } from "./wallet.js";
-import { sendPayloadToSelf, getBalance, sendKaspa, sendMaxKaspa, estimateMaxSend, sweepAllToSelf, estimateOnchainFee, estimateSendFeeDetail, sendPayloadTransaction , estimateOnchainFeeDetail, submitConfirmingAcceptance, excludeJustSpentUtxos, transactionSpends, SEND_OUTCOME_UNKNOWN, planMultiSend, buildMultiSendTx, multiSendLeaving, sanitizeUtxoEntries, excludeCovenantUtxos, excludeReservedUtxos, checkFeeAgainstReview, sendFeeChangedError, noteSubmittedTransaction, submittedTransactionSnapshot, isTransactionKnown } from "./transactions.js";
+import { sendPayloadToSelf, getBalance, sendKaspa, sendMaxKaspa, estimateMaxSend, sweepAllToSelf, estimateOnchainFee, estimateSendFeeDetail, sendPayloadTransaction , estimateOnchainFeeDetail, submitConfirmingAcceptance, excludeJustSpentUtxos, transactionSpends, SEND_OUTCOME_UNKNOWN, planMultiSend, buildMultiSendTx, multiSendLeaving, sanitizeUtxoEntries, excludeCovenantUtxos, excludeReservedUtxos, checkFeeAgainstReview, sendFeeChangedError, noteSubmittedTransaction, submittedTransactionSnapshot, isTransactionKnown, quantumCoinsLeftBehind } from "./transactions.js";
 import { buildRaisedSlowSend, slowSendOutputAddress, slowSendFailure } from "./slow-sends.js";
 import { kasToSompi, checkedUtxoAnswer, clampMessageFeeKas } from "./amounts.js";
 import { makeQrPayload, drawKaspaQr } from "./qr.js";
@@ -1423,6 +1423,11 @@ export class KaspaEngine {
       for (const e of response?.entries || []) out.push(plainUtxo(e));
     }
     return includeJustSpent ? out : excludeJustSpentUtxos(out);
+  }
+
+  /** How many of a quantum-protected address's coins one send from it would leave behind the key it puts on chain. */
+  async quantumCoinsLeftBehindAt(address) {
+    return quantumCoinsLeftBehind((await this.getUtxosWithCovenants([address])).filter((coin) => !coin.covenantId));
   }
 
   /** The registry's injected `getUtxosByAddresses` (engine/kachat-names/registry.js). */

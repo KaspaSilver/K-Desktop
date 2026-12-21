@@ -59,7 +59,7 @@ const STORAGE_MASS_PARAMETER = 1_000_000_000_000n;
 /** silverc's dispatch tags (K WaitingPeriod's spendTag … safeSpendTag): `start` is the rule's spend, `hurry` Speed Up, `back`
  *  Put Back in Vault; `escape` is the same in the rule, the hold and the Safe Address. */
 export const VAULT_TAGS = Object.freeze({
-  start: "b5db2731", recover: "0f9275c2", send: "e445fe19", hurry: "3d12c82f", cancel: "7668511c", escape: "5c364751", back: "f967d589", safeSpend: "bf4a1660",
+  start: "b5db2731", recover: "0f9275c2", send: "e445fe19", hurry: "3d12c82f", cancel: "7668511c", escape: "5c364751", back: "8a3ae821", safeSpend: "bf4a1660",
 });
 /** A start's payload: this, then the script (its version first) of who it's for, last. The hold's contract reads it there
  *  (K WaitingPeriod.payloadPrefix). */
@@ -77,11 +77,13 @@ const isMainnet = (network) => {
 };
 
 /** Vaults' keys (Timed and Inheritance) have names of their own on each network: the same words on testnet would show
- *  mainnet's keys. Mainnet's can never change; testnet's number goes up when the contracts do (K CovenantKeys.name). */
+ *  mainnet's keys. Mainnet's can never change; testnet's number goes up when that kind's contracts do: Timed Vaults' changed on
+ *  2026-12-21 (Put Back straight to the vault's address now), Inheritance Vaults' didn't (K CovenantKeys.name). */
 export function vaultKeyName(info, network = DEFAULT_VAULT_NETWORK) {
   const mainnet = isMainnet(network);
   if (!info.startsWith("vault:") && !info.startsWith("inherit:")) return info;
-  return (mainnet ? "mainnet:" : "testnet2:") + info;
+  if (mainnet) return `mainnet:${info}`;
+  return (info.startsWith("vault:") ? "testnet3:" : "testnet2:") + info;
 }
 /** HKDF-SHA256 under the network's name for `info` (K CovenantKeys.derive). */
 export const vaultDerive = (key, info, network = DEFAULT_VAULT_NETWORK, length = 32) => deriveKey(key, vaultKeyName(info, network), length);
@@ -168,6 +170,9 @@ function pushedNumber(number) {
   if (bytes.length && bytes.at(-1) & 0x80) bytes.push(0);
   return Uint8Array.of(bytes.length, ...bytes);
 }
+/** A small script number as a signature script must push it: the fewest bytes, OP_0, OP_1 to OP_16, else its bytes (K
+ *  pushed(small:)). */
+const pushedSmall = (number) => (number === 0 ? Uint8Array.of(0x00) : number <= 16 ? Uint8Array.of(0x50 + number) : pushedNumber(number));
 /** K pushed(_ data:): never a small-number opcode. */
 function pushed(data) {
   if (data.length <= 75) return concat([data.length], data);
@@ -183,6 +188,8 @@ const FREE = `d520${"00".repeat(32)}87`;
 /** The payload's prefix and the output's script after what was shown, hashed as a transaction's id is, against the outpoint. */
 const PROVES_WHO = `${hex([PAYLOAD_PREFIX.length])}${hex(PAYLOAD_PREFIX)}7e78c37e760d${hex(utf8("TransactionID"))}a75279ba8769`;
 const T = VAULT_TAGS;
+/** The hold's `back`, one level of its tree after another; the counter as silverc pushes it: OP_0, then OP_1 to OP_9. */
+const LEVELS = Array.from({ length: 10 }, (_, level) => `${level ? hex([0x50 + level]) : "00"}54797801209552790120950120937f0053795297009c63547952797e77677855797e776876aa557a7554795296557a757b757b757b75`).join("");
 const PIECES = Object.fromEntries(Object.entries({
   // the hold
   holdStart: `7604${T.send}87637576825197009d75`,
@@ -191,9 +198,10 @@ const PIECES = Object.fromEntries(Object.entries({
   holdCancel: `8769765279ac69b3519c69b4519c6900${FREE}6900c3`,
   holdEscape: `876900c200be0400e1f50594a269757551677604${T.escape}876375788201209d75768201419d757620`,
   holdEscapeMiddle: `ac69b3519c69b4519c6900${FREE}697800c37eaa20`,
-  holdBackMiddle: "ac69b2009c69b3519c69b4519c6900c3",
-  holdBack: `876900c200be0400e1f50594a269757551677604${T.back}876375768201419d757620`,
-  holdEnd: "876900c200be048096980094a2697551676a6868686868",
+  holdBack: `876900c200be0400e1f50594a269757551677604${T.back}876375527982599f697578825197009d75768201419d757620`,
+  // the output's script, hashed, climbs the ten siblings `path` holds to `ahead` (the loop, unrolled ten times)
+  holdBackMiddle: `ac69b2009c69b3519c69b4519c6900c200be048096980094a269527900a253790200049f9a6978827c7551960240019c6900c3aa5379${LEVELS}7820`,
+  holdEnd: "8769757575757551676a6868686868",
   // the rule
   ruleStart: `7604${T.start}876375768201419d757620`,
   ruleHold: "ac69b2009c6900c376",
@@ -222,6 +230,52 @@ export function safeScriptAt(base, place, trusted, root, network = DEFAULT_VAULT
   const safeKey = placePublicKey(base, PHRASE_KEYS.safe, place, network), escapeKey = vaultPublicKey(safeEscapeKey(root, place, network));
   if (!safeKey || !escapeKey) return null;
   return safeScriptOf({ safeKey, escapeKey, trustedHash: trustedHash(trusted, trustedSecret(root, place, network)) });
+}
+
+// MARK: - Where Put Back in Vault may go (K WaitingPeriod.Ahead; owner, 2026-12-21)
+
+/** The tree a hold's `back` checks its output against (contracts/vault_hold.sil): 1,024 leaves, leaf i the BLAKE2b-256 of rule
+ *  i's script (its version first) when i comes after the hold's rule, 32 zero bytes otherwise; a node is the BLAKE2b-256 of its
+ *  two children, left first. A hold's script holds only the root (`rule.ahead`). */
+export class VaultAhead {
+  static depth = 10;
+  static width = 1 << VaultAhead.depth;
+  static leaf(script) { return blake2b256(versioned(script)); }
+  constructor() {
+    // levels[0] the leaves, levels[depth] the root
+    this.levels = [];
+    let empty = new Uint8Array(32);
+    for (let level = 0; level <= VaultAhead.depth; level += 1) {
+      this.levels.push(new Array(VaultAhead.width >> level).fill(empty));
+      empty = blake2b256(concat(empty, empty));
+    }
+  }
+  get root() { return this.levels[VaultAhead.depth][0]; }
+  set(place, script) {
+    if (!Number.isInteger(place) || place < 0 || place >= VaultAhead.width) return;
+    this.levels[0][place] = VaultAhead.leaf(script);
+    for (let level = 1, at = place >> 1; level <= VaultAhead.depth; level += 1, at >>= 1) {
+      this.levels[level][at] = blake2b256(concat(this.levels[level - 1][at * 2], this.levels[level - 1][at * 2 + 1]));
+    }
+  }
+  /** The ten siblings from leaf `place` up. */
+  path(place) { return concat(...Array.from({ length: VaultAhead.depth }, (_, level) => this.levels[level][(place >> level) ^ 1])); }
+  /** The root `path` climbs to from `script` at `place`, as the contract works it out; null when it would refuse the shape. */
+  static climb(script, place, path) {
+    if (!Number.isInteger(place) || place < 0 || place >= VaultAhead.width || path.length !== VaultAhead.depth * 32) return null;
+    let node = VaultAhead.leaf(script);
+    for (let level = 0; level < VaultAhead.depth; level += 1) {
+      const sibling = path.slice(level * 32, (level + 1) * 32);
+      node = blake2b256((place >> level) % 2 === 0 ? concat(node, sibling) : concat(sibling, node));
+    }
+    return node;
+  }
+  /** The tree the holds of the rule at `index` were made with, from its vault's whole chain. */
+  static of(chain, index) {
+    const tree = new VaultAhead();
+    for (const rule of chain) if (rule.index > index) tree.set(rule.index, rule.lockingScript);
+    return tree;
+  }
 }
 
 // MARK: - Fees (K WaitingPeriod.priced, KasiaTransactionBuilder.storageMass)
@@ -273,12 +327,15 @@ export const usableVaultCoins = (coins) => [...coins].sort((a, b) => { const x =
 
 /** One vault rule's contract: its script, its address, and what it puts a withdrawal in (K struct WaitingPeriod). `owner`:
  *  x-only, shown by the first spend. `recoveryHash`: BLAKE2b-256 of this rule's recovery key. `safe`: the Safe Address's
- *  script. `next`: the script of the rule after this one (the last rule's is its own Safe Address). `trusted`: the Trusted
+ *  script. `next`: the script of the rule after this one (the last rule's is its own Safe Address). `ahead`: the root of the
+ *  tree of every later rule's script (`VaultAhead`), where Put Back in Vault may go. `trusted`: the Trusted
  *  Address's script, hidden behind `trustedSecret`. `network` names the keys it signs with. */
 export class TimedVaultRule {
-  constructor({ vault, index, owner, recoveryHash, safe, next, trusted, trustedSecret: secret, network = DEFAULT_VAULT_NETWORK }) {
+  constructor({ vault, index, owner, recoveryHash, safe, next, ahead, trusted, trustedSecret: secret, network = DEFAULT_VAULT_NETWORK }) {
     isMainnet(network);
-    Object.assign(this, { vault: vaultIdOf(vault), index, owner, recoveryHash, safe, next, trusted, trustedSecret: secret, network });
+    // without it the script would be another contract's, and Kaspa put on hold there couldn't be put back
+    if (ahead?.length !== 32) throw new Error("A rule needs the tree of the rules after it.");
+    Object.assign(this, { vault: vaultIdOf(vault), index, owner, recoveryHash, safe, next, ahead, trusted, trustedSecret: secret, network });
     this.holdScript = p2shScript(this.holdRedeem);
     this.lockingScript = p2shScript(this.redeem);
   }
@@ -290,7 +347,7 @@ export class TimedVaultRule {
   /** What every withdrawal this rule starts waits in (K holdAddress). */
   get holdAddress() { return (this.knownHoldAddress ||= p2shAddress(this.holdScript)?.toLowerCase() ?? null); }
   get safeAddress() { return addressFromScriptPublicKey(this.safe)?.toLowerCase() ?? null; }
-  /** Where Put Back in Vault goes; null for the last rule (K nextAddress). */
+  /** The rule after this one; null for the last (K nextAddress). */
   get nextAddress() { return this.isLast ? null : addressFromScriptPublicKey(this.next)?.toLowerCase() ?? null; }
   get trustedHash() { return trustedHash(this.trusted, this.trustedSecret); }
 
@@ -299,7 +356,7 @@ export class TimedVaultRule {
     const P = PIECES;
     return concat(P.holdStart, pushedNumber(this.waitScore), P.holdSend, this.recoveryHash, P.holdHurry, this.recoveryHash, P.holdCancel,
       pushed(versioned(this.safe)), P.holdEscape, this.owner, P.holdEscapeMiddle, this.trustedHash,
-      P.holdBack, this.owner, P.holdBackMiddle, pushed(versioned(this.next)), P.holdEnd);
+      P.holdBack, this.owner, P.holdBackMiddle, this.ahead, P.holdEnd);
   }
   /** The rule's own redeem script (K WaitingPeriod.redeem). */
   get redeem() {
@@ -357,10 +414,10 @@ export class TimedVaultRule {
   }
 
   /** One coin on hold: `args`, then the signature unless there's no key (K WaitingPeriod.spendHold). */
-  spendHold(coin, { tag, args = new Uint8Array(0), sequence = 0n, key = null, to, feeRate = 0, cap = VAULT_MAX_FEE_SOMPI }) {
+  spendHold(coin, { tag, args = new Uint8Array(0), sequence = 0n, key = null, to, feeRate = 0, cap = VAULT_MAX_FEE_SOMPI, sigOps = 1 }) {
     const amount = BigInt(coin.amountSompi);
     return buildContractSpend({
-      coins: [coin], redeem: this.holdRedeem, lockingScript: this.holdScript, args, tag: unhex(tag), sigOps: 1, sequence, key,
+      coins: [coin], redeem: this.holdRedeem, lockingScript: this.holdScript, args, tag: unhex(tag), sigOps, sequence, key,
       outputs: (least) => { const fee = vaultPriced(least, feeRate, { moving: amount, cap }); return fee < amount ? [{ value: amount - fee, script: to }] : null; },
     });
   }
@@ -384,10 +441,17 @@ export class TimedVaultRule {
     const own = this.own(recoveryKey);
     return this.spendHold(coin, { tag: T.cancel, args: pushed(own.shown), key: own.key, to: this.safe, feeRate, cap: VAULT_MAX_EXIT_FEE_SOMPI });
   }
-  /** Put Back in Vault, at any time until it has left: the account's words, to the next rule (K WaitingPeriod.back). */
-  back(coin, root, { feeRate = 0 } = {}) {
-    if (this.isLast) throw failure.lastAddress();
-    return this.spendHold(coin, { tag: T.back, key: this.spendKey(root), to: this.next, feeRate });
+  /** Put Back in Vault, at any time until it has left: the account's words. Straight to `target`, a later rule of the same vault
+   *  (the one it's on now: owner, 2026-12-21), where everything waits again. `chain` is the vault's, for the path (K
+   *  WaitingPeriod.back). */
+  back(coin, target, chain, root, { feeRate = 0 } = {}) {
+    if (!target || !target.vault.equals(this.vault) || !(target.index > this.index) || !chain[target.index]
+      || !bytesEqual(chain[target.index].lockingScript, target.lockingScript)) throw failure.lastAddress();
+    const path = VaultAhead.of(chain, this.index).path(target.index), climbed = VaultAhead.climb(target.lockingScript, target.index, path);
+    // what the contract will work out, checked here first
+    if (!climbed || !bytesEqual(climbed, this.ahead)) throw failure.notThisVault();
+    // its ten hashes run past what one signature operation's worth of script units covers (Kaspa's engine)
+    return this.spendHold(coin, { tag: T.back, args: concat(pushedSmall(target.index), pushed(path)), key: this.spendKey(root), to: target.lockingScript, feeRate, sigOps: 2 });
   }
   /** Everything one spend can carry from this rule to the Safe Address, at any time: the recovery key only (K WaitingPeriod.recover). */
   recover(all, recoveryKey, { feeRate = 0 } = {}) {
@@ -422,14 +486,17 @@ export function* timedVaultChainSteps({ root, vault, recoveryKey, safeKey, trust
   if (recoveryKey?.length !== 32 || safeKey?.length !== 32 || !trusted?.length) return [];
   const rules = [];
   let next = null;
+  // what each rule's holds may put back into: the rules after it, so a rule's leaf goes in once it's made
+  const ahead = new VaultAhead();
   for (let index = length - 1; index >= 0; index -= 1) {
     const place = { vault, index };
     const owner = vaultPublicKey(vaultSpendKey(root, vault, index, network)), recovery = placePublicKey(recoveryKey, PHRASE_KEYS.recovery, place, network);
     const safe = safeScriptAt(safeKey, place, trusted, root, network);
     if (!owner || !recovery || !safe) return [];
-    const rule = new TimedVaultRule({ vault, index, owner, recoveryHash: blake2b256(recovery), safe, next: next ?? safe, trusted, trustedSecret: trustedSecret(root, place, network), network });
+    const rule = new TimedVaultRule({ vault, index, owner, recoveryHash: blake2b256(recovery), safe, next: next ?? safe, ahead: ahead.root, trusted, trustedSecret: trustedSecret(root, place, network), network });
     rules.push(rule);
     next = rule.lockingScript;
+    ahead.set(index, rule.lockingScript);
     if (index % 8 === 0) yield index;
   }
   return rules.reverse();

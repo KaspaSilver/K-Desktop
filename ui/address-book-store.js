@@ -30,6 +30,7 @@ const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3
 let config = {
   storage: null,          // localStorage-like: getItem / setItem / removeItem / length / key(i)
   photoStorage: null,     // { get(key), set(key, value), remove(key) }
+  shrinkPhoto: null,      // async (dataUrl) => a JPEG data URL of at most ADDRESS_BOOK_PHOTO_MAX_SIDE (ui/address-book.js)
   scopedKey: (base, wallet) => `${wallet}:${base}`,
   wallet: () => "",
   isValidAddress: () => true,
@@ -205,6 +206,37 @@ function writePhoto(wallet, address, dataUrl) {
 function deletePhoto(wallet, address) {
   if (!wallet || !config.photoStorage) return;
   try { config.photoStorage.remove(photoKey(wallet, address)); } catch { /* not stored */ }
+}
+
+/** The pixel size a JPEG or PNG says it has, from its header alone; null when it can't be told. */
+export function imageSizeOf(bytes) {
+  const at16 = (i) => (bytes[i] << 8) | bytes[i + 1];
+  if (bytes[0] === 0x89 && bytes[1] === 0x50 && bytes.length > 24) return { width: at16(16) * 65_536 + at16(18), height: at16(20) * 65_536 + at16(22) };
+  if (bytes[0] !== 0xff || bytes[1] !== 0xd8) return null;
+  for (let i = 2; i + 8 < bytes.length;) {
+    if (bytes[i] !== 0xff) return null;
+    const marker = bytes[i + 1];
+    if (marker === 0xff) { i += 1; continue; }
+    if (marker >= 0xc0 && marker <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(marker)) return { width: at16(i + 7), height: at16(i + 5) };
+    i += marker === 0x01 || (marker >= 0xd0 && marker <= 0xd8) ? 2 : 2 + at16(i + 2);
+  }
+  return null;
+}
+/** A photo from a file or a backup, which can carry one of any size: kept at an avatar's 384 px, as one picked by hand, so a crafted
+ *  one can't cost hundreds of MB every time it draws (K audit 2026-12-20 M9). One already that small is written as it is; a bigger
+ *  one, or one whose size can't be told, is made smaller first (`config.shrinkPhoto`) and written then, if its entry is still there. */
+function writeIncomingPhoto(c, address, dataUrl) {
+  let size = null;
+  try { size = imageSizeOf(Uint8Array.from(atob(addressBookPhotoToBase64(dataUrl).slice(0, 262_144)), (ch) => ch.charCodeAt(0))); } catch { size = null; }
+  if (size && Math.max(size.width, size.height) <= ADDRESS_BOOK_PHOTO_MAX_SIDE) { writePhoto(c.wallet, address, dataUrl); return; }
+  if (size && size.width * size.height > 60_000_000) return; // no camera's picture
+  if (!config.shrinkPhoto) { writePhoto(c.wallet, address, dataUrl); return; }
+  const wallet = c.wallet;
+  Promise.resolve(config.shrinkPhoto(dataUrl)).then((small) => {
+    if (!small || cache?.wallet !== wallet || !cache.entries.has(address)) return;
+    writePhoto(wallet, address, small);
+    emit("photo");
+  }).catch(() => { /* not a picture: no photo */ });
 }
 
 /** Raw base64 JPEG (the archive's form) to a data URL; null when it isn't base64. */
@@ -512,7 +544,7 @@ export function importAddressBookExport(input) {
     if (existing) {
       if (!(incoming.updatedAt > existing.updatedAt)) continue;
       c.entries.set(address, { ...existing, name: incoming.name, note: incoming.note, updatedAt: incoming.updatedAt });
-      if (photo) { try { writePhoto(c.wallet, address, photo); } catch { /* storage full: keeps the entry */ } }
+      if (photo) { try { writeIncomingPhoto(c, address, photo); } catch { /* storage full: keeps the entry */ } }
       else deletePhoto(c.wallet, address);
       updated += 1;
     } else {
@@ -526,7 +558,7 @@ export function importAddressBookExport(input) {
         revived = { ...revived, updatedAt: Math.max(config.now(), (Math.floor(tombstone / 1000) + 1) * 1000) };
       }
       c.entries.set(address, revived);
-      if (photo) { try { writePhoto(c.wallet, address, photo); } catch { /* storage full: keeps the entry */ } }
+      if (photo) { try { writeIncomingPhoto(c, address, photo); } catch { /* storage full: keeps the entry */ } }
       added += 1;
     }
     c.deleted.delete(address);
@@ -671,7 +703,7 @@ function applyArchive(c, entriesIn, tombsIn) {
     const local = before.get(entry.address);
     const photo = addressBookPhotoFromBase64(raw.photo);
     if (photo) {
-      try { writePhoto(c.wallet, entry.address, photo); } catch { /* storage full: keeps the entry */ }
+      try { writeIncomingPhoto(c, entry.address, photo); } catch { /* storage full: keeps the entry */ }
     } else if (!local || local.updatedAt < entry.updatedAt) {
       deletePhoto(c.wallet, entry.address);
     }

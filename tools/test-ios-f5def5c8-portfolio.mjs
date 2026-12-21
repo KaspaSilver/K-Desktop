@@ -106,7 +106,7 @@ const input = (address, kas) => ({ previous_outpoint_address: address, previous_
 
 await test("1: change to an own address is neither the payment nor a sale (990 sent is a sell of 990, not 9.99)", () => {
   const tx = { inputs: [input(CHATTING, 1000)], outputs: [output(OTHER, 990), output(SPEND, 9.99)] };
-  assert.deepEqual(ui.txDirectionForAddress(tx, CHATTING), { isOutgoing: true, amountSompi: BigInt(9.99 * KAS) }, "without own addresses: the old reading");
+  assert.deepEqual(ui.txDirectionForAddress(tx, CHATTING), { isOutgoing: true, amountSompi: BigInt(990 * KAS) }, "change to an address nobody here knows: the first output is the payment (K audit 2026-12-20)");
   assert.deepEqual(ui.txDirectionForAddress(tx, CHATTING, lower([SPEND])), { isOutgoing: true, amountSompi: BigInt(990 * KAS) });
   // addresses compare in any case
   const upper = { inputs: [input(CHATTING.toUpperCase(), 1000)], outputs: [output(OTHER, 990), output(SPEND.toUpperCase(), 9.99)] };

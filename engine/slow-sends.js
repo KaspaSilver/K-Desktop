@@ -59,7 +59,8 @@ export function slowSendFee(item, outputs = item?.outputs) {
 
 /**
  * The same payment at another fee: out of what's left over, or out of the amount when nothing is (never a swap's
- * deposit, `keepsAmount`). Null when there isn't enough, or the outputs would break the storage-mass rule.
+ * deposit, `keepsAmount`, nor under a payload, which seals the amount: a chat payment's note or a tip, K audit 2026-12-20). Null
+ * when there isn't enough, or the outputs would break the storage-mass rule.
  */
 export function slowSendOutputsAtFee(item, wanted) {
   const fee = slowSendFee(item);
@@ -68,11 +69,14 @@ export function slowSendOutputsAtFee(item, wanted) {
   const extra = want - fee;
   const made = item.outputs.map((output) => ({ ...output }));
   const from = made.length > 1 ? 1 : 0;
-  if (from === 0 && item.keepsAmount) return null;
+  if (from === 0 && (item.keepsAmount || item.payload)) return null;
   if (big(made[from].sompi) <= extra) return null;
   made[from].sompi = String(big(made[from].sompi) - extra);
   return fitsStorageMassOf(item.coins.map((coin) => big(coin.sompi)), made.map((output) => big(output.sompi))) ? made : null;
 }
+
+/** Nothing left over, and the amount can't pay the extra: a Max chat payment or tip, its note seals the amount (K amountIsFixed). */
+export const slowSendAmountIsFixed = (item) => (item?.outputs || []).length < 2 && Boolean(item?.keepsAmount || item?.payload);
 
 /** Its coins as the SDK's createTransaction takes them. */
 export function slowSendEntries(item) {
@@ -194,6 +198,7 @@ export const SLOW_SEND_FAILURES = {
   tooLow: "The network needs a higher fee than that to take it instead.",
   dependedOn: "Something you sent after it uses what's left over from it, so its fee can't be raised any more.",
   notEnough: "There isn't enough left on this address to raise the fee that much.",
+  amountFixed: "This payment carries a note, so its amount can't change, and nothing is left over to raise the fee from.",
   gone: "This payment isn't waiting any more.",
 };
 export function slowSendFailure(kind) {

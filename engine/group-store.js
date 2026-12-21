@@ -749,6 +749,8 @@ export class GroupManager {
     let joined = null;
     try {
       for (const root of [...invite.roots].sort((a, b) => Number(b.epoch) - Number(a.epoch))) {
+        // the epochs this admin's invite came quantum-safe in, noted under the invite until now (K audit 2026-12-20 H1)
+        if ((this._qsEpochs()[key] || []).includes(Number(root.epoch))) this._noteQuantumSafeEpoch(invite.groupId, root.epoch);
         const event = await this._applyRoot(root, invite.adminAddress, invite.invitedAt);
         if (!joined && event?.kind === "joined") joined = { ...event, inviteAt: invite.invitedAt };
       }
@@ -1444,11 +1446,16 @@ export class GroupManager {
       // only the admin could have sent the way only a quantum-safe group sends it: on the admin's own devices its own copy
       // (type 3, which needs the admin's words), on a member's a box (type 4); never a box on the admin's, which anyone can
       // seal around a root the admin signed (K 9ca47639, audit 2026-12-19 High 1 and Medium 1).
-      const groupId = G.canonicalHex(payload.group_id);
-      const adminHere = G.canonicalHex(payload.admin_signing_pub) === String(this.selfPubHex()).toLowerCase();
-      const wasQuantumSafe = Boolean(this.getGroup(groupId)) && this.isQuantumSafe(groupId);
-      if (openedKind != null && openedKind === (adminHere ? 3 : 4) && G.verifyRootPayload({ ...payload, group_id: groupId, admin_signing_pub: G.canonicalHex(payload.admin_signing_pub) })) {
-        this._noteQuantumSafeEpoch(groupId, payload.epoch);
+      const groupId = G.canonicalHex(payload.group_id), rootAdmin = G.canonicalHex(payload.admin_signing_pub);
+      const adminHere = rootAdmin === String(this.selfPubHex()).toLowerCase();
+      const held = this.getGroup(groupId), wasQuantumSafe = Boolean(held) && this.isQuantumSafe(groupId);
+      if (openedKind != null && openedKind === (adminHere ? 3 : 4) && G.verifyRootPayload({ ...payload, group_id: groupId, admin_signing_pub: rootAdmin })) {
+        // Anyone who knows the id can sign a root naming themselves admin and box it to you (K audit 2026-12-20 H1): only the held
+        // group's own admin marks it quantum-safe, or everyone without a key would be refused and the admin locked out of adding and
+        // removing members. An invite not answered yet keeps its note under its admin, until it's accepted (`_joinInvite`).
+        const inviteId = G.groupInviteKey(groupId, rootAdmin), heldAdmin = String(held?.adminSigningPub || "").toLowerCase();
+        if (!held && !adminHere && !this._inviteAnswers().accepted.includes(inviteId)) this._noteQuantumSafeEpoch(inviteId, payload.epoch);
+        else if (!heldAdmin || heldAdmin === rootAdmin) this._noteQuantumSafeEpoch(groupId, payload.epoch);
       }
       const result = await this._applyRoot(payload, senderAddress, blockTime);
       if (result && openedKind != null && !wasQuantumSafe && result.kind === "root-updated" && this.isQuantumSafe(groupId)) result.turnedQuantumSafe = true;

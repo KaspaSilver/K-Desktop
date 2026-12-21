@@ -328,8 +328,9 @@ export function shouldPoll({ visible, account, usesTokens }) {
 /** With Address Activity notifications off the balances are looked up every 5 minutes instead of
  *  every beat (K 01f71184 TokenWallet.startPolling: refreshIfStale(maxAge: 290)). */
 export const KUSDT_QUIET_POLL_MAX_AGE_MS = 290_000;
-export function pollMaxAgeMs(notificationsEnabled) {
-  return notificationsEnabled ? KUSDT_POLL_MAX_AGE_MS : KUSDT_QUIET_POLL_MAX_AGE_MS;
+/** So does an account that never held any, with nothing on its way (K audit 2026-12-20 B3): every beat asked Trestly for nothing. */
+export function pollMaxAgeMs(notificationsEnabled, mayHold = true) {
+  return notificationsEnabled && mayHold ? KUSDT_POLL_MAX_AGE_MS : KUSDT_QUIET_POLL_MAX_AGE_MS;
 }
 
 /** One holding (iOS TokenHolding): `units` BigInt, `coinCount` coins. */
@@ -806,6 +807,13 @@ export function createKusdtWallet(deps) {
     return Boolean((heldHoldings() || []).length || shownIndices(owner).length || store.activity().length
       || store.expectedCoins().length || knownIndices(owner).length);
   }
+  /** Whether it holds some, ever did, or has some on its way: only then every beat (K mayHold, audit 2026-12-20 B3). */
+  function mayHold() {
+    const owner = current();
+    if (!owner) return false;
+    const store = storeFor(owner);
+    return Boolean((heldHoldings() || []).length || store.activity().length || store.expectedCoins().length);
+  }
   /** A fresh regular address to receive on (iOS freshReceiveAddress): derived only. `hold`: Receive
    *  kUSDT shows it, so it's held (K e0ecf6ec freshReceiveAddress(for: .kusdtReceive)) - the same one
    *  again while it's still unrevealed and free, and skipped by every other hand-out until
@@ -932,7 +940,7 @@ export function createKusdtWallet(deps) {
       if (!shouldPoll({ visible: deps.isVisible?.() ?? true, account: owner, usesTokens: usesTokens() })) return;
       let ringing = false;
       try { ringing = deps.notificationsEnabled?.() !== false; } catch { ringing = false; }
-      refreshIfStale(pollMaxAgeMs(ringing)).catch(() => {});
+      refreshIfStale(pollMaxAgeMs(ringing, mayHold())).catch(() => {});
     }, { offsetMs: 1_500, isVisible: () => true });
   }
   function stopPolling() { if (pollTimer) pollTimer(); pollTimer = null; }

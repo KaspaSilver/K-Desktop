@@ -8,6 +8,7 @@ import {
 import { deriveKey, publicKeyOf } from "../engine/contract-spend.js";
 import { hex } from "../engine/kachat-names/codec.js";
 
+import { withoutOldOthers } from "./gift-manager.js";
 const MADE_KEY = "kachat-invites-made-v1", OVER_KEY = "kachat-invites-over-v1", OPENED_KEY = "kachat-invites-opened-v1", LOOKED_KEY = "kachat-invites-looked-v1";
 // opened, or tried, in this browser by this account (K f5def5c8 tried)
 const TRIED_KEY = "kachat-invites-tried-v1";
@@ -333,7 +334,8 @@ export function createInviteManager(deps, { storage = globalThis.localStorage, n
   function settle(address, next) {
     states.set(address, next);
     if (!isInviteOver(next)) return;
-    over = { ...over, [address]: `${next.kind}:${next.sompi ?? 0n}` };
+    // no more than a few hundred of other people's, as gifts' (K audit 2026-12-20)
+    over = withoutOldOthers({ ...over, [address]: `${next.kind}:${next.sompi ?? 0n}` }, new Set([...made.map((item) => item.address), address]));
     save();
   }
   function setOpened(address, on) {

@@ -5,7 +5,7 @@
 import { createSwipeUpScreen, feeControlsHtml, formatSompiPlain, escapeSendHtml as esc } from "./send-kaspa-components.js";
 import { reviewRowHtml } from "./send-steps.js";
 import {
-  slowSendFee, slowSendSompi, slowSendOutputsAtFee, slowSendReplaces, slowSendWaitingText, slowSendShownId,
+  slowSendFee, slowSendSompi, slowSendOutputsAtFee, slowSendAmountIsFixed, slowSendReplaces, slowSendWaitingText, slowSendShownId,
   SLOW_SEND_FAILURES, SLOW_SEND_HIGH_FEE_SOMPI,
 } from "../engine/slow-sends.js";
 
@@ -72,7 +72,7 @@ export function openRaiseFee({ slowSends, id, kaspa, kasUnit = "KAS", partyHtml,
     const f = fee();
     if (!item || f == null || loading) return null;
     if (item.isSpentOn) return SLOW_SEND_FAILURES.dependedOn;
-    if ((!quote || !slowSendOutputsAtFee(item, f)) && f > slowSendFee(item)) return SLOW_SEND_FAILURES.notEnough;
+    if ((!quote || !slowSendOutputsAtFee(item, f)) && f > slowSendFee(item)) return slowSendAmountIsFixed(item) ? SLOW_SEND_FAILURES.amountFixed : SLOW_SEND_FAILURES.notEnough;
     return slowSendReplaces(kaspa, item, f) ? null : RAISE_FEE_TEXT.paysNow(kas(slowSendFee(item)));
   }
 

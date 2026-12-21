@@ -46,7 +46,7 @@ test("a notice of the wrong shape is not a notice (Codable would not decode it)"
 
 test("validation: 64 hex, amount above zero, the address paid must be the given one", () => {
   const ok = validPaymentNotice({ txId: ` ${TX} `, amountSompi: 5n, address: ME.toUpperCase(), memo: "  hi  " }, ME);
-  assert.deepEqual(ok, { txId: TX.toLowerCase(), amountSompi: 5n, address: ME.toUpperCase(), memo: "hi" });
+  assert.deepEqual(ok, { txId: TX.toLowerCase(), amountSompi: 5n, address: ME.toUpperCase(), memo: "hi", replaces: null });
   assert.equal(validPaymentNotice({ txId: TX, amountSompi: 0n, address: ME }, ME), null);
   assert.equal(validPaymentNotice({ txId: "abc", amountSompi: 5n, address: ME }, ME), null);
   assert.equal(validPaymentNotice({ txId: "g".repeat(64), amountSompi: 5n, address: ME }, ME), null);
@@ -71,7 +71,7 @@ test("encode: the iOS wire shape, txId lowercased, memo trimmed and omitted when
   assert.equal(encodePaymentNotice({ txId: "", amountSompi: 1n, address: THEM }), "");
   // Round trip.
   const wire = encodePaymentNotice({ txId: TX, amountSompi: 42n, address: ME, memo: "a \"quoted\" note" });
-  assert.deepEqual(validPaymentNotice(parsePaymentNotice(wire), ME), { txId: TX.toLowerCase(), amountSompi: 42n, address: ME, memo: "a \"quoted\" note" });
+  assert.deepEqual(validPaymentNotice(parsePaymentNotice(wire), ME), { txId: TX.toLowerCase(), amountSompi: 42n, address: ME, memo: "a \"quoted\" note", replaces: null });
 });
 
 test("memo clamp: at most 500 characters, counted as characters", () => {

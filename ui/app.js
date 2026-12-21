@@ -48,7 +48,7 @@ import { isLeftoverSend, undeliveredRowFor, settleLeftoverGroupRows } from "./le
 import { FAILED_ROW_TAKEOVER_WINDOW_MS } from "./leftover-sends.js";
 import { fullHistoryWindow } from "./chat-history-cap.js";
 import { setCapped } from "./capped-map.js";
-import { parsePaymentPoolEnvelope, validPaymentNotice, encodePaymentNotice, paymentNoticeText, paymentNoticePlacement, checkPaymentNoticeTx, chatPaymentNotificationBody } from "../engine/payment-notice.js";
+import { parsePaymentPoolEnvelope, validPaymentNotice, encodePaymentNotice, paymentNoticeText, paymentNoticePlacement, checkPaymentNoticeTx, chatPaymentNotificationBody, withLostPaymentTry, withoutLostPaymentTry, lostTriesAfterNotice } from "../engine/payment-notice.js";
 import { invalidatePaymentPages, isScriptAddress, isKachatContractTransaction, legacyWireAliases, transactionBelongsInHistory, restPaymentSompiTo, restPaymentSender, fetchHeldPaymentRows, strangerPaymentStep } from "../engine/sync.js";
 import { KASIA_PROTOCOL } from "../engine/kasia-protocol.js";
 import { mediaFrameByteLength, mediaFrameForEnvelope } from "../engine/media-frame.js";
@@ -116,7 +116,7 @@ import {
 } from "./address-book-store.js";
 import {
   initAddressBook, showAddressBook, hideAddressBook, resetAddressBookForAccount, openAddressBookEditor, refreshAddressBookEditorNameTools,
-  pickFromAddressBook, pickManyFromAddressBook, refreshAddressBookStorageRow, ADDRESS_BOOK_ICONS,
+  pickFromAddressBook, pickManyFromAddressBook, refreshAddressBookStorageRow, shrinkAddressBookPhoto, ADDRESS_BOOK_ICONS,
 } from "./address-book.js";
 import { initPortfolio, refreshWalletPrice, showKasPrice, portfoliosTotalText, refreshPortfolio, resetPortfolioForAccount, portfolioArchive, importPortfolioArchive, portfolioAmountsHidden } from "./portfolio.js";
 import { initColdStorage, coldStorageAccountCount, refreshColdStorage, refreshColdStorageOnActivity, resetColdStorageForAccount, listColdWatchedAddresses, isColdKpub, dropColdUtxoLabelsOf, openMultisigWallet, openMultisigSend, repaintMultisig, presentColdQr, fetchActiveAddresses, addressHasHistory, openColdAccountForAddress, openColdAddressHistory, openTransactionActionsSheet } from "./coldstorage.js";
@@ -271,7 +271,7 @@ import { TIP_IN_OPTIONS, TIP_IN_ASK, TIP_IN_KASPA, TIP_IN_KUSDT, storedTipIn, ef
 import { createTipResolver, tipNeedsLookup } from "./kapost-tip-ledger.js";
 // K 518fdc8c: Tip in a 1:1 chat (and the default tip's 10 KAS cap), Who Can Message You?, room pins.
 import { instantTipPlan, INSTANT_TIP_LIMIT_NOTICE, INSTANT_TIP_LIMIT_FOOTER } from "./kaposts-tip-in.js";
-import { whoCanMessage, setWhoCanMessage, isHiddenRequest, noteHiddenRequest, mergeHiddenRequests, settleHiddenRequests, WHO_CAN_MESSAGE_OPTIONS, WHO_CAN_MESSAGE_FOOTERS, WHO_CAN_MESSAGE_USERNAMES } from "./who-can-message.js";
+import { MESSAGE_REQUESTS_SHIPPED_MS, whoCanMessage, setWhoCanMessage, isHiddenRequest, noteHiddenRequest, mergeHiddenRequests, settleHiddenRequests, WHO_CAN_MESSAGE_OPTIONS, WHO_CAN_MESSAGE_FOOTERS, WHO_CAN_MESSAGE_USERNAMES } from "./who-can-message.js";
 import { ROOM_PINS_KEY, parseRoomPins, toggleRoomPin, dropRoomPin, pinnedRoomsInOrder } from "./room-pins.js";
 import { takeWorkerHiddenRequests } from "./web-push.js";
 import { forgetAddressBookCache } from "./address-book-store.js";
@@ -577,6 +577,7 @@ const MESSAGE_REFRESH_MS = 5000;
 const MESSAGE_REFRESH_MAX_MS = 60000;
 // The open conversation polls faster than the sweep - iOS uses the same 2s.
 const ACTIVE_CHAT_POLL_MS = 2000;
+const ACTIVE_CHAT_TICK_MS = 1000; // looks at the chat in memory only; nothing goes on the network between polls
 const PERSISTED_WALLET_KEY = "kachat-shell-testing-wallet-v2";
 const LEGACY_PERSISTED_WALLET_KEY = "kachat-shell-testing-wallet-private-key";
 const HANDSHAKE_SYNC_KEY = "kachat-shell-handshake-sync-v1";
@@ -658,6 +659,7 @@ configureAddressBook({
   wallet: () => engine.address || "",
   isValidAddress: (address) => isValidKaspaAddressString(address),
   otherNetworkReason: (address) => otherNetworkReason(address),
+  shrinkPhoto: (dataUrl) => shrinkAddressBookPhoto(dataUrl),
 });
 
 // ---------------------------------------------------------------------------
@@ -2479,7 +2481,8 @@ function removeSavedAccountFromDevice(account, context = null) {
     for (const spelling of accountKindVariants(address)) {
       for (let i = localStorage.length - 1; i >= 0; i -= 1) {
         const key = localStorage.key(i);
-        if (key && key.startsWith("kachat-timed-vaults") && key.toLowerCase().endsWith(`:${spelling}`)) localStorage.removeItem(key);
+        // the setups (the Recovery Phrase's public keys, the Trusted Address) and a save set aside too (audit 2026-12-21)
+        if (key && /^kachat-(timed-vaults|vault-setups)-v\d+:/.test(key) && [`:${spelling}`, `:${spelling}-unreadable`].some((end) => key.toLowerCase().endsWith(end))) localStorage.removeItem(key);
       }
     }
   } catch { /* the rest still go */ }
@@ -7390,8 +7393,10 @@ function chatRequestState() {
     // Requesters already announced by a "New message request" notification.
     notified: list(raw?.notified),
     inboxCursor: Number(raw?.inboxCursor) || 0,
-    // When this wallet first ran with Message Requests: older chats are never requests.
-    startedAt: Number(raw?.startedAt) || Date.now(),
+    // When this wallet first ran with Message Requests: older chats are never requests. A state made now (a new device, a restore)
+    // starts when Message Requests shipped, not today: a restore would otherwise take every stranger who ever wrote for a chat
+    // from before, for good (K audit 2026-12-20 M4).
+    startedAt: Number(raw?.startedAt) || MESSAGE_REQUESTS_SHIPPED_MS,
   };
   chatRequestState.cache = fresh;
   if (wallet && !raw) saveChatRequestState(fresh);
@@ -9225,6 +9230,17 @@ document.addEventListener("copy", (event) => {
   event.preventDefault();
 });
 
+/** A gift's or invite's link is its claim secret: off the clipboard again two minutes later, unless something else was copied since (K
+ *  audit 2026-12-20). Any other link stays. */
+async function copyLinkToClipboard(url) {
+  await copyTextToClipboard(url);
+  if (!["gift", "invite"].includes(parseKaChatInternalLink(url)?.kind)) return;
+  window.setTimeout(async () => {
+    let there = null;
+    try { there = await navigator.clipboard.readText(); } catch { there = null; }
+    if (there === null || String(there).trim() === String(url).trim()) { try { await navigator.clipboard.writeText(""); } catch { /* fine */ } }
+  }, 120_000);
+}
 async function copyTextToClipboard(value) {
   // Trimmed on both ends: an address (or anything else) copied with a stray space or line break
   // around it pastes as an invalid address in another wallet.
@@ -11018,7 +11034,16 @@ function startSweepLoop() {
   messageRefreshTimer = window.setTimeout(tick, interval);
 }
 
-/// The conversation actually on screen, polled every 2s (iOS startActiveChatPoll).
+/// How long the open chat's poll waits between reads (K 75f61141, owner 2026-12-21): every 2 s while the node's live updates are down
+/// or for a minute after anything in the chat moved (opening it, a send, a message in), else every 8 s. The poll looks at the chat in
+/// memory each second, so activity brings the fast pace back at once.
+const ACTIVE_CHAT_QUIET_POLL_MS = 8_000;
+const ACTIVE_CHAT_BUSY_MS = 60_000;
+function activeChatPollDue({ now, lastFetchAt, lastActivityAt, live }) {
+  const every = !live || now - lastActivityAt < ACTIVE_CHAT_BUSY_MS ? ACTIVE_CHAT_POLL_MS : ACTIVE_CHAT_QUIET_POLL_MS;
+  return now - lastFetchAt >= every;
+}
+/// The conversation actually on screen, polled every 2s while it's busy (iOS startActiveChatPoll).
 ///
 /// The 5s sweep already covers every contact, but the chat you are looking at is the one place
 /// where the wait is felt - a reply can sit invisible for five seconds while you stare at the
@@ -11027,22 +11052,27 @@ function startSweepLoop() {
 function startActiveChatPoll() {
   if (activeChatPollRunning) return;
   activeChatPollRunning = true;
+  let mark = null, lastActivityAt = 0, lastFetchAt = 0;
   const tick = async () => {
     activeChatPollTimer = null;
     if (stateWritesPausedForOtherTab) return; // paused for another tab: the poll ends
     try {
       const conversationEntry = (state.conversations || []).find((entry) => entry.id === activeConversationId);
       const contact = conversationEntry ? contactForConversation(conversationEntry) : null;
-      if (!document.hidden && conversationEntry && engine.address && engine.isKasiaCipherLoaded?.()
+      // changes whenever another chat is opened, or a message is added to or removed from this one
+      const seen = conversationEntry ? `${conversationEntry.id}|${conversationEntry.messages?.length || 0}|${conversationEntry.messages?.at(-1)?.id || ""}` : "";
+      if (seen !== mark) { mark = seen; lastActivityAt = Date.now(); }
+      const live = Boolean(engine.subscriptionSnapshot?.()?.active);
+      if (activeChatPollDue({ now: Date.now(), lastFetchAt, lastActivityAt, live }) && !document.hidden && conversationEntry && engine.address && engine.isKasiaCipherLoaded?.()
           && !messageRefreshInFlight && !pendingInitialCatchUp
           // Same boundary the sweep applies: a declined or blocked address is not fetched.
           && contact?.relationshipState !== "declined" && !isChatBlocked(contact?.address)) {
-        await syncOneConversation(conversationEntry, { quiet: true, catchUp: false });
+        try { await syncOneConversation(conversationEntry, { quiet: true, catchUp: false }); } finally { lastFetchAt = Date.now(); }
       }
     } catch { /* the 5s sweep is the backstop; a missed tick costs nothing */ }
-    activeChatPollTimer = window.setTimeout(tick, ACTIVE_CHAT_POLL_MS);
+    activeChatPollTimer = window.setTimeout(tick, ACTIVE_CHAT_TICK_MS);
   };
-  activeChatPollTimer = window.setTimeout(tick, ACTIVE_CHAT_POLL_MS);
+  activeChatPollTimer = window.setTimeout(tick, ACTIVE_CHAT_TICK_MS);
 }
 
 function renderTransportReadiness() {
@@ -13183,11 +13213,15 @@ function isPaymentPoolEnvelope(text) {
 /// already there. Fire-and-forget: if it fails (usually an empty chatting address), the payee
 /// still has the KAS, shown in their self-chat, and the notice is kept and sent once the chatting
 /// address has KAS (iOS 710fdc0, IOS-086).
-function sendSpendingPaymentNotice(conversationEntry, contact, { txId, amountSompi, memo = "" }) {
-  const payload = encodePaymentNotice({ txId, amountSompi, address: contact?.address, memo });
-  const walletAddress = engine.address;
+/// `owner`: the account that made the payment, captured before its first await. After a switch the notice is kept under it,
+/// never sent from the other account's chatting address, which would tie the two together on chain (K audit 2026-12-20 M2).
+/// `replaces`: the try this one's fee raise took the place of, so both sides drop that one's bubble (M1).
+function sendSpendingPaymentNotice(conversationEntry, contact, { txId, amountSompi, memo = "", owner, replaces = null }) {
+  const payload = encodePaymentNotice({ txId, amountSompi, address: contact?.address, memo, replaces });
+  const walletAddress = owner;
   if (!payload || !walletAddress) return;
   const shortId = String(txId).slice(0, 12);
+  if (engine.address !== walletAddress) { keepUnsentPaymentNotice(walletAddress, { contactAddress: contact.address, payload, txId: String(txId) }); return; }
   Promise.resolve().then(async () => {
     try {
       await sendPaymentNoticeEnvelope(conversationEntry, contact, payload, walletAddress);
@@ -13212,7 +13246,7 @@ function oweSpendingNoticeIfUnknown(error, contact, { amountSompi, memo = "" }, 
 /// settleUnconfirmedSends found `txid` sent: the notice it owes goes now, from its own account only.
 function sendOwedSpendingNoticeIfAny(conversationEntry, contact, txid) {
   const owed = owedSpendingNoticeBook().take({ txId: txid, contactAddress: contact?.address, account: engine.address });
-  if (owed) sendSpendingPaymentNotice(conversationEntry, contact, { txId: owed.txId, amountSompi: owed.amountSompi, memo: owed.memo });
+  if (owed) sendSpendingPaymentNotice(conversationEntry, contact, { txId: owed.txId, amountSompi: owed.amountSompi, memo: owed.memo, owner: owed.owner });
 }
 
 /// The notice itself: an encrypted contextual message from the chatting address.
@@ -13256,6 +13290,39 @@ function keepUnsentPaymentNotice(walletAddress, notice) {
   list.push(notice);
   writeUnsentPaymentNotices(walletAddress, list.slice(-50));
   scheduleUnsentNoticeRetry();
+}
+
+/// A try whose fee was raised: its notice, if it never went, goes to nobody (K dropUnsentNotice).
+function dropUnsentPaymentNotice(walletAddress, txId) {
+  const list = readUnsentPaymentNotices(walletAddress), id = String(txId || "").toLowerCase();
+  const kept = list.filter((n) => String(n.txId).toLowerCase() !== id);
+  if (kept.length !== list.length) writeUnsentPaymentNotices(walletAddress, kept);
+}
+
+// Tries that lost to a raised fee, per account (engine/payment-notice.js withLostPaymentTry; K audit 2026-12-20 M1).
+const LOST_PAYMENT_TRIES_KEY = "kachat-lost-payment-tries-v1";
+function lostPaymentTries(walletAddress) {
+  try {
+    const saved = JSON.parse(localStorage.getItem(accountScopedKey(LOST_PAYMENT_TRIES_KEY, walletAddress)) || "null");
+    return saved && typeof saved === "object" && !Array.isArray(saved) ? saved : {};
+  } catch { return {}; }
+}
+function saveLostPaymentTries(walletAddress, tries) {
+  try { localStorage.setItem(accountScopedKey(LOST_PAYMENT_TRIES_KEY, walletAddress), JSON.stringify(tries)); } catch { /* storage full: the chain re-check still removes the lost one's bubble */ }
+}
+/// The bubble a replaced try's notice filed in this chat goes: only one that same person's notice filed (or, for our own, our own
+/// payment row), and never one the chain has verified: a payment that landed is a payment, whatever a later notice says.
+function dropReplacedTryBubble(conversationEntry, replaced, direction) {
+  const row = (conversationEntry.messages || []).find((entry) => normalizePaymentTxId(entry.txid) === replaced);
+  if (!row || row.messageType !== "payment" || row.direction !== direction) return;
+  if (direction === "incoming" && !isPaymentNeedingAttention(row)) return;
+  const wasUnread = unreadAmong(conversationEntry, new Set([row.id]));
+  conversationEntry.messages = conversationEntry.messages.filter((entry) => entry !== row);
+  if (wasUnread) conversationEntry.unreadCount = Math.max(0, Number(conversationEntry.unreadCount || 0) - wasUnread);
+  schedulePersistState();
+  if (activeConversationId === conversationEntry.id) renderMessages(conversationEntry);
+  renderChats();
+  appendEngineLog(`Removed the payment bubble ${replaced.slice(0, 12)} - its fee was raised`);
 }
 
 /// A held notice is usually waiting for the payment's own change to become spendable, which
@@ -13348,6 +13415,16 @@ function handlePaymentNotice(conversationEntry, message, notice) {
     return null;
   }
   const direction = outgoing ? "outgoing" : "incoming";
+  // A raised fee's notice names the try it took the place of: that one never lands, so its bubble goes and its notice files nothing,
+  // read before this one or after. A received notice's word holds only for that person's own notices (K audit 2026-12-20 M1).
+  const triesBefore = lostPaymentTries(walletAddress);
+  const { tries, drop } = lostTriesAfterNotice(triesBefore, valid, { scope: outgoing ? null : contact.address, at: Number(messageEventTime(message)) || Date.now() });
+  if (tries !== triesBefore) saveLostPaymentTries(walletAddress, tries);
+  if (drop) {
+    appendEngineLog(`Dropped payment_notice ${valid.txId.slice(0, 12)} - a try whose fee was raised`);
+    return null;
+  }
+  if (valid.replaces) dropReplacedTryBubble(conversationEntry, valid.replaces, direction);
   // Already here, filed unverified: this notice read again gets its chain check again (iOS 3eaa0b6).
   const here = (conversationEntry.messages || []).find((entry) => normalizePaymentTxId(entry.txid) === valid.txId);
   const recheck = !outgoing && here && isPaymentNeedingAttention(here);
@@ -17956,10 +18033,10 @@ document.querySelector("[data-help-kusdt]")?.addEventListener("click", () => { o
 const APP_VERSION = "5.6";
 // The build shown: "5.5.1 (1)". Bumped by one on every push, so About says exactly which build is
 // running; it starts over at 1 with each new version (5.5 ran from 1 to 65).
-const APP_DISPLAY_BUILD = 24;
+const APP_DISPLAY_BUILD = 25;
 // Never shown, never reset: bumped by one on every push too, so an open K compares builds in order
 // (ui/app-update.js reads version.json's build) - a reset count would leave everyone behind.
-const APP_BUILD = 501;
+const APP_BUILD = 502;
 // "5.2.2 (194)", as iOS AppVersion.display writes it.
 const APP_VERSION_LABEL = `${APP_VERSION} (${APP_DISPLAY_BUILD})`;
 // The log across reloads starts with this page load's "Launch K …" line (iOS 8e1c3500).
@@ -19568,7 +19645,7 @@ async function sendKaspaMultiNow(destination, amountKas) {
       expectedFeeSompi: kasToSompi(trimKas8(sendKaspaTotalFeeKas())), expectedFrom,
       claimFreshChange, freshChangeAddress: deriveSpendingAddressAt(QUANTUM_INDEX_BASE) || destination, owner,
     });
-    const sent = result.plan;
+    const sent = result.plan, primaryBefore = getSpendingState(owner).activeIndex;
     const changeOwnerPick = sendKaspaPicks.find((pick) => pick.address === sent.changeOwner);
     if (fresh && sent.changeGoesToFresh && changeOwnerPick?.kind === "spending") {
       runPostSubmitStep("Change-address rotation", () => settleSpendingChange({
@@ -19576,6 +19653,18 @@ async function sendKaspaMultiNow(destination, amountKas) {
         primaryFollows: changeOwnerPick.index === getSpendingState(owner).activeIndex,
         sourceAddress: changeOwnerPick.address, spentOutpoints: sent.spentOutpoints,
       }));
+    }
+    // the other quantum addresses it emptied: the primary and Tips From go to the change's new address too, never stay on an empty
+    // address whose key is now on chain (K audit 2026-12-20)
+    if (fresh && sent.changeGoesToFresh) {
+      const spent = new Set(result.plan.leaving?.map((leave) => leave.address) || (sent.coins || []).map((coin) => coin.address));
+      for (const pick of sendKaspaPicks) {
+        if (pick.kind !== "spending" || !isQuantumIndex(pick.index) || pick.address === sent.changeOwner || !spent.has(pick.address)) continue;
+        runPostSubmitStep("Emptied address", () => {
+          if (pick.index === primaryBefore) rotatePrimarySpendingTo(fresh, owner);
+          followTipsFromChange(pick.index, fresh.index, owner);
+        });
+      }
     }
     return result;
   } catch (error) {
@@ -25463,6 +25552,13 @@ async function sendInstantTip(address, name, amountKasNumber, tip = null, fiatTe
   const sourceAccount = sourceIndex != null ? captureActiveSpendingAccount() : null;
   if (sourceIndex != null && !sourceAccount) throw new Error("This account has no 12 or 24 words, so spending sends aren't available.");
   await ensureRuntimes({ quiet: true });
+  // A quantum-protected Tips From spends every coin, up to what one send takes; the rest would stay behind the key this tip puts on
+  // chain, which only a Review says: an instant tip refuses instead (K audit 2026-12-20)
+  if (sourceIndex != null && isQuantumIndex(sourceIndex)) {
+    const left = await engine.quantumCoinsLeftBehindAt(deriveSpendingAddressAt(sourceIndex)).catch(() => 0);
+    if (left > 0) throw new Error(coinsLeftBehindNote(left));
+    if (sourceAccount.owner !== engine.address) throw new Error("Not sent: you switched accounts before this went out.");
+  }
   const displayName = String(name || "").trim();
   let contact = state.contacts.find((entry) => entry.address === clean) || null;
   let conversationEntry = contact ? (state.conversations.find((entry) => entry.contactId === contact.id) || null) : null;
@@ -25528,7 +25624,7 @@ async function sendInstantTip(address, name, amountKasNumber, tip = null, fiatTe
     const verifiedTxid = await verifyKasPaymentBroadcast(submittedTxids, destinationAddress, amountKas);
     applyMessagePatch(liveMessage, { status: MESSAGE_STATUSES.CONFIRMED, txid: verifiedTxid || txid, confirmations: verifiedTxid ? 1 : 0, network: NETWORK, note: "Kaspa node accepted and broadcast the payment transaction." });
     // The chatting address tells the chat about a spending address's payment (iOS 927322b).
-    if (sourceIndex != null) sendSpendingPaymentNotice(conversationEntry, contact, { txId: txid, amountSompi: kasTextToSompi(amountKas) });
+    if (sourceIndex != null) sendSpendingPaymentNotice(conversationEntry, contact, { txId: txid, amountSompi: kasTextToSompi(amountKas), owner: message.sender });
     await refreshBalanceOnly({ quiet: true }).catch(() => {});
     conversationEntry.updatedAt = Date.now();
     persistState();
@@ -26192,7 +26288,7 @@ async function sendTipNow(tipSompi) {
     });
     // From a spending address the chatting address tells the chat about it, the memo with it, as
     // a chat payment from one does (iOS sendPayment(sourceSpendingIndex:), 927322b).
-    if (tip.fundingAddress) sendSpendingPaymentNotice(conversationEntry, contact, { txId: txid, amountSompi: requestedSompi, memo });
+    if (tip.fundingAddress) sendSpendingPaymentNotice(conversationEntry, contact, { txId: txid, amountSompi: requestedSompi, memo, owner: message.sender });
     // a tip goes to Your Address, never the chat with the poster (K 5.6 moveSentTipToOwnChat)
     if (liveMessage.tipPostId) fileTipInOwnChat(conversationEntry, liveMessage);
     await refreshBalanceOnly({ quiet: true }).catch(() => {});
@@ -30064,6 +30160,9 @@ function slowSendSummary(item) {
 function followSlowSend(item, oldId, newId) {
   const old = String(oldId || "").toLowerCase(), next = String(newId || "").toLowerCase();
   if (!old || !next || old === next) return;
+  // the try that lost: its notice, read back or still on its way, never files a bubble again (K audit 2026-12-20 M1)
+  saveLostPaymentTries(item.owner, withLostPaymentTry(withoutLostPaymentTry(lostPaymentTries(item.owner), next), old));
+  dropUnsentPaymentNotice(item.owner, old);
   let changed = false;
   for (const conversationEntry of state.conversations || []) {
     for (const message of conversationEntry.messages || []) {
@@ -30083,6 +30182,13 @@ function followSlowSend(item, oldId, newId) {
     }
   }
   if (changed) persistState();
+  // and the other person is told about the one that counts, which names the one it replaces: before, nobody told them at all, and
+  // the payment showed as a stranger's transfer in their Note to Self
+  if (item.chat?.tells) {
+    const contact = (state.contacts || []).find((entry) => String(entry.address || "").toLowerCase() === String(item.chat.contact || "").toLowerCase());
+    const conversationEntry = contact ? state.conversations.find((entry) => entry.contactId === contact.id) : null;
+    if (contact) sendSpendingPaymentNotice(conversationEntry, contact, { txId: next, amountSompi: slowSendAmountOf(item, next), memo: item.chat.memo || "", owner: item.owner, replaces: old });
+  }
 }
 /** The Chatting Address with its index (null), or a spending address with its own: what a slow send may spend. */
 function slowSendSourcesFor(addresses) {
@@ -30478,7 +30584,8 @@ async function sendKasPayment(conversationId, rawAmount, { note = "", onSubmitte
       slowSends.watch({
         txid, owner: paymentOwner, recipient: destinationAddress,
         sources: slowSendSourcesFor([[spendingFunded ? fundingAddress : paymentOwner, spendingFunded ? fundingIndex : null]]),
-        chat: { conversationId: conversationEntry.id, messageId: liveMessage.id },
+        // `tells`: a notice names it in the chat, so a raised fee's try needs one of its own (K SlowSends.Chat)
+        chat: { conversationId: conversationEntry.id, messageId: liveMessage.id, tells: spendingFunded, contact: contact.address, memo },
       });
     } catch { /* never in the payment's way */ }
     try { onSubmitted?.(txid); } catch { /* the sheet's confirmation must not fail the payment */ }
@@ -30486,7 +30593,7 @@ async function sendKasPayment(conversationId, rawAmount, { note = "", onSubmitte
     // payment in the chat (iOS 927322b). The last txid is the one paying the contact (any earlier
     // ones only gathered coins). A node that already had the transaction counts as accepted in the
     // engine (IOS-014), so this also covers iOS's "already accepted" path.
-    if (spendingFunded) sendSpendingPaymentNotice(conversationEntry, contact, { txId: txid, amountSompi: requestedSompi, memo });
+    if (spendingFunded) sendSpendingPaymentNotice(conversationEntry, contact, { txId: txid, amountSompi: requestedSompi, memo, owner: paymentOwner });
     const verifiedTxid = await verifyKasPaymentBroadcast(submittedTxids, destinationAddress, amountKas);
     applyMessagePatch(liveMessage, {
       status: MESSAGE_STATUSES.CONFIRMED,
@@ -38359,6 +38466,7 @@ queueMicrotask(async () => {
       showToast: showCopyToast,
       copyText: copyTextToClipboard,
       ownAddress: () => engine.address || "",
+      showAddressQr: (address) => openAddressQr(address, { explorer: false, plain: true }),
       avatarHtml: (address, className) => avatarHtmlForAnyAddress(address, className),
       // block-added from K's own node, subscribed only while a client is listening
       addBlockClient: (fn) => engine.addBlockScanClient(fn),
@@ -40172,13 +40280,13 @@ function messageMenuRows({ txid, kindInfo, copyText, onReply, onSelect, onRetry,
     ];
     case "kachatLink": return [
       { label: "Open in K", icon: MSG_MENU_ICONS.openApp, onClick: () => openKaChatInternalLink(kindInfo.link) },
-      { label: "Copy Link", icon: MSG_MENU_ICONS.link, onClick: () => copyTextToClipboard(kindInfo.url).catch(() => {}) },
+      { label: "Copy Link", icon: MSG_MENU_ICONS.link, onClick: () => copyLinkToClipboard(kindInfo.url).catch(() => {}) },
       explorer, reply, select,
     ];
     // A Nextcloud share's link is never handed out (iOS LinkPreviewCardView.menuActions). Reply
     // is Desktop's own: iOS's link card menu has none, but right-click is how Desktop replies.
     case "link": return [
-      isNextcloudShareLink(kindInfo.url) ? null : { label: "Copy Link", icon: MSG_MENU_ICONS.link, onClick: () => copyTextToClipboard(kindInfo.url).catch(() => {}) },
+      isNextcloudShareLink(kindInfo.url) ? null : { label: "Copy Link", icon: MSG_MENU_ICONS.link, onClick: () => copyLinkToClipboard(kindInfo.url).catch(() => {}) },
       explorer, reply, select,
     ];
     default: return [
@@ -40241,7 +40349,7 @@ function openLinkActionsMenuFor(source, event, onReply) {
         else window.open(url, "_blank", "noopener,noreferrer");
       } },
       // a Nextcloud share link is someone's photo or file, shared in one place: never copied (K audit 2026-12-06 L16)
-      isNextcloudShareLink(url) ? null : { label: "Copy Link", hint: "Copies the address to your clipboard.", icon: MSG_MENU_ICONS.copy, onClick: () => copyTextToClipboard(url).then(() => showCopyToast("Link copied to clipboard.")).catch(() => {}) },
+      isNextcloudShareLink(url) ? null : { label: "Copy Link", hint: "Copies the address to your clipboard.", icon: MSG_MENU_ICONS.copy, onClick: () => copyLinkToClipboard(url).then(() => showCopyToast("Link copied to clipboard.")).catch(() => {}) },
       onReply ? { label: "Reply", hint: "Reply to this message instead.", icon: MSG_MENU_ICONS.reply, onClick: onReply } : null,
     ].filter(Boolean),
   });

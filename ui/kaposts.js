@@ -4949,12 +4949,13 @@ function ensurePosterQrScreen() {
   return posterQrEl;
 }
 /** User Info's Show QR and Profile's Share Profile (K 709ab132). `explorer: false` leaves View in
- *  Explorer out (User Info has it as a row of its own); `shareUrl` adds Copy Share Link. */
+ *  Explorer out (User Info has it as a row of its own); `shareUrl` adds Copy Share Link; `plain`: any address, not a person's (the
+ *  Explorer's: "Address" with the Kaspa logo, and nothing said about what it takes, K 75f61141). */
 export function openAddressQr(address, options = {}) {
   if (!deps) return;
   openPosterAddressQr(address, options).catch(() => {});
 }
-async function openPosterAddressQr(address, { explorer: showsExplorer = true, shareUrl = null } = {}) {
+async function openPosterAddressQr(address, { explorer: showsExplorer = true, shareUrl = null, plain = false } = {}) {
   const el = ensurePosterQrScreen();
   if (!el || !address) return;
   posterQrAddress = address;
@@ -4962,14 +4963,18 @@ async function openPosterAddressQr(address, { explorer: showsExplorer = true, sh
   el.querySelector("[data-kaposts-poster-qr-bar]").hidden = !shareUrl;
   // What your own Chatting Address means for privacy (K ChatInfoView isSelf), not on Share Profile.
   const privacyEl = el.querySelector("[data-kaposts-poster-qr-privacy]");
-  const privacyHtml = !shareUrl && sameAddress(address, deps.engine?.address) ? receiveNotesHtml("chatting").privacyHtml : "";
+  const privacyHtml = !shareUrl && !plain && sameAddress(address, deps.engine?.address) ? receiveNotesHtml("chatting").privacyHtml : "";
   privacyEl.innerHTML = privacyHtml;
   privacyEl.hidden = !privacyHtml;
-  el.querySelector("[data-kaposts-poster-qr-title]").textContent = posterName(address);
-  el.querySelector("[data-kaposts-poster-qr-label]").innerHTML = `${posterAvatarHtml(address)}<span>Chatting Address</span>`;
+  el.querySelector("[data-kaposts-poster-qr-title]").textContent = plain ? "" : posterName(address);
+  el.setAttribute("aria-label", plain ? "Address" : "Chatting Address");
+  el.querySelector("[data-kaposts-poster-qr-label]").innerHTML = plain ? `<img src="${kaspaLogoUrl}" alt="" width="28" height="28" /><span>Address</span>`
+    : `${posterAvatarHtml(address)}<span>Chatting Address</span>`;
   el.querySelector("[data-kaposts-poster-qr-address]").textContent = address;
   // A Chatting Address takes Kaspa and kUSDT (K ReceiveNotes.kaspaAndKusdt).
-  el.querySelector("[data-kaposts-poster-qr-notes]").innerHTML = receiveNotesHtml("spending").notesHtml;
+  const notes = el.querySelector("[data-kaposts-poster-qr-notes]");
+  notes.innerHTML = plain ? "" : receiveNotesHtml("spending").notesHtml;
+  notes.style.display = plain ? "none" : "";
   const explorer = el.querySelector("[data-kaposts-poster-qr-explorer]");
   const url = deps.explorerAddressUrl?.(address);
   explorer.hidden = !url || !showsExplorer;
@@ -7912,6 +7917,17 @@ function translationServiceUrl() {
   return String(getEndpoint("translationService") || getEndpoint("kapostIndexer") || "").replace(/\/+$/, "");
 }
 
+// The browser's language changing drops the translations on screen, else a post read before stayed in the old one (K audit 2026-12-20).
+let translationsLanguage = null;
+globalThis.window?.addEventListener?.("languagechange", () => {
+  const language = readerLanguage();
+  if (language === translationsLanguage) return;
+  translationsLanguage = language;
+  if (!kapostTranslations.size && !kapostShowingOriginal.size) return;
+  kapostTranslations.clear();
+  kapostShowingOriginal.clear();
+  notifyTranslationListeners();
+});
 /// The reader's language, as a bare code: "pt-BR" is a Portuguese reader.
 function readerLanguage() {
   const raw = String(navigator.language || "en");

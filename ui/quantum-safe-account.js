@@ -28,6 +28,8 @@ export const KEY_RECORD_BUDGET_SOMPI = 10_000_000n;
 const enc = new TextEncoder();
 const dec = new TextDecoder();
 
+/** How long a key record that didn't go out waits before it's tried again (K QuantumSafeKeyPublishing.rest). */
+const PUBLISH_REST_MS = 10 * 60_000;
 export function createQuantumSafeAccounts({ storage, scopedKey, account, seed, log = () => {} }) {
   let cached = null; // { account, session }
   const directory = new QuantumSafeDirectory({ storage });
@@ -84,9 +86,10 @@ export function createQuantumSafeAccounts({ storage, scopedKey, account, seed, l
   /** Puts this account's key record on chain, once, silently (owner, 2026-12-18): never when one is already there (another
    *  device, a restore), never on a read that failed. `send(payloadBytes)` -> { txid } pays from the chatting address.
    *  `hasFunds()`: whether the chatting address has a confirmed coin. Retried on the next sweep until it goes. */
+  const publishNotBefore = new Map();
   async function publishIfNeeded({ send, hasFunds, privateKeyHex }) {
     const s = session();
-    if (!s || publishing || isPublished(s.account)) return null;
+    if (!s || publishing || isPublished(s.account) || Date.now() < (publishNotBefore.get(s.account) || 0)) return null;
     publishing = true;
     try {
       const found = await directory.lookup(s.account, { refresh: true });
@@ -110,7 +113,12 @@ export function createQuantumSafeAccounts({ storage, scopedKey, account, seed, l
     } catch (error) {
       log(`Quantum-safe: key record not published yet: ${error?.message || error}`);
       return null;
-    } finally { publishing = false; }
+    } finally {
+      publishing = false;
+      // not done (nothing to pay with, a read that failed): rests a while, or every sync read the directory and the coins again for
+      // an account with no Kaspa (K audit 2026-12-20)
+      if (isPublished(s.account)) publishNotBefore.delete(s.account); else publishNotBefore.set(s.account, Date.now() + PUBLISH_REST_MS);
+    }
   }
 
   /** The setup a text to `peer` carries (K quantumSafeSetupOffer): when the chat has no key yet and `peer`'s key is pinned

@@ -161,7 +161,7 @@ await test("the app: Send Kaspa waits for a block then says Still Waiting; chat 
   assert.match(app, /slowSends\.landing\(txid, 10_000\)/);
   assert.match(app, /showSendKaspaStillWaiting\(sent\)/);
   assert.match(app, /sendKaspaSwipe\.setWaiting\(\{ text: slowSendWaitingText/);
-  assert.match(app, /chat: \{ conversationId: conversationEntry\.id, messageId: liveMessage\.id \}/);
+  assert.match(app, /chat: \{ conversationId: conversationEntry\.id, messageId: liveMessage\.id, tells: spendingFunded, contact: contact\.address, memo \}/);
   assert.match(app, /data-payment-detail-raise/);
   assert.match(app, /notif\.targetKind === "slowSend"/);
   assert.match(app, /"Your Payment Is Still Waiting"/);

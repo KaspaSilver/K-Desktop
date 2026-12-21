@@ -18,7 +18,7 @@ import { schnorr } from "@noble/curves/secp256k1.js";
 
 import {
   encodeUnsignedKspt, encodeUnsignedKsptV6, decodeKspt, unsignedToKsptBytes, buildUnsignedTransaction,
-  broadcastSigned, estimateMaxAmount, previewAutomaticSelection, calculateMass, calculateFee, chunkQrFrames,
+  broadcastSigned, estimateMaxAmount, previewAutomaticSelection, calculateMass, calculateFee, storageMass, chunkQrFrames,
   QrFrameAccumulator, v11Frames, v11Digest, looksLikeKspt, isScriptHashAddress, bytesToHex, hexToBytes,
   KCC3_SIG_SCRIPT_LEN, QUANTUM_CHANGE_NEEDS_FRESH_ADDRESS, QUANTUM_SCRIPT_MISMATCH, UNEXPECTED_COVENANT,
 } from "../ui/kspt.js";
@@ -452,7 +452,11 @@ async function main() {
     // the preview prices what the build takes
     const preview = await previewAutomaticSelection({ engine, fromAddress: src.address, amountSompi: 1n * KAS, feeRateSompiPerGram: RATE, toAddress: dest });
     r.eq(preview.utxoKeys.length, 2, "quantum preview: every coin");
-    r.eq(preview.feeSompi, calculateFee(calculateMass(2, [34, 35], 0, 1, KCC3_SIG_SCRIPT_LEN), RATE), "quantum preview: priced at 101 bytes");
+    // on the larger of its two masses, as the build (K audit 2026-12-20): two coins with change, the storage mass is
+    const built = await buildUnsignedTransaction({ engine, fromAddress: src.address, toAddress: dest, amountSompi: 1n * KAS, feeRateOverride: RATE, changeAddress: changeQ.address });
+    r.eq(preview.feeSompi, built.feeSompi, "quantum preview: what the build pays");
+    r.check(preview.feeSompi >= calculateFee(calculateMass(2, [34, 35], 0, 1, KCC3_SIG_SCRIPT_LEN), RATE)
+      && preview.feeSompi >= calculateFee(storageMass([3n * KAS, 2n * KAS], built.outputs.map((o) => o.valueSompi)), RATE), "quantum preview: at 101 bytes an input, or its storage mass");
     // a change address that isn't quantum, or change elsewhere for a regular source: refused
     await r.throws(() => buildUnsignedTransaction({ engine, fromAddress: src.address, toAddress: dest, amountSompi: 1n * KAS, feeRateOverride: RATE, changeAddress: plain }),
       (e) => /Invalid change address/.test(e.message), "quantum send: a regular change address is refused");
@@ -463,7 +467,8 @@ async function main() {
     const regular = await buildUnsignedTransaction({ engine: plainEngine, fromAddress: plain, toAddress: dest, amountSompi: 1n * KAS, feeRateOverride: RATE });
     r.eq(unsignedToKsptBytes(regular)[4], 0x01, "regular send: still KSPT 0x01");
     r.check(!regular.isQuantumSource, "regular send: not a quantum source");
-    r.eq(regular.feeSompi, calculateFee(calculateMass(1, [34, 34], 0), RATE), "regular send: 66-byte pricing as before");
+    const storage = calculateFee(storageMass([3n * KAS], regular.outputs.map((o) => o.valueSompi)), RATE), compute = calculateFee(calculateMass(1, [34, 34], 0), RATE);
+    r.check(regular.feeSompi >= storage && regular.feeSompi >= compute && regular.feeSompi - (storage > compute ? storage : compute) < 10_000n, "regular send: the larger of its two masses");
   }
   {
     // more coins than one transaction takes: 32 go, the rest are named

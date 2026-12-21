@@ -281,6 +281,104 @@ await test("Cancel and Put Back in Vault: the Recovery Phrase is checked against
   assert.equal(T.holdOutcome(manager.past().find((entry) => entry.txId === second.txId)), "back");
 });
 
+/** A vault holding `kas`, its backup on chain. */
+async function funded(wait, kas) {
+  const world = makeWorld(), { manager, storage } = makeManager(world);
+  const { vault } = await setUp(world, manager, wait);
+  world.tick(11 * 60_000);
+  world.add((await manager.depositAddress(vault)).address, BigInt(kas) * KAS);
+  await manager.refresh();
+  return { world, manager, storage, vault, rules: await manager.chainOf(vault) };
+}
+
+await test("Put Back in Vault goes straight to the address the vault is on now (owner, 2026-12-21)", async () => {
+  const { world, manager, vault, rules } = await funded(3_600, 20);
+  const first = await manager.start(vault, { amount: 2n * KAS, to: FRIEND });
+  // the vault moves on three more addresses while the first waits
+  for (let i = 0; i < 3; i += 1) { await manager.start(vault, { amount: KAS, to: OTHER }); await manager.refresh(); }
+  assert.equal(manager.addressesLeft(vault), 8, "on its fifth address");
+  const plan = await manager.planBack(first);
+  assert.equal(plan.to.address, rules[4].address);
+  assert.notEqual(plan.to.address, rules[1].address);
+  world.notices.length = 0;
+  assert.equal((await manager.runPlan(plan)).allSent, true);
+  await manager.refresh();
+  assert.ok([...world.coins.values()].some((coin) => coin.address === rules[4].address && coin.transactionId === world.sent.at(-1).txId), "nothing walked it on from there");
+  assert.equal(world.notices.some((notice) => /^Moved Within/.test(notice.title)), false);
+  // the chain says the same, to a device that only has the history
+  const settled = manager.past().find((entry) => entry.txId === first.txId);
+  assert.equal(T.holdOutcome(settled), "back");
+  assert.equal(settled.end, "back", "closed from the history: the fifth address is the vault's too");
+});
+
+await test("a stop that was refused never ends with K sending it on by itself: Send It does (K audit 2026-12-20 M10)", async () => {
+  for (const planned of ["planBack", "planCancel"]) {
+    const { world, manager, storage, vault } = await funded(600, 10);
+    const hold = await manager.start(vault, { amount: 2n * KAS, to: OTHER });
+    await manager.refresh();
+    assert.equal(T.holdLetsThroughBySelf(manager.waiting()[0]), true);
+    const plan = await manager[planned](hold, WORDS);
+    world.failNext = new Error("rejected");
+    assert.equal((await manager.runPlan(plan)).allSent, false);
+    assert.equal(T.holdLetsThroughBySelf(manager.waiting()[0]), false);
+    assert.equal(manager.nextLeavesAt(), null);
+    // kept with the hold: another launch doesn't let it through either
+    const key = [...storage.map.keys()].find((name) => name.startsWith("kachat-timed-vaults-v5:"));
+    assert.ok(JSON.parse(storage.map.get(key)).holds[0].stopTriedAt > 0);
+    world.tick(20 * 60_000);
+    await manager.refresh();
+    await manager.refresh();
+    assert.equal(world.balance(OTHER), 0n, "it stayed");
+    const waiting = manager.waiting()[0];
+    assert.match(S.timedVaultsPageHtml(manager), /Send It/);
+    assert.match(S.timedVaultsPageHtml(manager), /Its wait is over, so it can leave at any moment\./);
+    assert.equal(await manager.sendNow(waiting), null);
+    assert.ok(world.balance(OTHER) > KAS);
+  }
+});
+
+await test("a stranger's Kaspa at an address withdrawals waited on is no withdrawal, and rings nothing (K audit 2026-12-20)", async () => {
+  const { world, manager, rules } = await funded(600, 10);
+  world.notices.length = 0;
+  world.add(rules[0].holdAddress, KAS);
+  await manager.refresh();
+  await manager.refresh();
+  assert.equal(manager.waiting().length, 0);
+  assert.equal(manager.onHold(), 0);
+  assert.equal(world.notices.length, 0);
+});
+
+await test("a refused withdrawal leaves the vault where it was (K audit 2026-12-20)", async () => {
+  const { world, manager, vault, rules } = await funded(600, 10);
+  world.failNext = new Error("rejected");
+  await assert.rejects(manager.start(vault, { amount: KAS, to: FRIEND }), /rejected/);
+  assert.equal(manager.addressesLeft(vault), 12);
+  assert.equal(manager.waiting().length, 0);
+  assert.equal(manager.balance(vault), 10n * KAS);
+  const again = await manager.start(vault, { amount: KAS, to: FRIEND });
+  assert.equal(again.index, 0);
+  assert.equal(again.address, rules[0].holdAddress);
+});
+
+await test("a build before the contracts of 2026-12-21: its vaults go, and no send in K goes to one of their addresses", async () => {
+  const world = makeWorld(), storage = memoryStorage(), lower = CHATTING.toLowerCase();
+  const oldVault = addressFor(0x51).toLowerCase(), oldGone = addressFor(0x52).toLowerCase(), oldFresh = addressFor(0x53).toLowerCase();
+  storage.map.set(`kachat-timed-vaults-v4:${lower}`, JSON.stringify({ vaults: [VaultID.of({ generation: 0, slot: 0, nonce: 1, wait: 600 }).raw], rules: [oldVault], gone: [oldGone], holds: [], current: {} }));
+  storage.map.set(`kachat-vault-setups-v4:${lower}`, JSON.stringify({ setups: { 0: "ab".repeat(99) }, generation: 2, payer: 1, takeOut: oldFresh }));
+  const { manager } = makeManager(world, { storage });
+  assert.equal(manager.vaults().length, 0);
+  assert.equal(manager.hasSetup(), false);
+  assert.equal(manager.generation(), 0);
+  for (const address of [oldVault, oldGone]) assert.equal(manager.refusal(address), T.FAILURES.deletedVault);
+  assert.equal(manager.refusal(FRIEND), null);
+  assert.deepEqual([...storage.map.keys()].sort(), [`kachat-timed-vaults-v5:${lower}`, `kachat-vault-setups-v5:${lower}`]);
+  // and still so on the next launch, and with a new vault made since
+  assert.equal(makeManager(world, { storage }).manager.refusal(oldVault), T.FAILURES.deletedVault);
+  const { vault } = await setUp(world, manager, 600);
+  assert.equal(manager.vaults()[0].raw, vault.raw);
+  assert.equal(manager.refusal(oldVault), T.FAILURES.deletedVault);
+});
+
 await test("refusal(): a vault's own addresses and any Inheritance Vault's; a deleted vault's for every send", async () => {
   const world = makeWorld(), { manager } = makeManager(world, { inheritance: new Set([INHERIT.toLowerCase()]) });
   const { vault } = await setUp(world, manager);
@@ -343,7 +441,7 @@ await test("the end of a vault's addresses: the last must send everything, and a
   world.tick(11 * 60_000);
   const rules = await manager.chainOf(vault);
   // the vault is at its last address
-  const key = [...storage.map.keys()].find((name) => name.startsWith("kachat-timed-vaults-v4:"));
+  const key = [...storage.map.keys()].find((name) => name.startsWith("kachat-timed-vaults-v5:"));
   const saved = JSON.parse(storage.map.get(key));
   saved.current = { [vault.raw]: 11 };
   storage.map.set(key, JSON.stringify(saved));

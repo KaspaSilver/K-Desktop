@@ -570,11 +570,14 @@ export function createGiftRequestManager(deps, { storage = globalThis.localStora
     return found;
   }
 
+  /** The pot a resume keeps to: none while nothing was ever tried on version 1, so a request whose owner moved the pot to version 2
+   *  mid-wait asks there, never reading as closed (K audit 2026-12-20 keptVersion). Once tried, kept. */
+  const keptVersion = (saved) => (Number(saved.potVersion || 1) === 1 && !saved.sentTxId ? null : Number(saved.potVersion || 1));
   /** Whether the pot behind a link can pay for a request, and when its next turn is if not now. */
   async function status(ownerAddress) {
     const me = deps.account()?.toLowerCase();
     const waiting = me ? pendingFor(me) : null;
-    const keeping = waiting && waiting.owner === String(ownerAddress || "").toLowerCase() ? Number(waiting.potVersion || 1) : null;
+    const keeping = waiting && waiting.owner === String(ownerAddress || "").toLowerCase() ? keptVersion(waiting) : null;
     let p = await choosePot(ownerAddress, keeping), address = p?.address;
     if (!address) return { status: "unknown", readyAt: null };
     let coins;
@@ -612,7 +615,7 @@ export function createGiftRequestManager(deps, { storage = globalThis.localStora
 
   /** Everything that can be told before anything waits: whose link, which account, asked before, another waiting, the
    *  note sealed. The Ask screen closes only once this is made, so what's wrong is said there (K audit 2026-12-06 M2). */
-  async function prepare(ownerAddress, message) {
+  async function prepare(ownerAddress, message, { resealing = false } = {}) {
     // the pot the screen's check (or a resume) found this run: not read yet, it says so
     const p = chosen.get(String(ownerAddress || "").toLowerCase()) || await choosePot(ownerAddress);
     if (!p) throw failure.unchecked();
@@ -625,7 +628,7 @@ export function createGiftRequestManager(deps, { storage = globalThis.localStora
     // a link's device records go by version 1's address, whichever pot is asked
     if (hasAsked(linkKey)) throw failure.alreadyAsked();
     // one at a time: a second one while another waits was dropped, or took its place (K audit 2026-12-06 M3)
-    if (asking) throw failure.anotherWaiting();
+    if (asking && !resealing) throw failure.anotherWaiting();
     const waiting = pendingFor(me);
     if (waiting && waiting.owner !== owner && now() - Number(waiting.since || 0) < 86_400_000) throw failure.anotherWaiting();
     const mark = await markFor(linkKey);
@@ -693,6 +696,8 @@ export function createGiftRequestManager(deps, { storage = globalThis.localStora
     // the coin tried last: tried again first, so a retry after a lost answer can't pick an equal coin and send a second
     // request (audit 2026-12-07 L5)
     let lastCoin = null;
+    // anything ever sent at this pot, whatever became of it: from then on the request keeps to it, so it never goes to both
+    let hasTried = Boolean(sent);
     const deadline = now() + 12 * 60_000;
     while (now() < deadline) {
       if (deps.account()?.toLowerCase() !== me) throw failure.signedOut();
@@ -700,7 +705,22 @@ export function createGiftRequestManager(deps, { storage = globalThis.localStora
       let read;
       try { read = await deps.utxos([potAddress]); } catch { await wait(3_000); continue; }
       const coins = read.filter((coin) => p.takesRequests(coin));
-      if (!coins.length) { setPending(me, null); throw failure.closed(); }
+      if (!coins.length) {
+        // version 1 closed with nothing tried on it: the owner may have moved the pot to version 2 meanwhile, so it asks there,
+        // sealed again for it (K audit 2026-12-20)
+        if (p.version === 1 && !hasTried && deps.lookupKey) {
+          let moved = null;
+          try { if ((await deps.lookupKey(owner, { refresh: true }))?.status === "key") moved = GiftRequestPot.forAddress(owner, 2); } catch { moved = null; }
+          if (deps.account()?.toLowerCase() !== me) throw failure.signedOut();
+          if (moved) {
+            chosen.set(owner, moved);
+            const again = await prepare(owner, message, { resealing: true }).catch(() => null);
+            if (again) return send(again, onWait);
+          }
+        }
+        setPending(me, null);
+        throw failure.closed();
+      }
       // no DAA score: no countdown worked out from 0, which read a huge number (K audit 2026-12-06 L9)
       let daa;
       try { daa = BigInt(await deps.virtualDaa()); } catch { daa = null; }
@@ -724,6 +744,7 @@ export function createGiftRequestManager(deps, { storage = globalThis.localStora
       if (hasAsked(linkKey)) { setPending(me, null); throw failure.alreadyAsked(); }
       const spend = p.ask({ coin, payload });
       lastCoin = idOf(coin);
+      hasTried = true;
       // saved before it goes: a resume after K closed looks for this on the pot before asking again
       setPending(me, { account: me, owner, message, since, potVersion, sentTxId: spend.txId });
       try {
@@ -771,7 +792,7 @@ export function createGiftRequestManager(deps, { storage = globalThis.localStora
     const drop = (why) => { setPending(me, null); try { deps.onDropped?.(saved.owner, saved.message, me, why); } catch { /* dropped anyway */ } };
     if (now() - Number(saved.since || 0) >= 86_400_000) { drop("This request couldn't go out. Ask again from the link."); return null; }
     // the pot it was asked of (a request from before two pots is version 1's); not readable now, the next time
-    if (!(await choosePot(saved.owner, Number(saved.potVersion || 1)))) return null;
+    if (!(await choosePot(saved.owner, keptVersion(saved)))) return null;
     try { return await prepare(saved.owner, saved.message); } catch (error) {
       // signed out, another going, this browser's records unreadable or the owner's key not read: the next time; anything
       // else has nothing to send

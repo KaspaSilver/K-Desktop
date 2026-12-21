@@ -139,14 +139,18 @@ export class QuantumSafeSetupWatch {
         let onChain = null;
         try { onChain = await landed(item.txid); } catch { onChain = null; }
         if (onChain === true) continue;
-        if (onChain == null || !item.inputs?.length) { kept.push(item); continue; }
+        if (onChain == null) { kept.push(item); continue; }
+        // nothing to prove a miss with: followed a week, then let go, its key kept (K audit 2026-12-20)
+        if (!item.inputs?.length) { if (this.now() - item.at < 7 * 86_400_000) kept.push(item); continue; }
         if (unspent === undefined) { try { unspent = await unspentOutpoints(); } catch { unspent = null; } }
         if (!unspent || !item.inputs.some((o) => unspent.has(o))) { kept.push(item); continue; }
         item.misses = Number(item.misses || 0) + 1;
         if (item.misses >= 3 && this.now() - item.at >= 1_800_000) { drop(item.convId, item.txid); continue; }
         kept.push(item);
       }
-      this.save(kept);
+      // read again: a setup sent while this looked stays followed (K audit 2026-12-20)
+      const looked = new Set(list.map((item) => item.txid));
+      this.save([...kept, ...this.load().filter((item) => !looked.has(item.txid))]);
     } finally { this.checking = false; }
   }
 }

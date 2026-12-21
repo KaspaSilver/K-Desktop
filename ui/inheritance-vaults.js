@@ -1409,7 +1409,18 @@ export function createInheritanceVaults(deps, { storage = globalThis.localStorag
       // any of them, not the first: after a reinstall nothing says which were used
       const unused = free.filter((place) => !saved.used.includes(place)), pool = unused.length ? unused : free;
       if (!pool.length) throw fail("tooMany");
-      const place = pool[Math.floor(Math.random() * pool.length)];
+      let place = pool[Math.floor(Math.random() * pool.length)];
+      // nor, after a reinstall, a deleted vault's place: its funding address has been on chain, and paying from it again ties the two
+      // together (K audit 2026-12-20). One that can't be checked keeps the pick above
+      for (const candidate of [...unused].sort(() => Math.random() - 0.5).slice(0, 8)) {
+        const address = inheritanceFund(r, candidate, network)?.address;
+        if (!address || !deps.history) continue;
+        let used = null;
+        try { const read = await deps.history(address, 5); used = read?.transactions?.length ? true : read?.complete ? false : null; } catch { used = null; }
+        if (!still(owner)) throw signedOut();
+        if (used === false) { place = candidate; break; }
+        if (used == null) break;
+      }
       id = InheritanceID.make({ generation: setup, slot: place % InheritanceID.slots, months, madeDay: Math.max(InheritanceID.firstDay, today), nonce: Math.floor(Math.random() * InheritanceID.nonces) });
     }
     const sealed = InheritanceSeal.fromRoot(r, id.place, reset, network);

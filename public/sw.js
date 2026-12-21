@@ -205,6 +205,10 @@ async function handlePush(event) {
         for (const key of Object.keys(bursts)) if (now - Number(bursts[key]) > self.KaChatPushMap.PART_BURST_MS) delete bursts[key];
         await kvSet("bursts", bursts);
       }
+      // a gift request rings at most once every 30 minutes (sw-push.js giftRequestRings)
+      const giftNow = Date.now(), rings = self.KaChatPushMap.giftRequestRings(payload, await kvGet("giftRequestRangAt"), giftNow);
+      if (rings === true) await kvSet("giftRequestRangAt", giftNow);
+      else if (rings === false) { mapped.options = { ...mapped.options, silent: true, renotify: false }; mapped.badge = null; }
     } catch { /* ring */ }
   }
   // Open pages fetch straight away rather than at their next poll.

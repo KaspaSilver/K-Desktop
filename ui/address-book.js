@@ -738,6 +738,12 @@ export async function prepareAddressBookPhoto(file) {
   return dataUrl;
 }
 
+/** An imported photo (a data URL) made an avatar's size, for ui/address-book-store.js (K audit 2026-12-20 M9). */
+export async function shrinkAddressBookPhoto(dataUrl) {
+  const bytes = Uint8Array.from(atob(String(dataUrl).split(",")[1] || ""), (ch) => ch.charCodeAt(0));
+  return prepareAddressBookPhoto(new Blob([bytes]));
+}
+
 async function onEditorFileChange(event) {
   const input = event.target;
   if (!input?.matches?.("[data-ab-photo-input]") || !editorState) return;

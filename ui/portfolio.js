@@ -2260,10 +2260,12 @@ const IMPOSSIBLE_SOMPI = 3_000_000_000_000_000_000n;
  *  (`ownAddresses`, lowercased) count as change - an output to one of them is neither the payment
  *  nor a sale, and a send whose only other outputs went to them is a move, and null. Without this,
  *  a send that paid its change to a fresh address (a quantum source, or one it emptied) recorded
- *  that change, usually the smallest output, as the sale: 990 KAS sent, a sell of 9.99. */
+ *  that change, usually the smallest output, as the sale: 990 KAS sent, a sell of 9.99. Of the rest, the first output is the
+ *  payment: wallets put it first and change last, so with change going to an address this account doesn't know, the smaller output
+ *  was often the change, taken for the sale (K audit 2026-12-20). */
 function txDirectionForAddress(tx, address, ownAddresses = new Set()) {
   const inputs = tx.inputs || [];
-  const outputs = tx.outputs || [];
+  const outputs = [...(tx.outputs || [])].map((output, at) => ({ output, at: Number(output.index ?? at) })).sort((a, b) => a.at - b.at).map((entry) => entry.output);
   const self = String(address || "").toLowerCase();
   const weAreSender = inputs.some((input) => String(input.previous_outpoint_address || "").toLowerCase() === self);
   let totalToUs = 0n;
@@ -2280,7 +2282,7 @@ function txDirectionForAddress(tx, address, ownAddresses = new Set()) {
       continue;
     } else {
       totalToOthers += amount;
-      if (!haveRecipient || amount < recipientAmount) { recipientAmount = amount; haveRecipient = true; }
+      if (!haveRecipient) { recipientAmount = amount; haveRecipient = true; }
     }
   }
   if (weAreSender && totalToOthers > 0n) return { isOutgoing: true, amountSompi: haveRecipient ? recipientAmount : totalToOthers };

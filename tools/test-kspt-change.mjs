@@ -84,18 +84,38 @@ async function main() {
     r.eq(storageMass(ins, outs), BigInt(wasm), `storage mass matches WASM calculateStorageMass ${ins.map(fmt)} -> ${outs.map(fmt)}`);
   }
 
-  // --- 0.15 KAS of change is kept (was folded into the fee under the old 0.2 KAS floor) ---
+  const priced = (ins, outs) => { const fee = calculateFee(storageMass(ins, outs), RATE); return fee > baseFee1in2out ? fee : baseFee1in2out; };
+
+  // --- a send is priced on the larger of its two masses, as a node judges it (K audit 2026-12-20) ---
+  {
+    // 0.2 KAS out of a 1,000 KAS coin: on compute mass alone it paid 3 sompi a gram, and waited hours
+    const engine = fakeEngine([1000n * KAS]);
+    const u = await buildUnsignedTransaction({ engine, fromAddress, toAddress, amountSompi: 20_000_000n, feeRateOverride: RATE });
+    const outs = u.outputs.map((o) => o.valueSompi);
+    r.eq(outs.length, 2, "small send from a big coin: change kept");
+    r.eq(outs[0], 20_000_000n, "small send from a big coin: the amount is untouched");
+    r.check(u.feeSompi >= calculateFee(storageMass([1000n * KAS], outs), RATE), "small send from a big coin: pays its rate on storage mass");
+    r.eq(u.feeSompi, 1000n * KAS - sum(outs), "small send from a big coin: fee = inputs - outputs");
+    r.eq(u.foldedChangeSompi, 0n, "small send from a big coin: nothing folded");
+  }
+  {
+    const engine = fakeEngine([10n * KAS]);
+    const u = await buildUnsignedTransaction({ engine, fromAddress, toAddress, amountSompi: 5n * KAS, feeRateOverride: RATE });
+    r.eq(u.feeSompi, priced([10n * KAS], u.outputs.map((o) => o.valueSompi)), "half of a coin: the larger mass's fee");
+  }
+
+  // --- 0.15 KAS of change costs more to keep than it holds: it goes to the fee, and that's said (K repricedForStorage) ---
   {
     const engine = fakeEngine([10n * KAS]);
     const amountSompi = 10n * KAS - 15_000_000n - baseFee1in2out;
     const u = await buildUnsignedTransaction({ engine, fromAddress, toAddress, amountSompi, feeRateOverride: RATE });
-    r.eq(u.outputs.length, 2, "0.15 change: recipient + change outputs");
-    r.eq(u.changeSompi, 15_000_000n, "0.15 change: change kept");
-    r.eq(u.outputs[1].valueSompi, 15_000_000n, "0.15 change: change output value");
-    r.eq(u.feeSompi, baseFee1in2out, "0.15 change: fee is only the network fee");
-    r.eq(u.foldedChangeSompi, 0n, "0.15 change: nothing folded");
+    r.eq(u.outputs.length, 1, "0.15 change: recipient output only");
+    r.eq(u.outputs[0].valueSompi, amountSompi, "0.15 change: the amount is untouched");
+    r.eq(u.changeSompi, 0n, "0.15 change: no change kept");
+    r.eq(u.feeSompi, baseFee1in2out + 15_000_000n, "0.15 change: the fee has all of it");
+    r.eq(u.baseFeeSompi, baseFee1in2out, "0.15 change: base fee kept separately");
+    r.eq(u.foldedChangeSompi, 15_000_000n, "0.15 change: folded amount reported for the warning");
     r.eq(u.feeSompi, sum(u.inputs.map((i) => i.amountSompi)) - sum(u.outputs.map((o) => o.valueSompi)), "0.15 change: fee = inputs - outputs");
-    console.log(`0.15 KAS change: before = no change output, fee shown ${fmt(baseFee1in2out)}, paid ${fmt(baseFee1in2out + 15_000_000n)}; after = change ${fmt(u.changeSompi)} kept, fee shown/paid ${fmt(u.feeSompi)} (storage mass ${storageMass([10n * KAS], [amountSompi, 15_000_000n])})`);
   }
 
   // --- 0.03 KAS of change can't stand (C / 0.03 KAS > 100,000): folded, fee = inputs - outputs ---
@@ -123,15 +143,23 @@ async function main() {
     r.check(MAX_FOLDED_CHANGE_SOMPI === 10_000_000n, "max folded change is 0.1 KAS");
   }
 
-  // --- multi-input (arithmetic path): 0.15 KAS of change kept ---
+  // --- multi-input (arithmetic path): 0.5 KAS of change kept, 0.15 folded and said ---
+  {
+    const engine = fakeEngine([3n * KAS, 2n * KAS, 1n * KAS]);
+    const u = await buildUnsignedTransaction({ engine, fromAddress, toAddress, amountSompi: 550_000_000n, feeRateOverride: RATE });
+    const fee3 = calculateFee(calculateMass(3, [34, 34], 0), RATE), storage = calculateFee(storageMass(u.inputs.map((i) => i.amountSompi), u.outputs.map((o) => o.valueSompi)), RATE);
+    r.eq(u.outputs.length, 2, "3 inputs, 0.5 change: kept");
+    r.check(u.feeSompi >= fee3 && u.feeSompi >= storage, "3 inputs, 0.5 change: at least the larger mass's fee");
+  }
   {
     const engine = fakeEngine([3n * KAS, 2n * KAS, 1n * KAS]);
     const fee3 = calculateFee(calculateMass(3, [34, 34], 0), RATE);
     const amountSompi = 6n * KAS - 15_000_000n - fee3;
     const u = await buildUnsignedTransaction({ engine, fromAddress, toAddress, amountSompi, feeRateOverride: RATE });
     r.eq(u.inputs.length, 3, "3 inputs: all used");
-    r.eq(u.changeSompi, 15_000_000n, "3 inputs: 0.15 change kept");
-    r.eq(u.feeSompi, fee3, "3 inputs: fee = network fee");
+    r.eq(u.changeSompi, 0n, "3 inputs: 0.15 change goes to the fee");
+    r.eq(u.feeSompi, fee3 + 15_000_000n, "3 inputs: fee = network fee and the change");
+    r.eq(u.foldedChangeSompi, 15_000_000n, "3 inputs: and that's said");
   }
 
   // --- sighash: only SIGHASH_ALL is broadcast ---

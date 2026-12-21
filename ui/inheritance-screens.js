@@ -560,7 +560,7 @@ export function openInheritanceCreate() {
       onDone: (plan, allSent) => { screen.close(); if (allSent && plan?.madeInheritance) openInheritanceReceive(plan.madeInheritance.raw); },
     });
   }
-  timer = setInterval(loadPayers, 10_000);
+  timer = setInterval(loadPayers, 30_000); // every 10 s before (K audit 2026-12-20)
   loadPayers();
 }
 

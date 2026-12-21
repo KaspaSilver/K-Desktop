@@ -18,6 +18,7 @@ import { pbkdf2 } from "@noble/hashes/pbkdf2.js";
 import { blake2b } from "@noble/hashes/blake2.js";
 import { secp256k1 } from "@noble/curves/secp256k1.js";
 import * as V from "../engine/timed-vault.js";
+import { covenantKind } from "../engine/covenant-reader.js";
 import { hex, unhex, utf8, p2shScript, indexOfBytes } from "../engine/kachat-names/codec.js";
 import { addressOf, p2shAddress, addressFromScriptPublicKey } from "../engine/kachat-names/registry-state.js";
 import { scriptPublicKeyFromAddress, restModelTxIdHex } from "../engine/payment-signatures.js";
@@ -65,14 +66,14 @@ await test("the scripts are silverc's, byte for byte, for every wait (compile.py
   const safe = Uint8Array.of(0xaa, 0x20, ...fill(0x66), 0x87), placeholderTrusted = Uint8Array.of(0x20, ...fill(0x77), 0xac), secret = fill(0x44);
   const waits = [...V.VAULT_WAIT_CHOICES, ...V.VAULT_TEST_WAITS];
   const made = waits.map((wait) => new V.TimedVaultRule({ vault: V.VaultID.of({ generation: 0, slot: 0, nonce: 0, wait }), index: 0, owner: fill(0x22), recoveryHash: fill(0x55),
-    safe, next: fill(0x33, 35), trusted: placeholderTrusted, trustedSecret: secret, network }));
+    safe, next: fill(0x33, 35), ahead: fill(0x33), trusted: placeholderTrusted, trustedSecret: secret, network }));
   const safeRedeem = V.safeRedeem({ safeKey: fill(0x99), escapeKey: fill(0x88), trustedHash: V.trustedHash(placeholderTrusted, secret) });
   const all = `${made.map((r) => `${hex(r.redeem)}|${hex(r.holdRedeem)}`).join("\n")}\n${hex(safeRedeem)}`;
-  // silverc 0.1.0 on K 5.6's contracts/vault.sil, vault_hold.sil and vault_safe.sil (K 0c5a227d)
-  assert.equal(createHash("sha256").update(all).digest("hex"), "9cae601c6e150ae2b2db9888890289d0ec7ae067d9c9d8e3f91a530c24d0aa12");
+  // silverc 0.1.0 on K 5.6's contracts/vault.sil, vault_hold.sil and vault_safe.sil (K 75f61141)
+  assert.equal(createHash("sha256").update(all).digest("hex"), "6b8e2b871dd5977ff181f190d99e5e8be2472842dd09ea227e596393e33bb321");
   assert.equal(made[0].redeem.length, 1191);
-  assert.equal(made[0].holdRedeem.length, 758);
-  assert.deepEqual({ ...V.VAULT_TAGS }, { start: "b5db2731", recover: "0f9275c2", send: "e445fe19", hurry: "3d12c82f", cancel: "7668511c", escape: "5c364751", back: "f967d589", safeSpend: "bf4a1660" });
+  assert.equal(made[0].holdRedeem.length, 1348);
+  assert.deepEqual({ ...V.VAULT_TAGS }, { start: "b5db2731", recover: "0f9275c2", send: "e445fe19", hurry: "3d12c82f", cancel: "7668511c", escape: "5c364751", back: "8a3ae821", safeSpend: "bf4a1660" });
   const silverc = process.env.K_SILVERC === "1" ? "/Users/restosaved/silverscript/target/release/silverc" : process.env.K_SILVERC;
   if (!silverc) return;
   // live, from K's own compile.py
@@ -111,6 +112,31 @@ await test("a chain of a thousand, each naming the next, every key its own, the 
   console.log(`  (a thousand rules in ${(took / 1000).toFixed(2)} s)`);
 });
 
+await test("K iPhone makes the same vault: its own self-test's addresses (K 75f61141 WaitingPeriodSelfTest, mainnet's names)", () => {
+  const same = V.timedVaultChain({ root, vault, recoveryKey: recoveryPublic, safeKey: safePublic, trusted, network: "mainnet" });
+  assert.deepEqual([same[3].lockingScript, same[3].holdScript, same[4].lockingScript, same[640].lockingScript].map((script) => hex(script)), [
+    "aa20e02e5771f8eba5d5e373a4c368358b0a9f4104406d5ae791d691a79476f0012387",
+    "aa20054941553320be3a2b27687b349483666c4775424bba2de3e7be94d2028ffa2e87",
+    "aa208a6fa77b23099e8b05a0ef8b22d7424971bb61f207a930647088056c78dbbdcb87",
+    "aa201c3c9368c88a105685debda2c82f3a5d7c6c856109d11fd03cb213a48282d98b87",
+  ]);
+});
+
+await test("every rule's tree holds exactly the rules after it (K WaitingPeriod.Ahead)", () => {
+  for (const at of [0, 3, 500, 998, 999]) assert.equal(hex(chain[at].ahead), hex(V.VaultAhead.of(chain, at).root));
+  assert.equal(hex(chain[999].ahead), hex(new V.VaultAhead().root));
+  assert.equal(new Set(chain.map((entry) => hex(entry.ahead))).size, chain.length);
+  const tree = V.VaultAhead.of(chain, 3);
+  for (const at of [4, 5, 16, 700, 999]) assert.equal(hex(V.VaultAhead.climb(chain[at].lockingScript, at, tree.path(at))), hex(rule.ahead));
+  // the rule itself, one before it, and a place its script isn't at, climb elsewhere
+  for (const [script, at] of [[rule.lockingScript, 3], [chain[2].lockingScript, 2], [chain[700].lockingScript, 4], [chain[4].lockingScript, 700]]) assert.notEqual(hex(V.VaultAhead.climb(script, at, tree.path(at))), hex(rule.ahead));
+  assert.equal(V.VaultAhead.climb(chain[4].lockingScript, 1028, tree.path(4)), null);
+  assert.equal(V.VaultAhead.climb(chain[4].lockingScript, -1, tree.path(4)), null);
+  assert.equal(V.VaultAhead.climb(chain[4].lockingScript, 4, tree.path(4).slice(32)), null);
+  // a rule made without its tree would be another contract's: refused outright
+  assert.throws(() => new V.TimedVaultRule({ ...rule, ahead: undefined }));
+});
+
 await test("another Recovery Phrase, Trusted Address, vault number or network makes other addresses", () => {
   const mine = new Set(chain.slice(0, 3).map((r) => hex(r.lockingScript))), owners = new Set(chain.slice(0, 3).map((r) => hex(r.owner)));
   const three = (changes) => V.timedVaultChain({ root, vault, recoveryKey: recoveryPublic, safeKey: safePublic, trusted, network, length: 3, ...changes });
@@ -141,7 +167,9 @@ await test("another Recovery Phrase, Trusted Address, vault number or network ma
 await test("network-specific key names (audit MON-1): vault and inherit only", () => {
   assert.equal(V.vaultKeyName("vault:x", "mainnet"), "mainnet:vault:x");
   assert.equal(V.vaultKeyName("inherit:x", "mainnet"), "mainnet:inherit:x");
-  for (const info of ["vault:x", "inherit:x"]) assert.equal(V.vaultKeyName(info, "testnet"), `testnet2:${info}`);
+  // Timed Vaults' contracts changed on 2026-12-21, Inheritance Vaults' didn't
+  assert.equal(V.vaultKeyName("vault:x", "testnet"), "testnet3:vault:x");
+  assert.equal(V.vaultKeyName("inherit:x", "testnet"), "testnet2:inherit:x");
   for (const info of ["gift:1", "gift-testnet:1", "invite:keeper", "invite:link:a", "kachat-covenants-v1"]) {
     assert.equal(V.vaultKeyName(info, "mainnet"), info);
     assert.equal(V.vaultKeyName(info, "testnet"), info);
@@ -213,9 +241,16 @@ await test("start, send, Speed Up, cancel, Put Back and escape a withdrawal, for
     const cancelled = rule.cancel(coinHeld, recoveryKey);
     assert.deepEqual(outputsOf(cancelled), [hex(rule.safe)]);
     add(`cancel for ${name}, to the Safe Address`, cancelled, [coinHeld]);
-    const back = rule.back(coinHeld, root);
+    const back = rule.back(coinHeld, chain[4], chain, root);
     assert.deepEqual(outputsOf(back), [hex(rule.next)]);
-    add(`back into the vault, for ${name}`, back, [coinHeld]);
+    add(`back into the vault's next address, for ${name}`, back, [coinHeld]);
+    // straight to where the vault is now (owner, 2026-12-21), near, far, and the chain's last
+    for (const at of [16, 17, 640, chain.length - 1]) {
+      const straight = rule.back(coinHeld, chain[at], chain, root);
+      assert.deepEqual(outputsOf(straight), [hex(chain[at].lockingScript)]);
+      assert.equal(straight.model.inputs[0].sigOpCount, 2);
+      add(`back straight to #${at + 1}, for ${name}`, straight, [coinHeld]);
+    }
     const escaped = rule.escapeHold(coinHeld, root);
     assert.deepEqual(outputsOf(escaped), [hex(trusted)]);
     add(`escape for ${name}, to the Trusted Address`, escaped, [coinHeld]);
@@ -252,7 +287,7 @@ await test("fees: at the most the contracts let each spend pay, and priced as K 
   add("sweep, at the most it can pay", dear[1], coins);
   assert.equal(dear[0].model.outputs[0].amount, BigInt(dearHeld.amountSompi) - V.VAULT_MAX_EXIT_FEE_SOMPI);
   assert.equal(dear[1].fee, V.VAULT_MAX_EXIT_FEE_SOMPI);
-  assert.equal(rule.back(dearHeld, root, { feeRate: 1_000_000 }).model.outputs[0].amount, BigInt(dearHeld.amountSompi) - V.VAULT_MAX_FEE_SOMPI);
+  assert.equal(rule.back(dearHeld, chain[9], chain, root, { feeRate: 1_000_000 }).model.outputs[0].amount, BigInt(dearHeld.amountSompi) - V.VAULT_MAX_FEE_SOMPI);
   const busyStart = rule.start({ amount: 25n * KAS, to: friend, coins, root, feeRate: 1_000_000 });
   add("start, at the most it can pay", busyStart, coins);
   const busyHeld = heldOf(busyStart);
@@ -311,7 +346,13 @@ await test("what K itself refuses: amounts it can't send, and any key but the Re
   assert.equal(codes(() => rule.recover([probe], fill(0x32))), "notThisVault");
   assert.equal(codes(() => rule.cancel(probe, ownerKey)), "notThisVault");
   assert.equal(codes(() => rule.hurry(probe, friend, Uint8Array.of(1), ownerKey)), "notThisVault");
-  assert.equal(codes(() => chain.at(-1).back(probe, root)), "lastAddress");
+  assert.equal(codes(() => chain.at(-1).back(probe, chain.at(-1), chain, root)), "lastAddress");
+  // never back to a rule the vault already left, nor to itself, nor into another vault (K 2026-12-21)
+  const elsewhere = V.timedVaultChain({ root, vault: V.VaultID.of({ generation: 2, slot: 5, nonce: 78, wait: 86_400 }), recoveryKey: recoveryPublic, safeKey: safePublic, trusted, network, length: 8 });
+  for (const target of [chain[2], rule, elsewhere[5], undefined]) assert.equal(codes(() => rule.back(probe, target, chain, root)), "lastAddress");
+  // nor with another chain's path: the contract would refuse it, so K does first
+  const shorter = V.timedVaultChain({ root, vault, recoveryKey: recoveryPublic, safeKey: safePublic, trusted, network, length: 8 });
+  assert.equal(codes(() => rule.back(probe, shorter[5], shorter, root)), "notThisVault");
   assert.equal(codes(() => chain.at(-1).move([probe], root)), "notEnough");
   // a chain made on the other network is another vault: its recovery keys aren't this one's
   const other = V.timedVaultChain({ root, vault, recoveryKey: recoveryPublic, safeKey: safePublic, trusted, network: "mainnet", length: 1 })[0];
@@ -336,7 +377,7 @@ function lastPushes(bytes) {
   for (let at = 0; at < bytes.length;) {
     let count = bytes[at];
     if (count >= 1 && count <= 75) at += 1;
-    else if (count === 0x4c) { count = bytes[at + 1]; at += 2; } else if (count === 0x4d) { count = bytes[at + 1] | (bytes[at + 2] << 8); at += 3; } else return null;
+    else if (count === 0x4c) { count = bytes[at + 1]; at += 2; } else if (count === 0x4d) { count = bytes[at + 1] | (bytes[at + 2] << 8); at += 3; } else if (count === 0x00 || (count >= 0x51 && count <= 0x60)) { count = 0; at += 1; } else return null;
     before = last; last = bytes.slice(at, at + count); at += count;
   }
   return before?.length === 4 ? { tag: hex(before), redeem: last } : null;
@@ -352,6 +393,8 @@ await test("what histories and the Explorer make of each (K WaitingPeriod.move)"
     assert.ok(pushes, name);
     assert.equal(V.timedVaultMove(pushes.redeem, pushes.tag, item.payload), expected, name);
     assert.equal(V.timedVaultMove(hex(pushes.redeem), unhex(pushes.tag), item.payload), expected, name);
+    // and as the app's own reader reads it, script and all (Put Back is the longest: a place, a path of 320 bytes)
+    assert.equal(covenantKind({ signatureScripts: [item.inputs[0].signatureScript], payloadHex: item.payload }), expected, name);
   }
   assert.equal(V.timedVaultMove(rule.redeem, "deadbeef", ""), null);
   assert.equal(V.timedVaultMove(rule.redeem.slice(0, -1), V.VAULT_TAGS.start, ""), null);

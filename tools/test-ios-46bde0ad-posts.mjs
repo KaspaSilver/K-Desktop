@@ -323,7 +323,7 @@ await test("someone's Posts profile: a QR of their Chatting Address, top right",
   assert.match(fnSource(ui, "renderPanel"), /qrButton\.hidden = !show \|\| !isOthersProfilePanel\(activePanel\);/);
   assert.match(fnSource(ui, "isOthersProfilePanel"), /!sameAddress\(panel\.address, deps\?\.engine\?\.address\)/, "not on your own profile");
   const open = fnSource(ui, "openPosterAddressQr");
-  assert.match(open, /textContent = posterName\(address\)/, "titled with their name");
+  assert.match(open, /title\]"\)\.textContent = plain \? "" : posterName\(address\)/, "titled with their name");
   assert.match(open, /\$\{posterAvatarHtml\(address\)\}<span>Chatting Address<\/span>/);
   assert.match(open, /receiveNotesHtml\("spending"\)\.notesHtml/, "the Kaspa and kUSDT note");
   assert.match(open, /deps\.explorerAddressUrl\?\.\(address\)/);

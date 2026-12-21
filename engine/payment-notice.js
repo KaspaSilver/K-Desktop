@@ -6,6 +6,8 @@
 // have never seen that address), so the payer's chatting address sends an encrypted
 // `payment_notice` in the chat right after it, and both sides file the payment in their 1:1 chat:
 //   {"type":"payment_notice","txId":"<64 hex>","amountSompi":<int>,"address":"<payee's chatting address>","memo":"<optional>"}
+// After Raise the Fee the new try's notice also carries "replaces":"<the earlier try's txid>" (K audit 2026-12-20 M1, MESSAGING.md):
+// only one of the tries can land, so both sides drop the earlier one's bubble. Clients that don't know it ignore it.
 // `addr_pool` / `addr_pool_request` are retired (iOS 6333dd3): dropped silently, never bubbles.
 // A notice naming any other address (an old app paying one of our former pool addresses) is
 // dropped too (XP-023).
@@ -77,6 +79,7 @@ export function parsePaymentPoolEnvelope(text) {
     const amountSompi = jsonU64(amount);
     if (amountSompi == null) return null;
     if (parsed.memo != null && typeof parsed.memo !== "string") return null;
+    if (parsed.replaces != null && typeof parsed.replaces !== "string") return null;
     return {
       kind: "notice",
       notice: {
@@ -84,6 +87,7 @@ export function parsePaymentPoolEnvelope(text) {
         amountSompi,
         address: parsed.address,
         memo: typeof parsed.memo === "string" ? parsed.memo : "",
+        replaces: typeof parsed.replaces === "string" ? parsed.replaces : "",
       },
     };
   }
@@ -100,7 +104,7 @@ export function parsePaymentNotice(text) {
  * A notice the app may file (iOS handlePaymentNotice's guards), normalized - or null to drop it:
  * the txId is 64 hex characters, the amount above zero, and the address it names is `paidAddress`
  * (the receiving side's chatting address: ours for a notice we received, the contact's for our own
- * notice read back). Returns { txId (lowercase), amountSompi (BigInt), address, memo (clamped) }.
+ * notice read back). Returns { txId (lowercase), amountSompi (BigInt), address, memo (clamped), replaces (a txid, or null) }.
  */
 export function validPaymentNotice(notice, paidAddress) {
   if (!notice) return null;
@@ -111,19 +115,59 @@ export function validPaymentNotice(notice, paidAddress) {
   if (amountSompi <= 0n) return null;
   const address = String(notice.address || "").trim();
   if (!address || !paidAddress || address.toLowerCase() !== String(paidAddress).trim().toLowerCase()) return null;
-  return { txId, amountSompi, address, memo: clampPaymentNoticeMemo(notice.memo) };
+  const replaces = String(notice.replaces || "").trim().toLowerCase();
+  return { txId, amountSompi, address, memo: clampPaymentNoticeMemo(notice.memo), replaces: /^[0-9a-f]{64}$/.test(replaces) && replaces !== txId ? replaces : null };
 }
 
 /** The envelope the chatting address sends after a payment From a spending address (iOS
  *  sendSpendingPaymentNotice): txId lowercased, memo trimmed and clamped, omitted when empty.
  *  The amount is written as an exact integer (BigInt sompi never goes through a float). */
-export function encodePaymentNotice({ txId, amountSompi, address, memo = "" }) {
+export function encodePaymentNotice({ txId, amountSompi, address, memo = "", replaces = null }) {
   const id = String(txId || "").trim().toLowerCase();
   let amount;
   try { amount = BigInt(amountSompi); } catch { return ""; }
   if (!id || amount <= 0n || !address) return "";
-  const note = clampPaymentNoticeMemo(memo);
-  return `{"type":"payment_notice","txId":${JSON.stringify(id)},"amountSompi":${amount.toString()},"address":${JSON.stringify(String(address))}${note ? `,"memo":${JSON.stringify(note)}` : ""}}`;
+  const note = clampPaymentNoticeMemo(memo), earlier = String(replaces || "").trim().toLowerCase();
+  return `{"type":"payment_notice","txId":${JSON.stringify(id)},"amountSompi":${amount.toString()},"address":${JSON.stringify(String(address))}${note ? `,"memo":${JSON.stringify(note)}` : ""}${/^[0-9a-f]{64}$/.test(earlier) && earlier !== id ? `,"replaces":${JSON.stringify(earlier)}` : ""}}`;
+}
+
+// --- Tries that lost to a raised fee (K audit 2026-12-20 M1) ---
+//
+// A payment whose fee was raised has two ids; only one lands. The notice for the other one never stands for a payment: per account,
+// the newest 500, `{ [entry]: when it was marked, ms }`. An entry is the bare txid when this account's own K said so (its own raise,
+// or its own notice read back), else "<contact>|<txid>": a contact's notice speaks only for the notices that contact sends, so one
+// naming someone else's payment can't hide it.
+export const LOST_PAYMENT_TRIES_KEPT = 500;
+const lostEntry = (txId, scope) => { const id = String(txId || "").toLowerCase(); return scope ? `${String(scope).toLowerCase()}|${id}` : id; };
+/** `tries` with this one lost since `at`; the same object when a later word is already there. */
+export function withLostPaymentTry(tries, txId, { scope = null, at = Date.now() } = {}) {
+  const entry = lostEntry(txId, scope), now = tries && typeof tries === "object" && !Array.isArray(tries) ? tries : {};
+  if (now[entry] != null && Number(now[entry]) >= at) return now;
+  const all = Object.entries({ ...now, [entry]: at }).sort((a, b) => Number(b[1]) - Number(a[1])).slice(0, LOST_PAYMENT_TRIES_KEPT);
+  return Object.fromEntries(all);
+}
+export function withoutLostPaymentTry(tries, txId, { scope = null } = {}) {
+  const entry = lostEntry(txId, scope);
+  if (!tries || !(entry in tries)) return tries || {};
+  const next = { ...tries };
+  delete next[entry];
+  return next;
+}
+/** When it was last marked lost, by this account's own word or (with `scope`) by that contact's; null when it isn't. */
+export function lostPaymentTryAt(tries, txId, { scope = null } = {}) {
+  const marks = [tries?.[lostEntry(txId, null)], scope ? tries?.[lostEntry(txId, scope)] : null].filter((at) => at != null).map(Number);
+  return marks.length ? Math.max(...marks) : null;
+}
+/** A notice read (`at`: its own time): the try it names is lost, and the one it's for counts again, even one an earlier notice had
+ *  replaced (it landed after all). The newer word wins, whatever order notices are read in. Returns `{ tries, drop }`: `drop` when
+ *  this notice's own try is one that lost. */
+export function lostTriesAfterNotice(tries, { txId, replaces }, { scope = null, at = Date.now() } = {}) {
+  let next = tries || {};
+  if (replaces && (lostPaymentTryAt(next, txId, { scope }) ?? -Infinity) <= at) {
+    next = withoutLostPaymentTry(next, txId, { scope });
+    next = withLostPaymentTry(next, replaces, { scope, at });
+  }
+  return { tries: next, drop: lostPaymentTryAt(next, txId, { scope }) != null };
 }
 
 /** A notice-filed payment bubble's text, the template every payment bubble uses ("Received X KAS",

@@ -162,4 +162,47 @@ await test("an ordinary group is never marked quantum-safe from the admin's own 
   assert.ok(!admin2.isQuantumSafe(group.groupId), "a box on the admin's own device proves nothing");
 });
 
+/** `me`'s root for `group`, naming themselves admin, boxed to `to`. */
+function rootFrom(me, group, to, epoch) {
+  const payload = G.buildSignedRootPayload({
+    groupId: G.hexToBytes(group.groupId), epoch, groupRootEpoch: new Uint8Array(32).fill(9), blindingKey: G.hexToBytes(group.blindingKeyHex),
+    adminSigningPub: G.bytesToHex(schnorr.getPublicKey(QS.hexToBytes(me.key))), members: [me.address, to.address], name: group.name, adminPrivateKey: me.key, rosterVersion: 1,
+  });
+  return G.buildControlPayload({ recipientXOnlyPubKey: G.bytesToHex(QS.xOnlyKeyOfAddress(to.address)), encryptedHex: QS.bytesToHex(QS.boxTo(new TextEncoder().encode(JSON.stringify(payload)), to.record, to.address)) });
+}
+
+await test("someone who only knows a group's id can't mark it quantum-safe and lock its admin out (K audit 2026-12-20 H1)", async () => {
+  globalThis.localStorage = new MemoryStorage();
+  const { mgr, engine } = managerFor(ADMIN);
+  const group = await mgr.createGroup({ name: "Plain", memberAddresses: [ALICE.address, CAROL.address] });
+  assert.ok(!mgr.isQuantumSafe(group.groupId));
+  // Bob signs a root for that id with his own key, at its epoch and the next one, and boxes it to the admin and to a member
+  for (const epoch of [0, 1]) await mgr.applyControl(rootFrom(BOB, group, ADMIN, epoch), BOB.address, 3000);
+  assert.ok(!mgr.isQuantumSafe(group.groupId, 0) && !mgr.isQuantumSafe(group.groupId, 1), "only the held group's own admin marks it");
+  assert.equal(mgr.getGroup(group.groupId).adminSigningPub, group.adminSigningPub);
+  // so with Carol in it, who has no key, someone can still be let in and taken out
+  engine.sent.length = 0;
+  await mgr.addMember(group.groupId, BOB.address);
+  assert.equal(mgr.getGroup(group.groupId).members.length, 4);
+  await mgr.removeMember(group.groupId, BOB.address);
+  assert.equal(mgr.getGroup(group.groupId).members.length, 3);
+});
+
+await test("an invite's quantum-safe mark waits under its admin, and moves to the group when that one is accepted", async () => {
+  globalThis.localStorage = new MemoryStorage();
+  const { mgr, engine } = managerFor(ADMIN);
+  const group = await mgr.createGroup({ name: "QS", memberAddresses: [ALICE.address] });
+  const box = engine.sent.find((wire) => controlsTo({ sent: [wire] }, ALICE).length);
+  globalThis.localStorage = new MemoryStorage();
+  const { mgr: alice } = managerFor(ALICE);
+  // Bob's own offer of the same id came first
+  await alice.applyControl(rootFrom(BOB, group, ALICE, 0), BOB.address, 900);
+  await alice.applyControl(box, ADMIN.address, 1000);
+  assert.ok(!alice.isQuantumSafe(group.groupId, 0), "nothing is marked before an answer");
+  assert.equal(alice.pendingGroupInvites().length, 2);
+  await alice.acceptGroupInvite(G.groupInviteKey(group.groupId, group.adminSigningPub));
+  assert.equal(alice.getGroup(group.groupId).adminSigningPub, group.adminSigningPub);
+  assert.ok(alice.isQuantumSafe(group.groupId));
+});
+
 console.log(`test-quantum-safe-groups: ${passed} passed`);

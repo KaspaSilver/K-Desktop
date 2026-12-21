@@ -1,8 +1,19 @@
 // The Kaspa Gifts this account gave, and what became of any gift (K 7d1617b9 KaspaGiftManager). A gift is saved before
 // its Kaspa moves and kept for good. What's shown is only what the network says. engine/kaspa-gift.js has the contract.
-import { KaspaGiftLink, giftEntryOf, giftNoteText, freeGiftExpiry, GIFT_SPECK_SOMPI, GIFT_FIRST_SLOT, GIFT_LONGEST } from "../engine/kaspa-gift.js";
+import { KaspaGiftLink, giftEntryOf, giftNoteText, freeGiftExpiry, giftMoment, GIFT_SPECK_SOMPI, GIFT_FIRST_SLOT, GIFT_LONGEST, GIFT_SLOT_QUARTER } from "../engine/kaspa-gift.js";
 import { addressPrefix } from "../engine/kachat-names/registry-state.js";
 
+/** How long until this device looks again for gifts given on another one (K rediscoverEvery). */
+const GIFT_LOOK_AGAIN_MS = 30 * 86_400_000;
+/** How many other people's gifts' or invites' outcomes are kept, the newest (K othersKept). */
+export const OTHERS_KEPT = 300;
+/** `over` with every one of `mine`, and at most `OTHERS_KEPT` of the rest: the ones noted last. */
+export function withoutOldOthers(over, mine) {
+  const others = Object.keys(over).filter((address) => !mine.has(address));
+  if (others.length <= OTHERS_KEPT) return over;
+  const gone = new Set(others.slice(0, others.length - OTHERS_KEPT));
+  return Object.fromEntries(Object.entries(over).filter(([address]) => !gone.has(address)));
+}
 const GIVEN_KEY = "kachat-gifts-given-v1", OPENED_KEY = "kachat-gifts-opened-v1", OVER_KEY = "kachat-gifts-over-v1", LOOKED_KEY = "kachat-gifts-looked-v1";
 const DAY = 86_400_000;
 /** As many coins as one transaction carries easily. */
@@ -101,7 +112,9 @@ export function createGiftManager(deps, { storage = globalThis.localStorage, now
   const recentlySent = (address) => { const sent = justSent.get(address); return sent && now() - sent.at < 90_000 ? sent.state : null; };
   function settle(address, next) {
     states.set(address, next);
-    over = { ...readJson(OVER_KEY, {}), [address]: `${next.kind}:${next.sompi ?? 0n}` };
+    // other people's gifts (cards in chats) are kept too, so a read one isn't asked again, but no more than a few hundred of them;
+    // one's own always stay (K audit 2026-12-20: never trimmed)
+    over = withoutOldOthers({ ...readJson(OVER_KEY, {}), [address]: `${next.kind}:${next.sompi ?? 0n}` }, new Set([...given.map((item) => item.address), address]));
     write(OVER_KEY, over);
     changed();
   }
@@ -233,13 +246,20 @@ export function createGiftManager(deps, { storage = globalThis.localStorage, now
 
   // MARK: Looking after them
 
-  /** Once per account on this device: gifts still waiting that only the words know of (K audit M1). */
+  /** Once a month per account on this device: gifts still waiting that only the words know of (K audit M1; once ever missed a gift
+   *  given on another device after it, K audit 2026-12-20 M8). The key holds when the last look finished; `true`, from older builds
+   *  and accounts made here, is a look at an unknown time, counted from now. */
   async function discover() {
     const owner = account;
-    if (!owner || readJson(LOOKED_KEY, false) || deps.isNew?.()) { if (owner && !readJson(LOOKED_KEY, false)) write(LOOKED_KEY, true); return; }
+    if (!owner) return;
+    const looked = readJson(LOOKED_KEY, false), lookedAt = typeof looked === "number" ? looked : 0;
+    if (looked === true || (!looked && deps.isNew?.())) { write(LOOKED_KEY, now()); return; }
+    if (lookedAt && now() - lookedAt < GIFT_LOOK_AGAIN_MS) return;
+    // a look again starts a day before the last one finished: a gift given since ends after it
+    const from = lookedAt ? Math.max(GIFT_FIRST_SLOT, giftMoment(lookedAt - DAY, GIFT_SLOT_QUARTER)) : GIFT_FIRST_SLOT;
     const root = deps.root(), sender = deps.ownKey();
     if (!root || !sender) return;
-    const rows = await deps.findAddresses({ root, sender, from: GIFT_FIRST_SLOT, to: now() + GIFT_LONGEST + 2 * DAY, now: now(), testnet: addressPrefix !== "kaspa" });
+    const rows = await deps.findAddresses({ root, sender, from, to: now() + GIFT_LONGEST + 2 * DAY, now: now(), testnet: addressPrefix !== "kaspa" });
     const all = new Map(rows), addresses = [...all.keys()];
     for (let start = 0; start < addresses.length; start += 1_000) {
       if (owner !== account) return;
@@ -253,7 +273,7 @@ export function createGiftManager(deps, { storage = globalThis.localStorage, now
         change((list) => [...list, givenFrom({ address, expiresAt: all.get(address), amountSompi: String(sumOf(real)), txId: real[0].transactionId.toLowerCase(), createdAt: now() })]);
       }
     }
-    write(LOOKED_KEY, true);
+    write(LOOKED_KEY, now());
   }
   /** A send with no answer, or K closed in the middle of it: kept if the Kaspa is there, dropped a day later if not. */
   async function findLost(item) {

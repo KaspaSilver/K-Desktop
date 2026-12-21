@@ -1039,6 +1039,42 @@ export function conflictingOutpointKey(spendable, now = Date.now()) {
   return best ? utxoKey(best) : null;
 }
 
+/** A selection priced on the larger of its compute and storage masses, as a node judges its fee (rusty-kaspa calculated_feerate; K
+ *  audit 2026-12-20: on compute mass alone, a small send carved out of a big coin paid a fraction of its rate and waited hours). The
+ *  extra comes out of the change, or out of the amount on a Max send; one the change can't cover is left as it was, as before. */
+export function repricedForStorage(selection, rateSompiPerGram) {
+  const inputs = selection.utxos.map((utxo) => utxo.amountSompi), total = inputs.reduce((sum, amount) => sum + amount, 0n);
+  const computeFee = selection.feeSompi;
+  // everything to the recipient but the fee: a Max send, whose amount pays the extra
+  const isMax = selection.changeSompi === 0n && selection.finalAmount + computeFee === total;
+  let amount = selection.finalAmount, change = selection.changeSompi, fee = computeFee;
+  for (let round = 0; round < 4; round += 1) {
+    const storageFee = calculateFee(storageMass(inputs, change > 0n ? [amount, change] : [amount]), rateSompiPerGram);
+    const needed = storageFee > computeFee ? storageFee : computeFee;
+    if (needed <= fee) break;
+    const extra = needed - fee;
+    if (change > extra) change -= extra;
+    else if (change > 0n) {
+      // all of it to the fee: one output then, whose storage mass is less. Never more than the build would fold itself: past that the
+      // selection goes back as it was and the build refuses as before
+      if (change > MAX_FOLDED_CHANGE_SOMPI) return selection;
+      fee += change;
+      change = 0n;
+      continue;
+    } else if (isMax && amount > extra) amount -= extra;
+    else return selection;
+    fee = needed;
+  }
+  // change that went into the fee is said as that (the Review's warning), not as the network's price: what's paid past what the one
+  // output left would cost
+  let foldedSompi = 0n;
+  if (selection.changeSompi > 0n && change === 0n) {
+    const oneOutput = calculateFee(storageMass(inputs, [amount]), rateSompiPerGram), least = oneOutput > computeFee ? oneOutput : computeFee;
+    foldedSompi = fee > least ? fee - least : 0n;
+  }
+  return { ...selection, feeSompi: fee, finalAmount: amount, changeSompi: change, foldedSompi };
+}
+
 function selectUtxos(utxos, amountSompi, feeRateSompiPerGram, recipientScriptLen, changeScriptLen, leadingKey = null, sigScriptLen = SCHNORR_SIG_SCRIPT_LEN) {
   const sorted = [...utxos].sort((a, b) => (a.amountSompi > b.amountSompi ? -1 : a.amountSompi < b.amountSompi ? 1 : 0));
   const leadAt = leadingKey ? sorted.findIndex((u) => utxoKey(u) === leadingKey) : -1;
@@ -1069,7 +1105,7 @@ function selectUtxos(utxos, amountSompi, feeRateSompiPerGram, recipientScriptLen
   }
 
   const changeSompi = totalSelected - finalAmount - estimatedFee;
-  return { utxos: selected, feeSompi: estimatedFee, finalAmount, changeSompi };
+  return repricedForStorage({ utxos: selected, feeSompi: estimatedFee, finalAmount, changeSompi }, feeRateSompiPerGram);
 }
 
 function buildManualSelection(utxos, amountSompi, feeRateSompiPerGram, recipientScriptLen, changeScriptLen, sigScriptLen = SCHNORR_SIG_SCRIPT_LEN) {
@@ -1089,7 +1125,7 @@ function buildManualSelection(utxos, amountSompi, feeRateSompiPerGram, recipient
   }
 
   const changeSompi = totalSelected - finalAmount - estimatedFee;
-  return { utxos, feeSompi: estimatedFee, finalAmount, changeSompi };
+  return repricedForStorage({ utxos, feeSompi: estimatedFee, finalAmount, changeSompi }, feeRateSompiPerGram);
 }
 
 // ---------------------------------------------------------------------------
@@ -1226,7 +1262,7 @@ export async function buildUnsignedTransaction({ engine, fromAddress, toAddress,
     feeSompi,
     // the network fee the transaction needs on its own, and the change that couldn't stand as an
     // output and was added to it (0n when the change was kept)
-    baseFeeSompi: selection.feeSompi,
+    baseFeeSompi: selection.feeSompi - (selection.foldedSompi || 0n),
     foldedChangeSompi,
     changeSompi,
     // A KCC-3 source: the request goes as KSPT 0x06 (unsignedToKsptBytes), and its reply must carry
@@ -1264,7 +1300,8 @@ export function planSendOutputs(selection, recipientScript, changeScript) {
   const inputTotal = selection.utxos.reduce((sum, u) => sum + u.amountSompi, 0n);
   const outputTotal = outputs.reduce((sum, o) => sum + o.valueSompi, 0n);
   const feeSompi = inputTotal >= outputTotal ? inputTotal - outputTotal : selection.feeSompi;
-  const foldedChangeSompi = feeSompi > selection.feeSompi ? feeSompi - selection.feeSompi : 0n;
+  const baseFeeSompi = selection.feeSompi - (selection.foldedSompi || 0n);
+  const foldedChangeSompi = feeSompi > baseFeeSompi ? feeSompi - baseFeeSompi : 0n;
   return { outputs, changeSompi, feeSompi, foldedChangeSompi };
 }
 

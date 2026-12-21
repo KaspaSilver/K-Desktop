@@ -1409,7 +1409,9 @@ async function loadMore(entry) {
   if (routes.at(-1) === entry) renderPage();
 }
 
+/** The QR screen everything else in K uses, as a profile's Show QR (K audit 2026-12-20: its own small sheet before). */
 function showQr(address) {
+  if (deps.showAddressQr) { deps.showAddressQr(address); return; }
   const html = `
     <div class="kx-qr">
       <canvas data-kx-qr-canvas width="220" height="220"></canvas>
