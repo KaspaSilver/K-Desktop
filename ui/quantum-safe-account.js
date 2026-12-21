@@ -21,6 +21,12 @@ import { QuantumSafeDirectory, QuantumSafeSetupWatch, recordIsOurs } from "../en
 export const QS_CHAT_KEYS_KEY = "kachat-pq-chat-keys-v1";
 export const QS_LEDGER_KEY = "kachat-pq-ledger-v1";
 export const QS_PUBLISHED_KEY = "kachat-pq-key-published-v1";
+/** "1" once this account's history has been read again from QS_BEGAN_MS by a build that can open quantum-safe messages. */
+export const QS_CAUGHT_UP_KEY = "kachat-pq-caught-up-v1";
+/** { "<peer>": ms }: a chat's earliest message read before its chat key. */
+export const QS_WAITING_KEY = "kachat-pq-waiting-v1";
+/** A day before the first quantum-safe message could be sent (K ce9eb8a4, 2026-12-19). */
+export const QS_BEGAN_MS = Date.UTC(2026, 11, 18);
 /** What the record's coins should hold: its fee (about 0.014 KAS at the least) with room for change worth keeping (K
  *  quantumSafeKeyRecordBudget). */
 export const KEY_RECORD_BUDGET_SOMPI = 10_000_000n;
@@ -153,6 +159,50 @@ export function createQuantumSafeAccounts({ storage, scopedKey, account, seed, l
   /** Whether the chat with `peer` is quantum-safe (it has a key). */
   const isQuantumSafeWith = (peer) => Boolean(session()?.store.keysWith(peer).length);
 
+  // --- What was read without being able to open it. A build before 5.6, or this account without its words here, took a
+  // quantum-safe message for one that isn't ours: dropped, and the sync cursors moved past it for good. ---
+
+  /** Whether this account's history has to be read again from QS_BEGAN_MS: once per account, by a build and a session that
+   *  can open it. Without its words the account reads blind, so the mark goes and it's read again once they're here. */
+  function needsCatchUp() {
+    const address = String(account() || "").toLowerCase();
+    if (!address) return false;
+    const key = scopedKey(QS_CAUGHT_UP_KEY, address);
+    const done = storage.getItem(key) === "1";
+    if (session()) return !done;
+    if (done) storage.removeItem(key);
+    return false;
+  }
+  function noteCaughtUp(address = account()) { storage.setItem(scopedKey(QS_CAUGHT_UP_KEY, String(address || "").toLowerCase()), "1"); }
+
+  function waitingMap(address) {
+    try { const map = JSON.parse(storage.getItem(scopedKey(QS_WAITING_KEY, address)) || "{}"); return map && typeof map === "object" && !Array.isArray(map) ? map : {}; } catch { return {}; }
+  }
+  function saveWaiting(address, map) {
+    const key = scopedKey(QS_WAITING_KEY, address);
+    try { if (Object.keys(map).length) storage.setItem(key, JSON.stringify(map)); else storage.removeItem(key); } catch { /* the next read notes it again */ }
+  }
+  /** A message from `at` (ms) in the chat with `peer` waits for its chat key: the earliest is kept, a reload too. */
+  function noteWaiting(peer, at) {
+    const address = String(account() || "").toLowerCase(), to = String(peer || "").toLowerCase(), time = Number(at);
+    if (!address || !to || at == null || !Number.isFinite(time)) return;
+    const map = waitingMap(address);
+    if (Number.isFinite(map[to]) && map[to] <= time) return;
+    map[to] = time;
+    saveWaiting(address, map);
+  }
+  /** From when the chat with `peer` waits, or null. */
+  function waitingSince(peer) {
+    const at = waitingMap(String(account() || "").toLowerCase())[String(peer || "").toLowerCase()];
+    return Number.isFinite(at) ? at : null;
+  }
+  function clearWaiting(peer) {
+    const address = String(account() || "").toLowerCase(), map = waitingMap(address), to = String(peer || "").toLowerCase();
+    if (!(to in map)) return;
+    delete map[to];
+    saveWaiting(address, map);
+  }
+
   /** Settings > Account > Quantum-Safe Chats. */
   function status() {
     const s = session();
@@ -162,13 +212,14 @@ export function createQuantumSafeAccounts({ storage, scopedKey, account, seed, l
 
   /** Delete Account: this account's chat keys, ledger, flag and followed setups go. */
   function forget(address) {
-    for (const base of [QS_CHAT_KEYS_KEY, QS_LEDGER_KEY, QS_PUBLISHED_KEY]) storage.removeItem(scopedKey(base, address));
+    for (const base of [QS_CHAT_KEYS_KEY, QS_LEDGER_KEY, QS_PUBLISHED_KEY, QS_CAUGHT_UP_KEY, QS_WAITING_KEY]) storage.removeItem(scopedKey(base, address));
     storage.removeItem(`kachat-pq-setups-sent-v1:${String(address || "").toLowerCase()}`);
     if (cached?.account === String(address || "").toLowerCase()) cached = null;
   }
 
   return {
     session, reset, directory, publishIfNeeded, setupOffer, prefetch, keepSetup, isQuantumSafeWith, isPublished, status, forget,
+    needsCatchUp, noteCaughtUp, noteWaiting, waitingSince, clearWaiting,
     onLearned: (listener) => { learnedListeners.add(listener); return () => learnedListeners.delete(listener); },
     onLedgerChange: (listener) => { ledgerListeners.add(listener); return () => ledgerListeners.delete(listener); },
   };

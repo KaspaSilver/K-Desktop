@@ -23,7 +23,7 @@ import { accountGuard, accountScopedValue, accountStillSaved } from "./account-g
 import { NETWORK, IS_TESTNET, TESTNET_ONLY, ADDRESS_PREFIX, KAS_UNIT, kasLabel, preferredNetwork, setPreferredNetwork, isNetworkAddress, isOnActiveNetwork, toActiveNetworkAddress, canonicalAccountAddress, reencodeAddress } from "../engine/network.js";
 import { otherNetworkReason, isValidKaspaAddress as isWellFormedKaspaAddress, lowercasedKaspaAddress } from "../engine/network.js";
 import { addressFromPrivateKey, passphraseFormForRecord, passphraseIsNfkd, normalizePassphraseForm, WALLET_SOURCE_FAMILIES, sourceFamilyDisplayName, sourceFamilyImportSearchDepth, sourceFamilySupportsIndexScan, deriveAccountKpubs, mnemonicSeed } from "../engine/wallet.js";
-import { createQuantumSafeAccounts } from "./quantum-safe-account.js";
+import { createQuantumSafeAccounts, QS_BEGAN_MS } from "./quantum-safe-account.js";
 import { recordIsOurs } from "../engine/quantum-safe-directory.js";
 import { NOTIFICATION_PREVIEWS, notificationPreview, setNotificationPreview, isMessageNotification, applyNotificationPreview } from "./notification-privacy.js";
 import { quantumSafeChatStatus, quantumSafeChatsBody, openQuantumSafeInfo, quantumSafeStartLineHtml, QS_SHIELD_SVG } from "./quantum-safe-screens.js";
@@ -9636,31 +9636,54 @@ function rewindConversationCursor(conversationEntry, cursor) {
 
 // Quantum-safe messages read before their chat's key (K 4e2f96c6 refetchAfterQuantumSafeKey): a restored device reads a
 // chat's two directions apart, so a reply can come before the setup that made its key. The earliest such message per chat
-// is remembered this session; once the key comes in, the chat goes back to it (both directions, a minute before) and is
+// is remembered (over a reload too); once the key comes in, the chat goes back to it (both directions, a minute before) and is
 // fetched again. At most three times a session per chat (mayRewindForRecovery).
-const quantumSafeWaitingFloors = new Map();
 function noteQuantumSafeWaiting(conversationEntry, at) {
-  const time = Number(at);
-  if (!conversationEntry?.id || !Number.isFinite(time) || at == null) return;
-  const before = quantumSafeWaitingFloors.get(conversationEntry.id);
-  quantumSafeWaitingFloors.set(conversationEntry.id, before == null ? time : Math.min(before, time));
+  if (at != null) quantumSafe.noteWaiting(contactForConversation(conversationEntry)?.address, at);
 }
 quantumSafe.onLearned(({ peer, account }) => {
   if (String(engine.address || "").toLowerCase() !== account) return;
   const conversationEntry = (state.conversations || []).find((entry) => String(contactForConversation(entry)?.address || "").toLowerCase() === peer);
-  const floor = conversationEntry ? quantumSafeWaitingFloors.get(conversationEntry.id) : null;
+  const floor = conversationEntry ? quantumSafe.waitingSince(peer) : null;
   if (!conversationEntry || floor == null || !mayRewindForRecovery(conversationEntry)) return;
-  quantumSafeWaitingFloors.delete(conversationEntry.id);
+  quantumSafe.clearWaiting(peer);
   const to = Math.max(0, floor - 60_000);
   appendEngineLog("A quantum-safe chat key came in: fetching that chat again.");
   window.setTimeout(() => {
     if (!(state.conversations || []).includes(conversationEntry)) return;
-    if (Number(conversationEntry.sync?.cursor || 0) > to) rewindConversationCursor(conversationEntry, to);
-    if (Number(conversationEntry.sync?.sentCursor || 0) > to) conversationEntry.sync = { ...(conversationEntry.sync || {}), sentCursor: to };
+    // always counted as a rewind, cursors already that far back too: the key comes in while a sync of this chat runs (its
+    // setup read after the replies), and that run's own end would write its cursors past the messages that waited
+    conversationEntry.sync = { ...(conversationEntry.sync || {}), sentCursor: Math.min(Number(conversationEntry.sync?.sentCursor || 0), to) };
+    rewindConversationCursor(conversationEntry, Math.min(Number(conversationEntry.sync?.cursor || 0), to));
     rerunRewoundConversation(conversationEntry);
   }, 0);
 });
 const conversationRewindCount = (id) => conversationRewinds.get(id) || 0;
+
+// Quantum-safe messages this account read past without being able to open them: Desktop before 5.6 (or this account without
+// its words here) took them for someone else's and moved every cursor on, so what the phone sent and got that way never
+// showed here, the setup with the chat's key included. Once per account everything goes back to the day before the first
+// one could be sent and is read again: chats (both directions), handshakes, first messages, group keys. What's here
+// already is skipped by its txid; nothing old rings or counts as unread (isLiveMessageTime).
+const quantumSafeCatchUps = new Set(); // accounts rewound this run
+/** Payments filed without a memo since then: read once more, for a memo that was sealed the quantum-safe way. */
+const paymentMemoRechecks = new Set();
+async function rewindForQuantumSafeCatchUp() {
+  const wallet = engine.address;
+  if (!wallet || !quantumSafe.needsCatchUp()) return false;
+  if (quantumSafeCatchUps.has(wallet)) return true;
+  await getGroupManager()?.rewindGroupCursors?.(QS_BEGAN_MS);
+  if (engine.address !== wallet) return false;
+  rewindAllSyncCursors(QS_BEGAN_MS);
+  for (const entry of state.conversations || []) {
+    for (const m of entry.messages || []) {
+      if (m.txid && m.messageType === "payment" && Number(m.createdAt || 0) >= QS_BEGAN_MS && !String(m.text || "").includes(" — ")) paymentMemoRechecks.add(m.txid);
+    }
+  }
+  quantumSafeCatchUps.add(wallet);
+  appendEngineLog("Quantum-safe chats: reading this account's messages since December 18 again, for any an older K couldn't open.");
+  return true;
+}
 
 async function syncOneConversation(conversationEntry, { quiet = true, catchUp = false } = {}) {
   if (stateWritesPausedForOtherTab) return 0; // another tab has this account (pauseForOtherTab)
@@ -9870,7 +9893,7 @@ async function syncOneConversationWork(conversationEntry, { quiet, catchUp, cont
       const paymentResult = await engine.syncIncomingPayments({
         conversationId: conversationEntry.id,
         contact,
-        knownTxids: [...new Set([...(conversationEntry.messages || []).map((message) => message.txid).filter(Boolean), ...hiddenPaymentKeys])],
+        knownTxids: [...new Set([...(conversationEntry.messages || []).map((message) => message.txid).filter((txid) => txid && !paymentMemoRechecks.has(txid)), ...hiddenPaymentKeys])],
         cursor: 0,
         limit: 100,
         ownAddresses: ownWalletAddressSet(),
@@ -9882,6 +9905,14 @@ async function syncOneConversationWork(conversationEntry, { quiet, catchUp, cont
       // Contract transactions the scan skipped stay suppressed on every path (iOS 32fdaa4).
       registerSuppressedPaymentTxIds(paymentResult.contractTxids || [], "kachat-contract");
       for (const incoming of paymentResult.messages || []) {
+        if (paymentMemoRechecks.has(incoming.txid)) {
+          const row = (conversationEntry.messages || []).find((m) => m.txid === incoming.txid);
+          if (row) {
+            // the same payment, now with its memo: only that is added to it
+            if (row.direction === incoming.direction && String(incoming.text).startsWith(`${row.text} — `)) { applyMessagePatch(row, { text: incoming.text }); statusHealed = true; }
+            continue;
+          }
+        }
         if (olderThanRetention(incoming)) continue;
         if (belowDeletionFloor(incoming)) continue;
         if (hiddenPayment(incoming)) continue;
@@ -9906,6 +9937,7 @@ async function syncOneConversationWork(conversationEntry, { quiet, catchUp, cont
           }
         }
       }
+      if (paymentMemoRechecks.size) for (const m of conversationEntry.messages || []) if (m.txid) paymentMemoRechecks.delete(m.txid);
     } catch (error) {
       appendEngineLog(`Payment sync failed for ${contact.name}: ${error.message}`);
     }
@@ -10857,6 +10889,9 @@ async function refreshAllConversations({ quiet = true } = {}) {
     checkQuantumSafeSetups().catch(() => {});
     // Indexer-backed passes only where there is an indexer (testnet has none yet).
     const hasIndexer = Boolean(currentIndexerUrl());
+    let catchingUpQuantumSafe = false;
+    if (hasIndexer) try { catchingUpQuantumSafe = await rewindForQuantumSafeCatchUp(); }
+    catch (error) { sweepFailures += 1; appendEngineLog(`Quantum-safe catch-up failed: ${error?.message || error}`); }
     if (hasIndexer) try { added += await syncIncomingHandshakeRequests({ quiet, catchUp }); }
     catch (error) { sweepFailures += 1; appendEngineLog(`Incoming handshake sync failed: ${error.message}`); }
     if (hasIndexer) try { added += await syncOutgoingHandshakeEvidence({ quiet }); }
@@ -10926,6 +10961,8 @@ async function refreshAllConversations({ quiet = true } = {}) {
         appendEngineLog(`Saving the sweep's messages failed: ${error?.message || error}`);
       }
     }
+    // the rewound places are saved and a whole sweep ran from them: not again for this account
+    if (catchingUpQuantumSafe && !sweepFailures && engine.address === sweepWallet) { persistState(); quantumSafe.noteCaughtUp(sweepWallet); }
     return added;
   } finally {
     messageRefreshInFlight = false;
@@ -18033,10 +18070,10 @@ document.querySelector("[data-help-kusdt]")?.addEventListener("click", () => { o
 const APP_VERSION = "5.6";
 // The build shown: "5.5.1 (1)". Bumped by one on every push, so About says exactly which build is
 // running; it starts over at 1 with each new version (5.5 ran from 1 to 65).
-const APP_DISPLAY_BUILD = 25;
+const APP_DISPLAY_BUILD = 26;
 // Never shown, never reset: bumped by one on every push too, so an open K compares builds in order
 // (ui/app-update.js reads version.json's build) - a reset count would leave everyone behind.
-const APP_BUILD = 502;
+const APP_BUILD = 503;
 // "5.2.2 (194)", as iOS AppVersion.display writes it.
 const APP_VERSION_LABEL = `${APP_VERSION} (${APP_DISPLAY_BUILD})`;
 // The log across reloads starts with this page load's "Launch K …" line (iOS 8e1c3500).
@@ -28612,6 +28649,7 @@ async function runSyncPreview(conversationId) {
       cursor: conversationEntry.sync?.cursor || 0,
       indexerUrl,
     });
+    noteQuantumSafeWaiting(conversationEntry, result.quantumSafeWaitingAt);
 
     for (const incoming of result.messages) {
       const hiddenKeys = new Set((conversationEntry.hiddenMessageKeys || []).map(String));

@@ -339,7 +339,9 @@ export class QuantumSafeChatKeyStore {
     if (this.entries.has(id) || (chatKey.initiator !== this.account && chatKey.responder !== this.account)) return false;
     this.entries.set(id, { chatKey, learnedAtMs: this.now() });
     this.save();
-    if (this.waiting.delete(id)) for (const listener of this.listeners) { try { listener({ peer: peerOf(chatKey, this.account), account: this.account }); } catch { /* a listener's own problem */ } }
+    this.waiting.delete(id);
+    // told whether or not a message waited for it in this run: one read before a reload waits too (the app keeps from when)
+    for (const listener of this.listeners) { try { listener({ peer: peerOf(chatKey, this.account), account: this.account }); } catch { /* a listener's own problem */ } }
     return true;
   }
   /** A setup this device sent that never landed: its key goes, so the next text starts a new one. */

@@ -184,6 +184,11 @@ function encryptedHexFromIndexerPayload(messagePayloadHex) {
   return { encryptedHex: clean, base64Body: null };
 }
 
+/** Whether an indexer row carries a quantum-safe setup: the message a chat's key comes in. */
+function rowCarriesSetup(row) {
+  try { return encryptedHexFromIndexerPayload(row.message_payload).encryptedHex.toLowerCase().startsWith("ff4b5101"); } catch { return false; }
+}
+
 // How far behind a cursor every fetch starts (iOS ChatService's live-tail rewind buffer).
 export const SYNC_REWIND_MS = 90 * 1000;
 export function rewoundCursor(cursor) {
@@ -393,7 +398,12 @@ export async function syncConversationFromIndexer({
     const txid = String(row.tx_id || "");
     const blockTime = Number(row.block_time || 0);
     if (blockTime > nextCursor) nextCursor = blockTime;
-    if (!txid || known.has(txid)) continue;
+    if (!txid) continue;
+    if (known.has(txid)) {
+      // already in the chat (an archive brought it), its chat key maybe not: a setup is opened for its key all the same
+      if (rowCarriesSetup(row)) { try { await decryptMessage(encryptedHexFromIndexerPayload(row.message_payload).encryptedHex, privateKeyHex, { counterpart: contact.address, txid }); } catch { /* not ours */ } }
+      continue;
+    }
 
     try {
       const payload = encryptedHexFromIndexerPayload(row.message_payload);
@@ -505,7 +515,11 @@ export async function syncSentMessagesFromIndexer({
     const txid = String(row.tx_id || "");
     const blockTime = Number(row.block_time || 0);
     if (blockTime > nextCursor) nextCursor = blockTime;
-    if (!txid || known.has(txid)) continue;
+    if (!txid) continue;
+    if (known.has(txid)) {
+      if (rowCarriesSetup(row)) { try { await decryptSent(encryptedHexFromIndexerPayload(row.message_payload).encryptedHex, contact.address, { txid }); } catch { /* not ours */ } }
+      continue;
+    }
     let clearText = "";
     let encryptedHex = "";
     try {
