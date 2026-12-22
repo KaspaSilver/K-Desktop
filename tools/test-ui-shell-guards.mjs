@@ -408,7 +408,7 @@ await test("escape: a handled Escape or an open overlay leaves the group screens
   assert.match(handler, /if \(event\.key !== "Escape" \|\| overlayTakesEscape\(event\)\) return;/);
   // The message menu and the quick-reaction bar mark their Escape handled.
   assert.match(extractFunction(app, "openQuickReactionBarFor"), /if \(ev\.key === "Escape"\) \{ ev\.preventDefault\(\); cleanup\(\); \}/);
-  assert.match(readFileSync(join(here, "..", "ui", "action-menu.js"), "utf8"), /if \(event\.key === "Escape"\) \{ event\.preventDefault\(\); event\.stopPropagation\(\); closeActionMenu\(/);
+  assert.match(readFileSync(join(here, "..", "ui", "action-menu.js"), "utf8"), /if \(event\.key === "Escape"\) \{ event\.preventDefault\(\); event\.stopPropagation\(\); (?:if \(!open\.keepsOpen\) )?closeActionMenu\(/);
 });
 
 // --- 9. quick-reaction bar and the group thread --------------------------------------------------

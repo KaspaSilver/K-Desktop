@@ -225,10 +225,12 @@ function openActionMenu(button, config, { focus = false } = {}) {
 
 /**
  * A question or a notice in the middle of the screen, in the same panel (K e36493c5 panelQuestion, owner
- * 2026-12-03; an alert before). Answers with the choice's id; a click outside and Escape are the last one.
+ * 2026-12-03; an alert before). Answers with the choice's id; a click outside and Escape are the last one, unless
+ * `tapOutsideCloses` is false: then only a choice closes it, and a resize of the window keeps it up too (the starter
+ * tips, K 70a67c46, owner 2026-12-22).
  * `choices`: `[{ id, title, hint, showsHint, icon, picture, checked, startsGroup, destructive }]`; `warning`: a line under them.
  */
-export function askInPanel({ title, note = "", choices, warning = "" }) {
+export function askInPanel({ title, note = "", choices, warning = "", tapOutsideCloses = true }) {
   closeActionMenu();
   return new Promise((resolve) => {
     let answer = choices.at(-1)?.id ?? null;
@@ -240,7 +242,7 @@ export function askInPanel({ title, note = "", choices, warning = "" }) {
     panel.style.maxHeight = `${window.innerHeight - 40}px`;
     const before = document.activeElement;
     // the choice's action runs after the panel has closed, and says which it was
-    open = { root, panel, items, button: null, config: null, openedAt: performance.now(), release: () => {
+    open = { root, panel, items, button: null, config: null, keepsOpen: !tapOutsideCloses, openedAt: performance.now(), release: () => {
       window.setTimeout(() => { if (before?.isConnected) before.focus?.({ preventScroll: true }); resolve(answer); });
     } };
     panel.querySelector("[data-action-menu-item]")?.focus({ preventScroll: true });
@@ -544,7 +546,8 @@ if (typeof document !== "undefined" && typeof document.addEventListener === "fun
       event.stopPropagation();
       const row = event.target.closest("[data-action-menu-item]");
       if (row) pick(row.dataset.actionMenuItem);
-      else if (!event.target.closest(".action-menu") && !(open.openedAt && performance.now() - open.openedAt < TOO_SOON_MS)) closeActionMenu({ focus: event.detail === 0 });
+      // the dimmed screen still takes the click; a panel that keeps open does nothing with it
+      else if (!open.keepsOpen && !event.target.closest(".action-menu") && !(open.openedAt && performance.now() - open.openedAt < TOO_SOON_MS)) closeActionMenu({ focus: event.detail === 0 });
       return;
     }
     const found = configFor(event.target);
@@ -557,7 +560,7 @@ if (typeof document !== "undefined" && typeof document.addEventListener === "fun
     if (!open) return;
     const rows = [...open.panel.querySelectorAll("[data-action-menu-item]:not([disabled])")];
     const index = rows.indexOf(document.activeElement);
-    if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); closeActionMenu({ focus: true }); }
+    if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); if (!open.keepsOpen) closeActionMenu({ focus: true }); }
     // a question in the middle keeps the focus on its answers (Tab goes round them); a button's panel closes
     else if (event.key === "Tab" && !open.button) {
       event.preventDefault();
@@ -569,5 +572,14 @@ if (typeof document !== "undefined" && typeof document.addEventListener === "fun
     } else if (event.key === "Home" || event.key === "End") { event.preventDefault(); rows.at(event.key === "Home" ? 0 : -1)?.focus(); }
   }, true);
   // (a composer's panel follows its + instead: the keyboard going down resizes some phones' window)
-  window.addEventListener("resize", () => { if (open?.config?.placement !== "above") closeActionMenu(); }, { passive: true });
+  window.addEventListener("resize", () => {
+    if (!open || open.config?.placement === "above") return;
+    // one that keeps open stays in the middle, sized to the new window
+    if (open.keepsOpen) {
+      open.panel.style.width = `${Math.min(320, window.innerWidth - 40)}px`;
+      open.panel.style.maxHeight = `${window.innerHeight - 40}px`;
+      return;
+    }
+    closeActionMenu();
+  }, { passive: true });
 }
