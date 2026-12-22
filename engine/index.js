@@ -1790,9 +1790,9 @@ export class KaspaEngine {
    * The same payment, same coins, at `outputs` (engine/slow-sends.js slowSendOutputsAtFee), signed and sent in the
    * waiting one's place (SubmitTransactionReplacement). Signs with the Chatting Address's key or a spending address's,
    * each checked against the address its coin is on. Returns the new transaction id; throws when the node refused it.
-   * `answerLost` on the error when nobody can say whether the node took it.
+   * `answerLost` on the error when nobody can say whether the node took it. `onSigned(txid)`: its id, before it goes out.
    */
-  async raiseSlowSend({ item, outputs, mnemonic = null, passphrase = "", passphraseForm = "nfkd", owner = this.address }) {
+  async raiseSlowSend({ item, outputs, mnemonic = null, passphrase = "", passphraseForm = "nfkd", owner = this.address, onSigned = null }) {
     this.requireSdk();
     await this.connect();
     if (!item || owner !== this.address || item.owner !== owner) throw slowSendFailure("gone");
@@ -1812,6 +1812,7 @@ export class KaspaEngine {
     const tx = buildRaisedSlowSend(this.kaspa, item, outputs, signers);
     const txid = String(tx.id).toLowerCase();
     if (this.address !== owner) throw slowSendFailure("gone");
+    onSigned?.(txid);
     noteSubmittedTransaction(tx);
     try {
       const answer = await this.withRpc(async (rpc) => {

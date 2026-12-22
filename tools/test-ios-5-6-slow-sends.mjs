@@ -156,6 +156,80 @@ await test("a raise refused: landed already, spent on by a later send, or not en
   assert.equal(slow.pending(id), null);
 });
 
+// 5.6 (32): a raise is kept before it goes out, so a closed tab still knows it
+function watched(raiseSlowSend, { answer = () => "waiting" } = {}) {
+  const store = new Map();
+  const storage = { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, v), removeItem: (k) => store.delete(k) };
+  const signed = sentPayment();
+  T.noteSubmittedTransaction(signed);
+  const id = String(signed.id).toLowerCase();
+  const follows = [];
+  const engine = { address: chat.address, kaspa, slowSendSnapshot: (t) => T.submittedTransactionSnapshot(t), slowSendLook: async (item) => answer(item), getFeeEstimate: async () => null, raiseSlowSend };
+  // the background watch never wakes: only the raise is looked at here
+  const make = () => createSlowSends({ engine, storage, wait: () => new Promise(() => {}), hooks: { follow: (item, a, b) => follows.push([a, b]) } });
+  const slow = make();
+  slow.watch({ txid: id, owner: chat.address, recipient: to, sources });
+  return { slow, id, follows, make, saved: () => JSON.parse([...store.values()][0])[0] };
+}
+const NEW = "f".repeat(64), OTHER = "e".repeat(64);
+
+await test("the tab closed before the node answered: the raised one is known after a reload, and followed once it lands", async () => {
+  let landed = null;
+  const w = watched(({ onSigned }) => { onSigned(NEW.toUpperCase()); return new Promise(() => {}); }, { answer: () => (landed ? { landed } : "waiting") });
+  void w.slow.raise(w.id, 60_000n, {});
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.deepEqual(w.saved().txIds, [w.id, NEW]);
+  assert.equal(w.saved().follows, w.id, "the row stays on the one before until one lands");
+  assert.equal(S.slowSendFee(w.saved()), 60_000n);
+  const after = w.make();
+  assert.equal(S.slowSendShownId(after.pending(NEW)), w.id);
+  landed = NEW;
+  assert.deepEqual(await after.landing(w.id, 1_000), { landed: NEW });
+  assert.deepEqual(w.follows, [[w.id, NEW]]);
+});
+
+await test("a raise the node refuses: the payment as it was, its id still known; the next raise counts", async () => {
+  const next = [NEW, OTHER, NEW];
+  let refuse = true;
+  const w = watched(async ({ onSigned }) => { const txid = next.shift(); onSigned(txid); if (refuse) throw new Error("rejected: already in the mempool"); return txid; });
+  await assert.rejects(w.slow.raise(w.id, 60_000n, {}), /needs a higher fee/);
+  assert.equal(S.slowSendFee(w.slow.pending(w.id)), 3_000n, "its own fee again");
+  assert.equal(S.slowSendShownId(w.slow.pending(w.id)), w.id);
+  assert.deepEqual(w.slow.pending(w.id).txIds, [w.id, NEW]);
+  await assert.rejects(w.slow.raise(w.id, 70_000n, {}), /needs a higher fee/);
+  refuse = false;
+  assert.equal(await w.slow.raise(w.id, 60_000n, {}), NEW);
+  const item = w.slow.pending(w.id);
+  assert.deepEqual(item.txIds, [w.id, OTHER, NEW], "the one that counts is the newest");
+  assert.equal(item.amounts.length, 3);
+  assert.equal(S.slowSendShownId(item), NEW);
+  assert.equal(S.slowSendFee(item), 60_000n);
+  assert.deepEqual(w.follows, [[w.id, NEW]]);
+});
+
+await test("not signed, or its answer lost", async () => {
+  const locked = watched(async () => { throw new Error("Sign in again to do this."); });
+  const before = JSON.stringify(locked.saved());
+  await assert.rejects(locked.slow.raise(locked.id, 60_000n, {}), /Sign in again/);
+  assert.equal(JSON.stringify(locked.saved()), before);
+  const lost = watched(async ({ onSigned }) => { onSigned(NEW); throw Object.assign(new Error("timed out"), { answerLost: true, txid: NEW }); });
+  assert.equal(await lost.slow.raise(lost.id, 60_000n, {}), NEW);
+  assert.deepEqual(lost.saved().txIds, [lost.id, NEW]);
+  assert.equal(lost.saved().follows, lost.id);
+});
+
+await test("the engine gives the id before it submits; the current fee, or less, is too low, never not enough", async () => {
+  const { KaspaEngine } = await import("../engine/index.js");
+  const item = S.slowSendItem(T.snapshotSdkTransaction(sentPayment()), { owner: chat.address, recipient: to, sources });
+  const order = [];
+  const fake = { requireSdk() {}, connect: async () => {}, address: chat.address, privateKeyHex: chat.privateKeyHex, kaspa,
+    withRpc: async (fn) => fn({ submitTransactionReplacement: async ({ transaction }) => { order.push(["submit", String(transaction.id)]); return { transactionId: transaction.id }; } }) };
+  const txid = await KaspaEngine.prototype.raiseSlowSend.call(fake, { item, outputs: S.slowSendOutputsAtFee(item, 60_000n), onSigned: (id) => order.push(["signed", id]) });
+  assert.deepEqual(order, [["signed", txid], ["submit", txid]]);
+  const w = watched(async () => NEW);
+  for (const fee of [3_000n, 2_000n]) await assert.rejects(w.slow.raise(w.id, fee, {}), /needs a higher fee/);
+});
+
 await test("the app: Send Kaspa waits for a block then says Still Waiting; chat payments watched; Raise the Fee from details and the bell", () => {
   assert.match(app, /sendFn: \(args\) => sendKaspaSendAndWatch\(args, async/);
   assert.match(app, /slowSends\.landing\(txid, 10_000\)/);

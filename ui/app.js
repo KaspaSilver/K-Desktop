@@ -18107,10 +18107,10 @@ document.querySelector("[data-help-kusdt]")?.addEventListener("click", () => { o
 const APP_VERSION = "5.6";
 // The build shown: "5.5.1 (1)". Bumped by one on every push, so About says exactly which build is
 // running; it starts over at 1 with each new version (5.5 ran from 1 to 65).
-const APP_DISPLAY_BUILD = 31;
+const APP_DISPLAY_BUILD = 32;
 // Never shown, never reset: bumped by one on every push too, so an open K compares builds in order
 // (ui/app-update.js reads version.json's build) - a reset count would leave everyone behind.
-const APP_BUILD = 508;
+const APP_BUILD = 509;
 // "5.2.2 (194)", as iOS AppVersion.display writes it.
 const APP_VERSION_LABEL = `${APP_VERSION} (${APP_DISPLAY_BUILD})`;
 // The log across reloads starts with this page load's "Launch K …" line (iOS 8e1c3500).
@@ -18470,7 +18470,7 @@ function makeSendController(els, { onOpen, onClose, getSelection, resolveAmountK
       if (els.progress) els.progress.hidden = true;
       // the opener hears it too: one that may have gone out (SEND_OUTCOME_UNKNOWN, its txid) is
       // never offered again as if nothing went (audit 2026-11-29 #2, a swap's deposit)
-      try { onFailed?.(error); } catch { /* the opener's own problem */ }
+      try { onFailed?.(error, { destination }); } catch { /* the opener's own problem */ }
     } finally {
       if (els.submit) els.submit.disabled = false;
       try { onBusyChange?.(false); } catch { /* fine */ }
@@ -18567,9 +18567,11 @@ const sendKaspaSwipeSubmit = {
 };
 // The swipe also waits for the amount and fee it shows to be the ones sent (iOS 3942a5b7 canSend):
 // not while Max or the fee is being worked out, and not when the fee couldn't be.
-const sendKaspaSwipeWait = { max: false, fee: false };
+const sendKaspaSwipeWait = { max: false, fee: false, plan: false };
 function refreshSendKaspaSwipe() {
-  sendKaspaSwipe.setEnabled(!sendKaspaSwipeSubmit._disabled && !sendKaspaSwipeWait.max && !sendKaspaSwipeWait.fee && sendKaspaBaseFeeKas != null);
+  // nor while a Multi Send is planned again at the speed picked: its fee and who pays may change
+  const planning = sendKaspaSwipeWait.plan && sendKaspaIsMulti();
+  sendKaspaSwipe.setEnabled(!sendKaspaSwipeSubmit._disabled && !sendKaspaSwipeWait.max && !sendKaspaSwipeWait.fee && !planning && sendKaspaBaseFeeKas != null);
 }
 const sendKaspaFeeCtl = feeControls(sendKaspaModal, "send-kaspa");
 {
@@ -19209,7 +19211,7 @@ function reviewNoteHtml(text, icon, attribute) {
 const sendKaspaFeeEditor = createFeeEditorStep(sendKaspaSteps, {
   onConfirm: (sompi) => {
     if (sendKaspaBaseFeeKas == null) return;
-    sendKaspaCustomFeeKas = Number(sompi) / 1e8;
+    setSendKaspaCustomFee(sompi);
     updateSendKaspaFeeSummary();
     refillSendKaspaMaxIfActive();
   },
@@ -19232,18 +19234,28 @@ var sendKaspaMultiReplanTimer = 0;
 var sendKaspaMultiReplanToken = 0;
 function replanSendKaspaMulti() {
   window.clearTimeout(sendKaspaMultiReplanTimer);
+  const token = ++sendKaspaMultiReplanToken; // an older one landing now is dropped
+  const waits = (on) => { sendKaspaSwipeWait.plan = on; refreshSendKaspaSwipe(); };
+  setSendKaspaFeeError("");
+  if (sendKaspaMultiPlanIsCurrent()) { waits(false); return; }
   const extra = sendKaspaMultiExtraSompi();
-  if (sendKaspaMultiPlan && (sendKaspaMultiPlan.extraSompi ?? 0n) === extra) return;
-  const token = ++sendKaspaMultiReplanToken;
+  waits(true);
   sendKaspaMultiReplanTimer = window.setTimeout(async () => {
     const amount = sendKaspaAmountSompi();
-    if (amount == null || !sendKaspaIsMulti()) return;
+    if (amount == null || !sendKaspaIsMulti()) { waits(false); return; }
     try {
       const plan = await sendKaspaMultiPlanFor(amount, extra);
       if (token !== sendKaspaMultiReplanToken || !sendKaspaIsMulti()) return;
       sendKaspaMultiPlan = { ...plan, extraSompi: extra };
-      renderSendKaspaReview();
-    } catch { /* the send says what's wrong, and works the fee out again */ }
+      updateSendKaspaFeeSummary(); // its fee is the one shown and paid; the swipe is let go
+    } catch (error) {
+      // no plan at this fee, so no swipe: says why, with Try Again (K feeError)
+      if (token === sendKaspaMultiReplanToken && sendKaspaIsMulti() && sendKaspaBaseFeeKas != null) {
+        setSendKaspaFeeError(userFacingError(error) || SEND_FEE_UNKNOWN_TEXT);
+        // under several From rows it's below the fold
+        sendKaspaModal?.querySelector("[data-send-kaspa-fee-error]")?.scrollIntoView({ block: "nearest" });
+      }
+    }
   }, 150);
 }
 /** A Multi Send's plan for `amountSompi` (null: Max), priced with a fresh quantum slot's address for its change. */
@@ -19256,7 +19268,8 @@ function sendKaspaEstimateFee(amountKas, selectedOutpoints) {
   // a Multi Send: its own plan, the least the network takes (K 5.6)
   if (sendKaspaIsMulti()) {
     return sendKaspaMultiPlanFor(kasToSompi(String(amountKas || "0"))).then((plan) => {
-      sendKaspaMultiPlan = { ...plan, extraSompi: 0n };
+      // never an older amount's, answered late
+      if (sendKaspaIsMulti() && plan.amount === sendKaspaAmountSompi()) sendKaspaMultiPlan = { ...plan, extraSompi: 0n };
       return { policyFeeKas: kasTextFromSompi(plan.feeSompi - plan.foldedSompi), sdkFeeKas: 0, foldedChangeKas: kasTextFromSompi(plan.foldedSompi), coinsLeftBehind: plan.coinsLeftBehind };
     });
   }
@@ -19426,6 +19439,13 @@ let sendKaspaRecipient = null;
  *  sheet took 2 for bitcoin too: 0.00 BTC, and nothing under 0.01 BTC (audit 2026-12-07 M4). */
 function fiatDecimalsNow() { return selectedCurrency === "btc" ? 8 : 2; }
 function sendKaspaTotalFeeKas() {
+  // a Multi Send planned at the speed picked pays its plan's fee: a faster one can need another coin, which costs more
+  // than the speed's own multiple, and the send was then refused at every swipe (K iPhone's builtFeeSompi)
+  if (sendKaspaBaseFeeKas != null && sendKaspaMultiPlanIsCurrent()) return Number(sendKaspaMultiPlan.feeSompi) / 1e8;
+  return sendKaspaPickedFeeKas();
+}
+/** The fee the speed or a typed fee asks for, before a Multi Send's plan answers what it takes. */
+function sendKaspaPickedFeeKas() {
   if (sendKaspaBaseFeeKas == null) return 0;
   // a quantum-safe source's change too small to stand is paid once, as part of the fee, whatever the speed: a faster
   // one only raises it when the network's fee times the speed is more (K Extension audit 2026-12-05)
@@ -19480,11 +19500,17 @@ async function walletFeeAllowed(sompi) {
   if (sompi == null || sompi <= HIGH_FEE_SOMPI) return true;
   return Boolean(await confirmDialog({ title: "Use a High Fee?", message: "This is much more than the network needs.", confirmLabel: "Use It", cancelLabel: "Cancel" }));
 }
+/** A typed fee. The one shown, given back unchanged, changes nothing: a Multi Send's can hold more than was picked, and
+ *  taken as typed it would grow at every OK. */
+function setSendKaspaCustomFee(sompi) {
+  if (sendKaspaIsMulti() && BigInt(sompi) === kasToSompi(trimKas8(sendKaspaTotalFeeKas()))) return;
+  sendKaspaCustomFeeKas = Number(sompi) / 1e8;
+}
 async function commitSendKaspaCustomFee() {
   let typed = sompiFromUserText(String(sendKaspaFeeCustom?.value || ""));
   sendKaspaFeeCtl.setEditing(false);
   if (!(await walletFeeAllowed(typed))) typed = null;
-  if (sendKaspaBaseFeeKas != null && typed != null) sendKaspaCustomFeeKas = Number(typed) / 1e8;
+  if (sendKaspaBaseFeeKas != null && typed != null) setSendKaspaCustomFee(typed);
   updateSendKaspaFeeSummary();
   refillSendKaspaMaxIfActive();
 }
@@ -20147,8 +20173,12 @@ function sendKaspaMultiPicksForEngine() {
 /** What a Multi Send pays beyond the network's least: the speed or typed fee, less the least and any folded change. */
 function sendKaspaMultiExtraSompi() {
   if (sendKaspaBaseFeeKas == null) return 0n;
-  const extra = (kasToSompi(trimKas8(sendKaspaTotalFeeKas())) ?? 0n) - (kasToSompi(trimKas8(sendKaspaBaseFeeKas + sendKaspaFoldedKas)) ?? 0n);
+  const extra = (kasToSompi(trimKas8(sendKaspaPickedFeeKas())) ?? 0n) - (kasToSompi(trimKas8(sendKaspaBaseFeeKas + sendKaspaFoldedKas)) ?? 0n);
   return extra > 0n ? extra : 0n;
+}
+/** Whether the Multi Send's plan was made for the amount and the fee picked now. */
+function sendKaspaMultiPlanIsCurrent() {
+  return Boolean(sendKaspaMultiPlan) && sendKaspaIsMulti() && sendKaspaMultiPlan.amount === sendKaspaAmountSompi() && (sendKaspaMultiPlan.extraSompi ?? 0n) === sendKaspaMultiExtraSompi();
 }
 const sendKaspaFrom = sendFromControls(sendKaspaModal, "send-kaspa", {
   onChatting: () => {
@@ -20442,7 +20472,9 @@ const sendKaspaController = makeSendController({
     recordOutgoingPaymentChat({ destination, amountKas, txid });
   },
   // a send the network may have taken without answering: the opener keeps its txid as pending
-  onFailed: (error) => {
+  onFailed: (error, { destination } = {}) => {
+    // it may have landed there: the next Fresh Address is another
+    if (error?.code === SEND_OUTCOME_UNKNOWN || error?.submittedTxids?.length) usedSelfSendAddress(destination);
     if (error?.code !== SEND_OUTCOME_UNKNOWN) return;
     // its address says whether it went; the note follows if it did
     if (sendKaspaGift?.draft) giftManager.didLose(sendKaspaGift.draft);

@@ -133,7 +133,7 @@ test("Cold Storage's quantum change never goes to an address the person hid", ()
   assert.match(read("ui/coldstorage.js"), /records: \(found\.account\.quantumAddresses \|\| \[\]\)\.filter\(\(record, position\) => !hidden\.has\(COLD_QUANTUM_INDEX_BASE \+ position\)\s*&& !\(deps\.multisigWatched/);
 });
 test("a quantum-safe send's folded change is paid once, not times the speed", () => {
-  const total = fnSource("sendKaspaTotalFeeKas");
+  const total = fnSource("sendKaspaPickedFeeKas");
   assert.match(total, /const least = sendKaspaBaseFeeKas \+ sendKaspaFoldedKas;/);
   assert.match(total, /Math\.max\(sendKaspaBaseFeeKas \* \(SEND_FEE_MULTIPLIERS\[sendKaspaFeeTier\] \|\| 1\), least\)/);
   assert.match(read("engine/transactions.js"), /feeSompi: plan\.feeSompi - plan\.foldedChangeSompi/);

@@ -258,19 +258,33 @@ export function createSlowSends({ engine, storage = globalThis.localStorage, now
     if (!item || owner !== account) throw slowSendFailure("gone");
     if (item.isSpentOn) throw slowSendFailure("dependedOn");
     const wanted = BigInt(fee);
+    if (wanted <= slowSendFee(item)) throw slowSendFailure("tooLow");
     const outputs = slowSendOutputsAtFee(item, wanted);
     if (!outputs) throw slowSendFailure(slowSendAmountIsFixed(item) ? "amountFixed" : "notEnough");
     if (!slowSendReplaces(engine.kaspa, item, wanted)) throw slowSendFailure("tooLow");
     const old = slowSendShownId(item);
+    const was = { outputs: item.outputs, follows: item.follows };
+    /** This try is known from here, as the newest; the row stays on the one before until `follows` is let go. */
+    const keep = (txid) => update(item.id, (entry) => {
+      const at = entry.txIds.indexOf(txid);
+      if (at >= 0) { entry.txIds.splice(at, 1); entry.amounts.splice(at, 1); }
+      entry.txIds.push(txid);
+      entry.amounts.push(String(outputs[0].sompi));
+      entry.outputs = outputs;
+      entry.follows = old;
+    });
     let txid;
     try {
-      txid = await engine.raiseSlowSend({ item, outputs, owner, ...signer });
+      // kept before it goes (K SlowSends.raise): the tab may close before the node answers, and whichever lands is known
+      txid = await engine.raiseSlowSend({ item, outputs, owner, ...signer, onSigned: (signed) => { if (owner === account) keep(lower(signed)); } });
     } catch (error) {
       if (error?.answerLost && error.txid) {
         // nobody can say which try counts yet: it's known, and the row stays where it is until one lands
-        update(item.id, (entry) => { if (!entry.txIds.includes(error.txid)) { entry.txIds.push(error.txid); entry.amounts.push(String(outputs[0].sompi)); } entry.outputs = outputs; entry.follows = old; });
+        if (owner === account) keep(lower(error.txid));
         return error.txid;
       }
+      // refused: as it was, but its id stays known (it spends the same coins, so only one of them can ever land)
+      if (owner === account) update(item.id, (entry) => { entry.outputs = was.outputs; entry.follows = was.follows ?? (entry.txIds.at(-1) === old ? null : old); });
       const again = await look(pending(id) || item);
       if (again?.landed) { done(item.id, again.landed); throw slowSendFailure("landed"); }
       const text = String(error?.message || error || "").toLowerCase();
@@ -278,11 +292,8 @@ export function createSlowSends({ engine, storage = globalThis.localStorage, now
       throw error;
     }
     if (owner !== account) return txid;
-    update(item.id, (entry) => {
-      if (!entry.txIds.includes(txid)) { entry.txIds.push(txid); entry.amounts.push(String(outputs[0].sompi)); }
-      entry.outputs = outputs;
-      entry.follows = null;
-    });
+    keep(txid);
+    update(item.id, (entry) => { entry.follows = null; });
     const now_ = pending(txid);
     if (now_) call("follow", now_, old, txid);
     return txid;
