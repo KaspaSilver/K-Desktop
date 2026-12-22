@@ -5226,6 +5226,10 @@ body.session-logged-out [data-account-rename-modal] {
 /* The board and what goes with it (pieces taken, clocks): one box only on a wide window. */
 .chess-play { display: contents; }
 
+/* Between a phone and a wide window: a timed game's sheet can be taller than the window, so it scrolls to the message
+   box instead of cutting it off. */
+@media (max-width: 859px) { .chess-panel { overflow-x: hidden; overflow-y: auto; } }
+
 /* A private chat's game on a wide window fills it (owner 2026-12-22, Desktop only): the board on the left, as large as
    fits, and the game's header, the chat and the message box down the right. A phone keeps the board over the chat. */
 @media (min-width: 860px) {
@@ -8541,6 +8545,11 @@ html.standalone .ios-install-hint { display: none; }
 
   /* The chess board takes the width it is given rather than a desktop-sized margin. */
   .chess-board { width: min(560px, 56vh, calc(100% - 22px)); }
+  /* A private chat's board sits in a frame with its letters and numbers. That frame was only as wide as what's in it,
+     so the board's % of it came out tiny: the frame takes the sheet's width now, and the board what the numbers leave. */
+  .chess-overlay .chess-board-wrap { padding-inline: 6px; }
+  .chess-overlay .chess-board-frame { display: flex; width: 100%; max-width: calc(min(560px, 56vh) + 36px); }
+  .chess-overlay .chess-board { flex: 1 1 0; width: auto; min-width: 0; }
 }
 
 @media (max-width: 430px) {

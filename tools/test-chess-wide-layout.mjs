@@ -43,5 +43,10 @@ test("the chat opens at its newest message and stays there, unless scrolled up",
   assert.match(app, /new ResizeObserver\(\(\) => \{ if \(chessChatAtEnd\) chessChatToEnd\(\); \}\)\.observe\(chessChatEl\)/);
 });
 
+test("a phone: the framed board takes the sheet's width, not a % of a frame that shrinks to it", () => {
+  assert.match(css, /\.chess-overlay \.chess-board-frame \{ display: flex; width: 100%; max-width: calc\(min\(560px, 56vh\) \+ 36px\); \}/);
+  assert.match(css, /\.chess-overlay \.chess-board \{ flex: 1 1 0; width: auto; min-width: 0; \}/);
+});
+
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failed) process.exit(1);

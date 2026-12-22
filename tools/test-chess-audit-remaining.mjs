@@ -99,6 +99,18 @@ let txCounter = 0;
 const row = (sender, blockTime, message, txId = `tx-${++txCounter}`) => ({ txId, senderAddress: sender, content: T.encodeMessage(message), blockTime });
 const noise = (count, newest, gap = 10) => Array.from({ length: count }, (_, i) => row(`kaspa:qnoise${i}`, newest - i * gap, T.messages.join(`noise-${i}`)));
 const settle = (ms = 20) => new Promise((resolve) => setTimeout(resolve, ms));
+/** Until a crawl is done: nothing asked and nothing saved for 60 ms (a fixed 20 ms was too short on a busy computer). */
+async function settleCrawl() {
+  const mark = () => `${stub.indexer.requests.length}:${(store.get("kachat-chess-arena-v1") || "").length}`;
+  const end = performance.now() + 5_000;
+  let last = mark();
+  for (let quiet = 0; quiet < 6 && performance.now() < end;) {
+    await settle(10);
+    const now = mark();
+    quiet = now === last ? quiet + 1 : 0;
+    last = now;
+  }
+}
 
 /** A fresh copy of the module, shown on a fresh arena, its first crawl done. */
 let instance = 0;
@@ -131,8 +143,8 @@ async function openArena(initialRows) {
   const ui = await import(`../ui/chess-tournaments.js?case=${instance}`);
   ui.initChessTournaments(deps);
   ui.showChessTournaments();
-  await settle();
-  const poll = async () => { stub.indexer.requests = []; intervals.get(8_000)(); await settle(); return stub.indexer.requests; };
+  await settleCrawl();
+  const poll = async () => { stub.indexer.requests = []; intervals.get(8_000)(); await settleCrawl(); return stub.indexer.requests; };
   const tick = async () => { intervals.get(200)(); await settle(); };
   const cached = () => JSON.parse(store.get("kachat-chess-arena-v1") || "[]");
   const has = (txId) => cached().some((m) => m.txId === txId);
