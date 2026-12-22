@@ -79,7 +79,8 @@ await test("asked for only when the chat has no payment of this device's on its 
   const off = await run([sent("c1".repeat(32))], { includeSent: false });
   assert.equal(off.messages.length, 0);
   const app = read("ui/app.js");
-  assert.match(app, /includeSent: !\(conversationEntry\.messages \|\| \[\]\)\.some\(\(m\) => m\.direction === "outgoing" && isPaymentLikeMessage\(m\) && !m\.txid && m\.status !== MESSAGE_STATUSES\.FAILED\),/);
+  assert.match(app, /const includeSent = !\(conversationEntry\.messages \|\| \[\]\)\.some\(\(m\) => m\.direction === "outgoing" && isPaymentLikeMessage\(m\) && !m\.txid && m\.status !== MESSAGE_STATUSES\.FAILED\);/);
+  assert.match(app, /ownAddresses: ownWalletAddressSet\(\),\s+includeSent,/);
   assert.match(app, /if \(incoming\.direction === "incoming" && incoming\.chatPayment && !catchUp/, "your own payment never rings");
   assert.match(read("engine/index.js"), /decryptSent = this\.privateKeyHex \? \(encryptedHex, address, options\) => this\.decryptSentMessage\(encryptedHex, address, options\) : null;/);
 });

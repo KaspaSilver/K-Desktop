@@ -9034,15 +9034,15 @@ button.chess-t-row { cursor: pointer; }
   font: inherit; font-size: 17px; font-weight: 600; line-height: 22px;
   cursor: pointer;
 }
-.create-account-flow .seed-length-button.chosen { background: var(--kaspa); color: #fff; }
+.create-account-flow .seed-length-button.chosen { background: var(--kaspa); color: #000; } /* text on the accent is black (K audit 2026-12-21) */
 .create-account-flow .seed-length-button:focus-visible { outline: 2px solid color-mix(in srgb, var(--kaspa) 60%, transparent); outline-offset: 2px; }
 .create-account-flow .seed-length-check {
   flex: 0 0 18px; width: 18px; height: 18px; border-radius: 50%;
   border: 1.5px solid currentColor; box-sizing: border-box;
 }
 .create-account-flow .seed-length-button.chosen .seed-length-check {
-  border-color: #fff;
-  background: #fff radial-gradient(circle, var(--kaspa) 0 4px, transparent 4.5px);
+  border-color: #000;
+  background: #000 radial-gradient(circle, var(--kaspa) 0 4px, transparent 4.5px);
 }
 
 /* Buttons (create + import): primary on top full width, Cancel under it */
@@ -9059,10 +9059,10 @@ button.chess-t-row { cursor: pointer; }
   font-size: 17px; font-weight: 400; line-height: 22px;  /* was 800 */
   box-shadow: none;                                 /* drop accent glow */
 }
-.create-account-flow .primary-button, .import-account-flow .primary-button { background: var(--kaspa); color: #fff; }
+.create-account-flow .primary-button, .import-account-flow .primary-button { background: var(--kaspa); color: #000; } /* black reads on the accent (K's CreateWalletNextButton) */
 .create-account-flow .secondary-button, .import-account-flow .secondary-button { background: var(--ios-gray5); color: var(--text); } /* was var(--line) */
 .create-account-flow .primary-button:disabled, .import-account-flow .primary-button:disabled {
-  background: var(--ios-disabled-fill); color: #fff; cursor: default;  /* Color.gray, not dimmed */
+  background: var(--kaspa); color: #000; opacity: .4; cursor: default;  /* K: the accent dimmed to 0.4 */
 }
 
 /* Seed word grid (shared with the Settings seed viewer, which is the same iOS look) */
@@ -11082,15 +11082,15 @@ button.kl-tile:focus-visible, .kl-tile-open:focus-visible { outline: 2px solid v
   font: inherit; font-size: 17px; font-weight: 600; line-height: 22px;
   cursor: pointer;
 }
-.import-account-flow .seed-length-button.chosen { background: var(--kaspa); color: #fff; }
+.import-account-flow .seed-length-button.chosen { background: var(--kaspa); color: #000; } /* text on the accent is black (K audit 2026-12-21) */
 .import-account-flow .seed-length-button:focus-visible { outline: 2px solid color-mix(in srgb, var(--kaspa) 60%, transparent); outline-offset: 2px; }
 .import-account-flow .seed-length-check {
   flex: 0 0 18px; width: 18px; height: 18px; border-radius: 50%;
   border: 1.5px solid currentColor; box-sizing: border-box;
 }
 .import-account-flow .seed-length-button.chosen .seed-length-check {
-  border-color: #fff;
-  background: #fff radial-gradient(circle, var(--kaspa) 0 4px, transparent 4.5px);
+  border-color: #000;
+  background: #000 radial-gradient(circle, var(--kaspa) 0 4px, transparent 4.5px);
 }
 /* "What is this?": a plain accent link with questionmark.circle, under Generate Account */
 

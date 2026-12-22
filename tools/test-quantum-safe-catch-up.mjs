@@ -72,7 +72,7 @@ function desktop({ storage = memory(), entry, words = true }) {
     contactForConversation: () => contact, setChatFetchState: () => {}, persistState: () => {}, renderMessages: () => {}, renderChats: () => {},
     appendEngineLog: (l) => log.push(l), stateWritesPausedForOtherTab: false, mayRewindForRecovery: () => true, quantumSafe, QS_BEGAN_MS,
     window: { setTimeout: (fn) => setTimeout(fn, 0) }, handshakeSyncState: hs, ensureHandshakeSyncStateForActiveWallet: () => {}, persistHandshakeSyncState: () => {},
-    chatRequestState: () => requests, saveChatRequestState: () => {}, getGroupManager: () => ({ rewindGroupCursors: async (at) => { groups.push(at); } }),
+    chatRequestState: () => requests, saveChatRequestState: () => {}, flushChatStorage: async () => {}, getGroupManager: () => ({ rewindGroupCursors: async (at) => { groups.push(at); } }),
     syncOneConversationWork: async () => {
       const known = () => entry.messages.map((m) => m.txid);
       const indexerUrl = "https://indexer.test", at = { ...entry.sync }, rewinds = api.conversationRewindCount(entry.id);
@@ -170,7 +170,9 @@ await test("a payment since then without a memo is read once more; the sweep mar
   assert.deepEqual([...d.paymentMemoRechecks], ["p1"]);
   const sweep = between("async function refreshAllConversations(", "function startAutomaticRefresh(");
   assert.ok(sweep.indexOf("await rewindForQuantumSafeCatchUp()") < sweep.indexOf("syncIncomingHandshakeRequests({ quiet, catchUp })"), "before anything is read");
-  assert.match(sweep, /if \(catchingUpQuantumSafe && !sweepFailures && engine\.address === sweepWallet\) \{ persistState\(\); quantumSafe\.noteCaughtUp\(sweepWallet\); \}/);
+  // (audit 2026-12-21: the chats are on disk first, a switch away and back counts, the memos must be read in full)
+  assert.match(sweep, /const sweepCaughtUp = \(\) => !sweepFailures && engine\.address === sweepWallet && state === sweepState && !quantumSafeMemoReadsShort\.has\(sweepWallet\);/);
+  assert.match(sweep, /if \(catchingUpQuantumSafe && sweepCaughtUp\(\)\) \{\s+persistState\(\);\s+await flushChatStorage\(\);\s+if \(sweepCaughtUp\(\)\) quantumSafe\.noteCaughtUp\(sweepWallet\);/);
 });
 
 console.log(`test-quantum-safe-catch-up: ${pass} passed`);

@@ -106,7 +106,7 @@ await test("M6: a gift request push rings once every 30 minutes, the rest are qu
   assert.equal(push.giftRequestRings({ type: "payment" }, t, t), null);
   assert.match(read("public/sw.js"), /giftRequestRings\(payload, await kvGet\("giftRequestRangAt"\), giftNow\)/);
 });
-await test("M8: gifts given on another device are looked for again after 30 days, from a day before the last look", async () => {
+await test("M8: gifts given on another device are looked for again after two weeks (K 953af3a1), from a day before the last look", async () => {
   const { createGiftManager, withoutOldOthers, OTHERS_KEPT } = await import("../ui/gift-manager.js");
   const { GIFT_FIRST_SLOT, GIFT_SLOT_QUARTER } = await import("../engine/kaspa-gift.js");
   const DAY = 86_400_000, storage = memory(), asked = [];
@@ -116,15 +116,15 @@ await test("M8: gifts given on another device are looked for again after 30 days
   await manager().run();
   assert.deepEqual([asked.length, asked[0].from], [1, GIFT_FIRST_SLOT]);
   const first = at;
-  at += 29 * DAY; await manager().run();
+  at += 13 * DAY; await manager().run();
   assert.equal(asked.length, 1);
   at += 2 * DAY; await manager().run();
   assert.equal(asked.length, 2);
   assert.ok(asked[1].from >= first - DAY && asked[1].from < first - DAY + GIFT_SLOT_QUARTER && asked[1].from % GIFT_SLOT_QUARTER === 0);
-  // "looked" from an older build: counted from now, never a look at once for everybody
+  // "looked" from an older build: one full look, never "looked just now" (K 953af3a1, test-ios-953af3a1-groups.mjs)
   storage.map.set("kachat-gifts-looked-v1", "true");
   await manager().run();
-  assert.equal(asked.length, 2);
+  assert.deepEqual([asked.length, asked[2].from], [3, GIFT_FIRST_SLOT]);
   assert.equal(JSON.parse(storage.map.get("kachat-gifts-looked-v1")), at);
   // other people's outcomes are trimmed to the newest, one's own never
   const over = Object.fromEntries(Array.from({ length: OTHERS_KEPT + 50 }, (_, i) => [`a${i}`, "opened:1"])), kept = withoutOldOthers(over, new Set(["a0"]));

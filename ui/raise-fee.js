@@ -12,7 +12,6 @@ import {
 const MULTIPLIERS = { normal: 1n, fast: 2n, priority: 5n };
 const HOURGLASS = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h10M7 21h10M8 3c0 5 8 6 8 9s-8 4-8 9M16 3c0 5-8 6-8 9s8 4 8 9"/></svg>';
 const INFO = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8v.1"/></svg>';
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** The words shown, in one place. */
 export const RAISE_FEE_TEXT = {
@@ -49,6 +48,8 @@ export function openRaiseFee({ slowSends, id, kaspa, kasUnit = "KAS", partyHtml,
   let sending = false;
   let errorText = "";
   let closed = false;
+  /** The Still Waiting look that's current: an older one waking on the beat stops. */
+  let waitingRound = 0;
   const kas = (sompi) => `${formatSompiPlain(sompi)} ${kasUnit}`;
 
   /** A speed scales what the network asks now (the suggestion), never the stuck fee, which can't replace itself. */
@@ -199,14 +200,13 @@ export function openRaiseFee({ slowSends, id, kaspa, kasUnit = "KAS", partyHtml,
         onRaise: () => { swipe.reset(); typedFee = null; item = slowSends.pending(id) || item; void load(); },
         onLeave: close,
       });
-      // it may still get there while this is read
+      // it may still get there while this is read: on the shared beat after a while, and only the newest look (K audit
+      // 2026-12-21 B3)
+      const round = ++waitingRound;
+      const open = () => !closed && round === waitingRound && Boolean(swipe.waiting);
       void (async () => {
-        while (!closed && swipe.waiting) {
-          const later = await slowSends.landing(txid, 3_000);
-          if (closed || !swipe.waiting) break;
-          if (later?.landed) { swipe.setSent({ txid: later.landed, amountSompi: sompi, recipient: name, explorerUrl: explorerUrl(later.landed) }); break; }
-          await sleep(300);
-        }
+        const later = await slowSends.stillWaiting(txid, open);
+        if (later?.landed && open()) swipe.setSent({ txid: later.landed, amountSompi: sompi, recipient: name, explorerUrl: explorerUrl(later.landed) });
       })();
       return;
     }

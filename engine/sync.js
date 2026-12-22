@@ -184,9 +184,19 @@ function encryptedHexFromIndexerPayload(messagePayloadHex) {
   return { encryptedHex: clean, base64Body: null };
 }
 
-/** Whether an indexer row carries a quantum-safe setup: the message a chat's key comes in. */
-function rowCarriesSetup(row) {
-  try { return encryptedHexFromIndexerPayload(row.message_payload).encryptedHex.toLowerCase().startsWith("ff4b5101"); } catch { return false; }
+/** Whether an indexer row carries a quantum-safe setup: the message a chat's key comes in. From its size and first bytes
+ *  only: a whole photo or voice part held in the chat was decoded on every poll (K audit 2026-12-21 B2). A setup is over
+ *  1,230 bytes, so anything under 2,400 hex is passed over. */
+export function rowCarriesSetup(row) {
+  try {
+    const clean = String(row?.message_payload || "").replace(/^0x/i, "").trim();
+    if (clean.length < 2_400) return false;
+    const head = clean.slice(0, 64);
+    if (!/^[0-9a-f]+$/i.test(head)) return false;
+    if (head.slice(0, 8).toLowerCase() === "ff4b5101") return true;
+    const base64 = fromHex(head).replace(/\s+/g, "").slice(0, 8);
+    return base64.length === 8 && /^[A-Za-z0-9+/]+$/.test(base64) && String(base64ToHex(base64) || "").toLowerCase().startsWith("ff4b5101");
+  } catch { return false; }
 }
 
 // How far behind a cursor every fetch starts (iOS ChatService's live-tail rewind buffer).
@@ -1471,7 +1481,10 @@ const SENT_PAYMENT_PAYLOAD_PREFIXES = ["kchat:1:pay:", "ciph_msg:1:pay:", "ciph_
 /** Any other KaChat or Kasia payload: a message's own transaction, never a payment row. */
 const SENT_MESSAGE_PAYLOAD_PREFIXES = ["kchat:", "ciph_msg:"].map((value) => textToHex(value));
 
-export async function syncIncomingPaymentsFromRest({ conversationId, contact, walletAddress, knownTxids = [], cursor = 0, limit = 100, decryptMessage = null, decryptSent = null, includeSent = false, confirmUnspentPayment = null, lookupIndexerSender = indexerPaymentSender, ownAddresses = null, log = null } = {}) {
+/** `memoSince` (ms) and `memoTxids`: the quantum-safe catch-up's payments filed without a memo. The history is read back to
+ *  then, a page at a time (at most 10,000 transactions), and from past the first page only those come back; a page that
+ *  can't be read throws, never a short list taken for the whole (K audit 2026-12-21 M8). */
+export async function syncIncomingPaymentsFromRest({ conversationId, contact, walletAddress, knownTxids = [], cursor = 0, limit = 100, decryptMessage = null, decryptSent = null, includeSent = false, confirmUnspentPayment = null, lookupIndexerSender = indexerPaymentSender, ownAddresses = null, log = null, memoSince = 0, memoTxids = null } = {}) {
   if (!conversationId) throw new Error("conversationId is required for payment sync.");
   if (!contact?.address?.startsWith(ADDRESS_PREFIX)) throw new Error("A kaspa: contact address is required for payment sync.");
   if (!walletAddress?.startsWith(ADDRESS_PREFIX)) throw new Error("Load a wallet before syncing payments.");
@@ -1492,16 +1505,15 @@ export async function syncIncomingPaymentsFromRest({ conversationId, contact, wa
   const known = new Set((knownTxids || []).map(String));
   // The page is the WALLET's, not the contact's: one sweep asks for it once per contact with the
   // same URL, so a page fetched within the last few seconds is reused (iOS reads its own copy).
-  const url = new URL(`${getEndpoint("kaspaApi")}/addresses/${encodeURIComponent(walletAddress)}/full-transactions`);
-  url.searchParams.set("limit", String(Math.max(1, Math.min(100, Number(limit) || 100))));
-  url.searchParams.set("offset", "0");
-  url.searchParams.set("resolve_previous_outpoints", "light");
-  const pageKey = url.href;
-  const cachedPage = paymentPageCache.get(pageKey);
-  let transactions;
-  if (cachedPage && Date.now() - cachedPage.at < PAYMENT_PAGE_TTL_MS) {
-    transactions = await cachedPage.promise;
-  } else {
+  const pageSize = Math.max(1, Math.min(100, Number(limit) || 100));
+  const readPage = async (offset) => {
+    const url = new URL(`${getEndpoint("kaspaApi")}/addresses/${encodeURIComponent(walletAddress)}/full-transactions`);
+    url.searchParams.set("limit", String(pageSize));
+    url.searchParams.set("offset", String(offset));
+    url.searchParams.set("resolve_previous_outpoints", "light");
+    const pageKey = url.href;
+    const cachedPage = paymentPageCache.get(pageKey);
+    if (cachedPage && Date.now() - cachedPage.at < PAYMENT_PAGE_TTL_MS) return cachedPage.promise;
     const promise = (async () => {
       const response = await fetch(url, { headers: { Accept: "application/json" }, cache: "no-store", signal: timeoutSignal(SYNC_READ_TIMEOUT_MS) });
       if (!response.ok) throw new Error(`Kaspa REST payment scan failed (${response.status}).`);
@@ -1509,7 +1521,20 @@ export async function syncIncomingPaymentsFromRest({ conversationId, contact, wa
     })();
     paymentPageCache.set(pageKey, { at: Date.now(), promise });
     promise.catch(() => paymentPageCache.delete(pageKey));
-    transactions = await promise;
+    return promise;
+  };
+  let transactions = await readPage(0);
+  const memoWanted = new Set([...(memoTxids || [])].map((txid) => String(txid).toLowerCase()));
+  if (Number(memoSince) > 0 && memoWanted.size) {
+    const msOf = (tx) => { const raw = Number(tx?.block_time || tx?.blockTime || tx?.accepting_block_time || tx?.acceptingBlockTime || 0); return raw > 1e12 ? raw : raw * 1000; };
+    let page = transactions, read = transactions.length;
+    while (page.length >= pageSize && read < 10_000) {
+      const times = page.map(msOf).filter((at) => at > 0);
+      if (times.length && Math.min(...times) <= Number(memoSince)) break;
+      page = await readPage(read);
+      read += page.length;
+      transactions = [...transactions, ...page.filter((tx) => memoWanted.has(String(tx?.transaction_id || tx?.transactionId || "").toLowerCase()))];
+    }
   }
   // Held payments are read again by id: the page may already be past them. Every held txid is due
   // on every sync, whether it is on this page or read by id, and whatever the known set says

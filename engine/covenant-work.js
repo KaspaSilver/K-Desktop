@@ -4,8 +4,9 @@ import { KaspaGiftLink, GIFT_SLOT_QUARTER, GIFT_SLOT_MINUTE, GIFT_MINUTES_BACK, 
 import { waitingChain } from "./waiting-period.js";
 
 /** Every address one's own gift links could have, with the moment each ends on: `[[address, expiresAt], ...]`. Every
- *  quarter from `from` to `to`, then every other minute from 30 days before `now` to 2 days after it (K ecf192bc). */
-function* giftAddresses({ root, sender, from, to, now = Date.now(), testnet = undefined }) {
+ *  quarter from `from` to `to`, then every other minute from 30 days before `now` (or `minutesFrom`, when earlier: K audit
+ *  2026-12-21 L-Gifts) to 2 days after it (K ecf192bc). */
+function* giftAddresses({ root, sender, from, to, now = Date.now(), minutesFrom = undefined, testnet = undefined }) {
   // the network comes with the work: a worker has no stored choice of network (K f5def5c8 M1, testnet's own secrets)
   const options = testnet == null ? {} : { testnet: Boolean(testnet) };
   const rows = [];
@@ -17,7 +18,8 @@ function* giftAddresses({ root, sender, from, to, now = Date.now(), testnet = un
     }
   }
   yield* look(from, to, GIFT_SLOT_QUARTER);
-  yield* look(Math.max(from, giftMoment(now - GIFT_MINUTES_BACK, GIFT_SLOT_MINUTE)), Math.min(to, giftMoment(now + GIFT_MINUTES_AHEAD, GIFT_SLOT_MINUTE)), GIFT_SLOT_MINUTE, GIFT_SLOT_QUARTER);
+  const minuteStart = Number.isFinite(minutesFrom) ? Math.min(now - GIFT_MINUTES_BACK, minutesFrom) : now - GIFT_MINUTES_BACK;
+  yield* look(Math.max(from, giftMoment(minuteStart, GIFT_SLOT_MINUTE)), Math.min(to, giftMoment(now + GIFT_MINUTES_AHEAD, GIFT_SLOT_MINUTE)), GIFT_SLOT_MINUTE, GIFT_SLOT_QUARTER);
   return rows;
 }
 const WORK = { giftAddresses, waitingChain };

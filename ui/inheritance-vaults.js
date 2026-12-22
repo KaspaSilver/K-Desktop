@@ -58,6 +58,7 @@ import { addressFromScriptPublicKey } from "../engine/kachat-names/registry-stat
 import { submitConfirmingAcceptance, SEND_OUTCOME_UNKNOWN, SEND_OUTCOME_UNKNOWN_MESSAGE } from "../engine/transactions.js";
 import { isValidKaspaAddress, KAS_UNIT } from "../engine/network.js";
 import { kDateText } from "./date-text.js";
+import { delayToNextBeat, beatIntervalMs } from "./foreground-beat.js";
 
 // MARK: - Words (K's, English)
 
@@ -721,8 +722,10 @@ export function createInheritanceVaults(deps, { storage = globalThis.localStorag
     const owner = account;
     (async () => {
       while (loopOn && still(owner)) {
-        // dates move in days: every quarter of an hour is plenty; a backup that stopped halfway comes back sooner
-        await sleep(isComingBack() ? 2 * MINUTE : 15 * MINUTE);
+        // dates move in days: every quarter of an hour is plenty; a backup that stopped halfway comes back sooner. Woken on a
+        // shared beat, so the network wakes once (K audit 2026-12-21 B8)
+        const wait = isComingBack() ? 2 * MINUTE - 2_000 : 15 * MINUTE - 2_000;
+        await sleep(wait + delayToNextBeat(beatIntervalMs(), 6_000, now() + wait));
         if (!loopOn || !still(owner)) break;
         if (!(deps.isActive ? deps.isActive() : !globalThis.document?.hidden)) continue;
         await run();
@@ -1412,6 +1415,7 @@ export function createInheritanceVaults(deps, { storage = globalThis.localStorag
       let place = pool[Math.floor(Math.random() * pool.length)];
       // nor, after a reinstall, a deleted vault's place: its funding address has been on chain, and paying from it again ties the two
       // together (K audit 2026-12-20). One that can't be checked keeps the pick above
+      const foundUsed = new Set();
       for (const candidate of [...unused].sort(() => Math.random() - 0.5).slice(0, 8)) {
         const address = inheritanceFund(r, candidate, network)?.address;
         if (!address || !deps.history) continue;
@@ -1420,6 +1424,13 @@ export function createInheritanceVaults(deps, { storage = globalThis.localStorag
         if (!still(owner)) throw signedOut();
         if (used === false) { place = candidate; break; }
         if (used == null) break;
+        foundUsed.add(candidate);
+      }
+      // never one just found used: only one not checked, or proven unused (K audit 2026-12-21 L-Vaults). Every free one found used:
+      // the pick stands rather than no vault at all
+      if (foundUsed.has(place)) {
+        const rest = free.filter((entry) => !foundUsed.has(entry)), restUnused = rest.filter((entry) => !saved.used.includes(entry)), from = restUnused.length ? restUnused : rest;
+        if (from.length) place = from[Math.floor(Math.random() * from.length)];
       }
       id = InheritanceID.make({ generation: setup, slot: place % InheritanceID.slots, months, madeDay: Math.max(InheritanceID.firstDay, today), nonce: Math.floor(Math.random() * InheritanceID.nonces) });
     }

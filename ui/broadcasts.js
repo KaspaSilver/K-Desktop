@@ -1547,6 +1547,8 @@ function dropRowsTheIndexerNoLongerHas(channel, page, before = null) {
   if (!gone.length) return 0;
   const removed = removeRoomRows(channel, rows, gone);
   if (!removed) return 0;
+  // their reactions and edits went with them: applied again if the message comes back (K audit 2026-12-21 L-Rooms)
+  appliedRowsByChannel.delete(channel);
   deps.appendEngineLog?.(`#${channel}: ${removed} message(s) no longer on the indexer, removed here too`);
   saveCache();
   if (activeChannel === channel) { try { renderRoom(); } catch { /* room not mounted */ } }

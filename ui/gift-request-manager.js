@@ -342,11 +342,19 @@ export function createGiftRequestManager(deps, { storage = globalThis.localStora
     } catch (error) { deps.log?.(`Gift request pot not moved over yet: ${error?.message || error}`); } finally { isMerging = false; }
   }
 
+  /** When each request's history was last read for its facts or its gift's amount (in memory): at most every half hour. */
+  const historyReadAt = new Map();
+  const mayReadHistory = (key) => !historyReadAt.has(key) || now() - historyReadAt.get(key) > 30 * 60_000;
+
   /** Who asked: a username confirmed on chain, and whether the address had anything before asking. Once per request. */
   async function lookUpFacts(owner) {
     let any = false;
-    // a week at most: one whose facts never settle isn't read again every few minutes for good (K bf7867f7, L8)
-    for (const request of requests.filter((r) => r.answer?.kind === "waiting" && r.factsChecked !== true && now() - r.at < 7 * 86_400_000)) {
+    // a week at most: one whose facts never settle isn't read again every few minutes for good (K bf7867f7, L8); at most 10
+    // a pass, the newest first, each read at most every half hour (K audit 2026-12-21 L-Gifts)
+    const unchecked = requests.filter((r) => r.answer?.kind === "waiting" && r.factsChecked !== true && now() - r.at < 7 * 86_400_000 && mayReadHistory(`facts:${r.id}`))
+      .sort((a, b) => b.at - a.at).slice(0, 10);
+    for (const request of unchecked) {
+      historyReadAt.set(`facts:${request.id}`, now());
       let name = null, history = null;
       try { name = await deps.verifiedUsername?.(request.address); } catch { name = null; }
       try { history = await deps.history(request.address, { maxTransactions: 20 }); } catch { history = null; }
@@ -426,9 +434,11 @@ export function createGiftRequestManager(deps, { storage = globalThis.localStora
   /** A gift sent through Send Kaspa is known by its transaction: how much it gave, once the network has it. */
   async function fillGiftAmounts(owner) {
     let any = false;
-    for (const request of requests) {
+    // a week at most, and each at most every half hour, not on every pot read (K audit 2026-12-07 L8, 2026-12-21 L-Gifts)
+    for (const request of requests.filter((r) => now() - r.at < 7 * 86_400_000)) {
       const answer = request.answer;
-      if (answer?.kind !== "gifted" || answer.sompi !== "0" || !answer.txId) continue;
+      if (answer?.kind !== "gifted" || answer.sompi !== "0" || !answer.txId || !mayReadHistory(`gift:${request.id}`)) continue;
+      historyReadAt.set(`gift:${request.id}`, now());
       let history = null;
       try { history = await deps.history(request.address, { maxTransactions: 20 }); } catch { continue; }
       const tx = (history?.transactions || []).find((t) => String(t.transaction_id || "").toLowerCase() === answer.txId);
@@ -439,6 +449,33 @@ export function createGiftRequestManager(deps, { storage = globalThis.localStora
       if (given > 0n) { row.answer = { kind: "gifted", sompi: String(given), txId: answer.txId }; any = true; }
     }
     if (any && owner === account) { save(); changed(); }
+  }
+
+  /** Raise the Fee replaced a gift's payment (ui/slow-sends.js follow): the request it answered names the try that
+   *  counts, at its amount (K audit 2026-12-21 L-Gifts). */
+  function sendReplaced(old, next, sompi) {
+    load();
+    const was = String(old || "").toLowerCase(), now = String(next || "").toLowerCase();
+    if (!was || !now || was === now) return;
+    let any = false;
+    for (const row of requests) {
+      if (row.answer?.kind !== "gifted" || String(row.answer.txId || "").toLowerCase() !== was) continue;
+      row.answer = { kind: "gifted", sompi: String(sompi ?? row.answer.sompi ?? "0"), txId: now };
+      any = true;
+    }
+    if (any) { save(); changed(); }
+  }
+  /** A gift's payment the network dropped: the request it answered waits again (K audit 2026-12-21). */
+  function sendDropped(txIds) {
+    load();
+    const dropped = new Set((txIds || []).map((id) => String(id || "").toLowerCase()));
+    let any = false;
+    for (const row of requests) {
+      if (row.answer?.kind !== "gifted" || !dropped.has(String(row.answer.txId || "").toLowerCase())) continue;
+      row.answer = { kind: "waiting" };
+      any = true;
+    }
+    if (any) { save(); changed(); }
   }
 
   function answer(id, value) {
@@ -582,6 +619,17 @@ export function createGiftRequestManager(deps, { storage = globalThis.localStora
     if (!address) return { status: "unknown", readyAt: null };
     let coins;
     try { coins = await deps.utxos([address]); } catch { return { status: "unknown", readyAt: null }; }
+    // version 2 closed while version 1 still takes requests: the owner's K hasn't moved its Kaspa over yet, so version 1 is
+    // asked, sealed today's way (K audit 2026-12-21 M6)
+    if (p.version === 2 && keeping == null && !coins.some((coin) => p.takesRequests(coin))) {
+      const old = GiftRequestPot.forAddress(ownerAddress, 1);
+      let oldCoins = null;
+      try { oldCoins = old ? await deps.utxos([old.address]) : null; } catch { oldCoins = null; }
+      if (oldCoins?.some((coin) => old.takesRequests(coin))) {
+        chosen.set(String(ownerAddress).toLowerCase(), old);
+        p = old; coins = oldCoins;
+      }
+    }
     // version 1 closed while no key was known: the owner may have published one since, and moved the pot to version 2
     // (K audit 2026-12-19)
     if (p.version === 1 && keeping == null && !coins.some((coin) => p.takesRequests(coin)) && deps.lookupKey) {
@@ -659,8 +707,8 @@ export function createGiftRequestManager(deps, { storage = globalThis.localStora
   }
 
   /** From this account's Chatting Address, waiting for the pot's turn for up to about twelve minutes; past that it stays
-   *  pending. The transaction id once sent. */
-  async function send(request, onWait) {
+   *  pending. The transaction id once sent. `fellBack`: already the other pot's try, so a closed one doesn't go back. */
+  async function send(request, onWait, fellBack = false) {
     const { pot: p, potAddress, owner, account: me, message, payload } = request;
     const linkKey = request.linkKey || p.linkKey || potAddress;
     // the first time it was asked stays: a resume doesn't start its day over (K audit 2026-12-06 L10)
@@ -708,14 +756,27 @@ export function createGiftRequestManager(deps, { storage = globalThis.localStora
       if (!coins.length) {
         // version 1 closed with nothing tried on it: the owner may have moved the pot to version 2 meanwhile, so it asks there,
         // sealed again for it (K audit 2026-12-20)
-        if (p.version === 1 && !hasTried && deps.lookupKey) {
+        if (p.version === 1 && !hasTried && !fellBack && deps.lookupKey) {
           let moved = null;
           try { if ((await deps.lookupKey(owner, { refresh: true }))?.status === "key") moved = GiftRequestPot.forAddress(owner, 2); } catch { moved = null; }
           if (deps.account()?.toLowerCase() !== me) throw failure.signedOut();
           if (moved) {
             chosen.set(owner, moved);
             const again = await prepare(owner, message, { resealing: true }).catch(() => null);
-            if (again) return send(again, onWait);
+            if (again) return send(again, onWait, true);
+          }
+        }
+        // version 2 closed with nothing tried on it while version 1 still takes requests (the owner's K hasn't moved it
+        // over): asked there, sealed today's way (K audit 2026-12-21 M6)
+        if (p.version === 2 && !hasTried && !fellBack) {
+          const old = GiftRequestPot.forAddress(owner, 1);
+          let oldCoins = null;
+          try { oldCoins = old ? await deps.utxos([old.address]) : null; } catch { oldCoins = null; }
+          if (deps.account()?.toLowerCase() !== me) throw failure.signedOut();
+          if (oldCoins?.some((coin) => old.takesRequests(coin))) {
+            chosen.set(owner, old);
+            const again = await prepare(owner, message, { resealing: true }).catch(() => null);
+            if (again) return send(again, onWait, true);
           }
         }
         setPending(me, null);
@@ -802,7 +863,7 @@ export function createGiftRequestManager(deps, { storage = globalThis.localStora
   }
 
   return {
-    load, refresh, knows, follow, waitForRequest, answer, noteGifts, delete: remove, clearIgnored, takeOut, addedToPot,
+    load, refresh, knows, follow, waitForRequest, answer, sendReplaced, sendDropped, noteGifts, delete: remove, clearIgnored, takeOut, addedToPot,
     status, isUnused, prepare, start, ask, resumePending, hasAsked,
     /** The pot a link was found to use (its `status` read it), else version 1's. */
     potFor: (address) => chosen.get(String(address || "").toLowerCase()) || GiftRequestPot.forAddress(address),

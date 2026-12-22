@@ -7070,8 +7070,18 @@ function loadScheduled() {
   publishReserved();
   // Posts off (K 5d9bb760, owner 2026-12-01): an account signed in with Posts off has its scheduled
   // posts cancelled and deleted too.
-  if (!postsFeatureOn() && scheduledPosts.length) purgeScheduledPostsForPostsOff().catch(() => {});
+  if (!scheduledPostsGoOut() && scheduledPosts.length) purgeScheduledPostsForPostsOff().catch(() => {});
+  // nothing on a wallet-only account's screens sends them, so this does (K audit 2026-12-21 M5)
+  else if (walletOnlyAccount() && scheduledPosts.some((e) => e.status === "scheduled")) sendDueScheduled().catch(() => {});
 }
+/** A wallet-only account (no Posts at all, K 5.6 WalletOnly). */
+function walletOnlyAccount() {
+  try { return deps?.walletOnly?.() === true; } catch { return false; }
+}
+/** Whether scheduled posts go out: with Posts on, and on a wallet-only account, which has no Posts but whose words' scheduled
+ *  posts still go out, sent, handed over and read (K KaPostsScheduledStore.sendsScheduled, audit 2026-12-21 M5: they stayed
+ *  held, their coins reserved). */
+function scheduledPostsGoOut() { return postsFeatureOn() || walletOnlyAccount(); }
 function saveScheduled() {
   scheduledPosts.sort((a, b) => a.notBefore - b.notBefore);
   try { localStorage.setItem(deps.accountScopedKey(SCHEDULED_KEY), JSON.stringify(scheduledPosts)); } catch { /* fine */ }
@@ -7291,7 +7301,7 @@ async function rescheduleAfterLostCancel(id) {
 async function sendDueScheduledNow() {
   // Posts off: nothing is sent or scheduled, only owed cancels told (K 5d9bb760, audit L13) - here,
   // every minute while K shows, they're retried until the indexer has them.
-  if (!postsFeatureOn()) { await purgeScheduledPostsForPostsOff(); return; }
+  if (!scheduledPostsGoOut()) { await purgeScheduledPostsForPostsOff(); return; }
   try { await flushScheduledCancels(); } catch { /* the next pass */ }
   if (scheduledPostsAwaitIndexer(scheduledPosts, Date.now(), lostScheduledCancels())) await refreshScheduledFromServer();
   const generation = scheduledGeneration;
@@ -7299,10 +7309,10 @@ async function sendDueScheduledNow() {
     readEntries: () => scheduledPosts,
     inFlight: scheduledInFlight,
     editing: scheduledEditing,
-    postsOn: postsFeatureOn,
+    postsOn: scheduledPostsGoOut,
     stillOurs: () => generation === scheduledGeneration,
     submit: (entry) => submitScheduledLocally({ engine: deps.engine, serialized: entry.serialized, safeJson: entry.safeJson || null }),
-    handToIndexer: (entry) => scheduleOnServer({ engine: deps.engine, txId: entry.id, notBeforeMs: entry.notBefore, restJson: entry.restJson, postsOn: postsFeatureOn() }),
+    handToIndexer: (entry) => scheduleOnServer({ engine: deps.engine, txId: entry.id, notBeforeMs: entry.notBefore, restJson: entry.restJson, postsOn: scheduledPostsGoOut() }),
     isOnChain: async (entry) => Boolean(await fetchChainPost(entry.id)),
     onChange: saveScheduled,
     log: (line) => deps.appendEngineLog?.(line),
@@ -7311,13 +7321,13 @@ async function sendDueScheduledNow() {
 }
 
 async function refreshScheduledFromServer() {
-  if (!postsFeatureOn()) { await purgeScheduledPostsForPostsOff(); return; }
+  if (!scheduledPostsGoOut()) { await purgeScheduledPostsForPostsOff(); return; }
   try { await flushScheduledCancels(); } catch { /* the next pass */ }
   // Only posts the server holds have anything to learn from it (iOS e5a9b11).
   if (!scheduledPosts.some((entry) => entry.onServer)) return;
   const generation = scheduledGeneration;
   let remote;
-  try { remote = await fetchScheduledPosts({ engine: deps.engine, postsOn: postsFeatureOn() }); } catch { return; }
+  try { remote = await fetchScheduledPosts({ engine: deps.engine, postsOn: scheduledPostsGoOut() }); } catch { return; }
   if (generation !== scheduledGeneration) return;
   const toReschedule = [];
   const changed = applyScheduledOutcomes(scheduledPosts, remote, scheduledInFlight, Date.now(), {

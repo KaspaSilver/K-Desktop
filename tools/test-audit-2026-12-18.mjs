@@ -189,7 +189,7 @@ await test("the Review's notes carry K's icons: an hourglass before a wait, a va
   assert.match(app, /const noteIcon = sendKaspaRule \|\| sendKaspaDeposit \|\| sendKaspaInvitePot \? "hourglass" : sendKaspaGift\?\.draft \? "gift" : null;/);
   assert.match(app, /reviewNoteHtml\(vaultNote, "hourglass", "data-send-kaspa-vault-note"\)/);
   assert.match(read("ui/styles.css"), /\.sk-review-note-icon \{ flex: none;/);
-  assert.match(read("index.html"), /styles\.css\?v=526/);
+  assert.ok(Number(read("index.html").match(/styles\.css\?v=(\d+)/)[1]) >= 526);
 });
 
 await test("K's dates: \"Dec 18 at 3:45 PM\"; vault addresses cut 16…6; filled step marks; a space kept where a line is cut", async () => {

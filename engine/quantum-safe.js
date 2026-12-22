@@ -346,7 +346,13 @@ export class QuantumSafeChatKeyStore {
   }
   /** A setup this device sent that never landed: its key goes, so the next text starts a new one. */
   remove(convId) { this.load(); if (this.entries.delete(bytesToHex(convId))) this.save(); }
-  noteWaiting(convId) { this.waiting.add(bytesToHex(convId)); }
+  /** Anyone can name a key nobody has: the oldest go past 500 (K audit 2026-12-21). */
+  noteWaiting(convId) {
+    const id = bytesToHex(convId);
+    if (this.waiting.has(id)) return;
+    this.waiting.add(id);
+    if (this.waiting.size > 500) this.waiting.delete(this.waiting.values().next().value);
+  }
   onLearned(listener) { this.listeners.add(listener); return () => this.listeners.delete(listener); }
   get size() { this.load(); return this.entries.size; }
 }

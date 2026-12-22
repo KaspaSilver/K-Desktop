@@ -259,13 +259,14 @@ await test("Posts off: nothing goes out, nothing is scheduled with the indexer o
 // --- ui/kaposts.js -----------------------------------------------------------------------------------
 
 await test("ui: Posts off purges, and owed cancels are the only call made then", () => {
-  assert.match(fnSource(ui, "loadScheduled"), /if \(!postsFeatureOn\(\) && scheduledPosts\.length\) purgeScheduledPostsForPostsOff\(\)/);
+  // scheduledPostsGoOut: Posts on, or a wallet-only account, which still sends what it scheduled (K 953af3a1 M5)
+  assert.match(fnSource(ui, "loadScheduled"), /if \(!scheduledPostsGoOut\(\) && scheduledPosts\.length\) purgeScheduledPostsForPostsOff\(\)/);
   const due = fnSource(ui, "sendDueScheduledNow");
-  assert.ok(due.indexOf("if (!postsFeatureOn()) { await purgeScheduledPostsForPostsOff(); return; }") < due.indexOf("flushScheduledCancels()"));
-  assert.match(due, /editing: scheduledEditing,\n\s*postsOn: postsFeatureOn,/);
-  assert.match(due, /scheduleOnServer\(\{ [^}]*postsOn: postsFeatureOn\(\) \}\)/);
+  assert.ok(due.indexOf("if (!scheduledPostsGoOut()) { await purgeScheduledPostsForPostsOff(); return; }") < due.indexOf("flushScheduledCancels()"));
+  assert.match(due, /editing: scheduledEditing,\n\s*postsOn: scheduledPostsGoOut,/);
+  assert.match(due, /scheduleOnServer\(\{ [^}]*postsOn: scheduledPostsGoOut\(\) \}\)/);
   const refresh = fnSource(ui, "refreshScheduledFromServer");
-  assert.ok(refresh.indexOf("if (!postsFeatureOn()) { await purgeScheduledPostsForPostsOff(); return; }") < refresh.indexOf("fetchScheduledPosts("));
+  assert.ok(refresh.indexOf("if (!scheduledPostsGoOut()) { await purgeScheduledPostsForPostsOff(); return; }") < refresh.indexOf("fetchScheduledPosts("));
   const purge = fnSource(ui, "purgeScheduledPostsForPostsOff");
   assert.match(purge, /purgeScheduledForPostsOff\(scheduledPosts, pendingScheduledCancels\(\)\)/);
   assert.ok(purge.indexOf("saveScheduled();") < purge.indexOf("await flushScheduledCancels()"), "the list empties before the indexer is told");

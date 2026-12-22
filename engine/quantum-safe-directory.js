@@ -10,7 +10,11 @@ import { fromIndexerOrChain, shouldSkipIndexer } from "./indexer-health.js";
 import { chainHistory } from "./chain-history.js";
 import { parseKeyRecord, chooseKeyRecord, encodeKeyRecord, sameKeyRecord, bytesToHex, kemPublicKey, KEY_RECORD_SCOPE } from "./quantum-safe.js";
 
-const PINS_KEY = "kachat-pq-key-pins-v1";
+/** Before 2026-12-21: one setting for every account (see followAccount). */
+const OLD_PINS_KEY = "kachat-pq-key-pins-v1";
+/** An account's pins, under its scope; at most MAX_PINS (about 10 KB each), the least recently used going first. */
+export const PINS_KEY = "kachat-pq-key-pins-v2";
+export const MAX_PINS = 100;
 /** A "no key" answer is asked again after an hour (K 9ca47639: a day kept an open K from upgrading a group). */
 export const RECHECK_NONE_MS = 3_600_000;
 const scopeHex = Array.from(new TextEncoder().encode(KEY_RECORD_SCOPE), (b) => b.toString(16).padStart(2, "0")).join("");
@@ -46,57 +50,94 @@ function rowsInOrder(rows, address) {
 }
 
 export class QuantumSafeDirectory {
-  /** `storage`: localStorage-like (the pins are public keys: nothing secret). `fetchRows(address)`: rows earliest first. */
-  constructor({ storage = null, fetchRows = fetchKeyRecordRows, now = () => Date.now() } = {}) {
+  /** `storage`: localStorage-like (the pins are public keys: nothing secret). `fetchRows(address)`: rows earliest first.
+   *  `account()`: the signed-in account, whose pins are read and saved (`scopedKey(PINS_KEY, account)`). */
+  constructor({ storage = null, fetchRows = fetchKeyRecordRows, now = () => Date.now(), account = () => "", scopedKey = (base, address) => `${base}:${address}`, maxPins = MAX_PINS } = {}) {
     this.storage = storage;
     this.fetchRows = fetchRows;
     this.now = now;
+    this.account = account;
+    this.scopedKey = scopedKey;
+    this.maxPins = maxPins;
+    // the account `pins` are for; oldest used first, so the least recently used go past `maxPins`
+    this.pinsAccount = null;
     this.pins = new Map();
-    this.pinsLoaded = false;
     this.noneAt = new Map();
     this.inFlight = new Map();
   }
-  loadPins() {
-    if (this.pinsLoaded) return;
-    this.pinsLoaded = true;
-    let saved = null;
-    try { saved = JSON.parse(this.storage?.getItem(PINS_KEY) || "null"); } catch { saved = null; }
-    if (!saved || typeof saved !== "object" || Array.isArray(saved)) return;
-    for (const [address, hex] of Object.entries(saved)) { const record = parseKeyRecord(hex); if (record) this.pins.set(address, record); }
+  /** The pins follow the signed-in account. Before 2026-12-21 every account's were in one setting, never capped or removed
+   *  (K audit 2026-12-21 M10): the first account to read pins takes it, and it goes. A pin that goes is found again on
+   *  chain, the same first record. */
+  followAccount() {
+    const account = String(this.account?.() || "").toLowerCase();
+    if (account === this.pinsAccount) return account;
+    this.pinsAccount = account;
+    this.pins = new Map();
+    if (!account) return account;
+    const readMap = (key) => {
+      try { const saved = JSON.parse(this.storage?.getItem(key) || "null"); return saved && typeof saved === "object" && !Array.isArray(saved) ? saved : null; } catch { return null; }
+    };
+    let saved = readMap(this.scopedKey(PINS_KEY, account));
+    const old = saved || this.storage?.getItem(OLD_PINS_KEY) == null ? null : readMap(OLD_PINS_KEY);
+    if (old) saved = old;
+    for (const [address, hex] of Object.entries(saved || {})) { const record = parseKeyRecord(hex); if (record) this.pins.set(String(address).toLowerCase(), record); }
+    if (old) { this.savePins(); try { this.storage?.removeItem(OLD_PINS_KEY); } catch { /* read again next time */ } }
+    return account;
   }
   savePins() {
+    const account = this.pinsAccount;
+    if (!account) return;
+    while (this.pins.size > this.maxPins) this.pins.delete(this.pins.keys().next().value);
+    const key = this.scopedKey(PINS_KEY, account);
     // a saved value that isn't this shape is never written over (K's saved-lists rule)
     try {
-      const existing = this.storage?.getItem(PINS_KEY);
+      const existing = this.storage?.getItem(key);
       if (existing != null) { const parsed = JSON.parse(existing); if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return; }
-      this.storage?.setItem(PINS_KEY, JSON.stringify(Object.fromEntries([...this.pins].map(([a, r]) => [a, bytesToHex(encodeKeyRecord(r))]))));
+      this.storage?.setItem(key, JSON.stringify(Object.fromEntries([...this.pins].map(([a, r]) => [a, bytesToHex(encodeKeyRecord(r))]))));
     } catch { /* kept in memory */ }
   }
-  pinned(address) { this.loadPins(); return this.pins.get(String(address || "").toLowerCase()) || null; }
+  /** The pin for `address` (lowercase), marked used: saved in that order with the next new pin. */
+  pinFor(address) {
+    const record = this.pins.get(address);
+    if (record) { this.pins.delete(address); this.pins.set(address, record); }
+    return record || null;
+  }
+  pinned(address) { this.followAccount(); return this.pinFor(String(address || "").toLowerCase()); }
+  /** Delete Account: everyone it looked up goes with it, and the old shared setting if no account took it. */
+  forget(address) {
+    const account = String(address || "").toLowerCase();
+    if (!account) return;
+    try { this.storage?.removeItem(this.scopedKey(PINS_KEY, account)); this.storage?.removeItem(OLD_PINS_KEY); } catch { /* not stored */ }
+    if (this.pinsAccount === account) { this.pinsAccount = null; this.pins = new Map(); }
+  }
   /** Someone's message came in: a "no key" answer is asked again then (they may have just updated). */
   forgetNone(address) { this.noneAt.delete(String(address || "").toLowerCase()); }
   /** `{ status: "key", record } | { status: "none" } | { status: "unknown" }` (couldn't be read: never taken as "no key"). */
   async lookup(address, { refresh = false } = {}) {
     const key = String(address || "").toLowerCase();
-    this.loadPins();
+    const owner = this.followAccount();
     if (!key) return { status: "unknown" };
-    if (!refresh && this.pins.has(key)) return { status: "key", record: this.pins.get(key) };
+    if (!refresh && this.pins.has(key)) return { status: "key", record: this.pinFor(key) };
     if (!refresh && this.noneAt.has(key) && this.now() - this.noneAt.get(key) < RECHECK_NONE_MS) return { status: "none" };
-    if (this.inFlight.has(key)) return this.inFlight.get(key);
-    const task = this.read(key).finally(() => this.inFlight.delete(key));
-    this.inFlight.set(key, task);
+    const flight = `${owner}|${key}`;
+    if (this.inFlight.has(flight)) return this.inFlight.get(flight);
+    const task = this.read(key, owner).finally(() => this.inFlight.delete(flight));
+    this.inFlight.set(flight, task);
     return task;
   }
-  async read(address) {
+  async read(address, owner = this.followAccount()) {
     let rows;
     try { rows = rowsInOrder(await this.fetchRows(address), address); } catch {
+      if (this.followAccount() !== owner) return { status: "unknown" };
       const pin = this.pins.get(address);
       return pin ? { status: "key", record: pin } : { status: "unknown" };
     }
+    // pinned in the account that asked, never the one signed in since
+    if (this.followAccount() !== owner) return { status: "unknown" };
     const records = rows.map((row) => parseKeyRecord(String(row?.stashed_data || ""))).filter(Boolean);
     const chosen = chooseKeyRecord(records, this.pins.get(address) || null, address);
     if (!chosen) { this.noneAt.set(address, this.now()); return { status: "none" }; }
-    if (!sameKeyRecord(this.pins.get(address), chosen)) { this.pins.set(address, chosen); this.savePins(); }
+    if (!sameKeyRecord(this.pins.get(address), chosen)) { this.pins.delete(address); this.pins.set(address, chosen); this.savePins(); }
     return { status: "key", record: chosen };
   }
 }
@@ -116,8 +157,18 @@ export class QuantumSafeSetupWatch {
     this.now = now;
     this.checking = false;
   }
-  load() { try { const list = JSON.parse(this.storage?.getItem(this.key) || "[]"); return Array.isArray(list) ? list : []; } catch { return []; } }
-  save(list) { try { if (!list.length) this.storage?.removeItem(this.key); else this.storage?.setItem(this.key, JSON.stringify(list.slice(-200))); } catch { /* memory only */ } }
+  /** The list, or null when what's saved isn't one: never saved over then (K audit 2026-12-21: a failed read became [] and
+   *  was written over the list). */
+  read() {
+    const raw = this.storage?.getItem(this.key);
+    if (raw == null || raw === "") return [];
+    try { const list = JSON.parse(raw); return Array.isArray(list) ? list : null; } catch { return null; }
+  }
+  load() { return this.read() || []; }
+  save(list) {
+    if (this.read() === null) return;
+    try { if (!list.length) this.storage?.removeItem(this.key); else this.storage?.setItem(this.key, JSON.stringify(list.slice(-200))); } catch { /* memory only */ }
+  }
   sent({ convId, txid, inputs = [] }) {
     const id = String(txid || "").toLowerCase();
     if (!/^[0-9a-f]{64}$/.test(id)) return;

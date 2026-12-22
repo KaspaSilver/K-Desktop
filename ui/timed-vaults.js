@@ -42,6 +42,7 @@
 //   run(), refresh(), lookAgain(), subscribe(fn) -> unsubscribe, reset() (sign-out), reload(storageKey) (another tab)
 //   vaults() -> VaultID[] (shortest wait first), balance(vault) -> bigint|undefined, totalSompi(), onSafe(), onHold()
 //   waiting(), left(), past(), titleOf(hold), holdLeavesAt(hold), isBusy(txId), hasKaspaUnderRules(), isComingSoon()
+//   strays() (strangers' coins at hold addresses), canPutBack(hold), isDueOnBeat()
 //   needsBackup(), isBackupGone(), hasSetup(), hasLooked(), generation(), isRetired(vault), retiredSafe(vault)
 //   addressesLeft(vault), knownAddress(vault), currentAddress(vault), isMissingKaspa(vault), canAdd()
 //   refusal(address, { vault } = {}) -> string|null: with `vault`, everything a withdrawal can't go to (its own addresses,
@@ -80,6 +81,7 @@ import { isQuantumIndex } from "../engine/quantum.js";
 import { getEndpoint } from "../engine/endpoints.js";
 import { KAS_UNIT, IS_TESTNET, ADDRESS_PREFIX } from "../engine/network.js";
 import { formatSompiPlain } from "./send-kaspa-components.js";
+import { onForegroundBeat } from "./foreground-beat.js";
 
 const MINUTE = 60_000, HOUR = 3_600_000, DAY = 86_400_000;
 const lower = (value) => String(value ?? "").trim().toLowerCase();
@@ -123,6 +125,7 @@ export const FAILURES = Object.freeze({
   notYet: "The network isn't done counting its wait yet. Try again in a minute.",
   busy: "K is busy with another vault action. Try again in a moment.",
   ownTrusted: "That's one of this account's addresses. Pick one this account's words can't reach, like your KasSigner's.",
+  lastAddress: "This is the vault's last address: send everything, or sweep it to your Safe Address.",
 });
 export class TimedVaultsError extends Error {
   constructor(code, message = FAILURES[code] || code) { super(message); this.name = "TimedVaultsError"; this.code = code; this.userFacing = true; }
@@ -154,6 +157,9 @@ function holdFrom(raw) {
     endedAt: raw.endedAt == null ? null : Number(raw.endedAt), isUnsure: raw.isUnsure === true, pending: end(raw.pending), pendingAt: raw.pendingAt == null ? null : Number(raw.pendingAt),
     spent: Array.isArray(raw.spent) ? raw.spent.map(String) : null, startedHere: typeof raw.startedHere === "boolean" ? raw.startedHere : null,
     goneAt: raw.goneAt == null ? null : Number(raw.goneAt), stopTriedAt: raw.stopTriedAt == null ? null : Number(raw.stopTriedAt), warned: typeof raw.warned === "boolean" ? raw.warned : null,
+    // a stranger's coin at a hold address, never a withdrawal (K audit 2026-12-21 M2): listed so Put Back or Send to Safe Address can
+    // take it, with no red dot, banner or alarm, and it holds up no delete or reset
+    stray: raw.stray === true,
   };
 }
 export const holdIsKnown = (hold) => Boolean(hold.to);
@@ -203,7 +209,8 @@ export function createTimedVaults(deps, { storage = globalThis.localStorage, now
   let lookUpTriedAt = new Map(), absentSince = new Map(), discovered = new Map(), fundsCheckedAt = 0, market = null;
   let needsBackup = false, isBackupGone = false, hasLooked = false, isSafeRead = false, restoreLook = vaultLook(now);
   let isActing = false, isMarking = false, isSettling = false, isLookingThrough = false, isSettingUp = false, isListShown = false;
-  let running = null, timer = null, rootCache = null;
+  // `lastRunAt`: when a run last began (`isDueOnBeat`)
+  let running = null, timer = null, rootCache = null, lastRunAt = 0;
 
   // v5: the contracts of 2026-12-21 (Put Back straight to the vault's address now). The ones before made other addresses, on testnet
   // only: their vaults aren't in K any more (K WaitingPeriodManager.oldKeys)
@@ -226,7 +233,7 @@ export function createTimedVaults(deps, { storage = globalThis.localStorage, now
     chains = new Map(); chainTasks = new Map(); ownScripts = new Map(); histories = new Map(); retiredSafe = new Map();
     backupLooks = new Map(); missingMarkers = new Set(); backedUp = new Set(); notVaults = new Map(); lookedThroughAt = new Map();
     lookUpTriedAt = new Map(); absentSince = new Map(); discovered = new Map(); fundsCheckedAt = 0; market = null;
-    needsBackup = false; isBackupGone = false; hasLooked = false; isSafeRead = false; restoreLook = vaultLook(now); isActing = false; rootCache = null;
+    needsBackup = false; isBackupGone = false; hasLooked = false; isSafeRead = false; restoreLook = vaultLook(now); isActing = false; rootCache = null; lastRunAt = 0;
   }
   function readSaved(owner) {
     const raw = read(vaultsKey(owner));
@@ -508,6 +515,8 @@ export function createTimedVaults(deps, { storage = globalThis.localStorage, now
   async function contents(rules, count = Infinity) {
     const found = { held: 0n, onHold: 0n, onSafe: 0n, last: 0, at: new Map() };
     const end = Math.min(count, rules.length);
+    // a stranger's coin at a hold address is no withdrawal: it never holds up a delete or reset (K audit 2026-12-21 M2)
+    const strays = new Set([...notHolds, ...holds.filter((hold) => hold.stray).map((hold) => hold.txId)]);
     for (let start = 0; start < end; start += 100) {
       const placeOf = new Map();
       for (const rule of rules.slice(start, Math.min(start + 100, end))) {
@@ -518,7 +527,7 @@ export function createTimedVaults(deps, { storage = globalThis.localStorage, now
         if (!place || !coins.length) continue;
         // on hold from a rule, or on its Safe Address: the vault had gone past it
         found.last = Math.max(found.last, place.kind === "own" ? place.index : Math.min(place.index + 1, rules.length - 1));
-        const real = coins.filter((coin) => (place.kind === "hold" ? coin.index === 0 && coin.amountSompi >= VAULT_LEAST_HOLD_SOMPI : coin.amountSompi >= 1_000_000n));
+        const real = coins.filter((coin) => (place.kind === "hold" ? coin.index === 0 && coin.amountSompi >= VAULT_LEAST_HOLD_SOMPI && !strays.has(lower(coin.transactionId)) : coin.amountSompi >= 1_000_000n));
         if (!isWorthMoving(real)) continue;
         const total = sumOf(real);
         found.at.set(address, total);
@@ -529,7 +538,8 @@ export function createTimedVaults(deps, { storage = globalThis.localStorage, now
     return found;
   }
   /** A withdrawal of it hasn't ended, or was started, cancelled or sent a moment ago. */
-  const isLeaving = (vault) => holds.some((hold) => hold.vaultRaw === vid(vault).raw && !hold.end && (now() - (hold.pendingAt ?? hold.startedAt) < MINUTE || (!hold.pending && holdLeavesAt(hold) - now() > -DAY)));
+  // a stray holds nothing up, unless a Put Back or Send to Safe Address of it is on its way (K audit 2026-12-21)
+  const isLeaving = (vault) => holds.some((hold) => hold.vaultRaw === vid(vault).raw && !hold.end && (!hold.stray || hold.pending) && (now() - (hold.pendingAt ?? hold.startedAt) < MINUTE || (!hold.pending && holdLeavesAt(hold) - now() > -DAY)));
   /** All of a vault's addresses as a node has them, and K goes on from the furthest (audit 2026-12-16 VR-5). */
   async function lookThrough(vault, owner, count = Infinity) {
     vault = vid(vault);
@@ -542,7 +552,12 @@ export function createTimedVaults(deps, { storage = globalThis.localStorage, now
     if (isFurther) advance(vault, found.last);
     if (isFurther || (found.onHold > 0n && !waiting().some((hold) => hold.vaultRaw === vault.raw))) {
       isLookingThrough = true;
-      try { await refresh(); } finally { isLookingThrough = false; }
+      const straysBefore = strays().length;
+      try {
+        await refresh();
+        // what that found to be a stranger's no longer counts as on hold (K audit 2026-12-21 M2)
+        if (found.onHold > 0n && strays().length !== straysBefore && stillOwner(owner)) { try { found = await contents(rules, count); } catch { /* the first read */ } }
+      } finally { isLookingThrough = false; }
     }
     if (!stillOwner(owner)) throw fail("signedOut");
     return found;
@@ -592,6 +607,8 @@ export function createTimedVaults(deps, { storage = globalThis.localStorage, now
     // Receive, its Safe Addresses: whoever still has one is told it's gone
     for (const rule of (chains.get(vault.raw) || []).slice(0, currentIndex(vault) + 2)) for (const address of [rule.address, rule.holdAddress, rule.safeAddress]) goneAddresses.add(address);
     vaults = vaults.filter((entry) => entry.raw !== vault.raw);
+    // a stranger's coin it was offered to take in stays where the stranger put it (K audit 2026-12-21 M2)
+    holds = holds.filter((hold) => !(hold.vaultRaw === vault.raw && hold.stray && !hold.end));
     for (const map of [balances, retiredSafe, chains, ownScripts, histories]) map.delete(vault.raw);
     delete current[vault.raw];
     lookUp = Object.fromEntries(Object.entries(lookUp).filter(([key]) => !key.startsWith(`${vault.raw}:`)));
@@ -767,8 +784,10 @@ export function createTimedVaults(deps, { storage = globalThis.localStorage, now
   }
   /** It never landed: its coins are under the rule again. */
   function drop(hold) { holds = holds.filter((entry) => entry.txId !== hold.txId); for (const name of hold.spent || []) spentHere.delete(name); save(); }
-  const waiting = () => holds.filter((hold) => !holdOutcome(hold) && hold.goneAt == null).sort((a, b) => holdLeavesAt(a) - holdLeavesAt(b));
-  const left = () => holds.filter((hold) => !holdOutcome(hold) && hold.goneAt != null).sort((a, b) => holdLeavesAt(a) - holdLeavesAt(b));
+  const waiting = () => holds.filter((hold) => !holdOutcome(hold) && hold.goneAt == null && !hold.stray).sort((a, b) => holdLeavesAt(a) - holdLeavesAt(b));
+  /** Strangers' coins at hold addresses (`hold.stray`): shown with the withdrawals on the Timed Vaults screen only. */
+  const strays = () => holds.filter((hold) => !holdOutcome(hold) && hold.goneAt == null && hold.stray);
+  const left = () => holds.filter((hold) => !holdOutcome(hold) && hold.goneAt != null && !hold.stray).sort((a, b) => holdLeavesAt(a) - holdLeavesAt(b));
   const past = () => holds.filter(holdOutcome).sort((a, b) => (b.endedAt ?? b.startedAt) - (a.endedAt ?? a.startedAt));
 
   /** The ones whose wait is over by the network's count. One nobody knows the recipient of can't leave, and one nobody started
@@ -877,6 +896,8 @@ export function createTimedVaults(deps, { storage = globalThis.localStorage, now
     await letThrough();
     if (!stillOwner(owner)) return;
     for (const hold of gone) {
+      // a stranger's coin taken by a Put Back or a cancel: nothing to tell or settle. Seen again, it's listed again (K audit 2026-12-21 M2)
+      if (hold.stray) { drop(hold); continue; }
       const now_ = holds.find((entry) => entry.txId === hold.txId) || hold;
       // a node had it and doesn't any more: no history is needed to say it has left
       if (now_.score != null && !now_.pending && now_.goneAt == null) update(hold.txId, { goneAt: now() });
@@ -932,25 +953,30 @@ export function createTimedVaults(deps, { storage = globalThis.localStorage, now
       if (!rule) continue;
       // a withdrawal is never this small: a stranger's specks aren't one (audit 2026-12-16 VA-1)
       for (const coin of coins.filter((entry) => entry.index === 0 && entry.amountSompi >= VAULT_LEAST_HOLD_SOMPI)) {
-        const txId = coin.transactionId, known = holds.find((hold) => hold.txId === txId);
-        if (notHolds.has(txId)) continue;
-        if (known && (known.end || (holdIsKnown(known) && known.proof))) continue;
+        const txId = lower(coin.transactionId), known = holds.find((hold) => hold.txId === txId);
+        if (known && (known.end || known.stray || (holdIsKnown(known) && known.proof))) continue;
         // anyone can send Kaspa to an address that's been on chain: what didn't come from the vault is no withdrawal, and never a
         // permanent "on hold" with the red dot (K audit 2026-12-20). Asked once a launch; a history that can't say keeps it, as before
-        if (!originRead.has(txId)) {
+        let isStray = notHolds.has(txId);
+        if (!isStray && !originRead.has(txId)) {
           const tx = await fullTransaction(txId);
           if (!stillOwner(owner)) return;
           if (tx) {
             originRead.add(txId);
             const from = (tx.inputs || []).map((input) => lower(input.previous_outpoint_address)).filter(Boolean);
-            if (from.length && from.length === (tx.inputs || []).length && !from.includes(rule.address)) {
-              notHolds.add(txId);
-              // one an earlier build listed goes too
-              const listed = holds.find((hold) => hold.txId === txId && !hold.end && !holdWasStartedHere(hold));
-              if (listed) drop(listed);
-              continue;
-            }
+            if (from.length && from.length === (tx.inputs || []).length && !from.includes(rule.address)) { notHolds.add(txId); isStray = true; }
           }
+        }
+        // but not left where nothing can move it either: listed quietly, for Put Back or Send to Safe Address (K audit 2026-12-21
+        // M2). One an earlier build listed as a withdrawal turns into one
+        if (isStray) {
+          const listed = holds.find((hold) => hold.txId === txId && !hold.end && !holdWasStartedHere(hold));
+          if (listed) update(listed.txId, { stray: true, warned: true });
+          else if (!holds.some((hold) => hold.txId === txId)) {
+            holds.push(holdFrom({ txId, vaultRaw: rule.vault.raw, index: rule.index, address, to: "", sompi: coin.amountSompi, startedAt: now(), score: coin.blockDaaScore, startedHere: false, warned: true, stray: true }));
+            save();
+          }
+          continue;
         }
         const isOld = unread.has(rule.vault.raw);
         if (now() - (startReadAt.get(txId) || 0) > 10 * MINUTE) {
@@ -1079,19 +1105,24 @@ export function createTimedVaults(deps, { storage = globalThis.localStorage, now
     if (!rule) return;
     const owner = account;
     // who it's for first: that can be the Trusted Address too, and a send to it is a send
-    // a Put Back goes to any later rule (owner, 2026-12-21): the one after the hold's, or where the vault is now
-    const rules = await chain(hold.vaultRaw), nowAt = rules[Math.max(currentIndex(hold.vaultRaw), rule.index + 1)]?.address ?? null;
+    // a Put Back goes to any later rule (owner, 2026-12-21): another device's to where it has the vault, so every later one up to a
+    // few past where this device has it (K audit 2026-12-21 L-Vaults)
+    const rules = await chain(hold.vaultRaw), reach = Math.max(currentIndex(hold.vaultRaw), rule.index + 1) + 5;
     if (!stillOwner(owner)) return;
-    const places = [[holdIsKnown(hold) ? hold.to : null, "sent"], [rule.safeAddress, "cancelled"], [rule.nextAddress, "back"], [nowAt === rule.nextAddress ? null : nowAt, "back"], [trustedOf(new VaultID(hold.vaultRaw).generation), "escaped"]];
+    const later = rules.filter((next) => next.index > rule.index && next.index <= reach);
+    // each by what its contract lets the fee be: a Put Back or a send up to VAULT_MAX_FEE_SOMPI; the Safe and Trusted Addresses keep
+    // 0.05 KAS: either may be a busy wallet, and a wide window there would file someone else's coin as this one
+    const places = [[holdIsKnown(hold) ? hold.to : null, "sent", VAULT_MAX_FEE_SOMPI], [rule.safeAddress, "cancelled", 5_000_000n],
+      ...later.map((next) => [next.address, "back", VAULT_MAX_FEE_SOMPI]), [trustedOf(new VaultID(hold.vaultRaw).generation), "escaped", 5_000_000n]];
     let coins;
     try { coins = await nodeCoins([...places.map(([address]) => address).filter(Boolean), hold.address]); } catch { return; }
     if (!stillOwner(owner) || !holds.some((entry) => entry.txId === hold.txId && !holdOutcome(entry) && entry.goneAt != null)) return;
     const at = groupByAddress(coins);
     if ((at.get(hold.address) || []).some((coin) => coin.transactionId === hold.txId && coin.index === 0)) { absentSince.delete(hold.txId); return; }
-    for (const [address, end] of places) {
+    for (const [address, end, fee] of places) {
       if (!address) continue;
       // less than it was by a fee: never a deposit of the same amount, nor what the withdrawal itself left in the vault
-      const coin = (at.get(lower(address)) || []).find((entry) => entry.transactionId !== hold.txId && entry.blockDaaScore >= hold.score && entry.amountSompi < hold.sompi && entry.amountSompi + 5_000_000n >= hold.sompi);
+      const coin = (at.get(lower(address)) || []).find((entry) => entry.transactionId !== hold.txId && entry.blockDaaScore >= hold.score && entry.amountSompi < hold.sompi && entry.amountSompi + fee >= hold.sompi);
       if (coin) return finish(hold.txId, end, coin.transactionId, goneAt);
     }
     if (now() - goneAt <= wait) return;
@@ -1262,7 +1293,7 @@ export function createTimedVaults(deps, { storage = globalThis.localStorage, now
     if (!owner || !rootOf() || isActing) return Promise.resolve();
     if (look && !setups().size) restoreLook.asked();
     if (running?.owner === owner) return running.task;
-    const work = () => runNow(owner).catch((error) => log(`run: ${error?.message || error}`));
+    const work = () => { lastRunAt = now(); return runNow(owner).catch((error) => log(`run: ${error?.message || error}`)); };
     const locks = globalThis.navigator?.locks;
     const task = (locks ? locks.request(`kachat-timed-vaults-${owner}`, { ifAvailable: true }, (lock) => (lock ? work() : null)) : work()).finally(() => { if (running?.task === task) running = null; changed(); });
     running = { owner, task };
@@ -1316,17 +1347,16 @@ export function createTimedVaults(deps, { storage = globalThis.localStorage, now
   }
   /** Something is about to happen, or just did: asked every minute instead of every other. */
   const isSoon = () => Object.keys(lookUp).some(isDue) || holds.some((hold) => hold.pending && !hold.end) || waiting().some((hold) => (holdIsKnown(hold) && holdLetsThroughBySelf(hold) && holdLeavesAt(hold) - now() < 90_000) || now() - hold.startedAt < 3 * MINUTE);
-  /** With anything under a rule, the network is asked every minute or so while K is open and in sight. */
+  /** On a beat (the loop's, and the Timed Vaults screen's): what's about to matter every beat, else about once a minute counted from
+   *  the last run, whatever ran it (K audit 2026-12-21 B8: an odd-minute rule ran every other beat, and the screen every beat). */
+  const isDueOnBeat = () => isSoon() || now() - lastRunAt > 55_000;
+  /** With anything under a rule, the network is asked every minute or so while K is open and in sight, on the shared beat. */
   function startLoop() {
     if (!loop || timer || !vaults.length) return;
-    let beat = 0;
-    timer = setInterval(() => {
-      if (!account || lower(deps.account?.()) !== account) { clearInterval(timer); timer = null; return; }
-      if (globalThis.document?.hidden) return;
-      beat += 1;
-      if (!isSoon() && beat % 2 === 1) return;
-      run();
-    }, MINUTE);
+    timer = onForegroundBeat(() => {
+      if (!account || lower(deps.account?.()) !== account) { timer?.(); timer = null; return; }
+      if (isDueOnBeat()) return run();
+    }, { offsetMs: 3000 });
   }
   /** Pulled down: everything is asked for again at once, whenever it last was. */
   async function lookAgain() {
@@ -2329,10 +2359,21 @@ export function createTimedVaults(deps, { storage = globalThis.localStorage, now
   async function planBack(hold) {
     const { owner, rule } = await holdContext(hold), root = rootOf();
     if (!root) throw fail("signedOut");
-    const rules = await chain(hold.vaultRaw), coin = await liveCoin(hold, owner), feeRate = await urgentRate();
+    // the last rule has none after it: Send to Safe Address is its way back (K audit 2026-12-21 L-Vaults)
+    if (rule.isLast) throw fail("lastAddress");
+    const rules = await chain(hold.vaultRaw), coin = await liveCoin(hold, owner);
+    if (!stillOwner(owner) || !rules.length) throw fail("signedOut");
+    // how far along the vault is as a node has it, all its addresses: another device may have moved it on, and a Put Back to an
+    // address already used lands where its key is on chain (K audit 2026-12-21 L-Vaults). A read that fails falls back to where
+    // this device has it: Kaspa landing on a used rule is walked on
+    try { await lookThrough(hold.vaultRaw, owner); } catch { /* where this device has it */ }
     if (!stillOwner(owner)) throw fail("signedOut");
-    // where the vault is now, or the one after the hold's if this device hasn't seen it move that far; `back` refuses none left
-    const target = rules[Math.max(currentIndex(hold.vaultRaw), rule.index + 1)], spend = rule.back(coin, target, rules, root, { feeRate });
+    const feeRate = await urgentRate();
+    if (!stillOwner(owner)) throw fail("signedOut");
+    // where the vault is now, or the one after the hold's if this device hasn't seen it move that far
+    const target = rules[Math.max(currentIndex(hold.vaultRaw), rule.index + 1)];
+    if (!target) throw fail("lastAddress");
+    const spend = rule.back(coin, target, rules, root, { feeRate });
     const plan = newPlan("Put Back in Vault", "It goes back into your vault. Sending it again starts a new wait.", party(short(hold.vaultRaw), target.address, "vault"));
     plan.from = [party(TEXT.onHold, hold.address, "hourglass")];
     plan.groups = ["Back into the vault"];
@@ -2352,7 +2393,8 @@ export function createTimedVaults(deps, { storage = globalThis.localStorage, now
     plan.groups = ["Cancel the withdrawal", "Everything in the vault"];
     await lookThrough(vault, owner);
     const rate = await urgentRate();
-    for (const hold of waiting().filter((entry) => entry.vaultRaw === vault.raw)) {
+    // a stranger's coin there too: nothing is left where only these words could move it (K audit 2026-12-21 M2)
+    for (const hold of [...waiting(), ...strays()].filter((entry) => entry.vaultRaw === vault.raw)) {
       const rule = await ruleOf(hold), coin = rule && await coinOfHold(hold);
       if (!rule || !coin || !stillOwner(owner)) continue;
       // too small to move: the rest still goes
@@ -2394,7 +2436,7 @@ export function createTimedVaults(deps, { storage = globalThis.localStorage, now
       only ? "Everything in this vault goes to its Trusted Address now, with no wait." : "Everything in your Timed Vaults goes to your Trusted Address now, with no wait: Kaspa in them, withdrawals waiting to leave, and your Safe Address. Then you can make a new vault.",
       party(TEXT.trustedAddress, trustedOf(setup), "trusted"));
     plan.groups = ["Withdrawals on hold", "Everything in the vault", TEXT.safeAddress];
-    for (const hold of waiting().filter((entry) => ids.some((vault) => vault.raw === entry.vaultRaw))) {
+    for (const hold of [...waiting(), ...strays()].filter((entry) => ids.some((vault) => vault.raw === entry.vaultRaw))) {
       const rule = await ruleOf(hold), coin = rule && await coinOfHold(hold);
       if (!rule || !coin || !stillOwner(owner)) continue;
       let spend;
@@ -2500,11 +2542,15 @@ export function createTimedVaults(deps, { storage = globalThis.localStorage, now
     run, refresh: () => refresh(), lookAgain, isSoon,
     subscribe(listener) { listeners.add(listener); return () => listeners.delete(listener); },
     /** The account left, or was deleted: nothing of it stays to be written back. */
-    reset() { if (timer) clearInterval(timer); timer = null; account = null; clear(); load(); },
+    reset() { if (timer) timer(); timer = null; account = null; clear(); load(); },
     /** Saved in another tab. */
     reload(storageKey) { if (account && (storageKey === vaultsKey(account) || storageKey === setupsKey(account))) { const owner = account; account = null; load(); if (account !== owner) changed(); } },
     vaults: () => { load(); return [...vaults]; }, balance: (vault) => balances.get(vid(vault).raw), onSafe: () => onSafe, isComingSoon,
     waiting: () => { load(); return waiting(); }, left: () => { load(); return left(); }, past: () => { load(); return past(); },
+    strays: () => { load(); return strays(); },
+    /** Put Back is offered: never on the last rule, which has no address after it (K audit 2026-12-21 L-Vaults). */
+    canPutBack: (hold) => hold.index < chainLength - 1,
+    isDueOnBeat: () => { load(); return isDueOnBeat(); },
     /** Kaspa on hold to send: the red dot and the banner. */
     onHold: () => { load(); return waiting().length; },
     totalSompi: () => { load(); return [...balances.values()].reduce((total, sompi) => total + sompi, onSafe) + waiting().reduce((total, hold) => total + hold.sompi, 0n); },

@@ -349,7 +349,9 @@ await test("what K itself refuses: amounts it can't send, and any key but the Re
   assert.equal(codes(() => chain.at(-1).back(probe, chain.at(-1), chain, root)), "lastAddress");
   // never back to a rule the vault already left, nor to itself, nor into another vault (K 2026-12-21)
   const elsewhere = V.timedVaultChain({ root, vault: V.VaultID.of({ generation: 2, slot: 5, nonce: 78, wait: 86_400 }), recoveryKey: recoveryPublic, safeKey: safePublic, trusted, network, length: 8 });
-  for (const target of [chain[2], rule, elsewhere[5], undefined]) assert.equal(codes(() => rule.back(probe, target, chain, root)), "lastAddress");
+  for (const target of [chain[2], rule, undefined]) assert.equal(codes(() => rule.back(probe, target, chain, root)), "lastAddress");
+  // another vault's rule isn't "the last address" (K audit 2026-12-21 L-Vaults)
+  assert.equal(codes(() => rule.back(probe, elsewhere[5], chain, root)), "notThisVault");
   // nor with another chain's path: the contract would refuse it, so K does first
   const shorter = V.timedVaultChain({ root, vault, recoveryKey: recoveryPublic, safeKey: safePublic, trusted, network, length: 8 });
   assert.equal(codes(() => rule.back(probe, shorter[5], shorter, root)), "notThisVault");

@@ -23,8 +23,16 @@ export const QS_LEDGER_KEY = "kachat-pq-ledger-v1";
 export const QS_PUBLISHED_KEY = "kachat-pq-key-published-v1";
 /** "1" once this account's history has been read again from QS_BEGAN_MS by a build that can open quantum-safe messages. */
 export const QS_CAUGHT_UP_KEY = "kachat-pq-caught-up-v1";
-/** { "<peer>": ms }: a chat's earliest message read before its chat key. */
+/** { "<peer>": { at, noted } }: a chat's earliest message read before its chat key, and when that was first noted here (a
+ *  bare number before 2026-12-21: its message's time). */
 export const QS_WAITING_KEY = "kachat-pq-waiting-v1";
+/** Anyone can write a message that names a key nobody has: no more than this are remembered, the oldest going first, and
+ *  none longer than WAITING_LIFE_MS (K audit 2026-12-21). */
+export const QS_WAITING_MAX = 500;
+export const QS_WAITING_LIFE_MS = 14 * 86_400_000;
+/** "1" once this account's places were moved back to QS_BEGAN_MS and saved: a later launch doesn't move them back again,
+ *  so what it read since isn't read again (K audit 2026-12-21 B5). Goes with the caught-up mark. */
+export const QS_REWOUND_KEY = "kachat-pq-catch-up-rewound-v1";
 /** A day before the first quantum-safe message could be sent (K ce9eb8a4, 2026-12-19). */
 export const QS_BEGAN_MS = Date.UTC(2026, 11, 18);
 /** What the record's coins should hold: its fee (about 0.014 KAS at the least) with room for change worth keeping (K
@@ -38,7 +46,7 @@ const dec = new TextDecoder();
 const PUBLISH_REST_MS = 10 * 60_000;
 export function createQuantumSafeAccounts({ storage, scopedKey, account, seed, log = () => {} }) {
   let cached = null; // { account, session }
-  const directory = new QuantumSafeDirectory({ storage });
+  const directory = new QuantumSafeDirectory({ storage, account, scopedKey });
   let publishing = false;
   const learnedListeners = new Set();
   const ledgerListeners = new Set();
@@ -171,34 +179,62 @@ export function createQuantumSafeAccounts({ storage, scopedKey, account, seed, l
     const done = storage.getItem(key) === "1";
     if (session()) return !done;
     if (done) storage.removeItem(key);
+    // read blind: its places move past them again, so they're moved back again once the words are here
+    storage.removeItem(scopedKey(QS_REWOUND_KEY, address));
     return false;
   }
-  function noteCaughtUp(address = account()) { storage.setItem(scopedKey(QS_CAUGHT_UP_KEY, String(address || "").toLowerCase()), "1"); }
+  function noteCaughtUp(address = account()) {
+    const clean = String(address || "").toLowerCase();
+    storage.setItem(scopedKey(QS_CAUGHT_UP_KEY, clean), "1");
+    storage.removeItem(scopedKey(QS_REWOUND_KEY, clean));
+  }
+  const catchUpRewound = (address = account()) => storage.getItem(scopedKey(QS_REWOUND_KEY, String(address || "").toLowerCase())) === "1";
+  function noteCatchUpRewound(address = account()) { storage.setItem(scopedKey(QS_REWOUND_KEY, String(address || "").toLowerCase()), "1"); }
 
+  /** { peer: { at, noted } }, the expired gone; null when what's saved isn't a map (never saved over then: K's saved-lists
+   *  rule). */
   function waitingMap(address) {
-    try { const map = JSON.parse(storage.getItem(scopedKey(QS_WAITING_KEY, address)) || "{}"); return map && typeof map === "object" && !Array.isArray(map) ? map : {}; } catch { return {}; }
+    const raw = storage.getItem(scopedKey(QS_WAITING_KEY, address));
+    if (raw == null || raw === "") return {};
+    let map;
+    try { map = JSON.parse(raw); } catch { return null; }
+    if (!map || typeof map !== "object" || Array.isArray(map)) return null;
+    const now = Date.now(), out = {};
+    for (const [peer, value] of Object.entries(map)) {
+      // a build before 2026-12-21 kept the message's time only: noted now
+      const entry = Number.isFinite(value) ? { at: value, noted: now } : value;
+      if (!Number.isFinite(entry?.at) || !Number.isFinite(entry?.noted) || now - entry.noted >= QS_WAITING_LIFE_MS) continue;
+      out[peer] = { at: entry.at, noted: entry.noted };
+    }
+    return out;
   }
   function saveWaiting(address, map) {
     const key = scopedKey(QS_WAITING_KEY, address);
     try { if (Object.keys(map).length) storage.setItem(key, JSON.stringify(map)); else storage.removeItem(key); } catch { /* the next read notes it again */ }
   }
-  /** A message from `at` (ms) in the chat with `peer` waits for its chat key: the earliest is kept, a reload too. */
+  /** A message from `at` (ms) in the chat with `peer` waits for its chat key: the earliest is kept, a reload too. A full list
+   *  lets its oldest noted go (K audit 2026-12-21: a full list refused every new one, for good). */
   function noteWaiting(peer, at) {
     const address = String(account() || "").toLowerCase(), to = String(peer || "").toLowerCase(), time = Number(at);
     if (!address || !to || at == null || !Number.isFinite(time)) return;
     const map = waitingMap(address);
-    if (Number.isFinite(map[to]) && map[to] <= time) return;
-    map[to] = time;
+    if (!map) return;
+    if (map[to] && map[to].at <= time) return;
+    map[to] = { at: time, noted: map[to]?.noted ?? Date.now() };
+    const peers = Object.keys(map);
+    if (peers.length > QS_WAITING_MAX) {
+      for (const old of peers.sort((a, b) => map[a].noted - map[b].noted).slice(0, peers.length - QS_WAITING_MAX)) delete map[old];
+    }
     saveWaiting(address, map);
   }
   /** From when the chat with `peer` waits, or null. */
   function waitingSince(peer) {
-    const at = waitingMap(String(account() || "").toLowerCase())[String(peer || "").toLowerCase()];
+    const at = waitingMap(String(account() || "").toLowerCase())?.[String(peer || "").toLowerCase()]?.at;
     return Number.isFinite(at) ? at : null;
   }
   function clearWaiting(peer) {
     const address = String(account() || "").toLowerCase(), map = waitingMap(address), to = String(peer || "").toLowerCase();
-    if (!(to in map)) return;
+    if (!map || !(to in map)) return;
     delete map[to];
     saveWaiting(address, map);
   }
@@ -210,16 +246,17 @@ export function createQuantumSafeAccounts({ storage, scopedKey, account, seed, l
     return { available: true, published: isPublished(s.account), chats: s.store.peers().size };
   }
 
-  /** Delete Account: this account's chat keys, ledger, flag and followed setups go. */
+  /** Delete Account: this account's chat keys, ledger, flags, followed setups and others' keys it pinned go. */
   function forget(address) {
-    for (const base of [QS_CHAT_KEYS_KEY, QS_LEDGER_KEY, QS_PUBLISHED_KEY, QS_CAUGHT_UP_KEY, QS_WAITING_KEY]) storage.removeItem(scopedKey(base, address));
+    for (const base of [QS_CHAT_KEYS_KEY, QS_LEDGER_KEY, QS_PUBLISHED_KEY, QS_CAUGHT_UP_KEY, QS_WAITING_KEY, QS_REWOUND_KEY]) storage.removeItem(scopedKey(base, address));
     storage.removeItem(`kachat-pq-setups-sent-v1:${String(address || "").toLowerCase()}`);
+    directory.forget(address);
     if (cached?.account === String(address || "").toLowerCase()) cached = null;
   }
 
   return {
     session, reset, directory, publishIfNeeded, setupOffer, prefetch, keepSetup, isQuantumSafeWith, isPublished, status, forget,
-    needsCatchUp, noteCaughtUp, noteWaiting, waitingSince, clearWaiting,
+    needsCatchUp, noteCaughtUp, catchUpRewound, noteCatchUpRewound, noteWaiting, waitingSince, clearWaiting,
     onLearned: (listener) => { learnedListeners.add(listener); return () => learnedListeners.delete(listener); },
     onLedgerChange: (listener) => { ledgerListeners.add(listener); return () => ledgerListeners.delete(listener); },
   };

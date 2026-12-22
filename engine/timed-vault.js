@@ -445,8 +445,10 @@ export class TimedVaultRule {
    *  (the one it's on now: owner, 2026-12-21), where everything waits again. `chain` is the vault's, for the path (K
    *  WaitingPeriod.back). */
   back(coin, target, chain, root, { feeRate = 0 } = {}) {
-    if (!target || !target.vault.equals(this.vault) || !(target.index > this.index) || !chain[target.index]
-      || !bytesEqual(chain[target.index].lockingScript, target.lockingScript)) throw failure.lastAddress();
+    if (!target) throw failure.lastAddress();
+    // another vault's chain, or a target not on it, isn't "the last address" (K audit 2026-12-21 L-Vaults)
+    if (!target.vault.equals(this.vault) || !chain[target.index] || !bytesEqual(chain[target.index].lockingScript, target.lockingScript)) throw failure.notThisVault();
+    if (!(target.index > this.index)) throw failure.lastAddress();
     const path = VaultAhead.of(chain, this.index).path(target.index), climbed = VaultAhead.climb(target.lockingScript, target.index, path);
     // what the contract will work out, checked here first
     if (!climbed || !bytesEqual(climbed, this.ahead)) throw failure.notThisVault();

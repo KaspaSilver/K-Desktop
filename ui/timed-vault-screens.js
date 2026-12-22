@@ -147,11 +147,12 @@ function holdLine(manager, hold, now) {
 function holdCardHtml(manager, hold, now) {
   const isBusy = manager.isBusy(hold.txId), done = Math.min(100, Math.max(0, ((now - hold.startedAt) / (hold.wait * 10))));
   const leading = holdIsKnown(hold) ? (!holdLetsThroughBySelf(hold) && holdLeavesAt(hold) <= now ? '<button type="button" class="tv-hold-button" data-step="send-it" data-tx="TX">Send It</button>' : '<button type="button" class="tv-hold-button" data-step="hurry" data-tx="TX">Speed Up</button>') : "";
+  // someone else's coin on the hold address: no countdown and no alarm, only a way to move it (K audit 2026-12-21)
   return `<div class="sk-card tv-hold"><span class="tv-hold-top"><strong>${esc(vaultAmount(hold.sompi))}</strong>${ICONS.hourglass}</span>
     <span class="tv-hold-to">To <b>${esc(manager.titleOf(hold))}</b></span>
-    <span class="tv-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(done)}"><i style="width:${done.toFixed(1)}%"></i></span>
-    <span class="tv-hold-line">${esc(holdLine(manager, hold, now))}</span>
-    ${holdWasStartedHere(hold) ? "" : `<p class="tv-hold-warn">${ICONS.warn}<span>This wasn't started on this device. If it wasn't you, cancel it now.</span></p>`}
+    ${hold.stray ? "" : `<span class="tv-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(done)}"><i style="width:${done.toFixed(1)}%"></i></span>
+    <span class="tv-hold-line">${esc(holdLine(manager, hold, now))}</span>`}
+    ${holdWasStartedHere(hold) || hold.stray ? "" : `<p class="tv-hold-warn">${ICONS.warn}<span>This wasn't started on this device. If it wasn't you, cancel it now.</span></p>`}
     <span class="tv-hold-buttons">${leading.replaceAll("TX", esc(hold.txId))}<button type="button" class="tv-hold-button red" data-step="cancel" data-tx="${esc(hold.txId)}"${isBusy ? " disabled" : ""}>${isBusy ? '<span class="sk-spinner" aria-hidden="true"></span>' : "Cancel"}</button></span></div>`;
 }
 const leftCardHtml = (hold) => `<div class="sk-card tv-left"><span class="sk-spinner" aria-hidden="true"></span><span><strong>${esc(vaultAmount(hold.sompi))}</strong><small>It left your vault. K is finding out where it went.</small></span></div>`;
@@ -180,7 +181,8 @@ export function timedVaultsPageHtml(manager, now = Date.now(), deps = {}) {
   let body;
   if (!vaults.length) body = `${introHtml()}${!manager.hasSetup() && !manager.hasLooked() ? '<p class="tv-scanning"><span class="sk-spinner" aria-hidden="true"></span>Scanning…</p>' : ""}`;
   else {
-    const waiting = manager.waiting();
+    // a stranger's coin at a hold address too, to put back or send to the Safe Address (K audit 2026-12-21 M2)
+    const waiting = [...manager.waiting(), ...(manager.strays?.() || [])];
     body = `${manager.isBackupGone() ? backupCardHtml(true) : ""}${manager.needsBackup() ? backupCardHtml(false) : ""}
       ${waiting.length ? `<h3 class="tv-heading">On Hold</h3>${waiting.map((hold) => holdCardHtml(manager, hold, now)).join("")}` : ""}
       ${manager.left().map(leftCardHtml).join("")}${vaults.map((vault) => vaultCardHtml(manager, vault, deps)).join("")}
@@ -383,7 +385,7 @@ export function openTimedVaultsScreen(host, manager, deps = {}) {
   ensureStyles();
   pageScreen?.close();
   const vaultOf = (button) => manager.vaults().find((vault) => vault.raw === Number(button.dataset.vault));
-  const holdOf = (button) => manager.waiting().find((hold) => hold.txId === button.dataset.tx);
+  const holdOf = (button) => [...manager.waiting(), ...(manager.strays?.() || [])].find((hold) => hold.txId === button.dataset.tx);
   const screen = presentStep("timed-vaults", {
     label: "Timed Vaults", page: true,
     html: () => timedVaultsPageHtml(manager, Date.now(), deps),
@@ -414,7 +416,8 @@ export function openTimedVaultsScreen(host, manager, deps = {}) {
         if (!hold) return;
         const answer = await askInPanel({
           title: "Cancel This Send?", note: `${vaultAmount(hold.sompi)} never reaches ${manager.titleOf(hold)}. Put it back in the vault, or, if your account's words may have leaked, send it to a Safe Address with your Recovery Phrase.`,
-          choices: [{ id: "back", title: "Put Back in Vault", icon: ICONS.back }, { id: "safe", title: "Send to Safe Address", icon: ICONS.sweep, destructive: true }, { id: "keep", title: "Let It Go Ahead", icon: ICONS.hourglass, startsGroup: true }],
+          // none on the last rule: there's no address after it (K audit 2026-12-21 L-Vaults)
+          choices: [...(manager.canPutBack?.(hold) === false ? [] : [{ id: "back", title: "Put Back in Vault", icon: ICONS.back }]), { id: "safe", title: "Send to Safe Address", icon: ICONS.sweep, destructive: true }, { id: "keep", title: "Let It Go Ahead", icon: ICONS.hourglass, startsGroup: true }],
         });
         if (answer === "back") openPlanReview(manager, deps, { make: () => manager.planBack(hold) });
         else if (answer === "safe") openPhraseAction(manager, deps, { title: "Cancel the Send", make: (words) => manager.planCancel(hold, words) });
@@ -429,7 +432,8 @@ export function openTimedVaultsScreen(host, manager, deps = {}) {
   screen.actions = { manager, deps };
   manager.setListShown(true);
   const unsubscribe = manager.subscribe(() => screen.update());
-  const timer = setInterval(() => { screen.update(); if (!document.hidden) { manager.run(); manager.safeHoldings(); } }, 30_000);
+  // after the first look, on the manager's own pace (K audit 2026-12-21 B8)
+  const timer = setInterval(() => { screen.update(); if (!document.hidden && (manager.isDueOnBeat?.() ?? true)) { manager.run(); manager.safeHoldings(); } }, 30_000);
   manager.run({ look: true }).then(() => manager.safeHoldings()).then(() => screen.update());
   return { close: () => screen.close() };
 }

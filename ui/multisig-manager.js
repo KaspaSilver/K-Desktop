@@ -9,7 +9,7 @@
 // transaction went out; each branch has its own count of addresses handed out, whoever's key is this person's.
 
 import { MultisigGroup, MultisigTransaction, multisigError, placeKey, ksptText, ksptFromText, RECEIVE_CHAIN, CHANGE_CHAIN } from "./multisig.js";
-import { calculateMass, calculateFee, fitsStorageMass, conflictingOutpointKey, utxoKey, broadcastGroup, hexToBytes, bytesToHex, KSPT_MAX_INPUTS_V6, MAX_FOLDED_CHANGE_SOMPI, SMALL_SEND_MASS_MESSAGE } from "./kspt.js";
+import { calculateMass, calculateFee, fitsStorageMass, storageMass, conflictingOutpointKey, utxoKey, broadcastGroup, hexToBytes, bytesToHex, KSPT_MAX_INPUTS_V6, MAX_FOLDED_CHANGE_SOMPI, SMALL_SEND_MASS_MESSAGE } from "./kspt.js";
 
 const WALLETS_KEY = "kachat-multisig-wallets-v1";
 const SPENDS_KEY = "kachat-multisig-spends-v1";
@@ -423,7 +423,12 @@ export function createMultisigManager(deps) {
   /** The most coins one spend takes: KasSigner's own limit, and a request that fits 64 of K's codes (the most a
    *  unit reads) with every cosigner's signature in it. */
   const maxCoins = (group) => Math.min(KSPT_MAX_INPUTS_V6, Math.floor(7500 / (94 + 3 + 33 * group.total + 66 * group.total + 14)));
-  const feeFor = (group, inputs, outputScripts, rate) => calculateFee(calculateMass(inputs, outputScripts, 0, group.total, group.signatureScriptLength), rate);
+  /** `storage`: the spend's storage mass when known; the fee is for the larger of the two masses, as a node judges it (K audit
+   *  2026-12-21 L-Cold: on compute mass alone a small send from a big coin waited hours). */
+  const feeFor = (group, inputs, outputScripts, rate, storage = 0n) => {
+    const compute = calculateMass(inputs, outputScripts, 0, group.total, group.signatureScriptLength);
+    return calculateFee(compute > storage ? compute : storage, rate);
+  };
   const coinsWaiting = (id) => new Set(spendsOf(id).filter((spend) => !gone.has(spend.id)).flatMap((spend) => (read(spend)?.inputs || []).map((input) => `${input.txId}:${input.index}`)));
   /** It uses a coin of a spend still waiting: once one of the two is sent, the other can't be. */
   const replacesWaiting = (transaction, id) => { const waiting = coinsWaiting(id); return transaction.inputs.some((input) => waiting.has(`${input.txId}:${input.index}`)); };
@@ -445,7 +450,9 @@ export function createMultisigManager(deps) {
     const taken = ordered(await spendable(id, from), id).slice(0, maxCoins(entry.group));
     if (!taken.length) throw multisigError("noCoins");
     const total = sum(taken, (coin) => coin.amountSompi);
-    const fee = feeFor(entry.group, taken.length, [deps.scriptFor(address)?.length ?? 35], rate);
+    const outputs = [deps.scriptFor(address)?.length ?? 35], computeFee = feeFor(entry.group, taken.length, outputs, rate);
+    if (total <= computeFee) return 0n;
+    const fee = feeFor(entry.group, taken.length, outputs, rate, storageMass(taken.map((coin) => coin.amountSompi), [total - computeFee]));
     return total > fee ? total - fee : 0n;
   }
   /** A spend to `address`, its change to a fresh address of the wallet. Nothing is signed or sent. */
@@ -464,14 +471,24 @@ export function createMultisigManager(deps) {
     for (const coin of list.slice(0, limit)) {
       taken.push(coin);
       total += coin.amountSompi;
+      if (total < amount) continue;
       const amounts = taken.map((held) => held.amountSompi);
-      const bare = feeFor(group, taken.length, [script.length], rate);
-      const withChange = feeFor(group, taken.length, [script.length, 35], rate);
-      if (total < amount || total - amount < bare) continue;
+      const bare = feeFor(group, taken.length, [script.length], rate, storageMass(amounts, [amount]));
+      let withChange = feeFor(group, taken.length, [script.length, 35], rate);
+      if (total - amount < bare) continue;
       const left = total - amount;
+      // priced on storage mass too, the change being what's left after the fee (K audit 2026-12-21 L-Cold)
+      const pricedWith = (fee) => feeFor(group, taken.length, [script.length, 35], rate, storageMass(amounts, [amount, left - fee]));
+      for (let i = 0; i < 4 && left > withChange; i += 1) {
+        const priced = pricedWith(withChange);
+        if (priced <= withChange) break;
+        withChange = priced;
+      }
       // Change that can stand as an output of its own stays in the wallet; a remainder too small for one goes to
-      // the fee, up to the amount other sends allow. In between, another coin is added.
-      if (left > withChange && fitsStorageMass(amounts, [amount, left - withChange])) { change = left - withChange; chosen = true; break; }
+      // the fee, up to the amount other sends allow. In between, another coin is added. And the fee covers the change it
+      // ends with, or the loop stopped short: then another coin
+      const covers = left > withChange && pricedWith(withChange) <= withChange;
+      if (covers && fitsStorageMass(amounts, [amount, left - withChange])) { change = left - withChange; chosen = true; break; }
       if (left - bare <= MAX_FOLDED_CHANGE_SOMPI && fitsStorageMass(amounts, [amount])) { chosen = true; break; }
     }
     if (!chosen) {

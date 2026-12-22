@@ -16,7 +16,7 @@ import { sompiFromUserText, kasToSompi, kasTextFromSompi, fiatTextFloorFromSompi
 import { kachatOwnersOfNames } from "./kachat-names-live.js";
 import { renderAddressDomainsTab } from "./address-domains-tab.js";
 import { cycleBarHtml, cycleChanged } from "./cycle-button.js";
-import { userFacingError, alertDialog, ACTION_TILE_ICONS, DIALOG_PANEL_ICONS } from "./dialogs.js";
+import { userFacingError, alertDialog, confirmDialog, ACTION_TILE_ICONS, DIALOG_PANEL_ICONS } from "./dialogs.js";
 // Rename in place on the account and address cards (K b49a021d InlineRename), and swipe left to
 // hide an address, as Manage Addresses has both.
 import { startInlineRename, inlineRenameActive } from "./inline-rename.js";
@@ -31,7 +31,7 @@ import {
   calculateMass, calculateFee, fetchQuotedFeeRateSompiPerGram,
   buildUnsignedTransaction, previewAutomaticSelection, estimateMaxAmount,
   compoundInputs, unsignedToKsptBytes, broadcastSigned, isValidKaspaAddress,
-  fetchSpendableUtxos, utxoKey, isScriptHashAddress, KCC3_SIG_SCRIPT_LEN, QUANTUM_COMPOUND_NEEDS_FRESH_ADDRESS,
+  fetchSpendableUtxos, utxoKey, isScriptHashAddress, KCC3_SIG_SCRIPT_LEN, QUANTUM_COMPOUND_NEEDS_FRESH_ADDRESS, storageMass,
 } from "./kspt.js";
 // KasSigner v1.1's quantum-resistant (KCC-3) addresses (K 961fc05a): records, names, the change pick.
 import {
@@ -60,7 +60,7 @@ import {
 // Cold Storage's send in steps (KaPay 05db583): the shared step pieces and their look.
 import {
   keypadHtml, wireKeypad, applyKeypadKey, stepChipHtml, stepQuestionHtml, reviewRowHtml, reviewAddressHtml,
-  keypadAmountTextHtml, paintKeypadAmount,
+  keypadAmountTextHtml, paintKeypadAmount, HIGH_FEE_SOMPI,
 } from "./send-steps.js";
 import "./send-steps.css";
 import "./coldstorage-steps.css";
@@ -1904,8 +1904,22 @@ function sendReferenceMass() {
   // (K 961fc05a): priced as such, or the fee shown would read short of the one built.
   if (send.isQuantumSource) return calculateMass(Math.max(send.manualUtxoKeys?.length || 0, 1), [35, 35], 0, 1, KCC3_SIG_SCRIPT_LEN);
   if (send.multisig) return send.multisig.referenceMass;
-  if (send.manualUtxoKeys?.length) return calculateMass(send.manualUtxoKeys.length, [34, 34], 0);
+  if (send.manualUtxoKeys?.length) return manualPricedMass(calculateMass(send.manualUtxoKeys.length, [34, 34], 0));
   return REFERENCE_MASS_FOR_FEE_EDITOR;
+}
+
+/** Coin control's mass as the build prices it (kspt.js repricedForStorage): the larger of compute and storage mass, so a small
+ *  send from a big coin is shown its real fee (K audit 2026-12-21 M1). The change is estimated at the base rate's fee. */
+function manualPricedMass(compute) {
+  const amount = sendAmountSompi();
+  const byKey = new Map((send.coinControlUtxos || []).map((u) => [utxoKey(u), u]));
+  const coins = send.manualUtxoKeys.map((key) => byKey.get(key));
+  if (amount === null || coins.some((coin) => !coin)) return compute;
+  const total = coins.reduce((sum, coin) => sum + BigInt(coin.amountSompi), 0n);
+  const fee = calculateFee(compute, sendBaseFeeRate());
+  const change = total > amount + fee ? total - amount - fee : 0n;
+  const storage = storageMass(coins.map((coin) => BigInt(coin.amountSompi)), change > 0n ? [amount, change] : [amount]);
+  return storage > compute ? storage : compute;
 }
 
 function sendBaseFeeRate() {
@@ -2360,18 +2374,33 @@ async function buildMultisigReview() {
   renderSendFlow();
 }
 
+/** Past 1 KAS, "Use a High Fee?" (K highFeeQuestion): true to go on. One question at a time per flow. */
+async function agreesToFee(flow, feeSompi) {
+  if (!(feeSompi > HIGH_FEE_SOMPI)) return true;
+  flow.askingHighFee = true;
+  try {
+    return Boolean(await confirmDialog({ title: "Use a High Fee?", message: "This is much more than the network needs.", confirmLabel: "Use It", cancelLabel: "Cancel" }));
+  } finally { flow.askingHighFee = false; }
+}
+
 async function sendBuild() {
   if (send?.multisig) {
-    const { multisig, builtMultisig } = send;
-    if (!builtMultisig || send.building) return;
+    const { multisig, builtMultisig } = send, flow = send;
+    if (!builtMultisig || send.building || send.askingHighFee) return;
+    // past 1 KAS it asks first (K 1c54aa68 MultisigSendView)
+    if (!(await agreesToFee(flow, builtMultisig.transaction.fee)) || send !== flow || flow.builtMultisig !== builtMultisig) return;
     const spend = multisig.keep(builtMultisig.transaction, builtMultisig.name);
     closeSendFlow();
     openSign(spend.id);
     return;
   }
   const amountSompi = sendAmountSompi();
-  if (!send || send.building || !sendHasValidRecipient() || amountSompi === null) return;
+  if (!send || send.building || send.askingHighFee || !sendHasValidRecipient() || amountSompi === null) return;
   const flow = send;
+  // a fee past 1 KAS asks "Use a High Fee?" before the KasSigner is handed anything to sign (K audit 2026-12-10-2 M1)
+  const shownFee = sendEffectiveFee();
+  if (!(await agreesToFee(flow, shownFee)) || send !== flow || flow.building) return;
+  const agreedFee = shownFee > HIGH_FEE_SOMPI ? shownFee : 0n;
   const toAddress = sendEffectiveAddress();
   flow.building = true;
   flow.error = null;
@@ -2415,6 +2444,14 @@ async function sendBuild() {
     // a Compound moves nothing out of the account (a quantum one to a new address of it): its coins
     // don't steer the next pick after an unknown outcome (K 46bde0ad movesMoneyOut, L3)
     if (flow.isCompound) unsigned.movesMoneyOut = false;
+    // the Review's fee is an estimate: a built one past 1 KAS larger than the one said yes to asks before the KasSigner sees it
+    // (K audit 2026-12-21 M1)
+    if (unsigned.feeSompi > HIGH_FEE_SOMPI && unsigned.feeSompi > agreedFee) {
+      flow.building = false;
+      renderSendFlow();
+      if (!(await agreesToFee(flow, unsigned.feeSompi)) || send !== flow) return;
+      if (flow.building || flow.step !== "review") return;
+    }
     flow.unsigned = unsigned;
     flow.frames = chunkQrFrames(unsignedToKsptBytes(unsigned));
     flow.frameIndex = 0;

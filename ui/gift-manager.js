@@ -3,8 +3,9 @@
 import { KaspaGiftLink, giftEntryOf, giftNoteText, freeGiftExpiry, giftMoment, GIFT_SPECK_SOMPI, GIFT_FIRST_SLOT, GIFT_LONGEST, GIFT_SLOT_QUARTER } from "../engine/kaspa-gift.js";
 import { addressPrefix } from "../engine/kachat-names/registry-state.js";
 
-/** How long until this device looks again for gifts given on another one (K rediscoverEvery). */
-const GIFT_LOOK_AGAIN_MS = 30 * 86_400_000;
+/** How long until this device looks again for gifts given on another one (K rediscoverEvery): well under the 30 days of
+ *  minutes a look covers, and a look again reaches back to the last one anyway (K audit 2026-12-21 L-Gifts). */
+const GIFT_LOOK_AGAIN_MS = 14 * 86_400_000;
 /** How many other people's gifts' or invites' outcomes are kept, the newest (K othersKept). */
 export const OTHERS_KEPT = 300;
 /** `over` with every one of `mine`, and at most `OTHERS_KEPT` of the rest: the ones noted last. */
@@ -246,20 +247,24 @@ export function createGiftManager(deps, { storage = globalThis.localStorage, now
 
   // MARK: Looking after them
 
-  /** Once a month per account on this device: gifts still waiting that only the words know of (K audit M1; once ever missed a gift
-   *  given on another device after it, K audit 2026-12-20 M8). The key holds when the last look finished; `true`, from older builds
-   *  and accounts made here, is a look at an unknown time, counted from now. */
+  /** Every two weeks per account on this device: gifts still waiting that only the words know of (K audit M1; once ever missed a
+   *  gift given on another device after it, K audit 2026-12-20 M8). The key holds when the last look finished; `true`, from older
+   *  builds, is a look at an unknown time: one full look, never "looked just now", which left the gap before the update unlooked
+   *  at (K audit 2026-12-21 L-Gifts). An account made here is marked looked now. */
   async function discover() {
     const owner = account;
     if (!owner) return;
     const looked = readJson(LOOKED_KEY, false), lookedAt = typeof looked === "number" ? looked : 0;
-    if (looked === true || (!looked && deps.isNew?.())) { write(LOOKED_KEY, now()); return; }
+    if (!looked && deps.isNew?.()) { write(LOOKED_KEY, now()); return; }
     if (lookedAt && now() - lookedAt < GIFT_LOOK_AGAIN_MS) return;
     // a look again starts a day before the last one finished: a gift given since ends after it
     const from = lookedAt ? Math.max(GIFT_FIRST_SLOT, giftMoment(lookedAt - DAY, GIFT_SLOT_QUARTER)) : GIFT_FIRST_SLOT;
+    // and covers every minute since then too (90 days at most), not only the last 30 days: a short gift given after a look
+    // ends on a minute the next look could miss
+    const minutesFrom = lookedAt ? Math.max(lookedAt - DAY, now() - 90 * DAY) : undefined;
     const root = deps.root(), sender = deps.ownKey();
     if (!root || !sender) return;
-    const rows = await deps.findAddresses({ root, sender, from, to: now() + GIFT_LONGEST + 2 * DAY, now: now(), testnet: addressPrefix !== "kaspa" });
+    const rows = await deps.findAddresses({ root, sender, from, to: now() + GIFT_LONGEST + 2 * DAY, now: now(), minutesFrom, testnet: addressPrefix !== "kaspa" });
     const all = new Map(rows), addresses = [...all.keys()];
     for (let start = 0; start < addresses.length; start += 1_000) {
       if (owner !== account) return;

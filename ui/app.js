@@ -9577,8 +9577,10 @@ const conversationRewinds = new Map();
  *  deleted chat's floor is applied to every row as always. */
 function rewindAllSyncCursors(floor) {
   for (const entry of state.conversations || []) {
-    if (Number(entry.sync?.cursor || 0) > floor) rewindConversationCursor(entry, floor);
-    if (Number(entry.sync?.sentCursor || 0) > floor) entry.sync = { ...entry.sync, sentCursor: floor };
+    const sentMoves = Number(entry.sync?.sentCursor || 0) > floor;
+    if (sentMoves) entry.sync = { ...entry.sync, sentCursor: floor };
+    // counted when only the sent cursor moves too: a read in flight would write its place back over it
+    if (sentMoves || Number(entry.sync?.cursor || 0) > floor) rewindConversationCursor(entry, Math.min(Number(entry.sync?.cursor || 0), floor));
   }
   persistState();
   ensureHandshakeSyncStateForActiveWallet();
@@ -9668,13 +9670,23 @@ const conversationRewindCount = (id) => conversationRewinds.get(id) || 0;
 const quantumSafeCatchUps = new Set(); // accounts rewound this run
 /** Payments filed without a memo since then: read once more, for a memo that was sealed the quantum-safe way. */
 const paymentMemoRechecks = new Set();
+/** Accounts whose payment read for those memos failed in this sweep: not marked caught up (K audit 2026-12-21 M8). */
+const quantumSafeMemoReadsShort = new Set();
 async function rewindForQuantumSafeCatchUp() {
   const wallet = engine.address;
-  if (!wallet || !quantumSafe.needsCatchUp()) return false;
+  if (!wallet) return false;
+  // read without its words meanwhile: moved back again once they're here
+  if (!quantumSafe.needsCatchUp()) { quantumSafeCatchUps.delete(wallet); return false; }
   if (quantumSafeCatchUps.has(wallet)) return true;
-  await getGroupManager()?.rewindGroupCursors?.(QS_BEGAN_MS);
-  if (engine.address !== wallet) return false;
-  rewindAllSyncCursors(QS_BEGAN_MS);
+  // an earlier launch moved the places back and saved them: what it read since isn't read again (K audit 2026-12-21 B5)
+  if (!quantumSafe.catchUpRewound(wallet)) {
+    await getGroupManager()?.rewindGroupCursors?.(QS_BEGAN_MS);
+    if (engine.address !== wallet) return false;
+    rewindAllSyncCursors(QS_BEGAN_MS);
+    await flushChatStorage();
+    if (engine.address !== wallet) return false;
+    quantumSafe.noteCatchUpRewound(wallet);
+  }
   for (const entry of state.conversations || []) {
     for (const m of entry.messages || []) {
       if (m.txid && m.messageType === "payment" && Number(m.createdAt || 0) >= QS_BEGAN_MS && !String(m.text || "").includes(" — ")) paymentMemoRechecks.add(m.txid);
@@ -9889,6 +9901,11 @@ async function syncOneConversationWork(conversationEntry, { quiet, catchUp, cont
     const hiddenPaymentKeys = new Set((conversationEntry.hiddenMessageKeys || []).flatMap((key) => [String(key), normalizePaymentTxId(key)]));
     const hiddenPayment = (incoming) => (incoming.txid && (hiddenPaymentKeys.has(String(incoming.txid)) || hiddenPaymentKeys.has(normalizePaymentTxId(incoming.txid))))
       || (incoming.id && hiddenPaymentKeys.has(String(incoming.id)));
+    // the catch-up's payments without a memo: read back to then, wherever they are in the history (K audit 2026-12-21 M8)
+    const memoTxids = paymentMemoRechecks.size ? (conversationEntry.messages || []).filter((m) => m.txid && paymentMemoRechecks.has(m.txid)).map((m) => m.txid) : [];
+    // what you paid them from another device, its row with its memo (K fetchOutgoingPayments); not while a payment of
+    // this device's is on its way here, which may be on the page before it has its txid
+    const includeSent = !(conversationEntry.messages || []).some((m) => m.direction === "outgoing" && isPaymentLikeMessage(m) && !m.txid && m.status !== MESSAGE_STATUSES.FAILED);
     try {
       const paymentResult = await engine.syncIncomingPayments({
         conversationId: conversationEntry.id,
@@ -9897,9 +9914,8 @@ async function syncOneConversationWork(conversationEntry, { quiet, catchUp, cont
         cursor: 0,
         limit: 100,
         ownAddresses: ownWalletAddressSet(),
-        // what you paid them from another device, its row with its memo (K fetchOutgoingPayments); not while a payment of
-        // this device's is on its way here, which may be on the page before it has its txid
-        includeSent: !(conversationEntry.messages || []).some((m) => m.direction === "outgoing" && isPaymentLikeMessage(m) && !m.txid && m.status !== MESSAGE_STATUSES.FAILED),
+        includeSent,
+        ...(memoTxids.length ? { memoSince: QS_BEGAN_MS, memoTxids } : {}),
       });
       if (!account.still()) return added;
       // Contract transactions the scan skipped stay suppressed on every path (iOS 32fdaa4).
@@ -9937,8 +9953,12 @@ async function syncOneConversationWork(conversationEntry, { quiet, catchUp, cont
           }
         }
       }
-      if (paymentMemoRechecks.size) for (const m of conversationEntry.messages || []) if (m.txid) paymentMemoRechecks.delete(m.txid);
+      // read in full: answered, except ones sent from here while the sent side wasn't read (the next sweep's)
+      if (paymentMemoRechecks.size) for (const m of conversationEntry.messages || []) if (m.txid && (includeSent || m.direction !== "outgoing")) paymentMemoRechecks.delete(m.txid);
+      if (!includeSent && memoTxids.some((txid) => paymentMemoRechecks.has(txid))) quantumSafeMemoReadsShort.add(account.account);
     } catch (error) {
+      // the catch-up isn't done with these memos unread
+      if (memoTxids.length) quantumSafeMemoReadsShort.add(account.account);
       appendEngineLog(`Payment sync failed for ${contact.name}: ${error.message}`);
     }
   }
@@ -10877,6 +10897,7 @@ async function refreshAllConversations({ quiet = true } = {}) {
   // traffic — suppress its notifications and unread badges (see pendingInitialCatchUp).
   const catchUp = pendingInitialCatchUp;
   const sweepWallet = engine.address;
+  const sweepState = state;
   let added = 0;
   // Every section swallows its own error so one bad endpoint cannot stop the rest of the sweep.
   // Counting them is what lets the caller back off instead of hammering a dead indexer every 5s.
@@ -10890,6 +10911,7 @@ async function refreshAllConversations({ quiet = true } = {}) {
     // Indexer-backed passes only where there is an indexer (testnet has none yet).
     const hasIndexer = Boolean(currentIndexerUrl());
     let catchingUpQuantumSafe = false;
+    quantumSafeMemoReadsShort.delete(sweepWallet);
     if (hasIndexer) try { catchingUpQuantumSafe = await rewindForQuantumSafeCatchUp(); }
     catch (error) { sweepFailures += 1; appendEngineLog(`Quantum-safe catch-up failed: ${error?.message || error}`); }
     if (hasIndexer) try { added += await syncIncomingHandshakeRequests({ quiet, catchUp }); }
@@ -10961,8 +10983,15 @@ async function refreshAllConversations({ quiet = true } = {}) {
         appendEngineLog(`Saving the sweep's messages failed: ${error?.message || error}`);
       }
     }
-    // the rewound places are saved and a whole sweep ran from them: not again for this account
-    if (catchingUpQuantumSafe && !sweepFailures && engine.address === sweepWallet) { persistState(); quantumSafe.noteCaughtUp(sweepWallet); }
+    // the rewound places are saved and a whole sweep ran from them, its memos read in full: not again for this account. Its
+    // chats on disk before the mark (K audit 2026-12-21: the flag could be saved before the last writes), and never after a
+    // switch, one away and back included (its chats were loaded again meanwhile: M9)
+    const sweepCaughtUp = () => !sweepFailures && engine.address === sweepWallet && state === sweepState && !quantumSafeMemoReadsShort.has(sweepWallet);
+    if (catchingUpQuantumSafe && sweepCaughtUp()) {
+      persistState();
+      await flushChatStorage();
+      if (sweepCaughtUp()) quantumSafe.noteCaughtUp(sweepWallet);
+    }
     return added;
   } finally {
     messageRefreshInFlight = false;
@@ -11076,6 +11105,14 @@ function startSweepLoop() {
 /// memory each second, so activity brings the fast pace back at once.
 const ACTIVE_CHAT_QUIET_POLL_MS = 8_000;
 const ACTIVE_CHAT_BUSY_MS = 60_000;
+/// Changes when another chat is opened, a newer message comes in or a send moves along; never for older history read in
+/// (K audit 2026-12-21 B4: a count kept the 2 s pace a minute for each such read).
+function openChatActivityMark(conversationEntry) {
+  if (!conversationEntry) return "";
+  const sending = (conversationEntry.messages || []).slice(-50)
+    .filter((m) => m.direction === "outgoing" && m.status !== MESSAGE_STATUSES.CONFIRMED && m.status !== MESSAGE_STATUSES.FAILED).length;
+  return `${conversationEntry.id}|${conversationEntry.messages?.at(-1)?.id || ""}|${sending}`;
+}
 function activeChatPollDue({ now, lastFetchAt, lastActivityAt, live }) {
   const every = !live || now - lastActivityAt < ACTIVE_CHAT_BUSY_MS ? ACTIVE_CHAT_POLL_MS : ACTIVE_CHAT_QUIET_POLL_MS;
   return now - lastFetchAt >= every;
@@ -11096,8 +11133,7 @@ function startActiveChatPoll() {
     try {
       const conversationEntry = (state.conversations || []).find((entry) => entry.id === activeConversationId);
       const contact = conversationEntry ? contactForConversation(conversationEntry) : null;
-      // changes whenever another chat is opened, or a message is added to or removed from this one
-      const seen = conversationEntry ? `${conversationEntry.id}|${conversationEntry.messages?.length || 0}|${conversationEntry.messages?.at(-1)?.id || ""}` : "";
+      const seen = openChatActivityMark(conversationEntry);
       if (seen !== mark) { mark = seen; lastActivityAt = Date.now(); }
       const live = Boolean(engine.subscriptionSnapshot?.()?.active);
       if (activeChatPollDue({ now: Date.now(), lastFetchAt, lastActivityAt, live }) && !document.hidden && conversationEntry && engine.address && engine.isKasiaCipherLoaded?.()
@@ -18070,10 +18106,10 @@ document.querySelector("[data-help-kusdt]")?.addEventListener("click", () => { o
 const APP_VERSION = "5.6";
 // The build shown: "5.5.1 (1)". Bumped by one on every push, so About says exactly which build is
 // running; it starts over at 1 with each new version (5.5 ran from 1 to 65).
-const APP_DISPLAY_BUILD = 26;
+const APP_DISPLAY_BUILD = 27;
 // Never shown, never reset: bumped by one on every push too, so an open K compares builds in order
 // (ui/app-update.js reads version.json's build) - a reset count would leave everyone behind.
-const APP_BUILD = 503;
+const APP_BUILD = 504;
 // "5.2.2 (194)", as iOS AppVersion.display writes it.
 const APP_VERSION_LABEL = `${APP_VERSION} (${APP_DISPLAY_BUILD})`;
 // The log across reloads starts with this page load's "Launch K …" line (iOS 8e1c3500).
@@ -18761,21 +18797,33 @@ function sendKaspaSourceTitle() {
   return sendKaspaSourceIndex == null ? "Chatting Address" : (sendKaspaSourceLabel || spendingSourceLabel(sendKaspaSourceIndex));
 }
 
+/** A fixed quantum-protected From sent to itself: refused on To, since the From step that refuses it is skipped (K audit
+ *  2026-12-21 L-Sends). */
+function sendKaspaLockedQuantumPaysItself() {
+  return sendKaspaSourceLocked && !sendKaspaIsMulti() && sendKaspaQuantumPaysItself();
+}
+function paintSendKaspaToSelfNote() {
+  const note = sendKaspaToBody?.querySelector("[data-send-kaspa-to-self-note]");
+  if (note) note.hidden = !sendKaspaLockedQuantumPaysItself();
+}
+
 // Step 1, To.
 const sendKaspaToBody = sendKaspaSteps.addStep("to", {
   question: "Who are you sending to?",
   back: () => null,
-  canContinue: () => Boolean(sendKaspaRecipient),
+  canContinue: () => Boolean(sendKaspaRecipient) && !sendKaspaLockedQuantumPaysItself(),
   onContinue: () => goSendKaspaStep(sendKaspaAfterRecipient()),
   onShow: () => {
     document.querySelector("[data-send-kaspa-recipient]")?.focus({ preventScroll: true });
     paintSendKaspaOwnPill();
+    paintSendKaspaToSelfNote();
     // the node's balances for Your Other Addresses, behind the saved ones
     if (sendKaspaOffersOwn()) loadOwnAddressEntries().then((loaded) => { sendKaspaOwnEntries = loaded; }).catch(() => {});
   },
 });
 const sendKaspaRecipientCard = sendKaspaModal?.querySelector("[data-send-kaspa-recipient-card]");
 if (sendKaspaRecipientCard) sendKaspaToBody.append(sendKaspaRecipientCard);
+sendKaspaToBody.insertAdjacentHTML("beforeend", `<p class="ss-note warn" data-send-kaspa-to-self-note hidden>A quantum-protected address can't be used here.</p>`);
 // Your Other Addresses (K 5.6 47463893, owner 2026-12-17): a dropdown of the account's addresses holding Kaspa, the most
 // first, then Fresh Address, a quantum-protected one reserved for a send to yourself (given again until a send uses it).
 // Inside the To card, under Paste, Scan QR and Contacts, as K draws it (audit 2026-12-18: it was under the card).
@@ -18873,7 +18921,7 @@ async function pickSendKaspaFresh() {
 // under the pill from its left edge, as K drops it (audit 2026-12-18: "card" lined its right edge up and it hung off the panel)
 registerActionMenu("[data-send-kaspa-own]", { label: "Your Other Addresses", width: 310, placement: "title", intercept: () => sendKaspaFindingOwn, items: sendKaspaOwnChoices });
 document.querySelector("[data-send-kaspa-recipient]")?.addEventListener("keydown", (event) => {
-  if (event.key !== "Enter" || event.isComposing || sendKaspaSteps.current !== "to" || !sendKaspaRecipient) return;
+  if (event.key !== "Enter" || event.isComposing || sendKaspaSteps.current !== "to" || !sendKaspaRecipient || sendKaspaLockedQuantumPaysItself()) return;
   event.preventDefault();
   goSendKaspaStep(sendKaspaAfterRecipient());
 });
@@ -19576,6 +19624,7 @@ function onSendKaspaRecipientChange(address) {
   scheduleSendKaspaFeeEstimate();
   // Max is worked out for where it goes: another recipient, another Max (K audit 2026-12-17)
   if (changed && sendKaspaRecipient) refillSendKaspaMaxIfActive();
+  paintSendKaspaToSelfNote();
   sendKaspaSteps?.refresh();
 }
 
@@ -19663,6 +19712,24 @@ async function fillMultiMax() {
     scheduleSendKaspaFeeEstimate();
   } catch (error) { if (token === sendKaspaMaxToken) setSendKaspaError(userFacingError(error)); }
 }
+/** A Multi Send with no fresh slot: its change went back to a regular address (or there was none), so the quantum
+ *  addresses it emptied don't keep the primary or Tips From. Both go to that regular address; Tips From to the Chatting
+ *  Address when that's where, or nothing came back (K audit 2026-12-21 L-Sends). */
+function followEmptiedQuantumPicks({ picks, used, changeOwner, primaryBefore, owner }) {
+  if (!owner) return;
+  const spent = new Set(used || []);
+  const back = changeOwner ? (picks || []).find((pick) => pick.address === changeOwner) : null;
+  const target = back?.kind === "spending" && Number.isInteger(back.index) ? back.index : null;
+  for (const pick of picks || []) {
+    if (pick.kind !== "spending" || !isQuantumIndex(pick.index) || !spent.has(pick.address)) continue;
+    if (pick.index === primaryBefore && target != null) rotatePrimarySpendingTo({ index: target, address: back.address }, owner);
+    const sources = { ...(accountShellPrefs.kaPostsTipSources || {}) };
+    if (sources[owner] !== pick.index) continue;
+    if (target != null) sources[owner] = target; else delete sources[owner];
+    accountShellPrefs.kaPostsTipSources = sources;
+    try { persistAccountShellPreferences(); } catch { /* storage full: kept for this session */ }
+  }
+}
 /**
  * Sends a Multi Send (K 5.6 sendMulti): built again from the coins of now, refused when it would pay more than the Review
  * or spend from other addresses (the Review is worked out again). A fresh quantum slot takes the change when it can't go
@@ -19702,6 +19769,8 @@ async function sendKaspaMultiNow(destination, amountKas) {
           followTipsFromChange(pick.index, fresh.index, owner);
         });
       }
+    } else {
+      runPostSubmitStep("Emptied address", () => followEmptiedQuantumPicks({ picks: sendKaspaPicks, used: result.used, changeOwner: sent.changeOwner, primaryBefore, owner }));
     }
     return result;
   } catch (error) {
@@ -20146,6 +20215,7 @@ var sendKaspaSlowWaiting = null;
 var sendKaspaFixedRecipient = null;
 /** The one its sending screen says is still waiting. */
 var sendKaspaStillWaitingId = null;
+var sendKaspaStillWaitingRound = 0;
 /** The Send Kaspa sends a slow send can raise: a payment out of the account's own coins, not a rule's, a Compound, a
  *  covenant's deposit or a pot (K 5.6: what SlowSends.watch takes). */
 function sendKaspaWatchable() {
@@ -20191,17 +20261,15 @@ function showSendKaspaStillWaiting(sent) {
   const raise = () => { sendKaspaStillWaitingId = null; sendKaspaSwipe.setWaiting(null); closeSendKaspaModal(); openRaiseFeeFor(id); };
   const show = (seconds, canRaise) => sendKaspaSwipe.setWaiting({ text: slowSendWaitingText(seconds) + (canRaise ? ` ${SLOW_SEND_RAISE_TEXT}` : ""), onRaise: canRaise ? raise : null, onLeave: leave });
   show(null, true);
+  // the look that's current: an older one waking on the beat stops (K audit 2026-12-21 B3)
+  const round = ++sendKaspaStillWaitingRound;
+  const open = () => round === sendKaspaStillWaitingRound && Boolean(sendKaspaSwipe.waiting) && !sendKaspaModal?.hidden;
   void (async () => {
     const item = slowSends.pending(id);
     const quote = item ? await slowSends.quote(item) : null;
-    if (sendKaspaSwipe.waiting) show(quote?.seconds ?? null, Boolean(quote));
-    while (sendKaspaSwipe.waiting && !sendKaspaModal?.hidden) {
-      const now = await slowSends.landing(txid, 3_000);
-      if (!sendKaspaSwipe.waiting || sendKaspaModal?.hidden) break;
-      if (now?.landed) { sendKaspaSwipe.setSent({ ...sent, txid: now.landed, explorerUrl: explorerTxUrl(now.landed) }); break; }
-      if (!slowSends.pending(id)) break;
-      await new Promise((resolve) => window.setTimeout(resolve, 300));
-    }
+    if (open()) show(quote?.seconds ?? null, Boolean(quote));
+    const now = await slowSends.stillWaiting(txid, open);
+    if (now?.landed && open()) sendKaspaSwipe.setSent({ ...sent, txid: now.landed, explorerUrl: explorerTxUrl(now.landed) });
   })();
 }
 
@@ -30169,6 +30237,7 @@ const slowSends = createSlowSends({
       recordGlobalNotification({ source: "wallet", id: `slow-send-dropped-${item.id}`, title, body, timestamp: Date.now(), targetKind: "wallet", targetId: null });
       showCopyToast(`${title}. The Kaspa is still on your address.`);
       showAppNotification({ title, body, tag: `kachat-slow-send-dropped-${item.id}`, key: `slow-send-dropped-${item.id}` }).catch(() => {});
+      dropSlowSendRows(item).catch(() => {});
     },
     follow: (item, oldId, newId) => followSlowSend(item, oldId, newId),
   },
@@ -30220,6 +30289,8 @@ function followSlowSend(item, oldId, newId) {
     }
   }
   if (changed) persistState();
+  // a gift request's Gifted names the try that counts (K audit 2026-12-21 L-Gifts)
+  if (item.owner === engine.address) { try { giftRequestManager?.sendReplaced(old, next, slowSendAmountOf(item, next)); } catch { /* the card follows on its next read */ } }
   // and the other person is told about the one that counts, which names the one it replaces: before, nobody told them at all, and
   // the payment showed as a stranger's transfer in their Note to Self
   if (item.chat?.tells) {
@@ -30227,6 +30298,31 @@ function followSlowSend(item, oldId, newId) {
     const conversationEntry = contact ? state.conversations.find((entry) => entry.contactId === contact.id) : null;
     if (contact) sendSpendingPaymentNotice(conversationEntry, contact, { txId: next, amountSompi: slowSendAmountOf(item, next), memo: item.chat.memo || "", owner: item.owner, replaces: old });
   }
+}
+/** A chat payment the network dropped (ui/slow-sends.js dropped): no try of it can land now, so its row goes, as a lost
+ *  try's does, and a notice read back never files it again; a gift request it answered waits again (K audit 2026-12-21
+ *  M7). Never for a try the built-in REST API says was accepted: a node behind can't make that permanent. */
+async function dropSlowSendRows(item) {
+  if (!item?.chat || !item.owner || item.owner !== engine.address) return;
+  const ids = (item.txIds || []).map((id) => String(id || "").toLowerCase()).filter(Boolean);
+  for (const txid of ids) if (await isTransactionKnown({ txid, afterRejection: true, trustNode: false })) return;
+  if (item.owner !== engine.address) return;
+  let tries = lostPaymentTries(item.owner);
+  for (const txid of ids) { tries = withLostPaymentTry(tries, txid); dropUnsentPaymentNotice(item.owner, txid); }
+  saveLostPaymentTries(item.owner, tries);
+  // in the person's chat, or Your Address for a tip
+  let changed = false;
+  for (const conversationEntry of state.conversations || []) {
+    const gone = (conversationEntry.messages || []).filter((m) => m.messageType === "payment" && m.direction === "outgoing" && ids.includes(String(m.txid || "").toLowerCase()));
+    if (!gone.length) continue;
+    conversationEntry.messages = conversationEntry.messages.filter((m) => !gone.includes(m));
+    conversationEntry.lastActivityAt = lastMessageFor(conversationEntry)?.createdAt || conversationEntry.createdAt;
+    conversationEntry.updatedAt = Date.now();
+    changed = true;
+    if (activeConversationId === conversationEntry.id) renderMessages(conversationEntry);
+  }
+  if (changed) { persistState(); scheduleRenderChats(); }
+  try { giftRequestManager?.sendDropped(ids); } catch { /* the card follows on its next read */ }
 }
 /** The Chatting Address with its index (null), or a spending address with its own: what a slow send may spend. */
 function slowSendSourcesFor(addresses) {
@@ -36596,6 +36692,7 @@ async function performLogout({ fromAnotherTab = false } = {}) {
     try {
       await Promise.race([engine.disconnect?.(), new Promise((resolve) => window.setTimeout(resolve, 5_000))]);
     } catch (error) { appendEngineLog(`Disconnect at logout: ${error.message}`); }
+    quantumSafe.reset(); // the account's quantum-safe keys leave memory with its words
     engine.clearSession();
     lockKeyVault(); // with a password, signing back in asks for it again
     // The Address Book's photos go with the account (K audit 2026-11-24 #17).
@@ -37855,6 +37952,8 @@ queueMicrotask(async () => {
       openKaPostsTab: () => setActiveAppTab("kaposts"),
       // Settings > Appearance > Kaspa Hub's Posts switch (K 09c9e601 KaPostsFeature)
       postsEnabled: () => postsFeatureOn(),
+      // a wallet-only account still sends what its words scheduled (K audit 2026-12-21 M5)
+      walletOnly: () => walletOnlyActive(),
       // your own @ or name tapped in KaPost: the Profile tab, not a visitor's copy (K d089011f)
       openProfileTab: () => setActiveAppTab("profile"),
       // "Tip" button on a post: quick Send-Kaspa-style modal, direct send through the chat

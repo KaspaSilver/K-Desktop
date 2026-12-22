@@ -1759,15 +1759,14 @@ export class KaspaEngine {
         return hit ? String(hit.outpoint.transactionId).toLowerCase() : null;
       } catch { return null; }
     };
-    const first = await landed();
-    if (first) return { landed: first };
+    // a node holding it first: while it waits, no coin read (K audit 2026-12-21 B3). A try a node still holds a moment after
+    // another landed only delays the answer to the next look; a raise then is refused by the node, never paid twice.
     for (const id of [...ids].reverse()) {
       const entry = await this.getMempoolEntry(id);
       if (entry && entry.isOrphan !== true) return "waiting";
     }
-    // into a block between the two looks
-    const second = await landed();
-    if (second) return { landed: second };
+    const found = await landed();
+    if (found) return { landed: found };
     // paid, and its outputs spent again already: the built-in REST server says whether it was accepted
     if (now - Number(item?.startedAt || now) > 30_000) {
       for (const id of ids) {

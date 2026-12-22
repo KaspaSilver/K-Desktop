@@ -469,14 +469,35 @@ export class GroupManager {
     if (missing.length) throw Object.assign(new Error(`${label(missing[0])} can't join this quantum-safe group until they update K.`), { quantumSafeRefusal: true });
     throw Object.assign(new Error(`Couldn't check whether ${label(unchecked[0])} can get quantum-safe keys. Try again.`), { quantumSafeRefusal: true });
   }
-  /** The current epoch's root, or an older one's: archived first (a quantum-safe epoch's root is random), else from the
-   *  seed (an admin's older groups). */
+  /** The current epoch's root, or an older one's: archived first (a quantum-safe epoch's root is never the seed's), else from
+   *  the seed (an admin's older groups). */
   _rootHexFor(record, epoch) {
     if (Number(epoch) === Number(record.currentEpoch) && record.groupRootEpochHex) return record.groupRootEpochHex;
     const archived = record.previousRootsHex?.[String(epoch)];
     if (archived) return archived;
-    if (record.groupSeedHex) return G.bytesToHex(G.deriveGroupRootEpoch(G.hexToBytes(record.groupSeedHex), G.hexToBytes(record.groupId), Number(epoch)));
+    // a quantum-safe epoch, or one above a quantum-safe group's current one, has no root until its own comes: the seed's
+    // decrypted wrong on the admin's other devices (K audit 2026-12-21 L-Groups)
+    if (record.groupSeedHex && !this.isQuantumSafe(record.groupId, Number(epoch))
+      && !(Number(epoch) > Number(record.currentEpoch) && this.isQuantumSafe(record.groupId, record.currentEpoch))) {
+      return G.bytesToHex(G.deriveGroupRootEpoch(G.hexToBytes(record.groupSeedHex), G.hexToBytes(record.groupId), Number(epoch)));
+    }
     return null;
+  }
+  /** A quantum-safe epoch's root (K quantumSafeRoot, audit 2026-12-21 M4): from the admin's quantum-safe keys, so two of the
+   *  admin's devices rotating at once make the same one. HKDF(root, "kachat-pq-group-root-v1", group id || epoch u64 BE ||
+   *  SHA256(sorted lowercase members joined by "\n")). Null without this account's words. */
+  _quantumSafeRoot(groupIdBytes, epoch, members) {
+    let keys = null;
+    try { keys = this.engine.quantumSafeSession?.()?.keys || null; } catch { keys = null; }
+    if (!keys?.root || keys.account !== String(this.walletAddress || "").toLowerCase()) return null;
+    const epochBytes = new Uint8Array(8);
+    new DataView(epochBytes.buffer).setBigUint64(0, BigInt(epoch), false);
+    const roster = (members || []).map((m) => String(m.address || "").toLowerCase()).sort().join("\n");
+    const info = new Uint8Array(groupIdBytes.length + 8 + 32);
+    info.set(groupIdBytes, 0);
+    info.set(epochBytes, groupIdBytes.length);
+    info.set(G.groupSha256(roster), groupIdBytes.length + 8);
+    return G.hkdf(keys.root, new TextEncoder().encode("kachat-pq-group-root-v1"), info);
   }
 
   listGroups() {
@@ -1229,9 +1250,11 @@ export class GroupManager {
     // the outgoing root stays, so this epoch's messages read afterwards: a quantum-safe root can't be worked out again
     if (record.groupRootEpochHex && record.currentEpoch != null) record.previousRootsHex = { ...(record.previousRootsHex || {}), [String(record.currentEpoch)]: record.groupRootEpochHex };
     record.currentEpoch = newEpoch;
-    // A quantum-safe epoch's root is random, never from the seed: an older group's seed went out today's way, and a
-    // recording of it would give every root it makes. Its copies on chain (members' boxes, the admin's own) bring it back.
-    record.groupRootEpochHex = G.bytesToHex(quantumSafe ? G.generateGroupSeed() : G.deriveGroupRootEpoch(groupSeed, groupId, newEpoch));
+    // A quantum-safe epoch's root is never from the seed: an older group's seed went out today's way, and a recording of it
+    // would give every root it makes. It's from the admin's words (_quantumSafeRoot, K audit 2026-12-21 M4), random only
+    // without them. Its copies on chain (members' boxes, the admin's own) bring it back.
+    const qsRoot = quantumSafe ? (this._quantumSafeRoot(groupId, newEpoch, record.members) || G.generateGroupSeed()) : null;
+    record.groupRootEpochHex = G.bytesToHex(qsRoot || G.deriveGroupRootEpoch(groupSeed, groupId, newEpoch));
     record.msgCounter = 0; // counter resets when the epoch advances
     return this._put(record);
   }
@@ -1357,7 +1380,7 @@ export class GroupManager {
   }
 
   /** The admin's groups that aren't quantum-safe yet become so by themselves (owner, 2026-12-19) once every member has a
-   *  published key: a new epoch with no member change, a random root, each member's copy in a box, about 0.005 KAS a
+   *  published key: a new epoch with no member change, a root from the words, each member's copy in a box, about 0.005 KAS a
    *  member (K upgradeGroupsToQuantumSafeIfReady). One that fails is tried again six hours later. `busy(groupId)`: a
    *  membership change of the app's own is on its way. */
   async upgradeGroupsToQuantumSafeIfReady({ busy = () => false } = {}) {
@@ -1378,7 +1401,9 @@ export class GroupManager {
         if (!ready || this.walletAddress !== owner || this.isQuantumSafe(group.groupId) || busy(group.groupId)) continue;
         this._qsUpgradeTriedAt.set(group.groupId, Date.now());
         try {
-          const record = await this._withGroupLock(() => this._bumpEpoch(this._requireAdmin(group.groupId), { quantumSafe: true }));
+          // nor one another of the admin's devices made quantum-safe while the lock was awaited (K audit 2026-12-21 L-Groups)
+          const record = await this._withGroupLock(() => (this.isQuantumSafe(group.groupId) ? null : this._bumpEpoch(this._requireAdmin(group.groupId), { quantumSafe: true })));
+          if (!record) continue;
           this._noteQuantumSafeEpoch(group.groupId, record.currentEpoch);
           await this._rotateEpoch(record, "rotate", null, null, { turnedQuantumSafe: true });
           upgraded.push(group.groupId);

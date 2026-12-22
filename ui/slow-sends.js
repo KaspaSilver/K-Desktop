@@ -8,6 +8,7 @@ import {
   slowSendFailure, SLOW_SENDS_KEPT,
 } from "../engine/slow-sends.js";
 import { noteSpentOutpoints, markUnknownOutcome, onSubmittedTransaction, releaseSpentOutpoints } from "../engine/transactions.js";
+import { beatIntervalMs, delayToNextBeat } from "./foreground-beat.js";
 
 const KEY_PREFIX = "kachat-slow-sends-v1-";
 const lower = (value) => String(value || "").trim().toLowerCase();
@@ -142,6 +143,23 @@ export function createSlowSends({ engine, storage = globalThis.localStorage, now
     if (last !== "waiting") onScreen.delete(found.id);
     return last;
   }
+  /**
+   * A Still Waiting screen's looks, after its first ten seconds (K audit 2026-12-21 B3): four five seconds apart (a payment
+   * just landing turns to Sent soon), then one on the shared beat, only while the page shows. `{ landed }` once it's in a
+   * block; null once `open()` is false (the screen went, or a newer look took over) or it's no longer waiting.
+   */
+  async function stillWaiting(txid, open, { hidden = () => typeof document !== "undefined" && document.hidden } = {}) {
+    for (let quick = 4; ; quick -= 1) {
+      await wait(quick > 0 ? 5_000 : delayToNextBeat(beatIntervalMs(), 4_000, now()));
+      while (open() && hidden()) await wait(1_000);
+      const current = open() ? pending(txid) : null;
+      if (!current) return null;
+      onScreen.add(current.id);
+      const result = await look(current);
+      if (result?.landed) { done(current.id, result.landed); return open() ? result : null; }
+      if (!open()) return null;
+    }
+  }
   /** A screen about it is up: no notice over that. */
   function hold(id) { onScreen.add(id); }
   /** The screen that showed it is gone: it's watched here again, and a quiet row in the bell says it waits. */
@@ -270,7 +288,7 @@ export function createSlowSends({ engine, storage = globalThis.localStorage, now
     return txid;
   }
 
-  return { watch, keepAmount, forget, pending, peek, list, landing, hold, leave, run, reset, quote, raise, look };
+  return { watch, keepAmount, forget, pending, peek, list, landing, stillWaiting, hold, leave, run, reset, quote, raise, look };
 }
 
 /** The amount a try paid (less when the fee came out of it). */
