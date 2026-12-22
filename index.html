@@ -16,7 +16,7 @@
        fetched again once and the page reloads; see public/asset-repair.js. -->
   <script src="/asset-repair.js"></script>
   <title>K</title>
-  <link rel="stylesheet" href="./ui/styles.css?v=527" />
+  <link rel="stylesheet" href="./ui/styles.css?v=528" />
   <meta name="theme-color" content="#000000" />
   <link rel="manifest" href="manifest.json" />
   <!-- The app icon (K's globe, dark only since K b0f0a4e6) is the tab icon too. -->
@@ -2721,6 +2721,8 @@
         <button type="button" class="secondary-button" data-chess-decline>Decline</button>
         <button type="button" class="primary-button" data-chess-accept>Accept</button>
       </div>
+      <!-- the board and its rows: on a wide window the left side of the screen (display: contents on a phone) -->
+      <div class="chess-play">
       <div class="chess-captured" data-chess-captured-top></div>
       <!-- Timed games only (shown/hidden from JS, which is also why display lives in the inline
            style rather than the hidden attribute). The opponent row shows the clockMs they last
@@ -2747,6 +2749,7 @@
         <span data-chess-clock-me-value style="font-size:17px;font-weight:800;font-variant-numeric:tabular-nums;color:var(--text);">0:00</span>
       </div>
       <div class="chess-captured" data-chess-captured-bottom></div>
+      </div>
       <div class="chess-chat" data-chess-chat></div>
       <form class="chess-composer" data-chess-composer>
         <input class="field-input" type="text" data-chess-chat-input placeholder="Message" autocomplete="off" />

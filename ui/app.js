@@ -18106,10 +18106,10 @@ document.querySelector("[data-help-kusdt]")?.addEventListener("click", () => { o
 const APP_VERSION = "5.6";
 // The build shown: "5.5.1 (1)". Bumped by one on every push, so About says exactly which build is
 // running; it starts over at 1 with each new version (5.5 ran from 1 to 65).
-const APP_DISPLAY_BUILD = 28;
+const APP_DISPLAY_BUILD = 29;
 // Never shown, never reset: bumped by one on every push too, so an open K compares builds in order
 // (ui/app-update.js reads version.json's build) - a reset count would leave everyone behind.
-const APP_BUILD = 505;
+const APP_BUILD = 506;
 // "5.2.2 (194)", as iOS AppVersion.display writes it.
 const APP_VERSION_LABEL = `${APP_VERSION} (${APP_DISPLAY_BUILD})`;
 // The log across reloads starts with this page load's "Launch K …" line (iOS 8e1c3500).
@@ -31289,9 +31289,17 @@ function renderChessClocks() {
 }
 
 // Recent conversation messages (chess envelopes excluded) shown inside the board
-// so you can keep chatting while playing.
+// so you can keep chatting while playing. It stays at its newest message through a redraw and a resize of the window,
+// unless you have scrolled up to read.
+let chessChatAtEnd = true;
+const chessChatToEnd = () => { if (chessChatEl) chessChatEl.scrollTop = chessChatEl.scrollHeight; };
+chessChatEl?.addEventListener("scroll", () => {
+  chessChatAtEnd = chessChatEl.scrollHeight - chessChatEl.clientHeight - chessChatEl.scrollTop < 24;
+}, { passive: true });
+if (chessChatEl && typeof ResizeObserver === "function") new ResizeObserver(() => { if (chessChatAtEnd) chessChatToEnd(); }).observe(chessChatEl);
 function renderChessChat() {
   if (!chessChatEl) return;
+  const readingAt = chessChatEl.scrollTop;
   const conv = state.conversations.find((entry) => entry.id === chessBoardConversationId());
   chessChatEl.replaceChildren();
   if (!conv) return;
@@ -31305,7 +31313,8 @@ function renderChessChat() {
     row.textContent = giftLinkPreview(displayTextForMessage(m)) || displayTextForMessage(m);
     chessChatEl.appendChild(row);
   }
-  chessChatEl.scrollTop = chessChatEl.scrollHeight;
+  if (chessChatAtEnd) chessChatToEnd();
+  else chessChatEl.scrollTop = readingAt;
   flightLanded(chessChatEl, `chess:${chessBoardConversationId()}`, [...chessChatEl.querySelectorAll(".chess-chat-msg")].slice(-10)
     .map((row) => ({ id: row.dataset.flightId, row, bubble: row, incoming: row.classList.contains("incoming") })));
 }
@@ -31316,6 +31325,7 @@ chessChatForm?.addEventListener("submit", (event) => {
   if (!text || !conversationId || !state.conversations.some((entry) => entry.id === conversationId)) return;
   expectSend(chessChatInput, chessChatEl);
   chessChatInput.value = "";
+  chessChatAtEnd = true;
   queueConversationMessage(conversationId, text);
   renderChessChat();
 });
@@ -31398,8 +31408,10 @@ function openChessGame(preferGameId = null, timeControl = null) {
   };
   syncChessTurnElapsed();
   if (chessPromoEl) chessPromoEl.hidden = true;
-  renderChess();
+  // shown first: a hidden chat can't be scrolled, and opened at its oldest message
   if (chessOverlay) chessOverlay.hidden = false;
+  chessChatAtEnd = true;
+  renderChess();
   // the board is open now: my clock starts if it's my turn in a timed game
   syncChessClock();
 }

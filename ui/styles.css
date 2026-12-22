@@ -5223,6 +5223,53 @@ body.session-logged-out [data-account-rename-modal] {
 .chess-chat-send { flex: 0 0 auto; width: 42px; border: 0; border-radius: 12px; background: var(--kaspa); color: var(--on-accent); display: grid; place-items: center; cursor: pointer; }
 .chess-chat-send svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 
+/* The board and what goes with it (pieces taken, clocks): one box only on a wide window. */
+.chess-play { display: contents; }
+
+/* A private chat's game on a wide window fills it (owner 2026-12-22, Desktop only): the board on the left, as large as
+   fits, and the game's header, the chat and the message box down the right. A phone keeps the board over the chat. */
+@media (min-width: 860px) {
+  .modal-backdrop.chess-overlay { padding: 0; background: var(--panel); }
+  .modal-backdrop.chess-overlay > .chess-panel {
+    width: 100%; height: 100%; max-width: none; max-height: none;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) clamp(290px, 27vw, 400px);
+    grid-template-rows: auto auto minmax(0, 1fr) auto;
+    border: 0; border-radius: 0; box-shadow: none; overflow: hidden;
+    padding: var(--safe-top, 0px) 0 var(--safe-bottom, 0px);
+  }
+  /* over the board and under it, each side's taken pieces and clock on one line as wide as the board */
+  .chess-play {
+    grid-area: 1 / 1 / -1 / 2; min-width: 0; min-height: 0; container-type: size;
+    display: grid; grid-template-columns: auto auto; grid-template-rows: 40px auto 40px;
+    place-content: center; align-items: center; border-inline-end: 1px solid var(--line);
+  }
+  .chess-panel > .chess-header { grid-area: 1 / 2; }
+  .chess-panel > .chess-actions { grid-area: 2 / 2; padding: 12px 16px; border-bottom: 1px solid var(--line); }
+  .chess-panel > .chess-actions[hidden] { display: none; }
+  .chess-panel > .chess-chat { grid-area: 3 / 2; min-height: 0; border-top: 0; }
+  /* a few messages sit by the message box, as in a chat */
+  .chess-chat > :first-child { margin-top: auto; }
+  .chess-panel > .chess-composer { grid-area: 4 / 2; }
+  /* over the board only: the chat stays readable */
+  .chess-panel > .chess-promo { grid-area: 1 / 1 / -1 / 2; }
+
+  /* the square is the smaller of the room's sides, less the letters and numbers round it and the two lines */
+  .chess-play > * { --chess-side: max(160px, min(100cqw - 64px, 100cqh - 136px)); }
+  .chess-play .chess-board-wrap { grid-area: 2 / 1 / 3 / 3; padding: 0; }
+  .chess-play .chess-board { width: var(--chess-side); }
+  .chess-play .chess-sq { font-size: calc(var(--chess-side) / 8 * .7); }
+  .chess-play .chess-files { padding: 0 22px; height: 22px; }
+  .chess-play .chess-ranks { width: 22px; }
+  .chess-play .chess-files span, .chess-play .chess-ranks span { font-size: 13px; }
+  /* the lines keep their height while empty: the board must not shrink when the first piece is taken */
+  .chess-play .chess-captured { grid-area: 1 / 1; justify-self: start; min-height: 0; padding: 0 22px; flex-wrap: nowrap; font-size: 20px; }
+  .chess-play [data-chess-captured-bottom] { grid-area: 3 / 1; }
+  .chess-play [data-chess-clock-them] { grid-area: 1 / 2; }
+  .chess-play [data-chess-clock-me] { grid-area: 3 / 2; }
+  .chess-play :is([data-chess-clock-them], [data-chess-clock-me]) { justify-self: end; margin: 0 22px !important; padding: 3px 12px !important; }
+}
+
 /* ============================================================
    KaPosts (4.0) — feed tab, cells, thread, composer, toasts
    ============================================================ */
