@@ -151,6 +151,7 @@ import { createMultisigManager } from "./multisig-manager.js";
 import { initMultisigScreens, closeMultisigScreens, resetMultisig } from "./multisig-screens.js";
 import "./gifts.css";
 import "./gift-requests.css";
+import "./wide-layout.css"; // last: a computer's own page layouts
 import { isOffered } from "./offered.js";
 import { closeStepScreens, updateStepScreens } from "./step-screen.js";
 import { parseGiftLink, hasGiftLink, isInviteCode, giftLinkPreview, giftSenderKey, GIFT_MINIMUM_SOMPI, GIFT_NOTE_RESERVE_SOMPI, GIFT_USUAL_LIFETIME, GIFT_SHORTEST } from "../engine/kaspa-gift.js";
@@ -18106,10 +18107,10 @@ document.querySelector("[data-help-kusdt]")?.addEventListener("click", () => { o
 const APP_VERSION = "5.6";
 // The build shown: "5.5.1 (1)". Bumped by one on every push, so About says exactly which build is
 // running; it starts over at 1 with each new version (5.5 ran from 1 to 65).
-const APP_DISPLAY_BUILD = 30;
+const APP_DISPLAY_BUILD = 31;
 // Never shown, never reset: bumped by one on every push too, so an open K compares builds in order
 // (ui/app-update.js reads version.json's build) - a reset count would leave everyone behind.
-const APP_BUILD = 507;
+const APP_BUILD = 508;
 // "5.2.2 (194)", as iOS AppVersion.display writes it.
 const APP_VERSION_LABEL = `${APP_VERSION} (${APP_DISPLAY_BUILD})`;
 // The log across reloads starts with this page load's "Launch K …" line (iOS 8e1c3500).
@@ -26967,8 +26968,30 @@ const settingsHubEl = (() => {
   backBar.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10.5 19.5 3 12m0 0 7.5-7.5M3 12h18"/></svg><span data-settings-hub-back-label>Settings</span>`;
   backBar.hidden = true;
   settingsScreenEl.prepend(backBar);
+
+  // On a computer the page beside the list has its name over it, and the way back from a page inside it.
+  const head = document.createElement("div");
+  head.className = "settings-split-head";
+  head.dataset.settingsSplitHead = "";
+  head.hidden = true;
+  head.innerHTML = `<button class="settings-nav-back" type="button" data-settings-split-back aria-label="Back" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5.5 8.5 12l6.5 6.5"/></svg></button><h2 data-settings-split-title></h2>`;
+  hub.after(head);
   return hub;
 })();
+
+/** On a computer Settings shows its list and the open page side by side (owner, 2026-12-22), where a phone pushes
+ *  one over the other. Only as the dock's Settings: over another screen, or signed out, it is still one card. */
+function settingsSplit() {
+  return wideLayoutMedia.matches && document.body.classList.contains("settings-tab") && !settingsScreenEl?.classList.contains("app-only");
+}
+wideLayoutMedia.addEventListener("change", () => { if (document.body.classList.contains("settings-tab")) showSettingsCategory(null); });
+/** The list's row for the page showing, or for the page it is inside. */
+function markSettingsRow(index) {
+  settingsHubEl?.querySelectorAll("[data-settings-hub-row]").forEach((row) => {
+    if (settingsSplit() && Number(row.dataset.settingsHubRow) === index) row.setAttribute("aria-current", "page");
+    else row.removeAttribute("aria-current");
+  });
+}
 
 // When a sub-screen (e.g. Storage > Cache & Photos) is showing, back returns to its
 // parent category instead of the hub.
@@ -26983,6 +27006,18 @@ function setSettingsBackBar(visible, label, title = "") {
     const labelEl = backBar.querySelector("[data-settings-hub-back-label]");
     if (labelEl) labelEl.textContent = label || "Settings";
   }
+  const split = settingsSplit();
+  const splitHead = settingsScreenEl?.querySelector("[data-settings-split-head]");
+  if (splitHead) {
+    splitHead.hidden = !split || !visible;
+    splitHead.querySelector("[data-settings-split-title]").textContent = title;
+    // a page from the list has nothing to go back to: the list is right there
+    const inside = Boolean(label) && label !== "Settings";
+    const splitBack = splitHead.querySelector("[data-settings-split-back]");
+    splitBack.hidden = !inside;
+    splitBack.setAttribute("aria-label", inside ? `Back to ${label}` : "Back");
+  }
+  if (split) visible = false; // the bar keeps the connection dot and the balance
   const header = document.querySelector(".settings-overlay-header");
   if (!header) return;
   header.classList.toggle("settings-pushed", !!visible);
@@ -27006,9 +27041,12 @@ function syncSettingsInside() {
 }
 document.querySelector("[data-settings-nav-back]")?.addEventListener("click", () => {
   if (document.querySelector(".settings-overlay-header.settings-inside")) { setActiveAppTab(screenHome("settings") || "profile"); return; }
+  settingsPageBack();
+});
+function settingsPageBack() {
   if (connectionPageBack()) return;
   showSettingsCategory(settingsSubscreenParentIndex != null ? settingsSubscreenParentIndex : null);
-});
+}
 
 function refreshSettingsCaptions() {
   // Storage > Address Book Photos: the space they take on this device (iOS cda0d99).
@@ -27045,9 +27083,12 @@ function showSettingsCategory(index) {
   saveAccountNameOnLeaving();
   if (!settingsScreenEl || !settingsHubEl) return;
   refreshSettingsCaptions();
+  // beside the list there is always a page: the first one, until another is picked
+  if (settingsSplit() && !Number.isInteger(index)) index = Math.max(0, settingsPageIndex(SETTINGS_HUB_ORDER[0]));
   const inCategory = Number.isInteger(index);
   settingsSubscreenParentIndex = null;
-  settingsHubEl.hidden = inCategory;
+  settingsHubEl.hidden = inCategory && !settingsSplit();
+  markSettingsRow(index);
   const page = inCategory ? settingsGroupsEls[index] : null;
   if (page?.querySelector("[data-posts-cooldown]")) paintPostsSettings();
   if (page?.querySelector("[data-pref-spending-receive]")) syncSpendingReceiveToggle(); // this account's Notify on receive
@@ -27189,7 +27230,8 @@ function showSettingsSubscreen(name, parentIndex) {
     showConnectionPage(null);
   }
   settingsSubscreenParentIndex = Number.isInteger(parentIndex) && parentIndex >= 0 ? parentIndex : null;
-  settingsHubEl.hidden = true;
+  settingsHubEl.hidden = !settingsSplit();
+  markSettingsRow(settingsSubscreenParentIndex);
   settingsGroupsEls.forEach((group) => { group.hidden = group !== target; });
   if (settingsDiagnosticsDetailsEl) settingsDiagnosticsDetailsEl.hidden = true;
   if (name === "posts-muted" || name === "posts-blocked") paintPostsSettings();
@@ -27207,11 +27249,7 @@ settingsScreenEl?.addEventListener("click", (event) => {
   }
   const row = event.target.closest("[data-settings-hub-row]");
   if (row) { showSettingsCategory(Number(row.dataset.settingsHubRow)); return; }
-  if (event.target.closest("[data-settings-hub-back]")) {
-    if (connectionPageBack()) return;
-    showSettingsCategory(settingsSubscreenParentIndex != null ? settingsSubscreenParentIndex : null);
-    return;
-  }
+  if (event.target.closest("[data-settings-hub-back], [data-settings-split-back]")) { settingsPageBack(); return; }
   if (event.target.closest("[data-settings-view-words]")) {
     openRecoveryModal();
   }

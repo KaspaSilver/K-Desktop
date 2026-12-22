@@ -1,0 +1,233 @@
+/* A computer's own page layouts (owner, 2026-12-22: no screen should look like a phone standing in the middle of the
+   window). Every tab but Chats fills one page frame: the bar, the backup strip, the title and the content share its
+   edges, a screen's action button is at its top right, and what a phone stacks sits side by side. Only at the app's
+   desktop width (860px); phones and narrow windows are untouched. Imported last by ui/app.js; `html body` keeps these
+   rules over the screens' own sheets wherever the build puts them. */
+@media (min-width: 860px) {
+  body { --page-w: clamp(1240px, 78vw, 1560px); --page-pad: 36px; --page-scroll: 8px; --page-inner: calc(var(--page-edge) - var(--page-scroll));
+     --page-edge: max(var(--page-pad), calc((100vw - var(--rail-w) - var(--page-w)) / 2 + var(--page-pad))); }
+  /* Posts are read top to bottom: a wider column, not the whole window. */
+  body[data-app-tab="kaposts"] { --page-w: 920px; }
+
+  /* ---- The frame ------------------------------------------------------------------------------------------------ */
+  html body:not(.chats-tab) .app-topbar,
+  html body[data-app-tab]:not(.chats-tab) .app-topbar { width: min(100%, var(--page-w)); padding-left: var(--page-pad); padding-right: var(--page-pad); }
+  html body:not(.chats-tab) .toolbar-health-cluster:not(:has(> .topbar-back:not([hidden]))) { display: none; }
+  html body:not(.chats-tab) .app-topbar .toolbar-balance { flex: 0 1 auto; max-width: min(460px, 60%); }
+  html body:not(.chats-tab) .app-backup-banner,
+  html body[data-app-tab]:not(.chats-tab) .app-backup-banner { width: calc(min(100%, var(--page-w)) - 2 * var(--page-pad)); border-radius: 14px; }
+
+  /* The screen is the whole window, so its scrollbar is at the window's edge; its padding is what is left beside the
+     frame. The scrollbar's room is kept on both sides, and taken off the padding, so the edges still meet the bar's. */
+  html body .profile-screen,
+  html body .apps-tab-screen,
+  html body .kasshi-tab-screen { max-width: none; padding: 14px var(--page-inner) 40px; scrollbar-gutter: stable both-edges; }
+  html body .profile-screen > .profile-title-row { margin: 0; padding-left: 0; padding-right: 0; }
+  /* a list that scrolls inside its screen, under a title that stays */
+  html body .profile-screen > .ab-list-scroll,
+  html body .profile-screen > .chess-t-body { margin-left: calc(-1 * var(--page-inner)); margin-right: calc(-1 * var(--page-inner)); padding-left: var(--page-inner); padding-right: var(--page-inner); }
+
+  /* ---- A screen's action button: at the top right, on the bar's row ----------------------------------------------- */
+  html body .ab-fab.k-action-pill,
+  html body .kaposts-screen > .kaposts-fab.k-action-pill,
+  html body .wallet-transact {
+    position: fixed; z-index: 350; top: calc(10px + var(--safe-top, 0px)); bottom: auto; left: auto; right: var(--page-edge) !important; transform: none;
+    min-width: 0; height: 44px; padding: 0 20px; font-size: 15px; box-shadow: none; background: var(--kaspa); color: var(--on-accent-strong, #000); border-color: transparent;
+  }
+  html body .ab-fab.k-action-pill:hover, html body .wallet-transact:hover { filter: brightness(1.06); background: var(--kaspa); }
+  html body .ab-fab.k-action-pill:active, html body .wallet-transact:active { transform: scale(.97); }
+  html body .wallet-transact-bar { position: static; margin: 0; height: 0; }
+  /* right to left the balance is on the right, so the button is on the left */
+  html[dir="rtl"] body .ab-fab.k-action-pill,
+  html[dir="rtl"] body .kaposts-screen > .kaposts-fab.k-action-pill,
+  html[dir="rtl"] body .wallet-transact { right: auto !important; left: calc(var(--rail-w) + var(--page-edge)); }
+  .opens-below .action-menu, .opens-below.at-pill .action-menu { transform-origin: top right; }
+  html[dir="rtl"] .opens-below .action-menu, html[dir="rtl"] .opens-below.at-pill .action-menu { transform-origin: top left; }
+
+  /* ---- Wallet ----------------------------------------------------------------------------------------------------- */
+  html body .wallet-screen > .wallet-squares { margin-bottom: 0; }
+
+  /* ---- Contacts: as many columns of cards as fit; a contact has its picture beside its details ---------------------- */
+  html body .ab-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; overflow: visible; background: none; border-radius: 0; }
+  html body .ab-list > .ab-row { border: 1px solid var(--card-border, var(--line)); border-radius: 16px; background-color: var(--panel); background-image: none; min-height: 68px; }
+  html body .ab-list > .ab-row:hover { background-color: var(--row-hover); }
+  html body .ab-pinned-search { max-width: 460px; }
+  html body .ab-header .ab-detail-title { text-align: left; font-size: 28px; }
+
+  /* ---- Portfolio ---------------------------------------------------------------------------------------------------- */
+  html body .portfolio-screen .portfolio-cards { flex-wrap: wrap; overflow: visible; }
+
+  /* ---- Cold Storage: the ways to add one stay a sensible size --------------------------------------------------------- */
+  html body [data-cold-root] > .cold-account-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(360px, 1fr)); gap: 16px; }
+  html body .cold-account-list > * { margin: 0; }
+  html body .cold-bottom-actions { max-width: 640px; width: 100%; margin-left: auto; margin-right: auto; }
+
+  /* ---- Usernames ------------------------------------------------------------------------------------------------------ */
+  html body .kmkt-search-lead { width: 100%; max-width: 720px; margin-left: auto; margin-right: auto; }
+  html body .kl-carousel { display: grid; grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); overflow: visible; }
+  html body .kl-carousel > .kl-tile { width: auto; }
+  html body .kl-tile-grid { grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); }
+
+  /* ---- Covenants and Arcade: a card per choice, side by side ------------------------------------------------------------ */
+  html body .covenants-tab-body { width: 100%; padding: 0 0 32px; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
+  html body .covenants-tab-body > .covenant-intro, html body .covenants-tab-body > .covenant-testnet-card { grid-column: 1 / -1; }
+  html body .chess-t-home:not(.arcade-home) { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px; align-content: start; }
+  html body .chess-t-home:not(.arcade-home) > .chess-t-game-card { flex-direction: column; align-items: flex-start; min-height: 190px; padding: 22px; position: relative; }
+  html body .chess-t-home:not(.arcade-home) > .chess-t-game-card > .chess-t-row-chevron { position: absolute; top: 24px; right: 20px; }
+
+  /* ---- Explorer -------------------------------------------------------------------------------------------------------- */
+  html body .kx-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  html body .kx-live { height: 170px; }
+
+  /* ---- Websites ------------------------------------------------------------------------------------------------------------ */
+  html body .apps-tab-screen .apps-screen-grid { grid-template-columns: repeat(auto-fill, minmax(172px, 1fr)); gap: 16px; }
+  html body .apps-screen-grid > .profile-app-bubble { padding: 22px 12px; border: 1px solid var(--card-border, var(--line)); border-radius: 20px; background: var(--surface-1); }
+
+  /* ---- Posts, and Profile --------------------------------------------------------------------------------------------------- */
+  html body .kaposts-screen.kaposts-screen { max-width: none; padding: 14px 0 0; }
+  html body .kaposts-screen > .kaposts-feed-head { margin: 0 var(--page-edge); }
+  html body .kaposts-screen.kaposts-screen > .kaposts-content { padding-left: calc(var(--page-inner) - 16px); padding-right: calc(var(--page-inner) - 16px); scrollbar-gutter: stable both-edges; }
+  html body .kaposts-screen .kaposts-cell { background-size: calc(100% - 84px) .5px; background-position: left 68px bottom; }
+  html[dir="rtl"] body .kaposts-screen .kaposts-cell { background-position: left 16px bottom; }
+  html body .kaposts-screen .kaposts-to-top-holder { right: var(--page-edge); bottom: 24px; }
+
+  /* ---- Settings: the list, and the page beside it --------------------------------------------------------------------------- */
+  html body.settings-tab [data-account-overlay] .account-overlay-card { width: 100%; }
+  html[data-theme="light"] body.settings-tab .account-overlay[data-account-overlay] { background: var(--bg-grouped); }
+  html body.settings-tab .settings-overlay-header { padding-left: var(--page-edge); padding-right: var(--page-edge); }
+  html body.settings-tab .settings-overlay-balance { position: static; transform: none; margin-right: auto; }
+  html body.settings-tab [data-account-overlay] > .account-overlay-card > .account-backup-banner { width: auto; margin: 0 var(--page-edge) 10px; border-radius: 14px; }
+  html body.settings-tab .settings-large-title { margin: 0 var(--page-edge); }
+  html body.settings-tab [data-account-overlay] .account-overlay-body { padding: 16px var(--page-edge) 40px; }
+  html body.settings-tab .settings-screen {
+    display: grid; grid-template-columns: minmax(230px, 300px) minmax(0, 720px); column-gap: clamp(24px, 4vw, 56px); row-gap: 0; align-items: start; padding: 0;
+    grid-template-rows: auto 1fr;
+  }
+  html body.settings-tab .settings-screen > * { grid-column: 2; margin-top: 0; }
+  html body.settings-tab .settings-screen > .settings-hub { grid-column: 1; grid-row: 1 / span 2; position: sticky; top: 0; }
+  html body.settings-tab .settings-split-head { display: flex; align-items: center; gap: 12px; min-height: 40px; margin: 0 0 16px; }
+  html body.settings-tab .settings-split-head[hidden] { display: none; }
+  .settings-split-head h2 { margin: 0; font-size: 24px; font-weight: 700; }
+  html body.settings-tab .settings-hub .settings-hub-row { min-height: 48px; font-size: 16px; }
+  html body.settings-tab .settings-hub-row[aria-current] { background-color: color-mix(in srgb, var(--kaspa-ink) 16%, transparent); font-weight: 600; }
+
+  /* a page of Posts (a profile, Notifications, Bookmarks) scrolls in its own body */
+  html body .kaposts-screen.kaposts-screen > .kaposts-content:has(> .kaposts-panel:not([hidden])) { padding: 0; scrollbar-gutter: auto; }
+  html body .kaposts-panel > .kaposts-panel-body > .chat-row-actions.left { right: var(--page-inner); }
+  html body .kaposts-panel > .kaposts-panel-body > .chat-row-actions.right { left: var(--page-inner); }
+  html body .kaposts-screen.kaposts-screen.kaposts-screen .kaposts-panel > .kaposts-thread-header { padding-left: var(--page-edge); padding-right: var(--page-edge); }
+  html body .kaposts-panel > .kaposts-panel-body { padding-left: var(--page-inner); padding-right: var(--page-inner); scrollbar-gutter: stable both-edges; }
+
+  /* ---- The pages that open over a screen (Manage Addresses, an address, Your Usernames, Group Info): a wide panel, its
+     cards side by side, not a phone's height and width -------------------------------------------------------------------- */
+  html body .chatting-address-screen > .manage-address-card { width: min(1000px, 100%); height: min(820px, 100%); }
+  html body .wallet-assets-screen > .manage-address-card { width: min(600px, 100%); height: auto; }
+  html body .wallet-assets-screen .manage-address-body { padding-bottom: 28px; }
+  html body .manage-address-card .manage-address-actions { width: 100%; max-width: 560px; margin-left: auto; margin-right: auto; box-sizing: border-box; }
+  html body .group-manage-screen > .manage-address-card,
+  html body .chatting-picker-screen > .manage-address-card,
+  html body .chatting-picker-detail-screen > .manage-address-card,
+  html body .spending-visibility-screen > .manage-address-card { width: min(720px, 100%); }
+  html body .manage-address-card .chatting-address-header { padding-left: 24px; padding-right: 24px; }
+  html body .manage-address-card .manage-address-body { padding-left: 28px; padding-right: 28px; }
+  html body .spending-manage-screen .spending-address-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(400px, 1fr)); gap: 16px; }
+  html body .spending-manage-screen .spending-address-list > :not(.address-card):not(.chat-row-actions) { grid-column: 1 / -1; }
+
+  /* A person's info: as tall as what it says */
+  html body [data-chat-info-overlay] .account-overlay-card { width: min(640px, 100%); height: auto; }
+
+  /* ---- Sheets made of steps (Send, Receive, Request Payment, Swap, a username's Claim): a window's shape ---- */
+  html body .contact-modal.sk-swipe-host, html body .kmkt-sheet.sk-swipe-host, html body .contact-modal.ss-host { width: min(600px, 100%); max-width: none; height: min(680px, calc(100dvh - 44px)); max-height: none; }
+  /* a choice alone is as tall as its choices */
+  html body .contact-modal.swap-step-sheet { width: min(560px, 100%); min-height: 0; }
+
+  /* Receive, and a Chatting Address's QR: the code on the left, what it is on the right */
+  html body .chatting-address-screen[data-chatting-address-screen] > .chatting-address-card { width: min(820px, 100%); height: auto; min-height: 0; }
+  html body .chatting-address-screen[data-chatting-address-screen] .chatting-address-body {
+    display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 32px; row-gap: 0; align-items: start; align-content: center;
+    min-height: 330px; padding: 16px 32px 28px; text-align: left;
+  }
+  html body [data-chatting-address-screen] .chatting-address-body > * { grid-column: 2; margin: 0 0 14px; max-width: none; text-align: left; justify-self: stretch; }
+  html body [data-chatting-address-screen] .chatting-address-body > .chatting-address-qr-frame { grid-column: 1; grid-row: 1 / span 12; margin: 0; align-self: center; }
+  html body [data-chatting-address-screen] .chatting-address-body > .chatting-address-status { grid-column: 1 / -1; justify-self: center; text-align: center; }
+  html body [data-chatting-address-screen] .receive-privacy .receive-note { justify-content: flex-start; }
+  html body [data-chatting-address-screen] .receive-switcher-bar { padding: 0 32px 24px; }
+  html body [data-chatting-address-screen] .receive-switcher-done { display: block; max-width: 320px; margin-left: auto; }
+  html body .swap-home { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; }
+  /* a page of its own among them (Kaspa Gifts, the vaults) */
+  html body .step-page > .contact-modal.step-screen-modal { width: min(820px, 100%); height: min(760px, calc(100dvh - 44px)); }
+  html body [data-cold-root] .cold-address-list:has(> .cold-address-card) { display: grid; grid-template-columns: repeat(auto-fill, minmax(400px, 1fr)); gap: 16px; align-items: start; }
+
+  /* ---- A game being played: the board as big as the page allows ---- */
+  html body .chess-t-body.arcade-play { container-type: size; }
+  html body .arcade-play > * { max-width: none; width: min(100cqw, max(240px, 100cqh - 90px)); }
+  html body .arcade-play .arcade-board { width: min(100cqw, max(240px, 100cqh - 90px)); }
+  html body .arcade-play:has(.arcade-2048) > *, html body .arcade-play .arcade-2048 { width: min(100cqw, max(240px, 100cqh - 128px)); }
+  html body .arcade-2048-face { font-size: 11cqw; }
+  html body .arcade-2048-face[data-digits="3"] { font-size: 9cqw; }
+  html body .arcade-2048-face[data-digits="4"] { font-size: 7cqw; }
+  html body .arcade-2048-face[data-digits="5"] { font-size: 5.6cqw; }
+  html body .chess-t-body.chess-bot-body:not(.chess-t-game) > * { width: 100%; max-width: 720px; margin-left: auto; margin-right: auto; box-sizing: border-box; }
+}
+@media (min-width: 1080px) {
+  /* ---- Wallet: the price on the left, tall; what is held on the right ---- */
+  html body .wallet-screen { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); grid-auto-rows: max-content; gap: 20px; align-content: start; }
+  html body .wallet-screen[hidden] { display: none; }
+  html body .wallet-screen > * { grid-column: 1 / -1; }
+  html body .wallet-screen > .wallet-scan-note, html body .wallet-screen > .account-backup-card { order: 1; }
+  html body .wallet-screen > [data-wallet-price] { order: 2; grid-column: 1; grid-row: span 2; display: flex; }
+  html body .wallet-screen > .wallet-assets-row, html body .wallet-screen > .wallet-squares { order: 3; grid-column: 2; }
+  html body .wallet-screen > .wallet-transact-bar { order: 4; }
+  html body .wallet-screen .trend-card { height: 100%; padding: 20px; gap: 18px; }
+  html body .wallet-screen .trend-card-chart, html body .portfolio-screen .trend-card-chart { flex: 1 1 auto; height: auto; min-height: 220px; }
+  html body .wallet-screen .trend-card-line, html body .portfolio-screen .trend-card-line { height: 100%; min-height: 220px; }
+  html body .wallet-squares { gap: 14px; }
+  html body .wallet-square { min-height: 140px; padding: 16px; }
+
+  /* ---- Portfolio: the value's chart, its figures beside it, the transactions under both ---- */
+  html body [data-portfolio-root]:has(> .portfolio-cards) { display: grid; grid-template-columns: minmax(0, 1.9fr) minmax(0, 1fr); gap: 20px; align-items: stretch; }
+  html body [data-portfolio-root]:has(> .portfolio-cards) > * { grid-column: 1 / -1; margin-bottom: 0; }
+  html body [data-portfolio-root]:has(> .portfolio-cards) > .trend-card { grid-column: 1; margin: 0; padding: 20px; }
+  html body [data-portfolio-root]:has(> .portfolio-cards) > .portfolio-insights { grid-column: 2; margin: 0; }
+  html body [data-portfolio-root] > .portfolio-insights > .portfolio-insight-card { flex: 1 1 0; }
+
+  /* ---- A contact's picture beside its details ---- */
+  html body .ab-body:not(.ab-list-scroll) { display: grid; grid-template-columns: minmax(280px, 1fr) minmax(0, 2fr); column-gap: 28px; row-gap: 0; align-items: start; }
+  html body .ab-body:not(.ab-list-scroll) > * { grid-column: 2; margin: 0 0 12px; }
+  html body .ab-body:not(.ab-list-scroll) > .ab-hero { grid-column: 1; grid-row: 1 / span 12; padding: 36px 20px; }
+
+  /* ---- Explorer: the supply and K's activity ---- */
+
+  /* ---- Profile: who you are on the left, your posts on the right ---- */
+  html body .kaposts-root-profile [data-kaposts-panel-root] > .kaposts-panel-body {
+    display: grid; grid-template-columns: minmax(320px, 1fr) minmax(0, 1.9fr); grid-template-rows: auto 1fr; column-gap: 28px; align-items: start;
+  }
+  html body .kaposts-root-profile [data-kaposts-panel-root] > .kaposts-panel-body > * { grid-column: 2; }
+  html body .kaposts-root-profile [data-kaposts-panel-root] > .kaposts-panel-body > .kaposts-profile-hero { grid-column: 1; grid-row: 1 / span 2; position: sticky; top: 0; }
+
+  /* Explorer: K Activity on the left, the blocks or transactions on the right */
+  html body .kx-main:not([hidden]) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: auto; align-items: start; }
+  html body .kx-main > * { grid-column: 1 / -1; min-width: 0; }
+  html body .kx-main > [data-kx-kactivity] { grid-column: 1; grid-row: 4 / span 2; }
+  html body .kx-main > [data-kx-pagebar] { grid-column: 2; grid-row: 4; }
+  html body .kx-main > [data-kx-list] { grid-column: 2; grid-row: 5; }
+
+  /* A game's home: Play on the left, its leaderboard on the right */
+  html body .chess-t-body.arcade-home { display: grid; grid-template-columns: 380px minmax(0, 1fr); column-gap: 32px; row-gap: 12px; align-content: start; align-items: start; }
+  html body .chess-t-body.arcade-home > * { grid-column: 2; min-width: 0; margin-top: 0; margin-bottom: 0; }
+  html body .chess-t-body.arcade-home > :is(.arcade-hero, .arcade-challenge) { grid-column: 1; }
+  html body .chess-t-body.arcade-home > .arcade-hero { grid-row: 1 / span 30; position: sticky; top: 0; padding: 32px 24px; }
+  html body .chess-t-body.arcade-home > .arcade-challenge { grid-row: 1; }
+  html body .chess-t-body.arcade-home > .arcade-challenge ~ .arcade-hero { grid-row: 2 / span 30; }
+
+  html body .chess-t-body.chess-bot-body.chess-t-game { container-type: size; display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 36px; row-gap: 14px; align-content: start; grid-template-rows: auto auto auto auto 1fr; }
+  html body .chess-bot-body.chess-t-game > * { grid-column: 2; min-width: 0; }
+  html body .chess-bot-body.chess-t-game > .chess-board-wrap { grid-column: 1; grid-row: 1 / span 5; padding: 0; justify-content: flex-start; align-items: flex-start; align-self: start; }
+  html body .chess-bot-body.chess-t-game .chess-board { --board: max(300px, min(100cqh - 36px, 100cqw - 340px)); flex: 0 0 auto; width: var(--board); height: var(--board); }
+  html body .chess-bot-body.chess-t-game .chess-sq { font-size: calc(var(--board) / 12.5); }
+  html body .chess-bot-body.chess-t-game > .chess-bot-moves { flex-wrap: wrap; overflow: visible; align-content: flex-start; font-size: 15px; row-gap: 8px; }
+}
+/* a tablet's touch screen keeps Snake's direction pad, so its board is that much smaller */
+@media (min-width: 860px) and (hover: none), (min-width: 860px) and (pointer: coarse) {
+  html body .arcade-play:has(.arcade-pad) > *, html body .arcade-play:has(.arcade-pad) .arcade-board { width: min(100cqw, max(240px, 100cqh - 236px)); }
+}

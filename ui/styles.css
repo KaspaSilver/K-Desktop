@@ -12953,6 +12953,8 @@ body.has-backup-banner .app-body { padding-top: calc(var(--topbar-h) + var(--bac
 .profile-logout-row > svg { order: -1; }
 /* The QR screen's bar: no balance (Profile's row, Receive), and Receive's centred title with Done. */
 .chatting-address-header:has([data-chatting-address-title]:not([hidden])) { position: relative; justify-content: flex-end; }
+/* Receive's Back stays at the left; it stood beside the title, on the right. */
+.chatting-address-header:has([data-chatting-address-title]:not([hidden])) > [data-close-chatting-address] { margin-right: auto; }
 [data-chatting-address-title] { position: absolute; left: 50%; transform: translateX(-50%); font-size: 17px; font-weight: 600; white-space: nowrap; }
 .chatting-address-done { color: var(--kaspa, #70c7ba); font-size: 17px; font-weight: 600; }
 /* Manage Addresses' floating Address Actions (iOS d1844582 addressActionsButton): a 56pt material

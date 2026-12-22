@@ -196,17 +196,21 @@ function openActionMenu(button, config, { focus = false } = {}) {
     root.classList.toggle("align-end", config.align === "end");
     panel.style.maxHeight = `${Math.round(window.innerHeight * 0.5)}px`;
   } else {
+    // a button at the top of the page (a computer's, ui/wide-layout.css) has its choices under it
+    const below = window.innerWidth >= 860 && at.top < window.innerHeight / 3;
     if (placement === "pill") {
       const fit = Math.min(width, window.innerWidth - 16);
+      const left = below ? (document.documentElement.dir === "rtl" ? at.left : at.right - fit) : at.left + (at.width - fit) / 2;
       panel.style.width = `${fit}px`;
-      panel.style.left = `${Math.max(8, Math.min(at.left + (at.width - fit) / 2, window.innerWidth - fit - 8))}px`;
+      panel.style.left = `${Math.max(8, Math.min(left, window.innerWidth - fit - 8))}px`;
     } else {
       const right = Math.max(8, window.innerWidth - at.right);
       panel.style.width = `${Math.min(width, window.innerWidth - right - 8)}px`;
       panel.style.right = `${right}px`;
     }
-    panel.style.bottom = `${window.innerHeight - at.top + 12}px`;
-    panel.style.maxHeight = `${Math.max(120, at.top - 24)}px`;
+    root.classList.toggle("opens-below", below);
+    panel.style[below ? "top" : "bottom"] = `${below ? at.bottom + 12 : window.innerHeight - at.top + 12}px`;
+    panel.style.maxHeight = `${Math.max(120, (below ? window.innerHeight - at.bottom : at.top) - 24)}px`;
     // the button itself, an X while its panel is up
     const close = document.createElement("button");
     close.type = "button";

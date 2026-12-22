@@ -180,8 +180,8 @@
 [data-kaposts-panel][data-kaposts-panel-root] > .kaposts-thread-header > .kaposts-panel-refresh { grid-area: refresh; margin: 0; }
 [data-kaposts-panel][data-kaposts-panel-root] > .kaposts-thread-header > .kaposts-root-bell { grid-area: bell; justify-self: start; margin: 0 0 0 -8px; }
 [data-kaposts-panel][data-kaposts-panel-root] > .kaposts-thread-header > .profile-settings-button { grid-area: gear; margin: 0 -8px 0 0; }
-/* On a wide window Profile is the same 560px column as Wallet, Settings and the other tabs, not
-   Posts' 720px: an iPhone-wide screen in the middle (owner, 2026-11-24). */
+/* Between a phone's width and a computer's (860px) Profile is the same 560px column as Wallet, Settings and the
+   other tabs, not Posts' 720px (owner, 2026-11-24). From 860px it fills the page: ui/wide-layout.css (2026-12-22). */
 .kaposts-screen.kaposts-root-profile { --kaposts-half: 250px; max-width: 560px; gap: 0; }
 /* --- The bell's Clear All and swipe to delete (K a0271930, owner 2026-11-28) --------------------
    Clear All at the top left (ui/kaposts.js ensureNotificationsClearAllButton); a row swipes left to
