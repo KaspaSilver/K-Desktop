@@ -53,7 +53,7 @@ import { bytesToHex } from "@noble/hashes/utils.js";
 // ---- configuration --------------------------------------------------------------------------
 /** The day the old address stops running K and offers the move: turned on only once the new address is live
  *  and a move was tried there with ?move=1 (docs/MOVE_TO_KDIGITALFREEDOM.md). */
-export const MOVE_SWITCHED_ON = false;
+export const MOVE_SWITCHED_ON = true;
 export const DEFAULT_MIGRATE_FROM = "https://desktop.kachat.app";
 export const DEFAULT_MIGRATE_FROM_PATH = "/";
 export const MIGRATE_TO = "https://desktop.kdigitalfreedom.app";

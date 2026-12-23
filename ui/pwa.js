@@ -19,11 +19,12 @@ function appBase() {
 // Not on the old address once it only hands accounts over to the new one (ui/origin-migration.js): an installed
 // copy must load that screen fresh, never a cached app.
 if ("serviceWorker" in navigator && shouldRegisterServiceWorker()) {
-  window.addEventListener("load", () => {
-    navigator.serviceWorker.register(`${appBase()}sw.js`, { scope: appBase() }).catch((error) => {
-      console.warn("Service worker registration failed:", error);
-    });
+  const register = () => navigator.serviceWorker.register(`${appBase()}sw.js`, { scope: appBase() }).catch((error) => {
+    console.warn("Service worker registration failed:", error);
   });
+  // The app often gets here after the page's load event has gone: waiting for it then would wait for ever.
+  if (document.readyState === "complete") register();
+  else window.addEventListener("load", register, { once: true });
   // Notification taps routed through the worker (iOS shows notifications only that way).
   navigator.serviceWorker.addEventListener("message", (event) => {
     const msg = event.data;

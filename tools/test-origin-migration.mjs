@@ -2,6 +2,7 @@
 // (ui/origin-migration.js, DSK-013): message validation on both sides, what travels, and the
 // receiver's store-and-acknowledge path. localStorage and the IndexedDB chat store are in-memory.
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import {
   migrationConfig, migrationRole, isMigratableLocalStorageKey, isMigratableChatKey, isRebuildableCacheKey,
   collectLocalStorageEntries, filterChatEntries, hashSnapshot, hasSavedAccounts,
@@ -398,6 +399,11 @@ await test("a browser database that never answers is said, not waited on for eve
     await assert.rejects(browserChatStore({ txMs: 10 }).replaceAll([["kachat-x", "1"]]), /isn't answering/);
     assert.equal(aborted, 1);
   } finally { if (had) Object.defineProperty(globalThis, "indexedDB", had); else delete globalThis.indexedDB; }
+});
+
+await test("the offline worker is registered even when the page finished loading before K got to it", () => {
+  const pwa = readFileSync(new URL("../ui/pwa.js", import.meta.url), "utf8");
+  assert.match(pwa, /if \(document\.readyState === "complete"\) register\(\);\n\s*else window\.addEventListener\("load", register/);
 });
 
 console.log(`\n${passed} origin-migration tests passed`);
