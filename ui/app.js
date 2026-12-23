@@ -2856,7 +2856,8 @@ function hubCardInfo(slug) {
   const card = hubCardForSlug(slug);
   if (!card) return null;
   // A screen with no dock item yet (the Explorer before it lands) wears the Hub's own grid.
-  const iconHtml = tabIconMarkup(card.tab)
+  // Kasshi has none either: its own from its place in Websites.
+  const iconHtml = (card.slug === "kasshi" && document.querySelector("[data-kasshi-open] .profile-app-icon")?.innerHTML) || tabIconMarkup(card.tab)
     || '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="7" height="7" rx="1.8"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.8"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.8"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.8"/></svg>';
   // what the card says above its name: where it lives on K (K 1de489f0 AppTab.homeName), whatever this window's dock
   const home = Object.hasOwn(INSIDE_TABS, card.tab) ? tabDockLabel(INSIDE_TABS[card.tab]) : PHONE_BAR.includes(card.tab) ? "K" : "Kaspa Hub";
@@ -16912,7 +16913,7 @@ sidebarTabButtons.forEach((button) => {
 });
 
 // A right-click on a dock item that is a Kaspa Hub card on K (Contacts, Portfolio, Cold Storage,
-// Usernames, KaPost, KaPlay, Websites, the Explorer, Kasshi) offers its link: Copy Link and Open (K 961fc05a,
+// Usernames, KaPost, KaPlay, Websites, the Explorer) offers its link: Copy Link and Open (K 961fc05a,
 // a hold on a Hub card). Desktop has no Hub to hold a card in, so the dock item stands in for it.
 sidebarTabButtons.forEach((button) => {
   button.addEventListener("contextmenu", (event) => {
@@ -18144,10 +18145,10 @@ document.querySelector("[data-help-kusdt]")?.addEventListener("click", () => { o
 const APP_VERSION = "5.6";
 // The build shown: "5.5.1 (1)". Bumped by one on every push, so About says exactly which build is
 // running; it starts over at 1 with each new version (5.5 ran from 1 to 65).
-const APP_DISPLAY_BUILD = 35;
+const APP_DISPLAY_BUILD = 36;
 // Never shown, never reset: bumped by one on every push too, so an open K compares builds in order
 // (ui/app-update.js reads version.json's build) - a reset count would leave everyone behind.
-const APP_BUILD = 512;
+const APP_BUILD = 513;
 // "5.2.2 (194)", as iOS AppVersion.display writes it.
 const APP_VERSION_LABEL = `${APP_VERSION} (${APP_DISPLAY_BUILD})`;
 // The log across reloads starts with this page load's "Launch K …" line (iOS 8e1c3500).

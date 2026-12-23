@@ -16,8 +16,8 @@ export const RAIL_ORDER = [
   // No Leaderboard item (K 428a797b): it's a card inside KaPlay > Chess again.
   "chess",
   // Explorer (K 961fc05a) took KaChat Stats' place.
-  // Kasshi (K 35b112ce): its own item, no longer one of the Websites.
-  "explorer", "apps", "kasshi",
+  // No Kasshi item (owner, 2026-12-23, Desktop only; a Hub section on K 35b112ce): it's one of the Websites.
+  "explorer", "apps",
   "profile", "settings",
 ];
 /** The dock's foot on a computer: you, then Settings (Log Out, not a tab, comes after them). */
@@ -26,7 +26,7 @@ const DOCK_GROUPS = Object.freeze([
   ["Chat", ["chats", "address-book", "kaposts"]],
   ["Money", ["wallet", "portfolio", "cold-storage", "kachat-names", "covenants", "swaps"]],
   ["Play", ["chess"]],
-  ["Explore", ["explorer", "apps", "kasshi"]],
+  ["Explore", ["explorer", "apps"]],
 ]);
 /** The names a computer's dock puts over its groups: `[{ name, before }]`, `before` the group's first screen. None when
  *  the person's own order (Settings > Appearance > Dock) mixes the groups, or when there's only one. */
@@ -43,8 +43,8 @@ export function dockGroups(dock) {
   return out.length > 1 ? out : [];
 }
 /** Tabs that were replaced: a saved spot or link asking for the old one lands on the new one.
- *  KaChat Stats is gone; the Explorer replaced it (K 961fc05a). */
-export const RETIRED_TABS = Object.freeze({ "kachat-stats": "explorer" });
+ *  KaChat Stats is gone; the Explorer replaced it (K 961fc05a). Kasshi is one of the Websites. */
+export const RETIRED_TABS = Object.freeze({ "kachat-stats": "explorer", kasshi: "apps" });
 export function currentTabId(tab) {
   return Object.hasOwn(RETIRED_TABS, tab) ? RETIRED_TABS[tab] : tab;
 }
@@ -79,7 +79,9 @@ export const HUB_SECTIONS = Object.freeze(RAIL_ORDER.filter((tab) => !PHONE_BAR.
 function knownTabs(list, known) {
   const out = [];
   for (const raw of Array.isArray(list) ? list : []) {
-    const tab = currentTabId(String(raw || "").trim());
+    const saved = String(raw || "").trim();
+    if (saved === "kasshi") continue; // Kasshi switched off or moved says nothing about Websites, where it is now
+    const tab = currentTabId(saved);
     if (known.includes(tab) && !out.includes(tab)) out.push(tab);
   }
   return out;

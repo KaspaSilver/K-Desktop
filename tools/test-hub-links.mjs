@@ -32,7 +32,7 @@ function fnSource(source, name) {
 const MAP = {
   contacts: "address-book", portfolio: "portfolio", "cold-storage": "cold-storage", usernames: "kachat-names",
   kapost: "kaposts", kaplay: "chess", websites: "apps", explorer: "explorer",
-  kasshi: "kasshi", // its own card since K 35b112ce
+  kasshi: "apps", // its own card on K (35b112ce); on Desktop one of the Websites (owner, 2026-12-23)
   covenants: "covenants", // a Hub section since K 52d9b709 (a Wallet square before)
 };
 
@@ -40,7 +40,7 @@ test("the ten fixed slugs, each to its Desktop screen", () => {
   assert.deepEqual(Object.keys(HUB_LINK_SLUGS).sort(), Object.keys(MAP).sort());
   for (const [slug, tab] of Object.entries(MAP)) {
     assert.equal(hubCardForSlug(slug).tab, tab, slug);
-    assert.equal(hubSlugForAppTab(tab), slug, tab);
+    assert.equal(hubSlugForAppTab(tab), slug === "kasshi" ? "websites" : slug, tab);
     assert.equal(hubLinkUrl(slug), `https://share.kdigitalfreedom.app/hub/${slug}`);
   }
   // the dock's own screens aren't Hub cards on K
@@ -175,7 +175,7 @@ test("chats draw it as their internal link card with the card's own icon", () =>
   assert.match(card, /internal-link-icon hub-link-icon">\$\{info\.iconHtml \|\| ""\}/);
   assert.match(card, /<span class="message-link-card-site">\$\{escapeHtml\(info\.home\)\}<\/span>/);
   assert.match(card, /\$\{escapeHtml\(info\.blurb\)\}<br>Tap to open it in K\./);
-  assert.match(fnSource(app, "hubCardInfo"), /const iconHtml = tabIconMarkup\(card\.tab\)\n\s*\|\| '<svg/);
+  assert.match(fnSource(app, "hubCardInfo"), /const iconHtml = \(card\.slug === "kasshi" && [^\n]*\) \|\| tabIconMarkup\(card\.tab\)\n\s*\|\| '<svg/);
   // the chats list's line: "Kaspa Hub: KaPlay"
   assert.equal((app.match(/return `Kaspa Hub: \$\{hubCardInfo\(internal\.slug\)\?\.label \|\| ""\}`;/g) || []).length, 2);
   assert.match(css, /\.internal-link-icon\.hub-link-icon svg \{/);

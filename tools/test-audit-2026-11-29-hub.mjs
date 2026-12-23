@@ -42,7 +42,7 @@ function fnSource(name, src = app) {
 
 const NAMES = {
   "address-book": "Contacts", kaposts: "Posts", portfolio: "Portfolio", "cold-storage": "Cold Storage", "kachat-names": "Usernames",
-  swaps: "Buy/Sell", chess: "Arcade", explorer: "Explorer", apps: "Kaspa Websites", kasshi: "Kasshi",
+  swaps: "Buy/Sell", chess: "Arcade", explorer: "Explorer", apps: "Kaspa Websites",
 };
 const nameOf = (tab) => NAMES[tab] || tab;
 
@@ -171,9 +171,9 @@ test("#3 Save goes through setSettingItem; unstored, it holds for the session an
   assert.match(apply, /setSettingItem\(HUB_HIDDEN_KEY, hiddenText\)/);
   assert.match(app, /^import \{ setSettingItem \} from "\.\/settings-storage\.js";$/m);
   const ok = saveHarness({ storageWorks: true });
-  ok.ctx.apply({ hidden: ["portfolio"], order: ["kasshi", "chess"] });
+  ok.ctx.apply({ hidden: ["portfolio"], order: ["apps", "chess"] });
   assert.equal(ok.store.get(HUB_HIDDEN_KEY), '["portfolio"]');
-  assert.equal(ok.store.get(HUB_ORDER_KEY), '["kasshi","chess"]');
+  assert.equal(ok.store.get(HUB_ORDER_KEY), '["apps","chess"]');
   assert.deepEqual(ok.calls.toasts, []);
   assert.deepEqual([...ok.ctx.hubSettings().hidden], ["portfolio"], "read back from storage");
   assert.equal(ok.calls.changed.length, 1);
@@ -181,10 +181,10 @@ test("#3 Save goes through setSettingItem; unstored, it holds for the session an
   ok.ctx.apply({ hidden: [], order: null });
   assert.equal(ok.store.has(HUB_ORDER_KEY), false, "never reordered again: the order is removed");
   const full = saveHarness({ storageWorks: false });
-  full.ctx.apply({ hidden: ["portfolio", "chess"], order: ["kasshi"] });
+  full.ctx.apply({ hidden: ["portfolio", "chess"], order: ["apps"] });
   assert.equal(full.store.size, 0);
   assert.deepEqual([...full.ctx.hubSettings().hidden], ["chess", "portfolio"], "kept in memory");
-  assert.deepEqual([...full.ctx.hubSettings().order], ["kasshi"]);
+  assert.deepEqual([...full.ctx.hubSettings().order], ["apps"]);
   assert.equal(full.calls.toasts.length, 1);
   assert.match(full.calls.toasts[0], /couldn't be saved/);
 });
@@ -251,19 +251,19 @@ test("#5 a computer's settings screen starts from the dock's own order, not alph
   const phone = orderedHubSections(null, nameOf).filter((tab) => !(tab in INSIDE_TABS)); // those are inside Wallet and Chats (K a512e744)
   assert.deepEqual(hubSettingsStartOrder(null, nameOf, { wide: false }), phone, "a phone's More: alphabetical");
   assert.deepEqual(hubSettingsStartOrder(null, nameOf), phone);
-  assert.deepEqual(hubSettingsStartOrder(["kasshi"], nameOf, { wide: true }), orderedHubSections(["kasshi"], nameOf), "saved: the saved order either way");
+  assert.deepEqual(hubSettingsStartOrder(["apps"], nameOf, { wide: true }), orderedHubSections(["apps"], nameOf), "saved: the saved order either way");
   // opened and saved unchanged on a computer: nothing saved, the dock as it was
   assert.equal(hubOrderToSave(hubSettingsStartOrder(null, nameOf, { wide: true }), null, nameOf, { wide: true }), null);
   // one drag moves only what was dragged
-  const dragged = moveHubSection(railSections, "kasshi", -1);
+  const dragged = moveHubSection(railSections, "apps", -1);
   const saved = hubOrderToSave(dragged, null, nameOf, { wide: true });
   assert.deepEqual(saved, dragged);
   const before = hubAwareDockLayout(true, { nameOf }).dock;
   const after = hubAwareDockLayout(true, { order: saved, nameOf }).dock;
   const moved = before.filter((tab, i) => after[i] !== tab);
-  assert.deepEqual(moved.sort(), ["apps", "kasshi"], "the dock only swaps the two");
+  assert.deepEqual(moved.sort(), ["apps", "explorer"], "the dock only swaps the two");
   // the old bug: the alphabetical list saved over the dock
-  assert.notDeepEqual(hubAwareDockLayout(true, { order: moveHubSection(orderedHubSections(null, nameOf), "kasshi", -1), nameOf }).dock.filter((t) => HUB_SECTIONS.includes(t)), dragged);
+  assert.notDeepEqual(hubAwareDockLayout(true, { order: moveHubSection(orderedHubSections(null, nameOf), "apps", -1), nameOf }).dock.filter((t) => HUB_SECTIONS.includes(t)), dragged);
   assert.match(hubSettingsJs, /const wide = Boolean\(deps\.wide\?\.\(\)\);\n\s*draft = \{ order: hubSettingsStartOrder\(saved\.order, deps\.nameOf, \{ wide \}\), hidden: new Set\(saved\.hidden\), wide \};/);
   assert.match(hubSettingsJs, /hubOrderToSave\(draft\.order, saved\.order, deps\.nameOf, \{ wide: draft\.wide \}\)/);
   assert.match(app, /save: applyHubSettings,\n\s*wide: \(\) => WIDE_DOCK_QUERY\.matches,/);

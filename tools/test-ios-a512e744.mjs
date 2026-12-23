@@ -80,12 +80,12 @@ await test("More and its settings leave them out on a phone, and keep their plac
     assert.ok(hubAwareDockLayout(true, { nameOf }).dock.includes(tab));
     assert.ok(!hubSettingsStartOrder(null, nameOf).includes(tab));
   }
-  const saved = ["portfolio", "chess", "cold-storage", "explorer", "address-book", "apps", "kasshi", "kachat-names"];
+  const saved = ["portfolio", "chess", "cold-storage", "explorer", "address-book", "apps", "kachat-names"];
   const shown = hubSettingsStartOrder(saved, nameOf);
   // Covenants is inside Wallet again (K 63daa3ed), so More's settings leave it out too; a save keeps it last
-  assert.deepEqual(shown, ["chess", "explorer", "apps", "kasshi", "kachat-names"]);
+  assert.deepEqual(shown, ["chess", "explorer", "apps", "kachat-names"]);
   const draft = ["explorer", "chess", ...shown.slice(2)];
-  assert.deepEqual(hubOrderToSave(draft, saved, nameOf), ["portfolio", "explorer", "cold-storage", "chess", "address-book", "apps", "kasshi", "kachat-names", "covenants"]);
+  assert.deepEqual(hubOrderToSave(draft, saved, nameOf), ["portfolio", "explorer", "cold-storage", "chess", "address-book", "apps", "kachat-names", "covenants"]);
   assert.deepEqual(hubOrderToSave(shown, saved, nameOf), saved, "nothing moved");
 });
 

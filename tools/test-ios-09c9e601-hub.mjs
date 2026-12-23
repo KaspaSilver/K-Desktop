@@ -26,12 +26,12 @@ const fn = (src, name) => { const i = src.search(new RegExp(`(?:async )?function
 
 const NAMES = {
   "address-book": "Contacts", kaposts: "Posts", portfolio: "Portfolio", "cold-storage": "Cold Storage", "kachat-names": "Usernames",
-  swaps: "Buy/Sell", chess: "Arcade", explorer: "Explorer", apps: "Kaspa Websites", kasshi: "Kasshi", covenants: "Covenants",
+  swaps: "Buy/Sell", chess: "Arcade", explorer: "Explorer", apps: "Kaspa Websites", covenants: "Covenants",
 };
 const nameOf = (tab) => NAMES[tab] || tab;
 // No Buy/Sell (owner, 2026-11-30: it is Wallet's, with no dock item or Hub section)
 // nor Posts (K 1de489f0: it's on the dock)
-const ALPHA = ["chess", "cold-storage", "address-book", "covenants", "explorer", "apps", "kasshi", "portfolio", "kachat-names"];
+const ALPHA = ["chess", "cold-storage", "address-book", "covenants", "explorer", "apps", "portfolio", "kachat-names"];
 const PHONE_ALPHA = ALPHA.filter((tab) => !(tab in INSIDE_TABS));
 
 test("the Hub sections are what a phone keeps under More; kept for the whole app as K keys them", () => {
@@ -55,14 +55,19 @@ test("saved values: JSON or K's comma form, unknown and retired names handled, s
   assert.equal(parseHubOrder(null), null);
   assert.equal(parseHubOrder(""), null);
   assert.equal(parseHubOrder("[]"), null);
-  assert.deepEqual(parseHubOrder('["kasshi","chess"]'), ["kasshi", "chess"]);
+  assert.deepEqual(parseHubOrder('["apps","chess"]'), ["apps", "chess"]);
+  // Kasshi is one of the Websites here (owner, 2026-12-23): switched off or moved while it had its own item, it
+  // neither hides nor moves Websites
+  assert.deepEqual(parseHubHidden('["kasshi","chess"]'), ["chess"]);
+  assert.deepEqual(parseHubOrder('["kasshi","chess","apps"]'), ["chess", "apps"]);
+  assert.equal(parseHubOrder('["kasshi"]'), null);
   assert.equal(serializeHubHidden(["kaposts", "chess", "x"]), '["chess"]');
-  assert.equal(serializeHubOrder(["kasshi", "chats", "chess"]), '["kasshi","chess"]');
+  assert.equal(serializeHubOrder(["apps", "chats", "chess"]), '["apps","chess"]');
 });
 
 test("order: alphabetical by the name shown until reordered, then the saved order and the rest", () => {
   assert.deepEqual(orderedHubSections(null, nameOf), ALPHA);
-  const saved = ["kasshi", "explorer"];
+  const saved = ["kachat-names", "explorer"];
   const ordered = orderedHubSections(saved, nameOf);
   assert.deepEqual(ordered.slice(0, 2), saved);
   assert.deepEqual(ordered.slice(2), ALPHA.filter((tab) => !saved.includes(tab)));
@@ -76,7 +81,7 @@ test("a computer's dock: hidden sections leave it; once reordered the Hub slots 
   const hidden = hubAwareDockLayout(true, { hidden: ["kaposts", "explorer"], nameOf });
   assert.deepEqual(hidden.dock, RAIL_ORDER.filter((t) => t !== "explorer"));
   assert.deepEqual(hidden.hub, []);
-  const order = ["kasshi", "chess", "address-book"];
+  const order = ["apps", "chess", "address-book"];
   // the other items keep their places (Profile and Settings stay the last two)
   const all = hubAwareDockLayout(true, { order, nameOf }).dock;
   for (const core of ["chats", "kaposts", "wallet", "profile", "settings"]) assert.equal(all.indexOf(core), RAIL_ORDER.indexOf(core), core);
@@ -104,7 +109,7 @@ test("a phone's bar: More holds the sections on, in order; with none More leaves
   assert.deepEqual(hubAwareDockLayout(false, { hidden: ["kaposts"], nameOf }).dock, ["hub", "wallet", "chats", "kaposts", "profile"], "Posts stays on the bar whatever was saved");
   assert.equal(hubTapAction([]), "none");
   assert.equal(hubTapAction(["chess"]), "open");
-  assert.equal(hubTapAction(["chess", "kasshi"]), "menu");
+  assert.equal(hubTapAction(["chess", "apps"]), "menu");
 });
 
 test("More with one section opens it (never the menu, L3); with none it does nothing (L4)", () => {
@@ -203,7 +208,7 @@ test("reorder: drag by the handle, or Arrow Up / Arrow Down on it; saved only wh
   assert.deepEqual(moveHubSection(["a", "b", "c"], "a", 5), ["b", "c", "a"]);
   assert.equal(hubOrderToSave(orderedHubSections(null, nameOf), null, nameOf), null, "unchanged: still alphabetical");
   // (on a phone, with the screens inside Wallet and Chats left out: tools/test-ios-a512e744.mjs)
-  const moved = moveHubSection(hubSettingsStartOrder(null, nameOf), "kasshi", -6);
+  const moved = moveHubSection(hubSettingsStartOrder(null, nameOf), "kachat-names", -6);
   assert.deepEqual(hubOrderToSave(moved, null, nameOf).filter((tab) => !(tab in INSIDE_TABS)), moved);
   assert.deepEqual(hubOrderToSave(orderedHubSections(["chess"], nameOf), ["chess"], nameOf), ["chess"]);
   assert.match(hubSettingsJs, /list\.addEventListener\("pointerdown", startDrag\);/);

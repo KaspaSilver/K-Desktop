@@ -20,8 +20,7 @@
   /* The screen is the whole window, so its scrollbar is at the window's edge; its padding is what is left beside the
      frame. The scrollbar's room is kept on both sides, and taken off the padding, so the edges still meet the bar's. */
   html body .profile-screen,
-  html body .apps-tab-screen,
-  html body .kasshi-tab-screen { max-width: none; padding: 14px var(--page-inner) 40px; scrollbar-gutter: stable both-edges; }
+  html body .apps-tab-screen { max-width: none; padding: 14px var(--page-inner) 40px; scrollbar-gutter: stable both-edges; }
   html body .profile-screen > .profile-title-row { margin: 0; padding-left: 0; padding-right: 0; }
   /* a list that scrolls inside its screen, under a title that stays */
   html body .profile-screen > .ab-list-scroll,

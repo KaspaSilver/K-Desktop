@@ -23,7 +23,7 @@ await test("Posts isn't a Hub section, and can't be off (K 345a03c3): whoever ha
   const hidden = parseHubHidden('["chess","kaposts","settings"]');
   assert.deepEqual(hidden, ["chess"]);
   assert.equal(serializeHubHidden(hidden), '["chess"]');
-  assert.deepEqual(parseHubOrder('["kaposts","kasshi"]'), ["kasshi"], "an order saved with Posts in it still reads");
+  assert.deepEqual(parseHubOrder('["kaposts","apps"]'), ["apps"], "an order saved with Posts in it still reads");
   for (const wide of [true, false]) {
     assert.ok(hubAwareDockLayout(wide, { hidden: ["kaposts"] }).dock.includes("kaposts"));
     assert.ok(!hubAwareDockLayout(wide, {}).hub.includes("kaposts"));

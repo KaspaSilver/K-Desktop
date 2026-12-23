@@ -8,8 +8,8 @@
 @media (min-width: 860px) {
   #side-dock {
     --rest-w: 64px; --open-w: 226px; --brand-h: 58px; --group-h: 22px;
-    /* 15 items share what the window leaves; only one shorter than about 620px scrolls */
-    --item-h: clamp(28px, calc((100vh - 206px) / 15), 40px);
+    /* 14 items share what the window leaves; only one shorter than about 620px scrolls */
+    --item-h: clamp(28px, calc((100vh - 206px) / 14), 40px);
     --ease: cubic-bezier(.22, .9, .3, 1);
     --d-ink: rgba(232, 250, 246, .84); --d-ink-strong: #fff; --d-icon: #8fe6d5; --d-soft: rgba(170, 226, 215, .55);
     --d-hover: rgba(140, 255, 232, .1); --d-line: rgba(200, 255, 244, .38); --d-focus: #7ff0dc; --d-out: #ff7a70;
@@ -44,8 +44,11 @@
   #side-dock .dock-main::before { inset: 14px 0 0; }
   #side-dock .dock-main.no-groups::before { inset: 0; }
   #side-dock.dock-open .dock-main::before { opacity: 0; }
-  #side-dock .dock-list { position: relative; display: flex; flex-direction: column; min-height: 0; overflow: hidden auto; padding: 0 0 8px; scrollbar-width: none; }
-  #side-dock .dock-main.no-groups .dock-list { padding-top: 8px; }
+  #side-dock .dock-list { position: relative; display: flex; flex-direction: column; min-height: 0; overflow: hidden auto; padding: 0 0 34px; margin-bottom: -26px; scrollbar-width: none;
+    /* it runs on 26px under the last item for the pill's glow: at rest that, and a scrolled icon, end at the glass's curve */
+    clip-path: inset(14px 0 26px round 32px); transition: clip-path .3s var(--ease); }
+  #side-dock .dock-main.no-groups .dock-list { padding-top: 8px; clip-path: inset(0 0 26px round 32px); }
+  #side-dock.dock-open .dock-list.dock-list { clip-path: inset(0 0 26px round 0); }
   #side-dock .dock-list::-webkit-scrollbar { display: none; }
   #side-dock .dock-foot { position: relative; flex: 0 0 auto; display: flex; flex-direction: column; margin-top: auto; padding: 8px 0 12px; }
   #side-dock .dock-foot::before { inset: 0 0 4px; }
@@ -123,8 +126,10 @@
   }
   html[data-theme="light"] #side-dock .dock-brand img { filter: drop-shadow(0 3px 8px rgba(8, 60, 54, .28)); }
 }
+/* open, the glow fades out over the panel (a shorter window scrolls the list, which must end above the foot) */
+@media (min-width: 860px) and (min-height: 621px) { #side-dock.dock-open .dock-list.dock-list { clip-path: inset(0 0 0 round 0); } }
 @media (min-width: 860px) and (max-height: 700px) {
-  #side-dock { --brand-h: 48px; --group-h: 18px; --item-h: clamp(28px, calc((100vh - 180px) / 15), 40px); }
+  #side-dock { --brand-h: 48px; --group-h: 18px; --item-h: clamp(28px, calc((100vh - 180px) / 14), 40px); }
   #side-dock .dock-brand { padding-left: 14px; }
   #side-dock .dock-brand img { width: 36px; height: 36px; }
   #side-dock .dock-brand small { display: none; }

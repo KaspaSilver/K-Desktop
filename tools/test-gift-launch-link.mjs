@@ -87,7 +87,7 @@ test("no Kaspa Gifts in the computer's left dock (owner, 2026-12-07; it was ther
   assert.doesNotMatch(read("index.html"), /data-dock-gifts/);
   assert.doesNotMatch(app, /data-dock-gifts/);
   assert.doesNotMatch(read("ui/styles.css"), /dock-gifts/);
-  assert.ok(read("ui/dock-arrangement.js").includes('"explorer", "apps", "kasshi",\n  "profile", "settings",'), "Kasshi is the last screen above Profile");
+  assert.ok(read("ui/dock-arrangement.js").includes('"explorer", "apps",\n  "profile", "settings",'), "Websites is the last screen above Profile");
 });
 
 let failed = 0;

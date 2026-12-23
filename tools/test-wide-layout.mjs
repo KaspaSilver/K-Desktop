@@ -37,7 +37,7 @@ test("the wide sheet is the last one app.js imports", () => {
 
 test("the bar, the backup strip and the screens share the page's edges", () => {
   assert.match(css, /--page-edge: max\(var\(--page-pad\)/);
-  for (const screen of [".app-topbar", ".app-backup-banner", ".profile-screen", ".apps-tab-screen", ".kasshi-tab-screen", ".kaposts-feed-head", ".settings-large-title"]) assert.ok(css.includes(screen), screen);
+  for (const screen of [".app-topbar", ".app-backup-banner", ".profile-screen", ".apps-tab-screen", ".kaposts-feed-head", ".settings-large-title"]) assert.ok(css.includes(screen), screen);
 });
 
 test("Settings: list and page side by side only as the dock's Settings on a wide window", () => {

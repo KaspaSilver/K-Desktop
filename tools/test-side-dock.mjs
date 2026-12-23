@@ -72,7 +72,7 @@ test("the bright pill sits behind the open screen, one part of the dock at a tim
 test("groups are named, but not when the person's own order mixes them or a wallet-only dock has too few", () => {
   assert.deepEqual(dockGroups(RAIL_ORDER), [{ name: "Chat", before: "chats" }, { name: "Money", before: "wallet" }, { name: "Play", before: "chess" }, { name: "Explore", before: "explorer" }]);
   assert.deepEqual(dockGroups(hubAwareDockLayout(true, { hidden: ["chess", "explorer"] }).dock).map((g) => [g.name, g.before]), [["Chat", "chats"], ["Money", "wallet"], ["Explore", "apps"]]);
-  assert.deepEqual(dockGroups(hubAwareDockLayout(true, { order: ["kasshi", "portfolio", "chess"] }).dock), []);
+  assert.deepEqual(dockGroups(hubAwareDockLayout(true, { order: ["apps", "portfolio", "chess"] }).dock), []);
   assert.deepEqual(dockGroups(WALLET_ONLY_DOCK), []);
   assert.deepEqual([...DOCK_FOOT], RAIL_ORDER.slice(-2));
 });
