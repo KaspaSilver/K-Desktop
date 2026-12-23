@@ -16,8 +16,8 @@ function appBase() {
 }
 
 // ---- Service worker (offline shell + iOS notifications, see public/sw.js) -------------------
-// Not on the old kachat.app/desktop/ address: it only hands accounts over to desktop.kachat.app
-// now, and an installed copy must load that screen fresh, never a cached app (DSK-013).
+// Not on the old address once it only hands accounts over to the new one (ui/origin-migration.js): an installed
+// copy must load that screen fresh, never a cached app.
 if ("serviceWorker" in navigator && shouldRegisterServiceWorker()) {
   window.addEventListener("load", () => {
     navigator.serviceWorker.register(`${appBase()}sw.js`, { scope: appBase() }).catch((error) => {

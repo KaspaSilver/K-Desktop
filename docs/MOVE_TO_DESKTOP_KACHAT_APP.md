@@ -1,5 +1,7 @@
 # Moving KaChat Desktop to https://desktop.kachat.app/ (DSK-013)
 
+**Done and over.** The next move, to desktop.kdigitalfreedom.app, is docs/MOVE_TO_KDIGITALFREEDOM.md.
+
 **For:** the owner and whoever administers kachat.app (nginx, certbot, the deploy cron).
 **Why:** browser storage belongs to an origin, not a path. At `https://kachat.app/desktop/` the wallet
 shares the `https://kachat.app` origin with the link site and the relay sidecar, so a bug in any of

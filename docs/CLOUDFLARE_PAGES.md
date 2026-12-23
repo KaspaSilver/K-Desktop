@@ -12,7 +12,7 @@ Pages Function (`functions/nc-proxy/[[path]].js`). Both deploy from every push t
 | Build command | `npm run build` |
 | Build output directory | `dist` |
 | Node | 22 (`.node-version`) |
-| Custom domain | `desktop.kachat.app` |
+| Custom domains | `desktop.kachat.app`, and `desktop.kdigitalfreedom.app` once added (docs/MOVE_TO_KDIGITALFREEDOM.md). Both serve the same build. The WAF rule below is per domain: add it to both zones |
 
 Environment variables (Settings > Variables and Secrets, Production):
 

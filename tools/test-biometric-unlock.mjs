@@ -385,6 +385,19 @@ test("removing the password, forgot-password and release-if-unused delete the re
   assert.equal(local.getItem(BIOMETRIC_UNLOCK_KEY), null);
 });
 
+test("a passkey made at another address (the move to desktop.kdigitalfreedom.app) is off, and the password still opens", async () => {
+  fresh();
+  await setUpVault();
+  await enrolBiometric();
+  reload();
+  assert.equal(hasBiometricUnlock(), true);
+  const had = Object.getOwnPropertyDescriptor(globalThis, "location");
+  Object.defineProperty(globalThis, "location", { value: { hostname: "desktop.kdigitalfreedom.app" }, configurable: true });
+  try { assert.equal(hasBiometricUnlock(), false, "never offered where it can't work"); }
+  finally { if (had) Object.defineProperty(globalThis, "location", had); else delete globalThis.location; }
+  assert.equal(await unlockKeyVault("correct horse"), true);
+});
+
 test("turn off deletes the record (also while locked) and tells the browser the passkey is unused", async () => {
   fresh();
   await setUpVault();

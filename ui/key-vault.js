@@ -1483,6 +1483,9 @@ function parseBiometricRecord(raw) {
   return null;
 }
 function isEnrolledBiometricRecord(record) {
+  // a passkey belongs to the address it was made at (desktop.kachat.app's never opens at another): off until made again
+  const here = globalThis.location?.hostname;
+  if (here && record?.rpId && record.rpId !== here) return false;
   return !!(record
     && typeof record.credentialId === "string" && BIOMETRIC_ID_PATTERN.test(record.credentialId)
     && typeof record.salt === "string" && /^[0-9a-f]{64}$/i.test(record.salt)

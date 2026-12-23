@@ -1,4 +1,4 @@
-// node tools/test-origin-migration.mjs - the kachat.app/desktop -> desktop.kachat.app hand-off
+// node tools/test-origin-migration.mjs - the desktop.kachat.app -> desktop.kdigitalfreedom.app hand-off
 // (ui/origin-migration.js, DSK-013): message validation on both sides, what travels, and the
 // receiver's store-and-acknowledge path. localStorage and the IndexedDB chat store are in-memory.
 import assert from "node:assert/strict";
@@ -7,7 +7,7 @@ import {
   collectLocalStorageEntries, filterChatEntries, hashSnapshot, hasSavedAccounts,
   validateReadyMessage, validateAckMessage, validateDataMessage, createMigrationReceiver,
   MSG_READY, MSG_DATA, MSG_ACK, PROTOCOL_VERSION, MIGRATED_IN_MARKER_KEY, MIGRATED_MARKER_KEY,
-  MOVE_TOKEN_PARAM, moveTokenFromHash,
+  MOVE_TOKEN_PARAM, moveTokenFromHash, MOVE_SWITCHED_ON, launchPart, newAddressAnswers, summarizeSnapshot, applySnapshot, browserChatStore, CHAT_DB_NAME,
 } from "../ui/origin-migration.js";
 
 class MemoryStorage {
@@ -21,13 +21,12 @@ class MemoryStorage {
 class MemoryChatStore {
   constructor(entries = []) { this.map = new Map(entries); this.failPut = false; }
   async getAll() { return [...this.map]; }
-  async clear() { this.map.clear(); }
-  async putAll(entries) { if (this.failPut) { this.failPut = false; throw new Error("quota"); } for (const [k, v] of entries) this.map.set(k, v); }
+  async replaceAll(entries) { if (this.failPut) { this.failPut = false; throw new Error("quota"); } this.map = new Map(entries); }
   async getMany(keys) { return keys.map((k) => [k, this.map.has(k) ? this.map.get(k) : null]); }
 }
 
-const OLD = "https://kachat.app";
-const NEW = "https://desktop.kachat.app";
+const OLD = "https://desktop.kachat.app";
+const NEW = "https://desktop.kdigitalfreedom.app";
 const NONCE = "ab".repeat(32);
 const TOKEN = "5c".repeat(32); // the move screen's, from the new window's fragment
 const opener = { name: "opener-window" };
@@ -78,33 +77,33 @@ function dataEvent(overrides = {}, dataOverrides = {}) {
   return {
     origin: OLD,
     source: opener,
-    data: { type: MSG_DATA, v: PROTOCOL_VERSION, nonce: NONCE, token: TOKEN, path: "/desktop/", snapshot: snapshot().snapshot, ...dataOverrides },
+    data: { type: MSG_DATA, v: PROTOCOL_VERSION, nonce: NONCE, token: TOKEN, path: "/", snapshot: snapshot().snapshot, ...dataOverrides },
     ...overrides,
   };
 }
 function receiver({ storage = new MemoryStorage(), chatStore = new MemoryChatStore(), confirm = async () => true, maxChars } = {}) {
   const replies = [];
-  const r = createMigrationReceiver({ expectedOrigin: OLD, source: opener, nonce: NONCE, token: TOKEN, fromPath: "/desktop/", storage, chatStore, confirm, reply: (m) => replies.push(m), maxChars, now: () => 1234 });
+  const r = createMigrationReceiver({ expectedOrigin: OLD, source: opener, nonce: NONCE, token: TOKEN, fromPath: "/", storage, chatStore, confirm, reply: (m) => replies.push(m), maxChars, now: () => 1234 });
   return { r, replies, storage, chatStore };
 }
 
-await test("config + roles: old under /desktop/, new on its own origin, nothing elsewhere", () => {
-  // off by default: the live build must never show the move screen before desktop.kachat.app exists
-  assert.equal(migrationConfig().enabled, false);
-  assert.equal(migrationRole({ origin: OLD, pathname: "/desktop/" }, migrationConfig()), "none");
-  const cfg = migrationConfig({ enabled: "1" });
-  assert.equal(cfg.enabled, true);
-  assert.equal(cfg.from, OLD);
-  assert.equal(cfg.to, NEW);
-  assert.equal(cfg.fromPath, "/desktop/");
-  assert.equal(migrationRole({ origin: OLD, pathname: "/desktop/" }, cfg), "old");
-  assert.equal(migrationRole({ origin: OLD, pathname: "/desktop" }, cfg), "old");
-  assert.equal(migrationRole({ origin: OLD, pathname: "/post/abc" }, cfg), "none");
-  assert.equal(migrationRole({ origin: NEW, pathname: "/" }, cfg), "new");
-  assert.equal(migrationRole({ origin: "https://kachat-test.example.com", pathname: "/" }, cfg), "none");
-  assert.equal(migrationRole({ origin: "http://localhost:5173", pathname: "/" }, cfg), "none");
-  assert.equal(migrationConfig({ enabled: "0" }).enabled, false);
-  assert.equal(migrationConfig({ from: NEW, to: NEW }).enabled, false);
+await test("config + roles: the old address only once switched on (or tried with ?move=1), the new one always receives", () => {
+  const live = migrationConfig();
+  assert.equal(live.enabled, MOVE_SWITCHED_ON, "one switch, in the code");
+  assert.deepEqual([live.from, live.fromPath, live.to, live.toPath], [OLD, "/", NEW, "/"]);
+  const off = migrationConfig({ enabled: "0" }), on = migrationConfig({ enabled: "1" });
+  const at = (origin, pathname = "/", search = "") => ({ origin, pathname, search });
+  assert.equal(migrationRole(at(OLD), off), "none", "K runs at the old address until the day");
+  assert.equal(migrationRole(at(OLD, "/", "?move=1"), off), "old", "tried on the live site");
+  assert.equal(migrationRole(at(OLD, "/", "?move=0"), off), "none");
+  assert.equal(migrationRole(at(NEW), off), "new");
+  assert.equal(migrationRole(at(OLD), on), "old");
+  assert.equal(migrationRole(at(OLD, "/anything"), on), "old");
+  assert.equal(migrationRole(at(NEW), on), "new");
+  for (const origin of ["https://k-desktop.pages.dev", "https://kachat.app", "https://www.kdigitalfreedom.app", "http://localhost:5173", "http://desktop.kachat.app"]) {
+    assert.equal(migrationRole(at(origin, "/", "?move=1"), on), "none", origin);
+  }
+  assert.equal(migrationRole(at(NEW), migrationConfig({ enabled: "1", from: NEW, to: NEW })), "none");
   const local = migrationConfig({ enabled: "1", from: "http://127.0.0.1:5181", fromPath: "/", to: "http://localhost:5182" });
   assert.equal(migrationRole({ origin: "http://127.0.0.1:5181", pathname: "/" }, local), "old");
   assert.equal(migrationRole({ origin: "http://localhost:5182", pathname: "/" }, local), "new");
@@ -151,7 +150,7 @@ await test("hash is order-independent and changes with any byte", () => {
 
 await test("receiver: wrong origin is rejected and nothing is stored", async () => {
   const { r, replies, storage } = receiver();
-  for (const origin of ["https://evil.example", "http://kachat.app", "https://kachat.app.evil.example", "https://link.kachat.app", NEW, "null"]) {
+  for (const origin of ["https://evil.example", "http://desktop.kachat.app", "https://desktop.kachat.app.evil.example", "https://kachat.app", NEW, "null"]) {
     const res = await r.handle(dataEvent({ origin }));
     assert.equal(res.accepted, false);
     assert.equal(res.reason, "origin");
@@ -292,15 +291,15 @@ await test("end to end in memory: sender snapshot -> receiver -> ack hash equals
   const sentHash = hashSnapshot(snap);
   const { r, replies } = receiver();
   // what postMessage delivers is a structured clone
-  const res = await r.handle({ origin: OLD, source: opener, data: structuredClone({ type: MSG_DATA, v: 1, nonce: NONCE, token: TOKEN, path: "/desktop/", snapshot: snap }) });
+  const res = await r.handle({ origin: OLD, source: opener, data: structuredClone({ type: MSG_DATA, v: 1, nonce: NONCE, token: TOKEN, path: "/", snapshot: snap }) });
   assert.equal(res.stored, true);
   const verdict = validateAckMessage({ origin: NEW, source: popup, data: replies[0] }, { expectedOrigin: NEW, popup, nonce: NONCE });
   assert.equal(verdict.ack.hash, sentHash);
-  assert.equal(validateDataMessage({ origin: OLD, source: opener, data: { type: MSG_DATA, v: 1, nonce: NONCE, token: TOKEN, path: "/desktop/", snapshot: snap } }, { expectedOrigin: OLD, source: opener, nonce: NONCE, token: TOKEN }).ok, true);
+  assert.equal(validateDataMessage({ origin: OLD, source: opener, data: { type: MSG_DATA, v: 1, nonce: NONCE, token: TOKEN, path: "/", snapshot: snap } }, { expectedOrigin: OLD, source: opener, nonce: NONCE, token: TOKEN }).ok, true);
 });
 
-await test("receiver: another kachat.app page cannot push a snapshot (move token + /desktop/ path)", async () => {
-  // The nonce reaches whatever kachat.app page holds the opener window; the token only the move
+await test("receiver: another page of the old address cannot push a snapshot (move token + path)", async () => {
+  // The nonce reaches whatever old-address page holds the opener window; the token only the move
   // screen that opened it.
   for (const token of ["cd".repeat(32), TOKEN.toUpperCase(), TOKEN.slice(2), "", undefined, NONCE]) {
     const { r, replies, storage } = receiver();
@@ -309,14 +308,14 @@ await test("receiver: another kachat.app page cannot push a snapshot (move token
     assert.equal(replies.length, 0);
     assert.equal(storage.length, 0);
   }
-  for (const path of ["/", "/post/abc", "/desktopx/", "/link/desktop/", "desktop/", "", undefined, 42]) {
+  for (const path of ["desktop/", "", undefined, 42]) {
     const { r, replies, storage } = receiver();
     const res = await r.handle(dataEvent({}, { path }));
     assert.deepEqual([res.accepted, res.reason], [false, "path"], String(path));
     assert.equal(replies.length, 0);
     assert.equal(storage.length, 0);
   }
-  for (const path of ["/desktop/", "/desktop", "/desktop/index.html"]) {
+  for (const path of ["/", "/index.html"]) {
     assert.equal((await receiver().r.handle(dataEvent({}, { path }))).stored, true, path);
   }
   // A receiver without a well-formed token of its own accepts nothing.
@@ -333,6 +332,72 @@ await test("new side: the move token comes only from the fragment's kachat-move 
   assert.equal(moveTokenFromHash("#kachat-move=xyz"), "");
   assert.equal(moveTokenFromHash(`#kachat-move=${TOKEN.toUpperCase()}`), "");
   assert.equal(moveTokenFromHash(`#other=${TOKEN}`), "");
+});
+
+await test("a link opened at the old address goes along; nothing of the move's own does", () => {
+  const part = (search, hash) => launchPart({ search, hash });
+  assert.equal(part("", ""), "");
+  assert.equal(part("?room=kaspa", ""), "?room=kaspa");
+  assert.equal(part("", "#gift/open/AbC-123_x"), "#gift/open/AbC-123_x");
+  assert.equal(part("?move=1&room=kaspa&migrate=1", "#ask/kaspa:qq"), "?room=kaspa#ask/kaspa:qq");
+  assert.equal(part("?move=1", ""), "");
+  assert.equal(part("", `#kachat-move=${TOKEN}`), "", "never a token");
+});
+
+await test("nobody is sent to an address that isn't up: only K's own icon counts as an answer", async () => {
+  const cfg = migrationConfig({ enabled: "1" });
+  const asked = [];
+  const image = (outcome) => class { set src(url) { asked.push(url); if (outcome) queueMicrotask(() => this[outcome]()); } };
+  assert.equal(await newAddressAnswers(cfg, { ImageClass: image("onload"), now: 5 }), true);
+  assert.equal(await newAddressAnswers(cfg, { ImageClass: image("onerror") }), false, "an error page, or no such site");
+  assert.equal(await newAddressAnswers(cfg, { ImageClass: image(null), timeoutMs: 10 }), false, "no answer");
+  assert.equal(asked[0], `${NEW}/icons/icon-192.png?t=5`);
+});
+
+await test("an account's own password counts as a password", () => {
+  const { snapshot: snap } = snapshot();
+  const own = { ...snap, localStorage: snap.localStorage.filter(([k]) => k !== "kachat-app-password-v1") };
+  assert.equal(summarizeSnapshot(own).hasAppPassword, true);
+  const none = { ...own, localStorage: [["kachat-saved-accounts-v1", JSON.stringify([{ address: "kaspa:qq", name: "A" }])]] };
+  assert.equal(summarizeSnapshot(none).hasAppPassword, false);
+});
+
+await test("chats that can't be saved never touch the accounts already here; a full localStorage puts everything back", async () => {
+  const mine = [["kachat-saved-accounts-v1", JSON.stringify([{ address: "kaspa:qqmine", name: "Mine" }])], ["kachat-theme-preference-v1", "light"]];
+  const { snapshot: snap } = snapshot();
+  let touched = 0;
+  const stuck = new MemoryStorage(mine);
+  for (const name of ["setItem", "removeItem"]) { const was = stuck[name].bind(stuck); stuck[name] = (...a) => { touched += 1; return was(...a); }; }
+  const failing = new MemoryChatStore([["kachat-x", "mine"]]); failing.failPut = true;
+  await assert.rejects(applySnapshot(snap, { storage: stuck, chatStore: failing }), /quota/);
+  assert.equal(touched, 0, "a window closed while the database waits has changed nothing");
+  assert.equal(failing.map.get("kachat-x"), "mine");
+  const full = new MemoryStorage(mine);
+  const set = full.setItem.bind(full); let writes = 0;
+  full.setItem = (k, v) => { writes += 1; if (writes === 3) throw new Error("QuotaExceededError"); set(k, v); };
+  const chat = new MemoryChatStore([["kachat-x", "mine"]]);
+  await assert.rejects(applySnapshot(snap, { storage: full, chatStore: chat }), /Quota/);
+  assert.deepEqual([...full.map].sort(), [...mine].sort());
+  assert.deepEqual([...chat.map], [["kachat-x", "mine"]]);
+});
+
+await test("a browser database that never answers is said, not waited on for ever", async () => {
+  const had = Object.getOwnPropertyDescriptor(globalThis, "indexedDB");
+  const use = (value) => Object.defineProperty(globalThis, "indexedDB", { value, configurable: true });
+  try {
+    let request = null, closed = 0;
+    use({ open(name) { assert.equal(name, CHAT_DB_NAME); return (request = {}); } });
+    await assert.rejects(browserChatStore({ openMs: 10 }).getAll(), /isn't answering/);
+    request.result = { close() { closed += 1; } };
+    request.onsuccess();
+    assert.equal(closed, 1, "one that opens too late is closed again");
+    // opens, but the write never finishes: undone, so it can't land after "nothing was changed"
+    let aborted = 0;
+    const tx = { objectStore: () => ({ clear() {}, put() {} }), abort() { aborted += 1; } };
+    use({ open() { const r = { result: { transaction: () => tx, close() {} } }; queueMicrotask(() => r.onsuccess()); return r; } });
+    await assert.rejects(browserChatStore({ txMs: 10 }).replaceAll([["kachat-x", "1"]]), /isn't answering/);
+    assert.equal(aborted, 1);
+  } finally { if (had) Object.defineProperty(globalThis, "indexedDB", had); else delete globalThis.indexedDB; }
 });
 
 console.log(`\n${passed} origin-migration tests passed`);
