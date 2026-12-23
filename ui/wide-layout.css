@@ -26,6 +26,15 @@
   html body .profile-screen > .ab-list-scroll,
   html body .profile-screen > .chess-t-body { margin-left: calc(-1 * var(--page-inner)); margin-right: calc(-1 * var(--page-inner)); padding-left: var(--page-inner); padding-right: var(--page-inner); }
 
+  /* a game's home and the chess room scroll to the window's edge too, with the frame's 40px at their own end */
+  html body .profile-screen:has(> .chess-t-body) { padding-bottom: 0; }
+  html body .profile-screen > .chess-t-body { padding-bottom: 40px; }
+
+  /* ---- Chats: a row's words use the room its time and its count leave them ------------------------------------------ */
+  html body .app-sidebar .chat-row:not(:has(.unread-badge)) > .chat-meta { padding-right: 0; }
+  html body .app-sidebar .chat-row:not(:has(.unread-badge)):not(.message-requests-row) > .chat-meta > strong { margin-right: 52px; }
+  html body .app-sidebar .message-requests-row .chat-meta strong { font-size: 16px; }
+
   /* ---- A screen's action button: at the top right, on the bar's row ----------------------------------------------- */
   html body .ab-fab.k-action-pill,
   html body .kaposts-screen > .kaposts-fab.k-action-pill,
@@ -168,7 +177,12 @@
   html body .arcade-2048-face[data-digits="5"] { font-size: 5.6cqw; }
   html body .chess-t-body.chess-bot-body:not(.chess-t-game) > * { width: 100%; max-width: 720px; margin-left: auto; margin-right: auto; box-sizing: border-box; }
 }
-@media (min-width: 1080px) {
+/* What sits side by side needs about 990px beside the sidebar (250px). */
+@media (min-width: 860px) and (max-width: 1099px) {
+  /* a narrower window's Settings: the list as wide as its names, the page gets the rest */
+  html body.settings-tab .settings-screen { grid-template-columns: 208px minmax(0, 1fr); column-gap: 22px; }
+}
+@media (min-width: 1240px) {
   /* ---- Wallet: the price on the left, tall; what is held on the right ---- */
   html body .wallet-screen { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); grid-auto-rows: max-content; gap: 20px; align-content: start; }
   html body .wallet-screen[hidden] { display: none; }

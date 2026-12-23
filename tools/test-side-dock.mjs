@@ -1,9 +1,9 @@
-// A computer's dock (owner, 2026-12-23): slim glass at rest that opens into the named sidebar while the mouse is over
-// it. ui/side-dock.js opens and closes it, ui/side-dock.css draws both shapes with every icon in the same place.
+// A computer's sidebar (owner, 2026-12-23): one panel that is always open, every screen by its name, with the pages
+// fitted beside it. ui/side-dock.js slides its bright pill, ui/side-dock.css draws it.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { wireDockOpening, placeDockPill, DOCK_OPEN_DELAY_MS, DOCK_CLOSE_DELAY_MS } from "../ui/side-dock.js";
+import { placeDockPill } from "../ui/side-dock.js";
 import { RAIL_ORDER, DOCK_FOOT, dockGroups, hubAwareDockLayout } from "../ui/dock-arrangement.js";
 import { WALLET_ONLY_DOCK } from "../ui/account-kind.js";
 
@@ -11,54 +11,8 @@ const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), "utf
 const css = read("ui/side-dock.css"), app = read("ui/app.js"), html = read("index.html"), styles = read("ui/styles.css");
 
 const classes = () => { const set = new Set(); return { contains: (c) => set.has(c), add: (c) => set.add(c), remove: (c) => set.delete(c), toggle: (c, on) => { if (on) set.add(c); else set.delete(c); } }; };
-function rig() {
-  let now = 0; let timers = []; let id = 0;
-  const target = (extra) => { const on = {}; return { on, addEventListener: (type, fn) => { (on[type] ||= []).push(fn); }, fire(type, event = {}) { for (const fn of on[type] || []) fn({ pointerType: "mouse", stopPropagation() {}, target: this, ...event }); }, ...extra }; };
-  const globe = { attributes: {}, setAttribute(k, v) { this.attributes[k] = v; }, contains: (el) => el === globe };
-  const item = {};
-  const state = { keyboard: false };
-  const nav = target({ classList: classes(), contains: (el) => el === nav || el === globe || el === item,
-    querySelector: (q) => q === "[data-dock-brand]" ? globe : q === ":focus-visible" && state.keyboard ? item : null });
-  const doc = target({});
-  const dock = wireDockOpening(nav, { doc, setTimer: (fn, ms) => { timers.push({ id: ++id, at: now + ms, fn }); return id; }, clearTimer: (t) => { timers = timers.filter((x) => x.id !== t); } });
-  const pass = (ms) => { now += ms; const due = timers.filter((t) => t.at <= now); timers = timers.filter((t) => t.at > now); due.forEach((t) => t.fn()); };
-  return { nav, doc, dock, globe, item, state, pass };
-}
 
-test("the mouse over it opens it, and moving away closes it", () => {
-  const { nav, dock, globe, pass } = rig();
-  nav.fire("pointerenter"); assert.equal(dock.isOpen(), false);
-  pass(DOCK_OPEN_DELAY_MS); assert.equal(dock.isOpen(), true); assert.equal(globe.attributes["aria-expanded"], "true");
-  nav.fire("pointerleave"); assert.equal(dock.isOpen(), true);
-  pass(DOCK_CLOSE_DELAY_MS); assert.equal(dock.isOpen(), false); assert.equal(globe.attributes["aria-expanded"], "false");
-});
-
-test("passing over it doesn't open it, slipping off and back doesn't close it, a click leaves it open", () => {
-  const { nav, dock, item, pass } = rig();
-  nav.fire("pointerenter"); pass(DOCK_OPEN_DELAY_MS - 20); nav.fire("pointerleave"); pass(1000); assert.equal(dock.isOpen(), false);
-  nav.fire("pointerenter"); pass(DOCK_OPEN_DELAY_MS); nav.fire("pointerleave"); pass(DOCK_CLOSE_DELAY_MS - 20); nav.fire("pointerenter"); pass(1000);
-  assert.equal(dock.isOpen(), true);
-  nav.fire("pointerdown", { target: item }); nav.fire("click", { target: item, detail: 1 }); pass(1000); assert.equal(dock.isOpen(), true);
-});
-
-test("the keyboard opens it and Escape closes it; a focus left by a click doesn't hold it open", () => {
-  const { nav, dock, state, pass } = rig();
-  nav.fire("focusin"); assert.equal(dock.isOpen(), false);
-  state.keyboard = true; nav.fire("focusin"); assert.equal(dock.isOpen(), true);
-  nav.fire("keydown", { key: "Escape" }); assert.equal(dock.isOpen(), false);
-  nav.fire("focusin"); nav.fire("focusout", { relatedTarget: null }); pass(0); assert.equal(dock.isOpen(), false);
-});
-
-test("on a touch screen the globe opens it, and a tap on an item or outside closes it", () => {
-  const { nav, doc, dock, globe, item, pass } = rig();
-  nav.fire("pointerenter", { pointerType: "touch" }); pass(1000); assert.equal(dock.isOpen(), false);
-  const tap = (target) => { nav.fire("pointerdown", { pointerType: "touch", target }); nav.fire("click", { target, detail: 1 }); };
-  tap(globe); assert.equal(dock.isOpen(), true);
-  tap(item); assert.equal(dock.isOpen(), false);
-  tap(globe); doc.fire("pointerdown", { pointerType: "touch", target: {} }); assert.equal(dock.isOpen(), false);
-});
-
-test("the bright pill sits behind the open screen, one part of the dock at a time", () => {
+test("the bright pill sits behind the open screen, one part of the sidebar at a time", () => {
   const part = (item) => { const pill = { style: {}, classList: classes() }; pill.parentElement = { querySelector: () => item.now }; return pill; };
   const list = { now: { offsetTop: 62 } }, foot = { now: null };
   const a = part(list), b = part(foot), nav = { querySelectorAll: () => [a, b] };
@@ -84,12 +38,19 @@ test("a computer's only: from 860px, and a phone's bar sees just the buttons", (
   assert.match(css, /html\[data-theme="light"\] #side-dock \{/);
 });
 
-test("opening moves nothing: the page keeps the resting dock's room and the icon has its own fixed place", () => {
-  assert.match(styles, /:root \{ --rail-w: 88px; --dock-inset: 0px; \}/);
-  assert.match(css, /--rest-w: 64px;/); // 12 at the window's edge + 64 + 12
-  assert.match(css, /#side-dock \.sidebar-tab-icon \{ flex: 0 0 44px;/); // the resting width less the row's 10px sides
-  assert.doesNotMatch(css, /dock-open[^{]*\{[^}]*--rail-w/);
-  assert.match(css, /#side-dock \.dock-group \{ position: relative; flex: 0 0 var\(--group-h\);/);
+test("always open: nothing opens or closes it, and the names are simply there", () => {
+  for (const text of [css, app, html, read("ui/side-dock.js")]) assert.doesNotMatch(text, /dock-open|wireDockOpening|data-dock-brand/);
+  assert.doesNotMatch(css, /sidebar-tab > span:last-child[^{]*\{[^}]*opacity: 0/);
+  assert.match(html, /<div class="dock-brand" aria-hidden="true">/); // K's globe is no longer a button
+});
+
+test("the pages have its whole width, so nothing is ever under it", () => {
+  assert.match(styles, /:root \{ --rail-w: 250px; --dock-inset: 0px; --sidebar-w: clamp\(312px, max\(34%, min\(372px, 44%\)\), 620px\); \}/);
+  assert.match(styles, /@media \(min-width: 860px\) and \(max-width: 1099px\) \{ :root \{ --rail-w: 212px; \} \}/);
+  assert.match(css, /width: calc\(var\(--rail-w\) - 24px\);/); // 12px at the window's edge, 12px before the page
+  assert.match(styles, /\.kachat-shell \{ margin-left: var\(--rail-w\); width: calc\(100% - var\(--rail-w\)\); \}/);
+  assert.match(styles, /:is\(\.claim-gift-toast, \.copy-toast, \.app-update-pill, \.vault-hold-banner-host, \.tv-hold-banner\) \{ left: calc\(50% \+ var\(--rail-w, 0px\) \/ 2\); \}/);
+  assert.match(read("ui/wide-layout.css"), /@media \(min-width: 1240px\) \{/); // side by side only where both sides have room
 });
 
 test("the foot holds you, Settings and Log Out, with the account's name and the connection in words", () => {

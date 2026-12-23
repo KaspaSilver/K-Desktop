@@ -227,7 +227,7 @@ async function relay(path, { method = "GET", headers = {}, body, env = {}, ip } 
   await relay(`/nc-proxy/${enc("https://www.example.com")}/post`, { headers: { "x-preview": "1" } });
   check("a preview scrape goes out as a link unfurler", /facebookexternalhit/.test(calls[0]?.headers.get("user-agent") || "") && !calls[0].headers.has("x-preview"));
   await relay(`/nc-proxy/${enc("https://x.com")}/post`, { headers: { "x-preview": "1" } });
-  check("x.com gets a browser user agent", /Safari/.test(calls[0]?.headers.get("user-agent") || ""));
+  check("x.com too: it gives a browser an empty page", /facebookexternalhit/.test(calls[0]?.headers.get("user-agent") || ""));
 }
 
 // ---- The reader's browser and languages stay here (audit 2026-11-25) ---------------------------

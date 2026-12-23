@@ -8229,7 +8229,9 @@ a.chat-info-row { box-sizing: border-box; text-decoration: none; }
 
 /* In-app link card (iOS KaChatInternalLinkCardView) and the voice preview bar. */
 .internal-link-card { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--line); text-align: left; cursor: pointer; color: var(--text); font: inherit; }
-.internal-link-card .message-link-card-meta { padding: 0; }
+.internal-link-card .message-link-card-meta { padding: 0; min-width: 0; }
+/* a narrow room: a card is never wider than its message, so the room doesn't scroll sideways */
+.broadcast-msg-row > :not(.broadcast-avatar-slot), .broadcast-message { min-width: 0; }
 .internal-link-card strong { font-size: 14px; }
 .internal-link-card small, .message-bubble .internal-link-card small { margin: 0; opacity: 1; font-weight: 400; letter-spacing: normal; color: var(--muted); font-size: 12px; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
 .internal-link-icon { width: 40px; height: 40px; flex: 0 0 auto; border-radius: 10px; background: rgba(112,199,186,.18); display: grid; place-items: center; }
@@ -10086,7 +10088,7 @@ body.chats-tab .app-detail { background: var(--bg-plain); }
 .message-link-card-title { font-size: 14px; font-weight: 600; }        /* iOS 15 */
 .message-link-play { width: 44px; height: 44px; background: rgba(0,0,0,.45); }
 
-.internal-link-card { max-width: 280px; padding: 12px; gap: 12px; border: 1px solid var(--glass-stroke); }
+.internal-link-card { max-width: min(280px, 100%); padding: 12px; gap: 12px; border: 1px solid var(--glass-stroke); }
 .internal-link-card .message-link-card-site { color: var(--kaspa-ink); font-weight: 600; order: 0; }
 .internal-link-card strong { font-size: 14px; font-weight: 600; }
 .internal-link-icon { border-radius: 10px; background: rgba(112,199,186,.18); }
@@ -13028,14 +13030,16 @@ body.has-backup-banner .app-body { padding-top: calc(var(--topbar-h) + var(--bac
 /* ==== The left dock (owner, 2026-11-12) =======================================================
    On a computer the dock is down the left side and holds every screen, grouped, with Profile, Settings
    and Log Out at the bottom. The app sits to its right; nothing reserves a strip at the bottom. How it
-   looks and opens is ui/side-dock.css (2026-12-23). --rail-w is what it takes at rest: open, it lies
-   over the page. Phones and narrow windows keep the bottom bar above. */
+   looks is ui/side-dock.css. --rail-w is what it takes of the window: the sidebar, always open, and 12px
+   on each side of it (owner, 2026-12-23). Phones and narrow windows keep the bottom bar above. */
 @media (min-width: 860px) {
-  :root { --rail-w: 88px; --dock-inset: 0px; }
+  /* the chats list keeps the width its names need (372px), up to 44% of the page beside the sidebar */
+  :root { --rail-w: 250px; --dock-inset: 0px; --sidebar-w: clamp(312px, max(34%, min(372px, 44%)), 620px); }
   .kachat-shell { margin-left: var(--rail-w); width: calc(100% - var(--rail-w)); }
   /* Settings opens in place beside the dock rather than under it. */
   body.settings-tab .account-overlay[data-account-overlay] { left: var(--rail-w); padding-bottom: 0; }
 }
+@media (min-width: 860px) and (max-width: 1099px) { :root { --rail-w: 212px; } }
 /* Log Out is the computer's left dock's only (ui/side-dock.css); a phone's bar keeps its five. */
 .sidebar-tabbar .dock-logout { display: none; }
 /* "Did you get invited to K? Claim your gift." after a new account's Setup Guide: stays until its X. Under any
@@ -13056,7 +13060,11 @@ body.has-backup-banner .app-body { padding-top: calc(var(--topbar-h) + var(--bac
 .claim-gift-toast-close { flex: 0 0 auto; width: 30px; height: 30px; padding: 0; display: grid; place-items: center; border: 0; border-radius: 50%; background: color-mix(in srgb, var(--text) 10%, transparent); color: var(--muted); cursor: pointer; }
 .claim-gift-toast-close svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; }
 .claim-gift-toast-claim:focus-visible, .claim-gift-toast-close:focus-visible { outline: 2px solid var(--kaspa-ink); outline-offset: 2px; }
-@media (min-width: 860px) { .claim-gift-toast { left: calc(50% + var(--rail-w, 0px) / 2); bottom: 108px; } }
+@media (min-width: 860px) {
+  .claim-gift-toast { bottom: 108px; }
+  /* what pops up over a page is centred on the page, not on the window with its sidebar */
+  html body :is(.claim-gift-toast, .copy-toast, .app-update-pill, .vault-hold-banner-host, .tv-hold-banner) { left: calc(50% + var(--rail-w, 0px) / 2); }
+}
 /* Phones: five in the bottom bar, so each takes an equal share and "Public Chats" fits. */
 @media (max-width: 859px) {
   body .sidebar-tabbar .sidebar-tab,

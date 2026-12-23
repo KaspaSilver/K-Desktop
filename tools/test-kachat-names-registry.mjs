@@ -1861,6 +1861,18 @@ async function runSocialResolver(r) {
   const walled = await res.resolve("x.com/walled");
   r.eq([walled.kind, walled.profile], ["answered", { avatar: "https://unavatar.io/x/walled?fallback=false", banner: null, bio: null }], "resolver: X's login wall falls back to unavatar.io");
   r.eq(calls.map((c) => c.url), ["https://api.fxtwitter.com/walled", "https://x.com/walled", "https://unavatar.io/x/walled?fallback=false"], "resolver: FxTwitter, X's page, then unavatar.io");
+  // that is a picture, not the whole profile: asked again after five minutes, and the bio and banner land
+  calls.length = 0;
+  await res.profile("x.com/walled");
+  r.eq(calls.length, 0, "resolver: a picture-only answer holds for five minutes");
+  clock += 301_000;
+  routes.set("https://x.com/walled", { body: "<meta property=\"og:image\" content=\"https://pbs.twimg.com/profile_images/9/w_400x400.jpg\"><meta property=\"og:description\" content=\"line one\nline two\"> profile_banners/9/9" });
+  await res.profile("x.com/walled");
+  r.eq((await res.resolve("x.com/walled")).profile, { avatar: "https://pbs.twimg.com/profile_images/9/w_400x400.jpg", banner: "https://pbs.twimg.com/profile_banners/9/9/1500x500", bio: "line one\nline two" }, "resolver: then the whole profile takes its place");
+  // and a picture alone never takes the place of a bio and banner already known
+  routes.set("https://x.com/walled", { body: "<html></html>" });
+  const kept = await res.resolve("x.com/walled", { maxAgeMs: 0 });
+  r.eq([kept.kind, kept.profile?.bio, (await res.cached("x.com/walled"))?.bio], ["unreachable", "line one\nline two", "line one\nline two"], "resolver: a picture alone keeps the bio it had");
   routes.set("https://x.com/walled2", { body: "<html></html>" });
   routes.set("https://api.fxtwitter.com/walled2", { status: 503, body: {} });
   r.eq(await res.resolve("x.com/walled2"), { kind: "unreachable", profile: null }, "resolver: a tagless page with no unavatar answer is unreachable, not an empty profile");

@@ -16,7 +16,7 @@
        fetched again once and the page reloads; see public/asset-repair.js. -->
   <script src="/asset-repair.js"></script>
   <title>K</title>
-  <link rel="stylesheet" href="./ui/styles.css?v=533" />
+  <link rel="stylesheet" href="./ui/styles.css?v=534" />
   <meta name="theme-color" content="#000000" />
   <link rel="manifest" href="manifest.json" />
   <!-- The app icon (K's globe, dark only since K b0f0a4e6) is the tab icon too. -->
@@ -816,11 +816,11 @@
 
   <!-- The four tabs that live in Kaspa Hub by default start hidden: the dock is drawn from the
        saved arrangement once app.js runs, and before that the page must not flash all nine. -->
-  <!-- On a computer: glass that opens into the named sidebar under the mouse (ui/side-dock.js, ui/side-dock.css). The
+  <!-- On a computer: the sidebar, always open with every screen's name (ui/side-dock.js, ui/side-dock.css). The
        wrappers, the globe, the groups and the pills are the computer's only; a phone's bar sees just the buttons. -->
   <nav class="sidebar-tabbar" id="side-dock" aria-label="Main sections">
       <span class="dock-panel" aria-hidden="true"></span>
-      <button class="dock-brand" type="button" data-dock-brand aria-label="Show names" aria-expanded="false"><img src="./ui/assets/k-logo.png" alt="" width="42" height="42" /><span><b>K</b><small>Digital Freedom</small></span></button>
+      <div class="dock-brand" aria-hidden="true"><img src="./ui/assets/k-logo.png" alt="" width="42" height="42" /><span><b>K</b><small>Digital Freedom</small></span></div>
       <div class="dock-main" data-dock-main><div class="dock-list" data-dock-list>
       <span class="dock-pill" data-dock-pill aria-hidden="true"></span>
       <button class="sidebar-tab" type="button" data-app-tab="cold-storage">
@@ -897,7 +897,7 @@
       <span class="dock-pill" data-dock-pill aria-hidden="true"></span>
       <button class="sidebar-tab" type="button" data-app-tab="profile" data-action-menu-button title="Hold or right-click to switch accounts">
         <span class="sidebar-tab-icon" aria-hidden="true"><svg class="tab-glyph-outline" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.25"/><circle cx="12" cy="8.35" r="3.35"/><path d="M5.8 18.75c1.2-3.15 3.35-4.7 6.2-4.7s5 1.55 6.2 4.7"/></svg><svg class="tab-glyph-filled" viewBox="0 0 24 24"><defs><mask id="kc-dock-cut-profile" maskUnits="userSpaceOnUse" x="0" y="0" width="24" height="24"><rect width="24" height="24" fill="#fff"/><circle cx="12" cy="9.3" r="3.7" fill="#000"/><path d="M5.1 19.2c1.5-2.8 3.9-4.2 6.9-4.2s5.4 1.4 6.9 4.2V24H5.1Z" fill="#000"/></mask></defs><circle mask="url(#kc-dock-cut-profile)" cx="12" cy="12" r="10"/></svg></span>
-        <!-- Whose account it is, in a computer's open dock (ui/side-dock.css). -->
+        <!-- Whose account it is, in a computer's sidebar (ui/side-dock.css). -->
         <span class="dock-account-name sidebar-tab-extra" data-dock-account-name aria-hidden="true"></span>
         <span>Profile</span>
       </button>

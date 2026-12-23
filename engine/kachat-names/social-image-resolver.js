@@ -104,6 +104,13 @@ const socialQuickTimeoutMs = 5_000;
 /** `resolve` reuses an answer younger than this (five minutes). */
 export const socialRecentMs = 300_000;
 
+/** unavatar.io's answer: the picture alone, because X itself couldn't be read. Its bio and banner are
+ *  unknown, not absent, so it is asked again after `socialRecentMs`, not 5 days, and never takes the
+ *  place of a fuller answer (owner, 2026-12-23: Profile showed no bio). */
+export const isPictureOnly = (p) => Boolean(p?.avatar?.startsWith("https://unavatar.io/")) && !p.banner && !p.bio;
+/** Is this saved answer still good at `now`? */
+const isFresh = (entry, now, maxAgeMs) => now - entry.checkedAt < (isPictureOnly(entry.profile) ? Math.min(maxAgeMs, socialRecentMs) : maxAgeMs);
+
 const maxEntries = 500;
 /** iOS 6ef968a's one-time flag: empty cached answers were dropped once. */
 export const socialEmptyRecheckKey = "kachat_social_empty_rechecked_v1";
@@ -373,7 +380,7 @@ export class KachatSocialImageResolver {
     const source = sourceOf(link);
     if (!source) return null;
     const entry = await this._entry(source.link);
-    if (!entry || this._now() - entry.checkedAt > socialFreshForMs) {
+    if (!entry || !isFresh(entry, this._now(), socialFreshForMs)) {
       this.resolve(source, { maxAgeMs: socialFreshForMs }).catch(() => {});
     }
     return entry?.profile ?? null;
@@ -388,7 +395,7 @@ export class KachatSocialImageResolver {
     if (!source) return { kind: "answered", profile: new SocialProfile() };
     const key = source.link;
     const entry = await this._entry(key);
-    if (entry && this._now() - entry.checkedAt < maxAgeMs) return { kind: "answered", profile: entry.profile };
+    if (entry && isFresh(entry, this._now(), maxAgeMs)) return { kind: "answered", profile: entry.profile };
     const running = this._inFlight.get(key);
     if (running) return running;
     const generation = this._generation;
@@ -399,6 +406,8 @@ export class KachatSocialImageResolver {
       try { this.deps.log(`[KachatSocial] ${source.platform} ${outcome == null ? "unreachable" : "answered"} in ${((this._now() - started) / 1000).toFixed(1)}s`); } catch { /* fine */ }
       if (outcome == null) return { kind: "unreachable", profile: (await this._entry(key))?.profile ?? null }; // keep the last answer
       const answered = cleanProfile(outcome);
+      const known = isPictureOnly(answered) ? (await this._entry(key))?.profile ?? null : null;
+      if (known && (known.banner || known.bio)) return { kind: "unreachable", profile: known };
       // cleared while it ran: the caller gets the answer, the cache stays empty
       if (generation !== this._generation) return { kind: "answered", profile: answered };
       const fresh = { profile: answered, checkedAt: this._now() };

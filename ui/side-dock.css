@@ -1,89 +1,59 @@
-/* A computer's dock (owner, 2026-12-23): it rests as slim floating glass, icons only, and opens into the named
-   sidebar while the mouse is over it (ui/side-dock.js puts .dock-open on it). Opening lies over the page, so nothing
-   behind it moves, and every icon keeps its exact place in both shapes, so nothing jumps from under the mouse.
-   From 860px only; phones and narrow windows keep their bottom bar, where the wrappers here are not boxes at all. */
+/* A computer's sidebar (owner, 2026-12-23): one floating panel that is always open, every screen by its name, and you,
+   Settings and Log Out on a card at its foot. The page has its width (--rail-w, ui/styles.css), so nothing is ever
+   under it. From 860px only; phones and narrow windows keep their bottom bar, where the wrappers here are not boxes at all. */
 .dock-panel, .dock-brand, .dock-group, .dock-pill, .dock-account-name, .dock-connection { display: none; }
 .dock-main, .dock-list, .dock-foot { display: contents; }
 
 @media (min-width: 860px) {
   #side-dock {
-    --rest-w: 64px; --open-w: 226px; --brand-h: 58px; --group-h: 22px;
+    --brand-h: 58px; --group-h: 22px;
     /* 14 items share what the window leaves; only one shorter than about 620px scrolls */
     --item-h: clamp(28px, calc((100vh - 206px) / 14), 40px);
     --ease: cubic-bezier(.22, .9, .3, 1);
     --d-ink: rgba(232, 250, 246, .84); --d-ink-strong: #fff; --d-icon: #8fe6d5; --d-soft: rgba(170, 226, 215, .55);
-    --d-hover: rgba(140, 255, 232, .1); --d-line: rgba(200, 255, 244, .38); --d-focus: #7ff0dc; --d-out: #ff7a70;
-    --d-glass: linear-gradient(160deg, rgba(190, 255, 242, .17), rgba(120, 200, 186, .07) 45%, rgba(190, 255, 242, .11));
-    --d-glass-edge: inset 0 0 0 1px rgba(190, 255, 242, .16), inset 0 1.5px 0 rgba(255, 255, 255, .26), 0 16px 40px rgba(0, 0, 0, .5), 0 0 40px rgba(73, 234, 203, .1);
+    --d-hover: rgba(140, 255, 232, .1); --d-focus: #7ff0dc; --d-out: #ff7a70;
     --d-panel: radial-gradient(120% 34% at 18% 0%, rgba(92, 240, 214, .26), transparent 70%), radial-gradient(130% 30% at 80% 100%, rgba(92, 240, 214, .13), transparent 70%), linear-gradient(180deg, #0d1b1a, #07100f 55%, #091413);
-    --d-panel-edge: inset 0 0 0 1px rgba(140, 255, 232, .14), inset 0 1px 0 rgba(255, 255, 255, .12), 0 24px 60px rgba(0, 0, 0, .65), 0 0 60px rgba(73, 234, 203, .09);
+    --d-panel-edge: inset 0 0 0 1px rgba(140, 255, 232, .14), inset 0 1px 0 rgba(255, 255, 255, .12), 0 0 40px rgba(73, 234, 203, .06);
     --d-card: rgba(160, 255, 236, .07); --d-card-edge: inset 0 0 0 1px rgba(160, 255, 236, .1);
     --d-pill: linear-gradient(180deg, #a9f7e7, #62e2ca 60%, #4fd3bb); --d-pill-ink: #04211c;
     --d-pill-glow: inset 0 1px 0 rgba(255, 255, 255, .7), 0 0 24px rgba(73, 234, 203, .5), 0 5px 14px rgba(0, 0, 0, .3);
     --d-badge-ring: #0f211e;
     position: fixed; z-index: 410; inset: calc(12px + var(--safe-top, 0px)) auto calc(12px + env(safe-area-inset-bottom, 0px)) 12px; transform: none;
-    width: var(--rest-w); max-width: none; display: flex; flex-direction: column; align-items: stretch; justify-content: flex-start; gap: 0;
+    width: calc(var(--rail-w) - 24px); max-width: none; display: flex; flex-direction: column; align-items: stretch; justify-content: flex-start; gap: 0;
     padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none;
-    overflow: visible; direction: ltr; -webkit-user-select: none; user-select: none; transition: width .3s var(--ease);
+    overflow: visible; direction: ltr; -webkit-user-select: none; user-select: none;
   }
-  #side-dock.dock-open { width: var(--open-w); }
-  /* the open dock lies over the chats list's button */
-  html body .app-sidebar .new-chat-fab { z-index: 405; }
-  /* the window's edge and the gaps count as the dock: a mouse thrown at the left edge opens it */
-  #side-dock::before { content: ""; position: absolute; z-index: -1; inset: -12px 0 -12px -12px; }
 
-  /* ---- The two shapes: glass at rest, one panel open --------------------------------------------------------------- */
-  #side-dock .dock-panel { display: block; position: absolute; inset: 0; border-radius: 26px; background: var(--d-panel); box-shadow: var(--d-panel-edge); opacity: 0; transition: opacity .22s ease .06s; pointer-events: none; }
-  #side-dock.dock-open .dock-panel { opacity: 1; transition: opacity .08s ease; }
+  #side-dock .dock-panel { display: block; position: absolute; inset: 0; border-radius: 26px; background: var(--d-panel); box-shadow: var(--d-panel-edge); pointer-events: none; }
   #side-dock .dock-main { position: relative; display: flex; flex-direction: column; flex: 0 1 auto; min-height: 0; }
-  #side-dock .dock-main::before,
-  #side-dock .dock-foot::before {
-    content: ""; position: absolute; border-radius: 32px; background: var(--d-glass); box-shadow: var(--d-glass-edge);
-    -webkit-backdrop-filter: blur(26px) saturate(1.6); backdrop-filter: blur(26px) saturate(1.6); pointer-events: none; transition: opacity .2s ease, inset .3s var(--ease), border-radius .3s var(--ease);
-  }
-  #side-dock .dock-main::before { inset: 14px 0 0; }
-  #side-dock .dock-main.no-groups::before { inset: 0; }
-  #side-dock.dock-open .dock-main::before { opacity: 0; }
-  #side-dock .dock-list { position: relative; display: flex; flex-direction: column; min-height: 0; overflow: hidden auto; padding: 0 0 34px; margin-bottom: -26px; scrollbar-width: none;
-    /* it runs on 26px under the last item for the pill's glow: at rest that, and a scrolled icon, end at the glass's curve */
-    clip-path: inset(14px 0 26px round 32px); transition: clip-path .3s var(--ease); }
-  #side-dock .dock-main.no-groups .dock-list { padding-top: 8px; clip-path: inset(0 0 26px round 32px); }
-  #side-dock.dock-open .dock-list.dock-list { clip-path: inset(0 0 26px round 0); }
+  /* it runs on 26px under the last item, for the pill's glow; a window short enough to scroll it ends it above the foot */
+  #side-dock .dock-list { position: relative; display: flex; flex-direction: column; min-height: 0; overflow: hidden auto; padding: 0 0 34px; margin-bottom: -26px; scrollbar-width: none; }
+  #side-dock .dock-main.no-groups .dock-list { padding-top: 8px; }
   #side-dock .dock-list::-webkit-scrollbar { display: none; }
   #side-dock .dock-foot { position: relative; flex: 0 0 auto; display: flex; flex-direction: column; margin-top: auto; padding: 8px 0 12px; }
-  #side-dock .dock-foot::before { inset: 0 0 4px; }
-  #side-dock.dock-open .dock-foot::before { inset: 0 8px 7px; border-radius: 17px; background: var(--d-card); box-shadow: var(--d-card-edge); }
+  #side-dock .dock-foot::before { content: ""; position: absolute; inset: 0 8px 7px; border-radius: 17px; background: var(--d-card); box-shadow: var(--d-card-edge); pointer-events: none; }
 
-  /* ---- K's globe --------------------------------------------------------------------------------------------------- */
-  #side-dock .dock-brand { position: relative; flex: 0 0 var(--brand-h); display: flex; align-items: center; gap: 10px; padding: 0 0 0 11px; border: 0; background: none; color: var(--d-ink-strong); text-align: left; font: inherit; cursor: default; }
-  /* unseen at rest, the words don't catch the mouse over the page */
-  #side-dock .dock-brand > span { flex: 1 1 0; min-width: 0; overflow: hidden; pointer-events: none; }
+  /* ---- K ----------------------------------------------------------------------------------------------------------- */
+  #side-dock .dock-brand { position: relative; flex: 0 0 var(--brand-h); display: flex; align-items: center; gap: 10px; padding: 0 0 0 11px; color: var(--d-ink-strong); }
+  #side-dock .dock-brand > span { flex: 1 1 0; min-width: 0; overflow: hidden; }
   #side-dock .dock-brand img { flex: 0 0 auto; width: 42px; height: 42px; filter: drop-shadow(0 0 10px rgba(92, 240, 214, .5)); }
   #side-dock .dock-brand b { display: block; font-size: 20px; line-height: 22px; font-weight: 800; letter-spacing: -.3px; white-space: nowrap; }
   #side-dock .dock-brand small { display: block; font-size: 11.5px; line-height: 15px; font-weight: 500; color: var(--d-soft); white-space: nowrap; }
 
-  /* ---- Groups: a name when open, a fine line at rest, the same height --------------------------------------------- */
   #side-dock .dock-group { position: relative; flex: 0 0 var(--group-h); display: flex; align-items: flex-end; padding: 0 0 3px 21px; font-size: 11px; line-height: 13px; font-weight: 700; letter-spacing: .4px; color: var(--d-soft); white-space: nowrap; }
-  #side-dock .dock-group::after { content: ""; position: absolute; left: 19px; width: 26px; top: 50%; height: 1px; background: linear-gradient(90deg, transparent, var(--d-line), transparent); transition: opacity .16s ease; }
-  #side-dock .dock-group:first-of-type::after,
-  #side-dock.dock-open .dock-group::after { opacity: 0; }
 
   /* ---- Items ------------------------------------------------------------------------------------------------------- */
   #side-dock .sidebar-tab { position: relative; z-index: 1; flex: 0 0 var(--item-h); display: flex; flex-direction: row; align-items: center; justify-content: flex-start; gap: 6px; width: auto; min-width: 0; height: var(--item-h); min-height: 0; margin: 0 10px; padding: 0 10px 0 0; border-radius: 13px; color: var(--d-ink); text-align: left; transition: color .18s ease, background-color .18s ease; }
   #side-dock .sidebar-tab[hidden] { display: none; }
   #side-dock .sidebar-tab:hover { background: var(--d-hover); color: var(--d-ink-strong); }
-  #side-dock .sidebar-tab:focus-visible, #side-dock .dock-brand:focus-visible { outline: 2px solid var(--d-focus); outline-offset: -2px; border-radius: 13px; }
+  #side-dock .sidebar-tab:focus-visible { outline: 2px solid var(--d-focus); outline-offset: -2px; border-radius: 13px; }
   #side-dock .sidebar-tab-icon { flex: 0 0 44px; width: 44px; height: 100%; max-width: none; display: grid; place-items: center; overflow: visible; color: var(--d-icon); transition: color .18s ease, transform .25s cubic-bezier(.3, 1.6, .5, 1); }
   #side-dock .sidebar-tab-icon svg { width: 21px; height: 21px; }
   #side-dock .sidebar-tab:hover .sidebar-tab-icon { transform: scale(1.14); }
-  #side-dock .sidebar-tab > span:last-child { flex: 1 1 auto; min-width: 0; max-width: none; font-size: 14px; line-height: 18px; font-weight: 590; letter-spacing: -.1px; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: clip; /* the names fit: no dots while it opens */ }
-  /* outlines at rest, filled when open on screen */
+  #side-dock .sidebar-tab > span:last-child { flex: 1 1 auto; min-width: 0; max-width: none; font-size: 14px; line-height: 18px; font-weight: 590; letter-spacing: -.1px; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  /* outlines, filled when open on screen */
   #side-dock .sidebar-tab:not(.active) .sidebar-tab-icon:has(.tab-glyph-filled) .tab-glyph-outline { display: block; }
   #side-dock .sidebar-tab:not(.active) .sidebar-tab-icon .tab-glyph-filled { display: none; }
-
-  /* words come in as it opens; read out all the time */
-  #side-dock .sidebar-tab > span:last-child, #side-dock .dock-account-name, #side-dock .dock-connection, #side-dock .dock-brand > span, #side-dock .dock-group > span { opacity: 0; transform: translateX(-6px); transition: opacity .12s ease, transform .24s var(--ease); }
-  #side-dock.dock-open .sidebar-tab > span:last-child, #side-dock.dock-open .dock-account-name, #side-dock.dock-open .dock-connection, #side-dock.dock-open .dock-brand > span, #side-dock.dock-open .dock-group > span { opacity: 1; transform: none; transition: opacity .2s ease .07s, transform .28s var(--ease) .04s; }
 
   /* ---- The screen that's open: one bright pill that slides to it (ui/side-dock.js) ---------------------------------- */
   #side-dock .dock-pill { display: block; position: absolute; z-index: 0; left: 10px; right: 10px; top: 0; height: var(--item-h); border-radius: 13px; background: var(--d-pill); box-shadow: var(--d-pill-glow); opacity: 0; pointer-events: none; transition: transform .42s cubic-bezier(.25, 1.25, .4, 1), opacity .16s ease; }
@@ -91,13 +61,15 @@
   #side-dock .dock-pill.jump { transition: opacity .16s ease; }
   #side-dock .sidebar-tab.active, #side-dock .sidebar-tab.active:hover { background: none; color: var(--d-pill-ink); }
   /* the dark ink waits for the pill to arrive under it */
+  #side-dock .sidebar-tab.active { transition: color .16s ease .14s; }
   #side-dock .sidebar-tab.active .sidebar-tab-icon { color: var(--d-pill-ink); transition: color .16s ease .14s, transform .25s cubic-bezier(.3, 1.6, .5, 1); }
   #side-dock .sidebar-tab.active > span:last-child { font-weight: 700; }
 
-  /* ---- Counts and dots: on the icon at rest, a count at the row's end when open -------------------------------------- */
-  #side-dock .sidebar-tab-badge { z-index: 2; top: 0; right: auto; left: 25px; max-width: none; border-radius: 999px; box-shadow: 0 0 0 2px var(--d-badge-ring); transition: left .3s var(--ease), top .3s var(--ease); }
-  #side-dock.dock-open .sidebar-tab-badge:not(.dot) { left: calc(100% - 30px); top: calc(50% - 9px); box-shadow: none; }
-  #side-dock .sidebar-tab-badge.dot { top: calc(50% - 14px); left: 28px; }
+  /* ---- Counts at the row's end, dots on the icon ---------------------------------------------------------------------- */
+  #side-dock .sidebar-tab-badge { z-index: 2; right: auto; max-width: none; border-radius: 999px; }
+  #side-dock .sidebar-tab-badge:not(.dot) { left: auto; right: 10px; top: calc(50% - 9px); box-shadow: none; }
+  #side-dock .sidebar-tab:has(> .sidebar-tab-badge:not(.dot):not([hidden])) { padding-right: 44px; }
+  #side-dock .sidebar-tab-badge.dot { top: calc(50% - 14px); left: 28px; box-shadow: 0 0 0 2px var(--d-badge-ring); }
   #side-dock .sidebar-tab.active .sidebar-tab-badge { box-shadow: none; }
 
   /* ---- You, Settings and Log Out ---------------------------------------------------------------------------------- */
@@ -107,7 +79,8 @@
   #side-dock .dock-account-name:empty { display: none; }
   /* named, the row is yours: "Profile" is still what it's called when read out */
   #side-dock .dock-account-name:not(:empty) ~ span:last-child { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-  #side-dock .dock-connection { display: block; order: 3; flex: 0 0 auto; font-size: 11px; line-height: 14px; font-weight: 500; color: var(--d-soft); white-space: nowrap; }
+  /* a longer language shortens the connection's word before Settings' name */
+  #side-dock .dock-connection { display: block; order: 3; flex: 0 50 auto; min-width: 0; font-size: 11px; line-height: 14px; font-weight: 500; color: var(--d-soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   #side-dock .sidebar-tab.active .dock-connection { color: color-mix(in srgb, var(--d-pill-ink) 72%, transparent); }
   #side-dock .sidebar-tab.dock-logout { display: flex; color: var(--d-out); }
   #side-dock .dock-logout .sidebar-tab-icon { color: var(--d-out); }
@@ -115,25 +88,24 @@
 
   /* ---- Light ------------------------------------------------------------------------------------------------------- */
   html[data-theme="light"] #side-dock {
-    --d-ink: #21413d; --d-ink-strong: #06201c; --d-icon: #0e8c80; --d-soft: #56736f; --d-hover: rgba(14, 140, 128, .1); --d-line: rgba(10, 90, 82, .32); --d-focus: #0e8c80; --d-out: #d3271c;
-    --d-glass: linear-gradient(160deg, rgba(255, 255, 255, .94), rgba(226, 246, 242, .86) 50%, rgba(255, 255, 255, .92));
-    --d-glass-edge: inset 0 0 0 1px rgba(10, 100, 90, .13), inset 0 1px 0 #fff, 0 10px 28px rgba(8, 60, 54, .14);
+    --d-ink: #21413d; --d-ink-strong: #06201c; --d-icon: #0e8c80; --d-soft: #56736f; --d-hover: rgba(14, 140, 128, .1); --d-focus: #0e8c80; --d-out: #d3271c;
     --d-panel: radial-gradient(120% 34% at 18% 0%, rgba(73, 214, 190, .3), transparent 70%), radial-gradient(130% 30% at 80% 100%, rgba(73, 214, 190, .18), transparent 70%), linear-gradient(180deg, #fbfffe, #f1faf8 60%, #f7fdfc);
-    --d-panel-edge: inset 0 0 0 1px rgba(10, 100, 90, .13), inset 0 1px 0 #fff, 0 22px 54px rgba(8, 60, 54, .24);
+    --d-panel-edge: inset 0 0 0 1px rgba(10, 100, 90, .13), inset 0 1px 0 #fff, 0 8px 24px rgba(8, 60, 54, .1);
     --d-card: rgba(14, 140, 128, .07); --d-card-edge: inset 0 0 0 1px rgba(14, 140, 128, .12);
     --d-pill: linear-gradient(180deg, #8ff0dd, #55d9c1 60%, #43c9b1); --d-pill-glow: inset 0 1px 0 rgba(255, 255, 255, .75), 0 5px 16px rgba(20, 160, 140, .38);
     --d-badge-ring: #f4fbfa;
   }
   html[data-theme="light"] #side-dock .dock-brand img { filter: drop-shadow(0 3px 8px rgba(8, 60, 54, .28)); }
 }
-/* open, the glow fades out over the panel (a shorter window scrolls the list, which must end above the foot) */
-@media (min-width: 860px) and (min-height: 621px) { #side-dock.dock-open .dock-list.dock-list { clip-path: inset(0 0 0 round 0); } }
+/* a narrower window's sidebar is narrower: the dot on the gear says the connection without the word */
+@media (min-width: 860px) and (max-width: 1099px) { #side-dock .dock-connection { display: none; } }
 @media (min-width: 860px) and (max-height: 700px) {
   #side-dock { --brand-h: 48px; --group-h: 18px; --item-h: clamp(28px, calc((100vh - 180px) / 14), 40px); }
   #side-dock .dock-brand { padding-left: 14px; }
   #side-dock .dock-brand img { width: 36px; height: 36px; }
   #side-dock .dock-brand small { display: none; }
 }
+@media (min-width: 860px) and (max-height: 620px) { #side-dock .dock-list { clip-path: inset(0 0 26px); } }
 @media (prefers-reduced-motion: reduce) {
   #side-dock, #side-dock *, #side-dock *::before, #side-dock *::after { transition-duration: .01ms !important; transition-delay: 0s !important; }
   #side-dock .sidebar-tab:hover .sidebar-tab-icon { transform: none; }

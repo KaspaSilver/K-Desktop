@@ -313,14 +313,11 @@ export function previewHopHeaders(policy, headers, url) {
 }
 
 export function applyPreviewHeaders(headers, hostname) {
-  // Link-preview scrape: a crawler UA so sites emit og: tags as they do for unfurlers. Twitter/X
-  // 404s the crawler but serves OG tags to a browser UA. Mirrors iOS LinkPreviewService.
+  // Link-preview scrape: a crawler UA so sites emit og: tags as they do for unfurlers. X too, since
+  // 2026-12-23: it now gives a browser an empty page, and the crawler the profile or post (it was the
+  // other way round before, which left Profile without its bio and banner).
   if (headers["x-preview"] === "1") {
-    const host = hostname.replace(/^www\./, "").toLowerCase();
-    const browserUaHosts = new Set(["x.com", "twitter.com", "mobile.twitter.com"]);
-    headers["user-agent"] = browserUaHosts.has(host)
-      ? "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Safari/605.1.15"
-      : "facebookexternalhit/1.1 (+http://www.facebook.com/externalhit_uatext.php)";
+    headers["user-agent"] = "facebookexternalhit/1.1 (+http://www.facebook.com/externalhit_uatext.php)";
     headers.accept = "text/html,application/xhtml+xml";
   }
   delete headers["x-preview"];
