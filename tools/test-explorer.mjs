@@ -8,7 +8,7 @@
 import assert from "node:assert/strict";
 import { readFileSync, existsSync } from "node:fs";
 import * as X from "../engine/explorer.js";
-import { RAIL_ORDER, PHONE_BAR, dockLayoutFor, currentTabId } from "../ui/dock-arrangement.js";
+import { RAIL_ORDER, PHONE_BAR, dockGroups, dockLayoutFor, currentTabId } from "../ui/dock-arrangement.js";
 import { KUSDT_DEPLOYMENTS } from "../engine/kusdt.js";
 
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
@@ -403,7 +403,7 @@ await test("Explorer is a dock item where KaChat Stats was; the old tab id lands
   assert.doesNotMatch(html + app + styles, /kachat-stats|KachatStats|kstats-/);
   assert.ok(!existsSync(new URL("../ui/kachat-stats.js", import.meta.url)));
   assert.ok(!existsSync(new URL("../ui/kachat-stats.css", import.meta.url)));
-  assert.match(styles, /\.sidebar-tab\[data-app-tab="explorer"\] \{ margin-top: 9px; \}/);
+  assert.equal(dockGroups(RAIL_ORDER).at(-1).before, "explorer", "it heads the dock's last group");
 });
 
 await test("live blocks from K's node only while the Explorer's home shows in a visible tab", () => {

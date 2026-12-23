@@ -16,7 +16,7 @@
        fetched again once and the page reloads; see public/asset-repair.js. -->
   <script src="/asset-repair.js"></script>
   <title>K</title>
-  <link rel="stylesheet" href="./ui/styles.css?v=530" />
+  <link rel="stylesheet" href="./ui/styles.css?v=531" />
   <meta name="theme-color" content="#000000" />
   <link rel="manifest" href="manifest.json" />
   <!-- The app icon (K's globe, dark only since K b0f0a4e6) is the tab icon too. -->
@@ -826,10 +826,16 @@
 
   <!-- The four tabs that live in Kaspa Hub by default start hidden: the dock is drawn from the
        saved arrangement once app.js runs, and before that the page must not flash all nine. -->
-  <nav class="sidebar-tabbar" aria-label="Main sections">
+  <!-- On a computer: glass that opens into the named sidebar under the mouse (ui/side-dock.js, ui/side-dock.css). The
+       wrappers, the globe, the groups and the pills are the computer's only; a phone's bar sees just the buttons. -->
+  <nav class="sidebar-tabbar" id="side-dock" aria-label="Main sections">
+      <span class="dock-panel" aria-hidden="true"></span>
+      <button class="dock-brand" type="button" data-dock-brand aria-label="Show names" aria-expanded="false"><img src="./ui/assets/k-logo.png" alt="" width="42" height="42" /><span><b>K</b><small>Digital Freedom</small></span></button>
+      <div class="dock-main" data-dock-main><div class="dock-list" data-dock-list>
+      <span class="dock-pill" data-dock-pill aria-hidden="true"></span>
       <button class="sidebar-tab" type="button" data-app-tab="cold-storage">
         <span class="sidebar-tab-icon" aria-hidden="true"><svg class="tab-glyph-outline" viewBox="0 0 24 24"><path d="M12 2.4 20 5.1v6.2c0 4.6-3.2 8.4-8 10.3-4.8-1.9-8-5.7-8-10.3V5.1Z"/><rect x="9.1" y="11.3" width="5.8" height="4.7" rx="1.2"/><path d="M10.4 11.3v-1.5a1.6 1.6 0 0 1 3.2 0v1.5"/></svg><svg class="tab-glyph-filled" viewBox="0 0 24 24"><defs><mask id="kc-dock-cut-storage" maskUnits="userSpaceOnUse" x="0" y="0" width="24" height="24"><rect width="24" height="24" fill="#fff"/><rect x="8.9" y="11.1" width="6.2" height="5" rx="1.1" fill="#000"/><path d="M10.2 11.1V9.7a1.8 1.8 0 0 1 3.6 0v1.4" fill="none" stroke="#000" stroke-width="1.6" stroke-linecap="round"/></mask></defs><path mask="url(#kc-dock-cut-storage)" d="M12 2.2 20.2 5v6.3c0 4.8-3.3 8.7-8.2 10.6C7.1 20 3.8 16.1 3.8 11.3V5Z"/></svg></span>
-        <span>Storage</span>
+        <span>Cold Storage</span>
       </button>
       <button class="sidebar-tab" type="button" data-app-tab="wallet">
         <!-- wallet.bifold (iOS bfe9f022 AppTab.wallet). -->
@@ -895,6 +901,21 @@
         <span class="sidebar-tab-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M6 10a6 6 0 1 1 12 0c0 4.2 1.6 6 2.4 7H3.6C4.4 16 6 14.2 6 10Z"/><path d="M9.8 20a2.4 2.4 0 0 0 4.4 0"/></svg></span>
         <span>Notifications</span>
       </button>
+      <button class="sidebar-tab" type="button" data-app-tab="hub" data-action-menu-button>
+        <!-- Phones only (owner, 2026-11-12): the bottom bar holds five, and More holds the rest. On a
+             computer the left dock holds every screen and there is no More. -->
+        <span class="sidebar-tab-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="4.8" cy="12" r="2.2"/><circle cx="12" cy="12" r="2.2"/><circle cx="19.2" cy="12" r="2.2"/></svg></span>
+        <span>More</span>
+      </button>
+      </div></div>
+      <div class="dock-foot" data-dock-foot>
+      <span class="dock-pill" data-dock-pill aria-hidden="true"></span>
+      <button class="sidebar-tab" type="button" data-app-tab="profile" data-action-menu-button title="Hold or right-click to switch accounts">
+        <span class="sidebar-tab-icon" aria-hidden="true"><svg class="tab-glyph-outline" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.25"/><circle cx="12" cy="8.35" r="3.35"/><path d="M5.8 18.75c1.2-3.15 3.35-4.7 6.2-4.7s5 1.55 6.2 4.7"/></svg><svg class="tab-glyph-filled" viewBox="0 0 24 24"><defs><mask id="kc-dock-cut-profile" maskUnits="userSpaceOnUse" x="0" y="0" width="24" height="24"><rect width="24" height="24" fill="#fff"/><circle cx="12" cy="9.3" r="3.7" fill="#000"/><path d="M5.1 19.2c1.5-2.8 3.9-4.2 6.9-4.2s5.4 1.4 6.9 4.2V24H5.1Z" fill="#000"/></mask></defs><circle mask="url(#kc-dock-cut-profile)" cx="12" cy="12" r="10"/></svg></span>
+        <!-- Whose account it is, in a computer's open dock (ui/side-dock.css). -->
+        <span class="dock-account-name sidebar-tab-extra" data-dock-account-name aria-hidden="true"></span>
+        <span>Profile</span>
+      </button>
       <button class="sidebar-tab" type="button" data-app-tab="settings" hidden>
         <!-- gearshape (iOS AppTab.settings, d54ea87c): Settings as a tab, opening the Settings page
              in place with no Done. -->
@@ -902,17 +923,8 @@
         <!-- The connection dot on the gear (K 518fdc8c SettingsDockIcon): green connected, orange
              connecting, red after 8 s disconnected. A phone has it on Profile's gear. -->
         <span class="sidebar-tab-badge dot dock-connection-dot busy" data-dock-connection-dot aria-hidden="true"></span>
+        <span class="dock-connection sidebar-tab-extra" data-dock-connection-label aria-hidden="true"></span>
         <span>Settings</span>
-      </button>
-      <button class="sidebar-tab" type="button" data-app-tab="hub" data-action-menu-button>
-        <!-- Phones only (owner, 2026-11-12): the bottom bar holds five, and More holds the rest. On a
-             computer the left dock holds every screen and there is no More. -->
-        <span class="sidebar-tab-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="4.8" cy="12" r="2.2"/><circle cx="12" cy="12" r="2.2"/><circle cx="19.2" cy="12" r="2.2"/></svg></span>
-        <span>More</span>
-      </button>
-      <button class="sidebar-tab" type="button" data-app-tab="profile" data-action-menu-button title="Hold or right-click to switch accounts">
-        <span class="sidebar-tab-icon" aria-hidden="true"><svg class="tab-glyph-outline" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.25"/><circle cx="12" cy="8.35" r="3.35"/><path d="M5.8 18.75c1.2-3.15 3.35-4.7 6.2-4.7s5 1.55 6.2 4.7"/></svg><svg class="tab-glyph-filled" viewBox="0 0 24 24"><defs><mask id="kc-dock-cut-profile" maskUnits="userSpaceOnUse" x="0" y="0" width="24" height="24"><rect width="24" height="24" fill="#fff"/><circle cx="12" cy="9.3" r="3.7" fill="#000"/><path d="M5.1 19.2c1.5-2.8 3.9-4.2 6.9-4.2s5.4 1.4 6.9 4.2V24H5.1Z" fill="#000"/></mask></defs><circle mask="url(#kc-dock-cut-profile)" cx="12" cy="12" r="10"/></svg></span>
-        <span>Profile</span>
       </button>
       <!-- Log Out under Settings, at the foot of the computer's left dock (owner, 2026-12-05; Desktop
            only: a phone's bottom bar has five and Log Out stays on Profile). The same confirm as
@@ -922,6 +934,7 @@
         <span class="sidebar-tab-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M13.5 4.5H7A2.5 2.5 0 0 0 4.5 7v10A2.5 2.5 0 0 0 7 19.5h6.5"/><path d="M10 12h10.5M17 8.5l3.5 3.5-3.5 3.5"/></svg></span>
         <span>Log Out</span>
       </button>
+      </div>
     </nav>
 
   </main>

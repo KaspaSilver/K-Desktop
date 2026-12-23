@@ -13036,82 +13036,17 @@ body.has-backup-banner .app-body { padding-top: calc(var(--topbar-h) + var(--bac
 .voice-recording-ring circle { fill: none; stroke: rgba(127,127,127,.3); stroke-width: 3; }
 .voice-recording-ring .voice-recording-ring-fill { stroke: var(--ios-red, #ff3b30); stroke-linecap: round; transition: stroke-dashoffset 1s linear; }
 /* ==== The left dock (owner, 2026-11-12) =======================================================
-   On a computer the dock is a column down the left side holding every screen (icon over name, as
-   the bottom dock had them), grouped by the iOS app each comes from, with Profile and Settings at
-   the bottom. The app sits to its right; there is no floating pill and nothing reserves a strip
-   at the bottom any more. Phones and narrow windows keep the bottom bar above. */
+   On a computer the dock is down the left side and holds every screen, grouped, with Profile, Settings
+   and Log Out at the bottom. The app sits to its right; nothing reserves a strip at the bottom. How it
+   looks and opens is ui/side-dock.css (2026-12-23). --rail-w is what it takes at rest: open, it lies
+   over the page. Phones and narrow windows keep the bottom bar above. */
 @media (min-width: 860px) {
-  :root { --rail-w: 72px; --rail-item-h: 48px; --dock-inset: 0px; }
+  :root { --rail-w: 88px; --dock-inset: 0px; }
   .kachat-shell { margin-left: var(--rail-w); width: calc(100% - var(--rail-w)); }
-
-  body .sidebar-tabbar,
-  body.chats-tab .sidebar-tabbar {
-    position: fixed;
-    top: 0; bottom: 0; left: 0; right: auto;
-    transform: none;
-    z-index: 410;
-    width: var(--rail-w);
-    max-width: none;
-    display: flex;
-    flex-direction: column;
-    align-items: stretch;
-    justify-content: flex-start;
-    gap: 2px;
-    padding: calc(10px + var(--safe-top, 0px)) 4px calc(10px + env(safe-area-inset-bottom, 0px));
-    border: 0;
-    border-right: 1px solid var(--bar-separator, var(--line));
-    border-radius: 0;
-    background: var(--bar-bg);
-    box-shadow: none;
-    overflow-y: auto;
-    overflow-x: hidden;
-    scrollbar-width: none;
-  }
-  body .sidebar-tabbar::-webkit-scrollbar { display: none; }
-  body .sidebar-tabbar .sidebar-tab,
-  body.chats-tab .sidebar-tabbar .sidebar-tab {
-    position: relative;
-    flex: 0 0 auto;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: 3px;
-    min-width: 0;
-    width: 100%;
-    min-height: var(--rail-item-h);
-    padding: 4px 1px;
-    border-radius: 12px;
-  }
-  body .sidebar-tabbar .sidebar-tab > span:last-child,
-  body.chats-tab .sidebar-tabbar .sidebar-tab > span:last-child {
-    font-size: 10px; line-height: 12px; font-weight: 500; letter-spacing: -0.1px;
-    max-width: 100%; white-space: nowrap; text-align: center; overflow: hidden; text-overflow: ellipsis;
-  }
-  body .sidebar-tabbar .sidebar-tab-icon svg { width: 21px; height: 21px; }
-  body .sidebar-tabbar .sidebar-tab-badge { top: 4px; right: auto; left: calc(50% + 6px); }
-  /* A thin line where the next iOS app's screens start: KaPost, KaPay, KaPlay, the extras. */
-  body .sidebar-tabbar .sidebar-tab[data-app-tab="kaposts"],
-  body .sidebar-tabbar .sidebar-tab[data-app-tab="wallet"],
-  body .sidebar-tabbar .sidebar-tab[data-app-tab="chess"],
-  body .sidebar-tabbar .sidebar-tab[data-app-tab="explorer"] { margin-top: 9px; }
-  body .sidebar-tabbar .sidebar-tab[data-app-tab="kaposts"]::before,
-  body .sidebar-tabbar .sidebar-tab[data-app-tab="wallet"]::before,
-  body .sidebar-tabbar .sidebar-tab[data-app-tab="chess"]::before,
-  body .sidebar-tabbar .sidebar-tab[data-app-tab="explorer"]::before {
-    content: ""; position: absolute; top: -6px; left: 14px; right: 14px; height: 1px; background: var(--line);
-  }
-  /* Profile and Settings at the bottom. Not pinned there: pinned, they covered the last screen
-     above them (Websites) on a window just too short for the column. Short, it all scrolls. */
-  body .sidebar-tabbar .sidebar-tab[data-app-tab="profile"] { margin-top: auto; }
-  /* Log Out under Settings (owner, 2026-12-05), red as Profile's Log Out row is. */
-  body .sidebar-tabbar .sidebar-tab.dock-logout,
-  body.chats-tab .sidebar-tabbar .sidebar-tab.dock-logout { display: flex; color: var(--ios-red); }
-  body .sidebar-tabbar .dock-logout .sidebar-tab-icon svg { fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
-
   /* Settings opens in place beside the dock rather than under it. */
   body.settings-tab .account-overlay[data-account-overlay] { left: var(--rail-w); padding-bottom: 0; }
 }
-/* Log Out is the computer's left dock's only (above); a phone's bar keeps its five. */
+/* Log Out is the computer's left dock's only (ui/side-dock.css); a phone's bar keeps its five. */
 .sidebar-tabbar .dock-logout { display: none; }
 /* "Did you get invited to K? Claim your gift." after a new account's Setup Guide: stays until its X. Under any
    sheet (Receive Kaspa Gift opens over it), centred on the screen beside the dock, and above Wallet's Transact button
@@ -13697,38 +13632,6 @@ button.kusdt-activity-row:hover { background: var(--surface-1, rgba(255,255,255,
 .hub-settings-handle svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
 .hub-settings-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hub-settings-icon svg.tab-glyph-controller { fill: currentColor; stroke: none; }
-
-/* The left dock fits the window's height (owner, 2026-11-30: Settings fell below the bottom of a
-   756px-tall window). Each item shrinks from its 48px as the window gets shorter; under 820px the
-   spacing tightens, and under 640px the labels step aside (still read out) so the icons fit.
-   Only a window too short even for that scrolls. */
-@media (min-width: 860px) {
-  body .sidebar-tabbar .sidebar-tab,
-  body.chats-tab .sidebar-tabbar .sidebar-tab { flex: 0 1 var(--rail-item-h); min-height: 38px; }
-}
-@media (min-width: 860px) and (max-height: 820px) {
-  body .sidebar-tabbar .sidebar-tab,
-  body.chats-tab .sidebar-tabbar .sidebar-tab { padding: 2px 1px; gap: 1px; min-height: 36px; }
-  body .sidebar-tabbar .sidebar-tab-icon svg { width: 20px; height: 20px; }
-  body .sidebar-tabbar .sidebar-tab-icon .sidebar-tab-avatar { width: 21px; height: 21px; }
-  body .sidebar-tabbar .sidebar-tab[data-app-tab="kaposts"],
-  body .sidebar-tabbar .sidebar-tab[data-app-tab="wallet"],
-  body .sidebar-tabbar .sidebar-tab[data-app-tab="chess"],
-  body .sidebar-tabbar .sidebar-tab[data-app-tab="explorer"] { margin-top: 6px; }
-  body .sidebar-tabbar .sidebar-tab[data-app-tab="kaposts"]::before,
-  body .sidebar-tabbar .sidebar-tab[data-app-tab="wallet"]::before,
-  body .sidebar-tabbar .sidebar-tab[data-app-tab="chess"]::before,
-  body .sidebar-tabbar .sidebar-tab[data-app-tab="explorer"]::before { top: -4px; }
-  body .sidebar-tabbar .sidebar-tab-badge { top: 1px; }
-}
-@media (min-width: 860px) and (max-height: 640px) {
-  body .sidebar-tabbar .sidebar-tab,
-  body.chats-tab .sidebar-tabbar .sidebar-tab { min-height: 26px; }
-  body .sidebar-tabbar .sidebar-tab > span:last-child,
-  body.chats-tab .sidebar-tabbar .sidebar-tab > span:last-child {
-    position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap;
-  }
-}
 
 /* Settings > Appearance's Dock / Kaspa Hub row wears the Kaspa logo, as K's does. */
 .settings-row-icon-kaspa img { display: block; width: 22px; height: 22px; border-radius: 50%; }

@@ -20,6 +20,28 @@ export const RAIL_ORDER = [
   "explorer", "apps", "kasshi",
   "profile", "settings",
 ];
+/** The dock's foot on a computer: you, then Settings (Log Out, not a tab, comes after them). */
+export const DOCK_FOOT = Object.freeze(["profile", "settings"]);
+const DOCK_GROUPS = Object.freeze([
+  ["Chat", ["chats", "address-book", "kaposts"]],
+  ["Money", ["wallet", "portfolio", "cold-storage", "kachat-names", "covenants", "swaps"]],
+  ["Play", ["chess"]],
+  ["Explore", ["explorer", "apps", "kasshi"]],
+]);
+/** The names a computer's dock puts over its groups: `[{ name, before }]`, `before` the group's first screen. None when
+ *  the person's own order (Settings > Appearance > Dock) mixes the groups, or when there's only one. */
+export function dockGroups(dock) {
+  const out = [];
+  for (const tab of dock) {
+    if (DOCK_FOOT.includes(tab)) continue;
+    const name = DOCK_GROUPS.find(([, tabs]) => tabs.includes(tab))?.[0];
+    if (!name) return [];
+    if (out.at(-1)?.name === name) continue;
+    if (out.some((group) => group.name === name)) return [];
+    out.push({ name, before: tab });
+  }
+  return out.length > 1 ? out : [];
+}
 /** Tabs that were replaced: a saved spot or link asking for the old one lands on the new one.
  *  KaChat Stats is gone; the Explorer replaced it (K 961fc05a). */
 export const RETIRED_TABS = Object.freeze({ "kachat-stats": "explorer" });

@@ -5,7 +5,8 @@ import { SEND_ACCOUNT_CHANGED } from "../engine/messages.js";
 import { installBannerImageFit } from "./banner-fit.js";
 import { installGroupedAmountInputs } from "./grouped-amount.js";
 import { contractPurgePlan, contractSuppressionRecovery } from "./contract-purge.js";
-import { RAIL_ORDER, PHONE_BAR, currentTabId } from "./dock-arrangement.js";
+import { RAIL_ORDER, PHONE_BAR, DOCK_FOOT, dockGroups, currentTabId } from "./dock-arrangement.js";
+import { wireDockOpening, placeDockPill } from "./side-dock.js"; // a computer's dock: glass that opens under the mouse
 // Settings > Appearance > Kaspa Hub (K 09c9e601): sections on or off, and their order.
 import { HUB_HIDDEN_KEY, HUB_ORDER_KEY, parseHubHidden, parseHubOrder, serializeHubHidden, serializeHubOrder, hubSectionHidden, hubTapAction, hubAwareDockLayout, INSIDE_TABS } from "./dock-arrangement.js";
 import { initHubSettings, openHubSettings } from "./hub-settings.js";
@@ -151,6 +152,7 @@ import { createMultisigManager } from "./multisig-manager.js";
 import { initMultisigScreens, closeMultisigScreens, resetMultisig } from "./multisig-screens.js";
 import "./gifts.css";
 import "./gift-requests.css";
+import "./side-dock.css";
 import "./wide-layout.css"; // last: a computer's own page layouts
 import { isOffered } from "./offered.js";
 import { closeStepScreens, updateStepScreens } from "./step-screen.js";
@@ -5165,6 +5167,7 @@ function refreshDockProfileAvatar() {
   try { rememberSignedInAvatar(); } catch { /* not started */ }
   const icon = document.querySelector('.sidebar-tab[data-app-tab="profile"] .sidebar-tab-icon');
   if (!icon) return;
+  showDockAccountName();
   if (refreshDockProfileAvatar.glyph === undefined) refreshDockProfileAvatar.glyph = icon.innerHTML;
   let html = "";
   try { html = engine.address ? selfAvatarHtml("sidebar-tab-avatar") : ""; } catch { html = ""; }
@@ -5178,6 +5181,15 @@ function refreshDockProfileAvatar() {
     icon.classList.remove("has-avatar");
     icon.innerHTML = refreshDockProfileAvatar.glyph;
   }, { once: true });
+}
+
+/** Whose account is open, by the name the accounts menu gives it, in a computer's open dock (ui/side-dock.css). */
+function showDockAccountName() {
+  const label = document.querySelector("[data-dock-account-name]");
+  if (!label) return;
+  let name = "";
+  try { name = engine.address ? accountMenuItems().find((item) => item.checked)?.title || "" : ""; } catch { name = ""; }
+  if (label.textContent !== name) label.textContent = name;
 }
 
 /** Keeps the signed-in account's picture in this browser for the sign-in screen and the account
@@ -9306,6 +9318,7 @@ function paintConnectionDots() {
   }
   // The dock's Settings item says the state too (the dot itself is drawn, not read).
   // (Profile's gear too, a phone's way in: K 1de489f0)
+  document.querySelectorAll("[data-dock-connection-label]").forEach((el) => { el.textContent = connectionDotLabel; });
   document.querySelectorAll('.sidebar-tab[data-app-tab="settings"], [data-profile-settings]').forEach((el) => el.setAttribute("aria-label", `Settings, ${connectionDotLabel}`));
 }
 
@@ -16774,6 +16787,7 @@ function setActiveAppTab(tab, { fromEntryPoint = false } = {}) {
     if (active) button.setAttribute("aria-current", "page");
     else button.removeAttribute("aria-current");
   });
+  { const dockEl = document.querySelector(".sidebar-tabbar"); if (dockEl) placeDockPill(dockEl); }
 
   // the clock for forgetting More's section (K b49a021d HubRouter.rememberFor)
   if (tab === "hub") hubLeftAt = null;
@@ -16945,7 +16959,7 @@ function tabFullName(tab) {
 /** The short name the dock button wears (iOS AppTab.label). Not `span:last-child`: a badge
  *  appended to the button would be read as the name. */
 function tabDockLabel(tab) {
-  const label = document.querySelector(`.sidebar-tab[data-app-tab="${tab}"] > span:not(.sidebar-tab-icon):not(.sidebar-tab-badge)`);
+  const label = document.querySelector(`.sidebar-tab[data-app-tab="${tab}"] > span:not(.sidebar-tab-icon):not(.sidebar-tab-badge):not(.sidebar-tab-extra)`);
   return label?.textContent?.trim() || tab;
 }
 
@@ -17085,12 +17099,32 @@ function publishDockHeight() {
 window.addEventListener("resize", publishDockHeight);
 if (typeof ResizeObserver === "function") {
   const dockEl = document.querySelector(".sidebar-tabbar");
-  if (dockEl) new ResizeObserver(publishDockHeight).observe(dockEl);
+  if (dockEl) new ResizeObserver(() => { publishDockHeight(); placeDockPill(dockEl, { slide: false }); }).observe(dockEl);
+}
+{
+  const dockEl = document.querySelector(".sidebar-tabbar");
+  if (dockEl) wireDockOpening(dockEl);
+}
+
+/** The names over a computer's dock groups (Chat, Money, Play, Explore), each before its group's first screen. */
+function nameDockGroups(list, visible) {
+  list.querySelectorAll("[data-dock-group]").forEach((el) => el.remove());
+  const groups = dockGroups(visible);
+  list.closest("[data-dock-main]")?.classList.toggle("no-groups", !groups.length);
+  for (const { name, before } of groups) {
+    const label = document.createElement("div");
+    label.className = "dock-group";
+    label.dataset.dockGroup = "";
+    label.setAttribute("aria-hidden", "true");
+    label.innerHTML = `<span>${escapeHtml(name)}</span>`;
+    list.querySelector(`.sidebar-tab[data-app-tab="${before}"]`)?.before(label);
+  }
 }
 
 function applyDockLayout() {
   const tabbar = document.querySelector(".sidebar-tabbar");
   if (!tabbar) return;
+  const list = tabbar.querySelector("[data-dock-list]"), foot = tabbar.querySelector("[data-dock-foot]");
   const visible = dockVisibleTabs();
 
   // Each button is appended ONCE, visible ones first in the user's order and the rest trailing
@@ -17102,15 +17136,18 @@ function applyDockLayout() {
     placed.add(tab);
     const btn = tabbar.querySelector(`.sidebar-tab[data-app-tab="${tab}"]`);
     if (!btn) continue;
-    tabbar.appendChild(btn);
+    // a computer's dock keeps you and Settings at its foot; on a phone the two parts are one bar
+    (DOCK_FOOT.includes(tab) ? foot : list).appendChild(btn);
     btn.hidden = !visible.includes(tab);
   }
+  nameDockGroups(list, visible);
   // Log Out stays under Settings, the dock's last (the computer's left dock only; ui/styles.css).
   const logOut = tabbar.querySelector("[data-dock-logout]");
-  if (logOut) tabbar.appendChild(logOut);
+  if (logOut) foot.appendChild(logOut);
   // (No Kaspa Gifts in the dock: the owner took it out on 2026-12-07. Gifts are Send's and Receive's, and your referral
   // link and the gifts you've given are Profile's Referral Link, as on K.)
 
+  placeDockPill(tabbar);
   renderHubGrid();
   publishDockHeight();
 
@@ -18107,10 +18144,10 @@ document.querySelector("[data-help-kusdt]")?.addEventListener("click", () => { o
 const APP_VERSION = "5.6";
 // The build shown: "5.5.1 (1)". Bumped by one on every push, so About says exactly which build is
 // running; it starts over at 1 with each new version (5.5 ran from 1 to 65).
-const APP_DISPLAY_BUILD = 34;
+const APP_DISPLAY_BUILD = 35;
 // Never shown, never reset: bumped by one on every push too, so an open K compares builds in order
 // (ui/app-update.js reads version.json's build) - a reset count would leave everyone behind.
-const APP_BUILD = 511;
+const APP_BUILD = 512;
 // "5.2.2 (194)", as iOS AppVersion.display writes it.
 const APP_VERSION_LABEL = `${APP_VERSION} (${APP_DISPLAY_BUILD})`;
 // The log across reloads starts with this page load's "Launch K …" line (iOS 8e1c3500).
