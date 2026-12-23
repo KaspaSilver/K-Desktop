@@ -62,6 +62,7 @@ import { recordRoomEdit, restoreRoomEdit, roomLinkJoinPrompt, roomPollGapFloor }
 import { encodeRoomDelete, parseRoomDelete, roomDeleteEntry, roomDeleteLookupSet, addRoomDelete, resolveRoomDeletes, rowsTheIndexerNoLongerHas } from "../engine/room-deletes.js";
 import { groupParts, isLaterPart, VOICE_PATHS, voicePartSizes } from "../engine/voice-parts.js";
 import * as VoiceNotes from "./voice-notes.js";
+import { BELL_FILL_SVG, bellSlashSvg } from "./bar-glyphs.js";
 import { MENTIONS_ENABLED, mentionTokens, textMentionsName, roomMentionCandidates, attachMentionSuggestions } from "./username-mentions.js";
 import { primary as primaryName } from "../engine/name-services.js";
 
@@ -2076,9 +2077,6 @@ function senderName(address) {
   return deps.defaultAlias ? deps.defaultAlias(address) : deps.shortAddress(address);
 }
 
-// The bell icon pair, iOS-style: filled accent when notifications are on, slashed when off.
-const BELL_ON_SVG = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4a5.5 5.5 0 0 1 5.5 5.5c0 3.2.8 5 1.8 6.2.4.5.05 1.3-.6 1.3H5.3c-.65 0-1-.8-.6-1.3 1-1.2 1.8-3 1.8-6.2A5.5 5.5 0 0 1 12 4Z" fill="currentColor" stroke="none"/><path d="M10 19.5a2 2 0 0 0 4 0"/></svg>`;
-const BELL_OFF_SVG = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4a5.5 5.5 0 0 1 5.5 5.5c0 3.2.8 5 1.8 6.2.4.5.05 1.3-.6 1.3H5.3c-.65 0-1-.8-.6-1.3 1-1.2 1.8-3 1.8-6.2A5.5 5.5 0 0 1 12 4Z"/><path d="M10 19.5a2 2 0 0 0 4 0"/><path d="M4 4l16 16"/></svg>`;
 const GEAR_SVG = `<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></svg>`;
 
 /** The room's top-right bell (iOS toolbar): bell.fill while notifications are on, bell.slash
@@ -2087,7 +2085,7 @@ function syncRoomBell() {
   const bell = document.querySelector("[data-broadcast-room-bell]");
   if (!bell || !activeChannel) return;
   const on = Boolean(notifyByChannel[activeChannel]);
-  bell.innerHTML = on ? BELL_ON_SVG : BELL_OFF_SVG;
+  bell.innerHTML = on ? BELL_FILL_SVG : bellSlashSvg("room");
   const label = on ? "Notifications on" : "Notifications off";
   bell.setAttribute("aria-label", label);
   bell.title = label;

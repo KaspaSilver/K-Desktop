@@ -2,6 +2,7 @@
 // (Silence / Unsilence, the Chats list's swipe Silence, with iOS's toasts); Edit Default Public
 // Chats as a gear at the top left of Chats instead of a New sheet row; and a Translate link under
 // someone else's room message in another language, as KaPost posts have.
+import { BELL_FILL_SVG, bellSlashSvg } from "../ui/bar-glyphs.js";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -46,7 +47,7 @@ test("the group bell is the swipe's Silence, with iOS's toasts", () => {
 });
 
 test("the bells show the chat's state and hide while selecting messages", () => {
-  assert.match(app, /button\.innerHTML = silent \? ACTION_TILE_ICONS\.bellSlash : CHAT_BELL_ON_SVG;/);
+  assert.match(app, /button\.innerHTML = silent \? bellSlashSvg\(button\.hasAttribute\("data-group-chat-bell"\) \? "group" : "chat"\) : BELL_FILL_SVG;/);
   assert.match(app, /button\.setAttribute\("aria-label", silent \? "Notifications off" : "Notifications on"\);/);
   assert.match(app, /getContactNotifyOverride\(contact\?\.address\) === "off", !contact \|\| messageSelectionMode\);/);
   assert.match(app, /getGroupNotify\(activeGroupId\) === "muted", !activeGroupId \|\| groupSelectionMode\);/);
@@ -55,11 +56,28 @@ test("the bells show the chat's state and hide while selecting messages", () => 
   assert.match(app, /groupAvatarHtml\(g\.photoHex\);\n  refreshGroupChatBellButton\(\);/);
   assert.match(app, /selectionToolbar\.hidden = !messageSelectionMode;\n  try \{ refreshChatBellButton\(\); \}/);
   assert.match(app, /if \(del\) del\.disabled = selectedGroupMessageKeys\.size === 0;\n  refreshGroupChatBellButton\(\);/);
+  // a chat with no messages yet has its own bell, not the last chat's: before the empty thread's way out
+  const thread = between(app, "function renderMessages(conversationEntry) {", "\n}\n");
+  assert.ok(thread.indexOf("refreshChatHeaderButtons(conversationEntry);") > 0 && thread.indexOf("refreshChatHeaderButtons(") < thread.indexOf("if (messages.length === 0) {"));
   // a swipe or sheet Silence with the thread open moves the bell too
   assert.match(app, /"muted" \? "all" : "muted"\); renderChats\(\); refreshGroupChatBellButton\(\); return; \}/);
   assert.match(app, /=== "off" \? undefined : "off"\);\n    renderChats\(\);\n    refreshChatBellButton\(\);/);
   // the chess board keeps the corner; the bell moves left of it
   assert.match(css, /\[data-open-chess\]:not\(\[hidden\]\) ~ \.conversation-bell-button \{ right: 62px; \}/);
+});
+
+test("the back button, the bell and the + are drawn icons, centred in their own boxes (owner, 2026-12-23)", () => {
+  // typed characters (‹ and +) sit where the font puts them, not in the middle
+  assert.doesNotMatch(html, /class="(?:back-button|composer-tool composer-plus)"[^>]*>\s*[^<\s]/);
+  assert.doesNotMatch(css, /\.back-button::before/);
+  assert.equal((html.match(/aria-label="Back to chats"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15\.5 5 8\.5 12l7 7"\/>/g) || []).length, 2);
+  assert.equal((html.match(/composer-plus"[^>]*><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4\.25v15\.5M4\.25 12h15\.5"\/>/g) || []).length, 2);
+  // each slashed bell has its own cut: one in a hidden button would leave the other undrawn
+  assert.notEqual(bellSlashSvg("chat").match(/mask id="([^"]+)"/)[1], bellSlashSvg("group").match(/mask id="([^"]+)"/)[1]);
+  assert.match(bellSlashSvg("chat"), /mask="url\(#bell-cut-chat\)"/);
+  assert.match(BELL_FILL_SVG, /fill="currentColor"/);
+  // the message box is as tall as the button beside it
+  assert.match(css, /\.kachat-composer > \.composer-field-wrap \{\s*flex: 1 1 auto; min-width: 0; min-height: 44px;/);
 });
 
 test("Chat Info's Notifications takes effect as it's picked", () => {

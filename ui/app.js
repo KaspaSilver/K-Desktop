@@ -6,6 +6,7 @@ import { installBannerImageFit } from "./banner-fit.js";
 import { installGroupedAmountInputs } from "./grouped-amount.js";
 import { contractPurgePlan, contractSuppressionRecovery } from "./contract-purge.js";
 import { RAIL_ORDER, PHONE_BAR, DOCK_FOOT, dockGroups, currentTabId } from "./dock-arrangement.js";
+import { BELL_FILL_SVG, bellSlashSvg } from "./bar-glyphs.js";
 import { wireDockOpening, placeDockPill } from "./side-dock.js"; // a computer's dock: glass that opens under the mouse
 // Settings > Appearance > Kaspa Hub (K 09c9e601): sections on or off, and their order.
 import { HUB_HIDDEN_KEY, HUB_ORDER_KEY, parseHubHidden, parseHubOrder, serializeHubHidden, serializeHubOrder, hubSectionHidden, hubTapAction, hubAwareDockLayout, INSIDE_TABS } from "./dock-arrangement.js";
@@ -18145,10 +18146,10 @@ document.querySelector("[data-help-kusdt]")?.addEventListener("click", () => { o
 const APP_VERSION = "5.6";
 // The build shown: "5.5.1 (1)". Bumped by one on every push, so About says exactly which build is
 // running; it starts over at 1 with each new version (5.5 ran from 1 to 65).
-const APP_DISPLAY_BUILD = 36;
+const APP_DISPLAY_BUILD = 37;
 // Never shown, never reset: bumped by one on every push too, so an open K compares builds in order
 // (ui/app-update.js reads version.json's build) - a reset count would leave everyone behind.
-const APP_BUILD = 513;
+const APP_BUILD = 514;
 // "5.2.2 (194)", as iOS AppVersion.display writes it.
 const APP_VERSION_LABEL = `${APP_VERSION} (${APP_DISPLAY_BUILD})`;
 // The log across reloads starts with this page load's "Launch K …" line (iOS 8e1c3500).
@@ -23785,7 +23786,25 @@ function oneToOneMessageByTxid(conversationEntry, txid) {
   }
   return cached.index.get(key) || list.find((m) => String(m?.txid || "").toLowerCase() === key) || null;
 }
+/** The open chat's header buttons, the chess board's and the bell: for a chat with no messages yet too, which otherwise
+ *  kept the last chat's. */
+function refreshChatHeaderButtons(conversationEntry) {
+  // The header's checkerboard shows only while a game with this contact is on (iOS).
+  try {
+    const chessButton = document.querySelector("[data-open-chess]");
+    if (chessButton) {
+      const contact = contactForConversation(conversationEntry);
+      const active = contact?.address && engine.address
+        ? Chess.activeChessGame((conversationEntry.messages || []).map((m) => ({ text: m.text, outgoing: m.direction === "outgoing", txid: m.txid || m.id, at: m.createdAt || 0, blockTime: Number(m.blockTime || 0), failed: m.status === MESSAGE_STATUSES.FAILED })), engine.address, contact.address)
+        : null;
+      chessButton.hidden = !active;
+    }
+  } catch { /* the header is optional */ }
+  // and the bell beside it (K 8cb4c88e)
+  try { refreshChatBellButton(); } catch { /* the header is optional */ }
+}
 function renderMessages(conversationEntry) {
+  refreshChatHeaderButtons(conversationEntry);
   // The header's name and bio were written just before this; re-measure so the thread's top inset
   // matches whatever height they came out at.
   syncChatHeaderInsets();
@@ -24287,19 +24306,6 @@ function renderMessages(conversationEntry) {
   flightLanded(messageArea, `c:${conversationEntry.id}`, flightTail(messageArea, (row) => row.querySelector(".message-bubble[data-message-id]")?.dataset.messageId));
   // Keep an open chess board in sync with newly-arrived moves/invites/resigns.
   refreshChessOverlay();
-  // The header's checkerboard shows only while a game with this contact is on (iOS).
-  try {
-    const chessButton = document.querySelector("[data-open-chess]");
-    if (chessButton) {
-      const contact = contactForConversation(conversationEntry);
-      const active = contact?.address && engine.address
-        ? Chess.activeChessGame((conversationEntry.messages || []).map((m) => ({ text: m.text, outgoing: m.direction === "outgoing", txid: m.txid || m.id, at: m.createdAt || 0, blockTime: Number(m.blockTime || 0), failed: m.status === MESSAGE_STATUSES.FAILED })), engine.address, contact.address)
-        : null;
-      chessButton.hidden = !active;
-    }
-  } catch { /* the header is optional */ }
-  // and the bell beside it (K 8cb4c88e)
-  try { refreshChatBellButton(); } catch { /* the header is optional */ }
 }
 
 messageArea?.addEventListener("scroll", () => {
@@ -28651,12 +28657,11 @@ async function runChatRowChoice(conversationEntry, choice) {
 // same switch the Chats list's swipe Silence sets (runChatRowChoice / runGroupRowChoice), with
 // iOS's short toast. A filled bell while notifications are on, bell.slash while silenced; not
 // shown while picking messages (iOS hides it in select mode).
-const CHAT_BELL_ON_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 2h-15z"/><path d="M10 20.5a2 2 0 0 0 4 0"/></svg>';
 function paintChatBell(button, silent, hidden) {
   if (!button) return;
   button.hidden = hidden;
   button.classList.toggle("is-silenced", silent);
-  button.innerHTML = silent ? ACTION_TILE_ICONS.bellSlash : CHAT_BELL_ON_SVG;
+  button.innerHTML = silent ? bellSlashSvg(button.hasAttribute("data-group-chat-bell") ? "group" : "chat") : BELL_FILL_SVG;
   button.setAttribute("aria-label", silent ? "Notifications off" : "Notifications on");
   button.title = silent ? "Unsilence" : "Silence";
 }
