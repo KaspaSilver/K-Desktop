@@ -40,6 +40,11 @@ test("the bar, the backup strip and the screens share the page's edges", () => {
   for (const screen of [".app-topbar", ".app-backup-banner", ".profile-screen", ".apps-tab-screen", ".kaposts-feed-head", ".settings-large-title"]) assert.ok(css.includes(screen), screen);
 });
 
+test("your own Profile is one centred column, as anyone else's", () => {
+  assert.match(css, /body:is\(\[data-app-tab="kaposts"\], \[data-app-tab="profile"\]\) \{ --page-w: 920px; \}/);
+  assert.ok(!css.includes("kaposts-root-profile"), "the card is over the posts, not beside them");
+});
+
 test("Settings: list and page side by side only as the dock's Settings on a wide window", () => {
   const split = fnSource(app, "settingsSplit");
   assert.match(split, /wideLayoutMedia\.matches && document\.body\.classList\.contains\("settings-tab"\) && !settingsScreenEl\?\.classList\.contains\("app-only"\)/);

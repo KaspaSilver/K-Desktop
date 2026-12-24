@@ -6,8 +6,9 @@
 @media (min-width: 860px) {
   body { --page-w: clamp(1240px, 78vw, 1560px); --page-pad: 36px; --page-scroll: 8px; --page-inner: calc(var(--page-edge) - var(--page-scroll));
      --page-edge: max(var(--page-pad), calc((100vw - var(--rail-w) - var(--page-w)) / 2 + var(--page-pad))); }
-  /* Posts are read top to bottom: a wider column, not the whole window. */
-  body[data-app-tab="kaposts"] { --page-w: 920px; }
+  /* Posts are read top to bottom: a wider column in the middle, not the whole window. Your own Profile is the same column
+     (owner, 2026-12-23: keep it all centred, the card over its posts, not beside them). */
+  body:is([data-app-tab="kaposts"], [data-app-tab="profile"]) { --page-w: 920px; }
 
   /* ---- The frame ------------------------------------------------------------------------------------------------ */
   html body:not(.chats-tab) .app-topbar,
@@ -210,13 +211,6 @@
   html body .ab-body:not(.ab-list-scroll) > .ab-hero { grid-column: 1; grid-row: 1 / span 12; padding: 36px 20px; }
 
   /* ---- Explorer: the supply and K's activity ---- */
-
-  /* ---- Profile: who you are on the left, your posts on the right ---- */
-  html body .kaposts-root-profile [data-kaposts-panel-root] > .kaposts-panel-body {
-    display: grid; grid-template-columns: minmax(320px, 1fr) minmax(0, 1.9fr); grid-template-rows: auto 1fr; column-gap: 28px; align-items: start;
-  }
-  html body .kaposts-root-profile [data-kaposts-panel-root] > .kaposts-panel-body > * { grid-column: 2; }
-  html body .kaposts-root-profile [data-kaposts-panel-root] > .kaposts-panel-body > .kaposts-profile-hero { grid-column: 1; grid-row: 1 / span 2; position: sticky; top: 0; }
 
   /* Explorer: K Activity on the left, the blocks or transactions on the right */
   html body .kx-main:not([hidden]) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: auto; align-items: start; }
