@@ -231,6 +231,12 @@ async function handlePush(event) {
     try { waits = Boolean(self.KaChatPushMap?.roomPushWaitsForApp(payload)); } catch { waits = false; }
     if (waits) await askOpenAppToFetchRoom(clients, payload);
   }
+  // Kaspa received with K in front (K f4e704f4): K's own banner, not the system's. The app says whether it drew it.
+  if (!suppress && appInFront) {
+    let received = null;
+    try { received = self.KaChatPushMap?.receivedPush(payload, mirror) || null; } catch { received = null; }
+    if (received && await askOpenApp(clients, "kachat:received-push", { ...received, silent: Boolean(mapped.options?.silent), route: mapped.options?.data?.route || null }, 1500)) suppress = true;
+  }
   if (suppress) {
     const tag = `kachat-quiet-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     await self.registration.showNotification(mapped.title || "K", { body: "", tag, silent: true, icon: iconUrl(), data: { quiet: true } });
@@ -259,6 +265,23 @@ async function handlePush(event) {
   }
   if (!options.tag) delete options.renotify;
   await self.registration.showNotification(mapped.title || "K", options);
+}
+
+/** Asks the app's windows in front (ui/web-push.js answers `{ shown }` on the port). True when one of them said it showed
+ *  it; false after `wait` ms, or with none to ask. */
+function askOpenApp(clients, type, data, wait) {
+  const front = clients.filter((client) => client.focused && client.visibilityState === "visible");
+  if (!front.length || typeof MessageChannel !== "function") return Promise.resolve(false);
+  return new Promise((resolve) => {
+    setTimeout(() => resolve(false), wait);
+    for (const client of front) {
+      try {
+        const port = new MessageChannel();
+        port.port1.onmessage = (event) => { if (event.data?.shown) resolve(true); };
+        client.postMessage({ type, data }, [port.port2]);
+      } catch { /* that window can't be asked */ }
+    }
+  });
 }
 
 /** Asks the app's windows in front to fetch a pushed room message (ui/web-push.js answers

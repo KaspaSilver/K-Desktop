@@ -1026,32 +1026,25 @@ function mountManage() {
       <header class="chatting-address-header">
         ${backButtonHtml("data-kusdt-manage-close")}
         <span class="chatting-address-balance">Manage ${esc(SYMBOL)}</span>
-        <!-- laid out as Manage Addresses (K 824a30bb): Discover kUSDT Addresses (K pulls for it) and
-             kUSDT Address Visibility at the top right -->
+        <!-- Discover kUSDT Addresses (K pulls for it); the rest is in Address Actions below (K 0cfb9cd4) -->
         <div class="manage-address-toolbar">
           <button class="manage-address-icon-button" type="button" data-kusdt-manage-refresh aria-label="Discover ${esc(SYMBOL)} Addresses" title="Discover ${esc(SYMBOL)} Addresses">${KUSDT_ICONS.refresh}</button>
-          <button class="manage-address-icon-button" type="button" data-kusdt-manage-visibility aria-label="${esc(SYMBOL)} Address Visibility" title="${esc(SYMBOL)} Address Visibility">${KUSDT_ICONS.checklist}</button>
         </div>
       </header>
       <div class="manage-address-body">
         <div data-kusdt-manage-summary></div>
         <div class="manage-address-list kusdt-holding-list" data-kusdt-manage-list></div>
       </div>
-      <button type="button" class="spending-actions-fab" data-kusdt-actions aria-label="New Address" title="New Address"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+      <button type="button" class="spending-actions-fab k-action-pill" data-kusdt-actions aria-label="Address Actions"></button>
     </div>`);
   manageEl.querySelector("[data-kusdt-manage-close]").addEventListener("click", () => { manageEl.hidden = true; });
   manageEl.querySelector("[data-kusdt-manage-refresh]").addEventListener("click", async (event) => {
     const button = event.currentTarget;
     button.classList.add("spinning");
     button.disabled = true;
-    try { await runDiscover(); } finally { button.classList.remove("spinning"); button.disabled = false; }
-  });
-  manageEl.querySelector("[data-kusdt-manage-visibility]").addEventListener("click", () => openVisibility());
-  // the floating + adds a fresh regular address (K 824a30bb; the kUSDT Actions sheet is gone)
-  manageEl.querySelector("[data-kusdt-actions]").addEventListener("click", async () => {
-    const number = await wallet.generateFresh();
-    if (number != null) deps.showToast?.(`Address #${number} is ready.`);
-    renderManage();
+    const done = runDiscover();
+    syncManageActions();
+    try { await done; } finally { button.classList.remove("spinning"); button.disabled = false; syncManageActions(); }
   });
   manageEl.addEventListener("click", (event) => {
     if (event.target.closest("[data-kusdt-about]")) { openAboutKusdt(); return; }
@@ -1159,6 +1152,53 @@ async function runCardAction(what, id) {
   }
 }
 
+// Address Actions, Manage Addresses' pill (K 0cfb9cd4, owner 2026-12-25; a + in the corner and a top right icon before): a
+// fresh regular address, since kUSDT never lives on a quantum-protected one, then the list's own two.
+let manageBusy = false;
+function syncManageActions() {
+  const pill = manageEl?.querySelector("[data-kusdt-actions]");
+  if (!pill) return;
+  // not while Discover is still writing the list
+  pill.disabled = manageBusy || Boolean(discovering);
+  pill.classList.toggle("discovering", Boolean(discovering));
+  pill.setAttribute("aria-busy", String(manageBusy));
+  pill.innerHTML = manageBusy ? '<span class="sk-spinner" aria-hidden="true"></span>'
+    : '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span>Address Actions</span>';
+}
+async function manageAction(run) {
+  if (manageBusy) return;
+  manageBusy = true;
+  syncManageActions();
+  try { await run(); } finally { manageBusy = false; syncManageActions(); renderManage(); }
+}
+registerActionMenu("[data-kusdt-actions]", {
+  label: "Address Actions", width: 312, placement: "pill", warning: "kUSDT can't be sent to or received on a quantum-protected address.",
+  items: () => [
+    { id: "regular", title: "Regular Address", hint: "Works with everything: Kaspa and kUSDT.", showsHint: true, icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>', action() {
+      void manageAction(async () => {
+        const number = await wallet.generateFresh();
+        if (number != null) deps.showToast?.(`Address #${number} is ready.`);
+      });
+    } },
+    { id: "hide-empty", title: "Hide Empty Used Addresses", hint: "Takes every used address with nothing on it off this list.", showsHint: true, startsGroup: true, icon: KUSDT_ICONS.eyeSlash, action() { void manageAction(hideEmptyUsed); } },
+    { id: "visibility", title: "Address Visibility", hint: "Choose which addresses show on this list.", showsHint: true, icon: KUSDT_ICONS.checklist, action() { openVisibility(); } },
+  ],
+});
+/** Every used address here with no kUSDT, off this list alone. One that holds some by a look made now stays; Manage
+ *  Addresses keeps its own list, and Address Visibility brings any back. */
+async function hideEmptyUsed() {
+  const owner = deps.account();
+  if (!owner) return;
+  const held = await wallet.freshHoldingIndices();
+  if (deps.account() !== owner) return;
+  if (!held) { deps.showToast?.("Couldn't reach the network. Try again in a moment."); return; }
+  const used = { usedIndices: deps.usedSpendingIndices?.() || new Set(), activity: wallet.activity() };
+  const empty = new Set(wallet.listed().filter((h) => h.spendingIndex != null && h.units === 0n && !held.has(h.spendingIndex) && isHoldingUsed(h, used)).map((h) => h.spendingIndex));
+  if (!empty.size) { deps.showToast?.("No empty used addresses to hide."); return; }
+  wallet.hideShown(empty);
+  deps.showToast?.(`Addresses hidden: ${empty.size}.`);
+}
+
 function renderManage() {
   if (!manageEl || manageEl.hidden) return;
   // a card's name is being typed: the rename's end repaints (ui/inline-rename.js)
@@ -1182,6 +1222,7 @@ export function openManageKusdt() {
   mountManage();
   manageUsed = deps.usedSpendingIndices?.() || new Set();
   manageEl.hidden = false;
+  syncManageActions();
   renderManage();
   wallet.refreshIfStale().catch(() => {});
 }

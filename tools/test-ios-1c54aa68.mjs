@@ -22,11 +22,6 @@ test("reply quotes come from the stored original, else name nobody (1:1, groups,
   assert.match(app, /const original = groupMessageByKey\(groupId, reply\.replyToId\);\n  return Boolean\(original && /);
   assert.match(app, /!isReplyToMyGroupMessage\(text, groupId\)/);
 });
-test("Change Chatting Address carries the seed's spending data, then Discovers", () => {
-  assert.match(app, /carrySpendingData\(previousAddress, engine\.address\);/);
-  assert.match(app, /function carrySpendingData\(from, to\)/);
-  assert.match(app, /for \(const key of \[RECEIVE_WAITING_KEY, RECEIVE_HANDED_OUT_KEY\]\)/);
-});
 test("swaps with other cryptos: mainnet only, never a kaspatest: payout or refund", () => {
   assert.match(read("ui/swap-start.js"), /testnet \? null : \{ id: "other"/);
   assert.match(read("ui/swaps.js"), /if \(IS_TESTNET \|\| kaspaSide\.some/);
@@ -54,9 +49,6 @@ test("Edit KaChat Profile: a failed read is Try Again, never blank fields to sav
   assert.match(names, /data-kl-profile-retry/);
   assert.match(names, /Couldn't load usernames/);
 });
-test("the chatting address picker: a failed balance read says so and doesn't move on", () => {
-  assert.match(app, /Couldn't check these addresses' balances/);
-});
 test("a claim that kept running shows its progress, not Failed; offers use a fresh DAA score", () => {
   assert.match(read("ui/kachat-names-live.js"), /const kept = !closed \? \[\.\.\.\(rt\.actions\.pending \|\| \[\]\)\]\.reverse\(\)/);
   assert.match(read("engine/kachat-names/actions.js"), /if \(daa == null\) return null;/);
@@ -71,10 +63,10 @@ test("group and room drafts are saved as you type", () => {
   assert.match(app, /function scheduleGroupDraftSave\(\)/);
   assert.match(read("ui/broadcasts.js"), /function scheduleRoomDraftSave\(\)/);
 });
-test("chess boards read left to right; testnet has no price; Desktop's banner named", () => {
+test("chess boards read left to right; testnet has no price; the way to back up named", () => {
   assert.match(css, /\.chess-board-frame, \.chess-files, \.chess-ranks, \.chess-mid, \.chess-board, \.chess-thumb-board \{ direction: ltr; \}/);
   assert.match(app, /if \(!IS_TESTNET\) fetchKasPrice\(selectedCurrency\)/);
-  assert.match(app, /click the backup banner at the top of the window/);
+  assert.match(app, /sign in to it and click Back Up Now/);
 });
 test("reply previews cut on graphemes, a Nextcloud share quoted by its caption", () => {
   assert.match(app, /function cutGraphemes\(text, max\)/);

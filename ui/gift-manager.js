@@ -168,7 +168,8 @@ export function createGiftManager(deps, { storage = globalThis.localStorage, now
       const isOurs = !wentHome && paid(owner);
       if (isOurs !== openedHere.has(address)) setOpenedHere(address, isOurs);
       const at = Number(spend.block_time) || now();
-      if (entry === "takeBack" && find(address) && now() - at < DAY) deps.recordBack?.({ id: `gift-back-${address}`, sompi, at, txId: String(spend.transaction_id || "").toLowerCase() });
+      // home again: by itself once its time ran out, or taken back by hand before (K 5f571d4d)
+      if (wentHome && find(address) && now() - at < DAY) deps.recordBack?.({ id: `gift-back-${address}`, sompi, at, txId: String(spend.transaction_id || "").toLowerCase(), byHand: entry !== "takeBack" });
       // someone else opened one of ours: who, and how much (K d866f750 GiftLinkWatch.announceOpened)
       if (!wentHome && !isOurs && find(address)) {
         const opener = (spend.outputs || []).filter((output) => String(output.script_public_key_address || "").toLowerCase() !== address)

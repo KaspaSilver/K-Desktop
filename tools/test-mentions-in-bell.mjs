@@ -95,7 +95,7 @@ test("a room hidden behind another tab keeps the reader's place; one at the newe
   assert.match(rooms, /if \(roomOnScreen && roomScrollPlace\?\.channel === activeChannel\) roomPlacePending = true;/);
   assert.match(rooms, /\} else if \(restoreRoomScrollPlace\(\)\) \{/);
   // the bell's jump lands at once, so a poll's re-render can't stop it short
-  assert.match(rooms, /row\.scrollIntoView\(\{ behavior: quiet \? "auto" : "smooth", block: "center" \}\);/);
+  assert.match(rooms, /row\.scrollIntoView\(\{ behavior: atOnce \? "auto" : "smooth", block: "center" \}\);/);
 });
 
 console.log(`mentions in the bell: ${passed} passed`);

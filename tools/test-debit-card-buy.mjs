@@ -17,8 +17,7 @@ const test = (name, f) => { try { f(); passed += 1; console.log(`ok - ${name}`);
 
 test("Buy: Crypto or Debit Card on mainnet, straight to crypto on testnet; the funding cards too", () => {
   const buy = fn("openBuyKaspa");
-  // straight to crypto on testnet unless the sheet has more to offer (K 09c9e601: the fund button's Receive Kaspa)
-  assert.match(buy, /if \(IS_TESTNET && !offersReceive[^)]*\) \{ openBuySell\("buy", \{ toChatting \}\); return "crypto"; \}/);
+  assert.match(buy, /if \(IS_TESTNET\) \{ openBuySell\("buy", \{ toChatting \}\); return "crypto"; \}/);
   // mainnet only (K DebitCardBuy.isOffered), one condition for every card entry (K 7dcef32f)
   assert.match(buy, /debitCardBuyOffered\(\) \? \{ id: "card", title: "Buy Kaspa with Debit Card"[^\n]*\} : null,/);
   assert.match(app, /function debitCardBuyOffered\(\) \{\n\s+return !IS_TESTNET;\n\}/);

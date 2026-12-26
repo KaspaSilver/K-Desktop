@@ -772,6 +772,22 @@ export function createKusdtWallet(deps) {
     emit();
     return true;
   }
+  /** Hide Empty Used Addresses' look (K 0cfb9cd4 freshHoldingIndices): the regular slots holding kUSDT, from a lookup made
+   *  now for this account; null when it didn't answer, and then nothing about the balances is known. */
+  async function freshHoldingIndices() {
+    const owner = current(), asked = now();
+    if (!owner) return null;
+    await refresh();
+    if (account() !== owner || lastRefreshed < asked || lastError || holdings == null) return null;
+    return new Set(heldHoldings().map((h) => h.spendingIndex).filter((i) => i != null));
+  }
+  /** Takes these empty slots off Manage kUSDT's list alone. */
+  function hideShown(indices) {
+    const owner = current();
+    if (!owner) return;
+    writeList(keys(owner).shown, shownIndices(owner).filter((i) => !indices.has(i)));
+    emit();
+  }
   function hiddenCount() {
     return (heldHoldings() || []).filter((h) => !isListed(h)).length;
   }
@@ -958,7 +974,7 @@ export function createKusdtWallet(deps) {
   return {
     subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); },
     refresh, refreshIfStale, discover, discoverIfStale, submit, startPolling, stopPolling, forgetAccount, followTrade,
-    heldHoldings, balance, listed, listedSpendingIndices, isListed, toggleListed, hideAll, clearShownEmpty, hiddenCount,
+    heldHoldings, balance, listed, listedSpendingIndices, isListed, toggleListed, hideAll, clearShownEmpty, hiddenCount, freshHoldingIndices, hideShown,
     holdingById, coinsOf, activity, usesTokens, freshReceive, releaseFreshReceive, generateFresh, ownTokenAddress, addShown,
     labelOf, heldOnText: () => heldOnText(heldHoldings(), labelOf), kasHeld: () => kasHeldSompi(heldHoldings() || []),
     storeFor, canHold: (address) => canHoldKusdt(address, deps.network),

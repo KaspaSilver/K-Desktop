@@ -63,6 +63,7 @@ import { encodeRoomDelete, parseRoomDelete, roomDeleteEntry, roomDeleteLookupSet
 import { groupParts, isLaterPart, VOICE_PATHS, voicePartSizes } from "../engine/voice-parts.js";
 import * as VoiceNotes from "./voice-notes.js";
 import { BELL_FILL_SVG, bellSlashSvg } from "./bar-glyphs.js";
+import { attachReplySlide, createReplyMode } from "./reply-mode.js";
 import { MENTIONS_ENABLED, mentionTokens, textMentionsName, roomMentionCandidates, attachMentionSuggestions } from "./username-mentions.js";
 import { primary as primaryName } from "../engine/name-services.js";
 
@@ -2258,11 +2259,9 @@ function buildMessageElement(m) {
   // A message that is nothing but a link: the preview card replaces the bubble (iOS loneLinkURL).
   const loneLink = !audioEnvelope && !internalLink && withinInline && !isEnvelopeText ? entirelyLinkUrl(originalText) : null;
   // Rooms follow KaPost's preview rules (KaPost b78fdb0): a link previews, by itself with no tap,
-  // only when its sender has a .kachat name and it is KaChat's own site or an allowed site with no
-  // adult words. Any other link stays plain text in the bubble, so no unknown server is contacted.
-  const senderNamed = Boolean(deps.hasKachatName?.(m.senderAddress));
+  // only when it is KaChat's own site or an allowed site with no adult words, whoever sent it (K f4e704f4). Any other link stays plain text in the bubble, so no unknown server is contacted.
   const previewCardFor = (url) => {
-    if (!senderNamed || !(isKaChatSiteLink(url) || allowsPreview(url))) return null;
+    if (!(isKaChatSiteLink(url) || allowsPreview(url))) return null;
     const card = deps.buildKaPostWebCard?.(url) || null;
     if (!card && !siteLinkPreviewsAsked.has(url)) {
       siteLinkPreviewsAsked.add(url);
@@ -2430,7 +2429,7 @@ function buildMessageElement(m) {
 }
 
 // Scrolls to the original a reply quotes and lights it up for a moment.
-function jumpToBroadcastMessage(txId, { quiet = false } = {}) {
+function jumpToBroadcastMessage(txId, { quiet = false, atOnce = quiet } = {}) {
   if (!txId || !roomBodyEl) return;
   // a reply to one of a voice note's hidden parts goes to the note's bubble (KaPost 369794e)
   txId = roomParts.anchorKeyOf.get(txId) || txId;
@@ -2439,7 +2438,7 @@ function jumpToBroadcastMessage(txId, { quiet = false } = {}) {
   // quiet: a mention opened from the bell that isn't in the loaded rows opens the room as usual
   if (!row) { if (!quiet) deps.showToast?.("Original message not available."); return; }
   // quiet (the bell's jump): at once, since a poll's re-render mid-glide would stop it short
-  row.scrollIntoView({ behavior: quiet ? "auto" : "smooth", block: "center" });
+  row.scrollIntoView({ behavior: atOnce ? "auto" : "smooth", block: "center" });
   row.classList.add("message-highlight");
   window.setTimeout(() => row.classList.remove("message-highlight"), 1200);
 }
@@ -2514,19 +2513,28 @@ function retryBroadcastMessage(m) {
 let broadcastReplyTarget = null; // { txId, senderAddress, preview }
 
 function startBroadcastReply(m) {
+  cancelBroadcastReply(); // an edit being written ends
   broadcastReplyTarget = {
     txId: m.txId,
     senderAddress: m.senderAddress,
     preview: humanizeBroadcastContent(effectiveContent(activeChannel, m)).replace(/\s+/g, " ").slice(0, 90),
   };
-  renderBroadcastReplyBanner();
-  composerInput?.focus();
+  if (roomReplyMode && roomBodyEl) {
+    const at = Number(m.blockTime) || Date.now();
+    roomReplyMode.open({
+      row: roomBodyEl.querySelector(`[data-broadcast-txid="${CSS.escape(m.txId)}"]`)?.closest(".broadcast-msg-row"),
+      day: deps.daySeparatorLabel?.(at) || "", time: new Date(at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }),
+    });
+  }
 }
+let roomReplyMode = null; // the blurred room while a reply is written (K 0cfb9cd4; ui/reply-mode.js)
 
 function cancelBroadcastReply() {
   broadcastReplyTarget = null;
   broadcastEditTarget = null;
-  renderBroadcastReplyBanner();
+  const banner = document.querySelector("[data-broadcast-reply-banner]"); // an edit's
+  if (banner) banner.hidden = true;
+  roomReplyMode?.close();
 }
 
 /** The banner's X: a reply is dropped; an edit is dropped with the text it put in the composer
@@ -2599,17 +2607,6 @@ async function sendBroadcastEdit(channel, targetTxId, text) {
   if (activeChannel === channel) renderRoom();
 }
 
-function renderBroadcastReplyBanner() {
-  const banner = document.querySelector("[data-broadcast-reply-banner]");
-  const title = document.querySelector("[data-broadcast-reply-title]");
-  const preview = document.querySelector("[data-broadcast-reply-preview]");
-  if (!banner) return;
-  banner.hidden = !broadcastReplyTarget;
-  if (broadcastReplyTarget) {
-    if (title) title.textContent = `Replying to ${senderName(broadcastReplyTarget.senderAddress)}`;
-    if (preview) preview.textContent = broadcastReplyTarget.preview;
-  }
-}
 
 /** `press`: pressOn(). */
 function openBroadcastMessageMenu(m, press) {
@@ -2898,7 +2895,7 @@ function renderRoom() {
   const aboutButton = document.querySelector("[data-broadcast-own-room-about]");
   if (aboutButton) aboutButton.hidden = isIndexerTrackedBroadcastChannel(activeChannel);
   syncRoomBell();
-  if (composerInput) composerInput.placeholder = `Message #${activeChannel}`;
+  if (composerInput && !roomReplyMode?.isOpen) composerInput.placeholder = `Message #${activeChannel}`;
   // No in-room retention banner: iOS removed it so the room reads clean.
   updateVoiceButtonVisibility();
   syncBroadcastFundingGate();
@@ -4159,6 +4156,38 @@ export function openBroadcastMessageFromNotification(channel, txId) {
   window.setTimeout(() => { if (activeChannel === clean) jumpToBroadcastMessage(txId, { quiet: true }); }, 300);
 }
 
+/** A message search found (K 0cfb9cd4): the room opens at it, its rows drawn far enough back to hold it. */
+export function openBroadcastRoomAtMessage(channel, txId) {
+  const clean = normalizeBroadcastChannel(channel);
+  if (!deps || !clean) return;
+  if (activeChannel !== clean) openRoom(clean);
+  window.setTimeout(() => {
+    if (activeChannel !== clean || !roomBodyEl) return;
+    const rows = messageCache[clean] || [], index = rows.findIndex((m) => m.txId === txId);
+    if (index >= 0 && rows.length - index + 20 > roomWindow) {
+      try { roomBodyEl.dispatchEvent(new Event("kachat:pin-hold")); } catch { /* no pin */ }
+      roomWindow = rows.length - Math.max(0, index - 20);
+      renderRoom();
+    }
+    jumpToBroadcastMessage(txId, { atOnce: true });
+  }, 60);
+}
+/** The words of what this device holds from the rooms in the list (K searchableMessages), at most 20,000 a room: blocked and
+ *  hidden senders left out, an edited message with its newest words. */
+const SEARCHED_PER_ROOM = 20_000;
+export function* searchableRoomMessages() {
+  if (!deps) return;
+  for (const name of listedChannels()) {
+    const hidden = hiddenIn(name);
+    for (const m of (messageCache[name] || []).slice(-SEARCHED_PER_ROOM)) {
+      if (hidden.has(m.senderAddress) || isOtherAccountsUnsentRow(m) || deps.parseReactionEnvelope?.(m.content) || deps.parseEditEnvelope?.(m.content)) continue;
+      yield { room: name, txId: m.txId, sender: m.senderAddress, at: Number(m.blockTime || 0), content: stripBidiControls(effectiveContent(name, m)) };
+    }
+  }
+}
+/** A room sender's name, as the room shows it. */
+export function broadcastSenderName(address) { return senderName(address); }
+
 export function initBroadcasts(dependencies) {
   deps = dependencies;
   onIndexerAvailabilityChange(handleIndexerAvailability);
@@ -4180,6 +4209,20 @@ export function initBroadcasts(dependencies) {
   voicePanelEl = document.querySelector("[data-broadcast-voice-panel]");
   voiceBtn = document.querySelector("[data-broadcast-voice]");
   document.querySelector("[data-broadcast-reply-cancel]")?.addEventListener("click", cancelBroadcastComposeBanner);
+  if (roomBodyEl) {
+    roomReplyMode = createReplyMode({
+      screen: document.querySelector("[data-broadcast-room]"), header: document.querySelector("[data-broadcast-room] .kaposts-thread-header"),
+      list: roomBodyEl, input: () => composerInput, onCancel: () => cancelBroadcastReply(),
+    });
+    const messageOf = (row) => (messageCache[activeChannel] || []).find((m) => m.txId === row.querySelector("[data-broadcast-txid]")?.dataset.broadcastTxid && !m.status);
+    attachReplySlide(roomBodyEl, {
+      rowOf: (target) => {
+        const row = target.closest(".broadcast-msg-row");
+        return row && target !== row && !target.matches("[data-broadcast-txid]") && !broadcastEditTarget && messageOf(row) ? row : null;
+      },
+      onReply: (row) => { const m = messageOf(row); if (m) startBroadcastReply(m); },
+    });
+  }
 
   loadState();
   renderChannelList();

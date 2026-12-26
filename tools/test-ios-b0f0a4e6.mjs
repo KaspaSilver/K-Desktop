@@ -118,11 +118,11 @@ await test("a KaPost push names the person; a tip push is the tipper's chat noti
   const key = KaspaEngine.prototype.kapostPubkeyForAddress.call(null, ME).slice(2);
   const mirror = { account: "kaspa:qpme", unit: "KAS", sound: true, kapostsNames: { [key]: "Alice" }, names: {} };
   const like = PushMap.notificationFromPush({ type: "kaposts", actor_pubkey: `02${key}`, subtitle: "kaspa:qzk2…", body: "liked your post", kaposts_kind: "vote_up", tx_id: "t1" }, mirror, {});
-  assert.equal(like.title, "KaPost");
+  assert.equal(like.title, "Posts");
   assert.equal(like.options.body, "Alice liked your post");
   const tip = PushMap.notificationFromPush({ type: "kaposts", actor_pubkey: key, body: "tipped your post: 0.2 KAS", kaposts_kind: "tip", tx_id: "e".repeat(64), post_id: "f".repeat(64) }, mirror, {});
   // a Posts notice since K 5.6 (applyTipAsPostsNotice), opening the post; the tag still pairs it with its payment push
-  assert.equal(tip.title, "KaPost");
+  assert.equal(tip.title, "Posts");
   assert.equal(tip.options.body, "Alice: Received a tip: 0.2 KAS");
   assert.equal(tip.options.tag, `kachat-chat-${ME}`, "the tag its payment push uses");
   assert.equal(tip.options.data.key, "e".repeat(64));

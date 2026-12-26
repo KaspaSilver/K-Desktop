@@ -168,7 +168,7 @@ let joinFeeText = null;               // "0.0017 KAS" once estimated this sessio
 // name "games": a card per game, where KaPlay opens (KaPlay 45f28d9). name "home": Chess.
 // name "home" is Chess's screen with its leaderboard (K 518fdc8c: the separate leaderboard screens are gone).
 // name "bots": Play > Bots (ui/chess-bots.js paints and drives its own screens).
-// name "arcade": Snake or 2048 (K 518fdc8c; ui/arcade.js paints and drives its own screens).
+// name "arcade": Snake, 2048 or Blocks (K 518fdc8c; ui/arcade.js paints and drives its own screens).
 let view = { name: "games", mode: "duel", tab: "play", tournamentId: null, gameId: null };
 let autoOpenedGameId = null;
 let spectatorSwitchedFor = null;  // the player's game the board-watching spectator was sent to the bracket for
@@ -1277,7 +1277,7 @@ function renderGames() {
         <span class="chess-t-row-main"><strong>Chess</strong><small>${CHESS_ONLINE_ON ? "1v1, tournaments and five bots. Online moves and bot results go on Kaspa." : "Five bots, level 1 to 5. Beat one to unlock the next."}</small></span>
         <span class="chess-t-row-chevron">${ICON_CHEVRON}</span>
       </button>
-      ${/* The arcade (K 518fdc8c GamesView, ARCADE.md): Snake and 2048 beside Chess. */ ""}
+      ${/* The arcade (K 518fdc8c GamesView, ARCADE.md): Snake, 2048 and Blocks beside Chess. */ ""}
       ${ARCADE_GAMES.map((game) => `
         <button class="chess-t-game-card" type="button" data-chess-t-arcade="${esc(game.id)}">
           <span class="chess-t-game-card-icon">${arcadeIconHtml(game.id)}</span>

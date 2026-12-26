@@ -9,7 +9,7 @@ export const SUPPORT_EMAIL = "kaspasilver@gmail.com";
 // ---- reports (iOS ContentReport.swift) ---------------------------------------------------------
 
 export function reportMailUrl(body) {
-  return `mailto:${SUPPORT_EMAIL}?subject=${encodeURIComponent("KaPost report")}&body=${encodeURIComponent(body)}`;
+  return `mailto:${SUPPORT_EMAIL}?subject=${encodeURIComponent("Post report")}&body=${encodeURIComponent(body)}`;
 }
 
 /** iOS KaPostCellView.reportPost. */

@@ -420,12 +420,12 @@ function saveHistory() {
   if (!key) return;
   try { localStorage.setItem(key, JSON.stringify(history)); } catch { /* storage full or blocked */ }
 }
-/** How many swaps Buy/Sell History holds, beside its Wallet card's chevron (K 5d9bb760
- *  SwapHistoryCountText, as Your Usernames shows its names): again on every change and account switch. */
+/** Buy/Sell History's button on Wallet, only with a trade in it (K 0cfb9cd4, owner 2026-12-25): again on every change and
+ *  account switch. */
 function renderHistoryCount() {
   let el = null;
-  try { el = document.querySelector("[data-wallet-swap-history-count]"); } catch { el = null; }
-  if (el) el.textContent = account() ? String(history.length) : "";
+  try { el = document.querySelector("[data-wallet-swap-history]"); } catch { el = null; }
+  if (el) el.hidden = !account() || !history.length;
 }
 /** Buy/Sell History's count, for the Wallet card. */
 export function swapHistoryCount() {

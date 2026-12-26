@@ -47,7 +47,7 @@ const html = read("index.html");
 test("named pills at the bottom center: Chat, Contact, Portfolio, Post and Address Actions", () => {
   assert.match(html, /data-new-chat-fab data-action-menu-button aria-haspopup="menu" aria-expanded="false" aria-label="Chat Actions">[^]*<span data-new-chat-fab-title>Chat Actions<\/span>/);
   assert.match(app, /registerActionMenu\("\[data-new-chat-fab\]", \{\n  label: "Chat Actions",\n  placement: "pill",/);
-  assert.match(app, /chatListFilter === "groups" \? "New Group Chat" : chatListFilter === "publicChats" \? "Add Public Chat" : "Chat Actions"/);
+  assert.match(app, /chatListFilter === "groups" \? "New Group Chat" : chatListFilter === "publicChats" \? "Add Public Chat" : chatListFilter === "bots" \? "Add Bot" : "Chat Actions"/);
   assert.match(read("ui/address-book.js"), /registerActionMenu\("\[data-ab-actions\]", \{ label: "Contact Actions", width: 272, placement: "pill"/);
   assert.match(read("ui/portfolio.js"), /registerActionMenu\("\[data-portfolio-actions\]", \{ label: "Portfolio Actions", width: 272, placement: "pill"/);
   assert.match(read("ui/kaposts.js"), /registerActionMenu\("\[data-kaposts-compose\]", \{ label: "Post Actions", placement: "pill"/);

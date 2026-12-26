@@ -151,13 +151,13 @@ async function runJob({ answers, sendImpl, score = 7 }) {
 {
   const { job } = await runJob({ answers: ["accepted"] });
   assert.equal(job.shareEnabled, true);
-  assert.equal(job.shareTitle, "Share to KaPost");
+  assert.equal(job.shareTitle, "Share as a Post");
   job.sharePosting();
   assert.equal(job.shareEnabled, false, "Posting... disables Share");
-  assert.equal(job.shareTitle, "Posting to KaPost…");
+  assert.equal(job.shareTitle, "Posting…");
   job.shareResult({ ok: true });
   assert.equal(job.shareEnabled, false, "Shared stays off");
-  assert.equal(job.shareTitle, "Shared to KaPost");
+  assert.equal(job.shareTitle, "Shared as a Post");
   job.share = "none";
   job.sharePosting();
   job.shareResult({ unknown: true });

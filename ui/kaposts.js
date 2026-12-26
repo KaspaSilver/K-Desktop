@@ -2077,6 +2077,18 @@ function linkifyPostText(text, { interactive = true } = {}) {
   return out;
 }
 
+/** A bio, always whole, its links K's own router's (K 0cfb9cd4 ProfileBioText, owner 2026-12-25). */
+function linkifyBio(bio) {
+  const text = String(bio);
+  let html = "", last = 0;
+  for (const match of text.matchAll(URL_PATTERN)) {
+    const url = match[0].replace(/[),.;:!?\]]+$/, ""), shown = deps.escapeHtml(url);
+    html += `${deps.escapeHtml(text.slice(last, match.index))}<span class="kaposts-link" role="link" tabindex="0" data-kaposts-bio-link="${shown}">${shown}</span>`;
+    last = match.index + url.length;
+  }
+  return html + deps.escapeHtml(text.slice(last));
+}
+
 // The pre-markdown path, kept for the overwhelmingly common plain post: URLs and mentions only.
 function linkifyPlainText(value) {
   let result = "";
@@ -2481,9 +2493,8 @@ function postCellHtml(post, { inThread = false, isRoot = false, replyInline = tr
   const kLink = deps.kLinkIn?.(textBeforeK) || null;
   const textWithoutCards = kLink ? kLink.bodyText : textBeforeK;
   // And a link drawn as its preview card, or the link itself if that can't load: KaChat's own site
-  // (KaPost f81c467) or an allowed site's link, only for a poster with a .kachat name (KaPost
-  // b78fdb0); anyone else's links stay plain text.
-  const siteLink = kapostsPreviewLinkIn(textWithoutCards, { named: Boolean(deps.hasKachatName?.(post.posterAddress)) });
+  // (KaPost f81c467) or an allowed site's link (KaPost b78fdb0), whoever posted it (K f4e704f4).
+  const siteLink = kapostsPreviewLinkIn(textWithoutCards);
   const shownText = siteLink ? siteLink.bodyText : textWithoutCards;
   const isLong = kapostsCharCount(shownText) > 280 || (shownText.slice(0, 281).match(/\n/g) || []).length >= 8;
   // Show more expands the post IN PLACE now. It used to open the thread, so the only way to read
@@ -5094,7 +5105,7 @@ function renderPanel() {
           ${isMine && isRootProfilePanel(panel) && deps.referralLinkOffered?.() ? `<span class="kaposts-profile-actions kaposts-referral-actions"><button class="kaposts-edit-kns kaposts-referral" type="button" data-kaposts-referral>${REFERRAL_LINK_SVG}Referral Link</button></span>` : ""}
           <div class="kaposts-profile-meta">
             ${/* iOS myProfileSheet / posterProfileSheet order: name, counts, bio, then (own
-                 profile only) the Edit KaChat Profile capsule. Counts read 0 until they load. */ ""}
+                 profile only) the Edit Profile capsule. Counts read 0 until they load. */ ""}
             <strong>${deps.escapeHtml(posterName(address))}</strong>
             ${/* The counts are numbers again here, whatever the indexer sent (audit 2026-11-25
                  #7): profileCountText never lets text from its JSON into the page. */ ""}
@@ -5111,9 +5122,9 @@ function renderPanel() {
               ${/* Tip beside Chat (K 46bde0ad, owner 2026-12-01): the tip sheet, as Tip In sets. */ ""}
               <button class="kaposts-profile-chat kaposts-profile-tip" type="button" data-kaposts-profile-tip title="Tip ${deps.escapeHtml(posterName(address))}"><img src="${kaspaLogoUrl}" alt="" aria-hidden="true" />Tip</button>
             </span>` : ""}
-            ${profile.bio ? `<span class="kaposts-profile-bio" data-kaposts-profile-bio>${deps.escapeHtml(profile.bio)}</span><button type="button" class="kaposts-bio-more" data-kaposts-bio-more hidden>More</button>` : ""}
+            ${profile.bio ? `<span class="kaposts-profile-bio" data-kaposts-profile-bio>${linkifyBio(profile.bio)}</span>` : ""}
             ${isMine && isRootProfilePanel(panel) ? rootProfileButtonsHtml() : ""}
-            ${isMine && !isRootProfilePanel(panel) ? `<span class="kaposts-profile-buttons"><button class="kaposts-edit-kns" type="button" data-kaposts-edit-profile><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${PANEL_ICONS.idCard}"/></svg>Edit KaChat Profile</button>${/* Beside it, Wallet (iOS 865c9ab): the chatting address's balance, history and coins -
+            ${isMine && !isRootProfilePanel(panel) ? `<span class="kaposts-profile-buttons"><button class="kaposts-edit-kns" type="button" data-kaposts-edit-profile><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${PANEL_ICONS.idCard}"/></svg>Edit Profile</button>${/* Beside it, Wallet (iOS 865c9ab): the chatting address's balance, history and coins -
                  Desktop's Manage Address screen. */ ""}${deps.openChattingWallet && deps.engine.address ? `<button class="kaposts-edit-kns kaposts-wallet-button" type="button" data-kaposts-wallet>${WALLET_SVG}Wallet</button>` : ""}${/* And Request (KaPost 9653c04): a payment request link to copy or share. */ ""}${deps.openRequestPayment && deps.engine.address ? `<button class="kaposts-edit-kns kaposts-wallet-button" type="button" data-kaposts-request aria-label="Request Payment">${REQUEST_SVG}Request</button>` : ""}</span>` : ""}
           </div>
         </div>
@@ -5145,10 +5156,6 @@ function renderPanel() {
     lastProfileHeroHtml = heroHtml;
     // The whole banner at the full width, at its own proportions (iOS c66bfc7).
     // The .kachat <img> banner sizes its box itself when it loads (banner-fit.js data-banner-fit).
-    // More appears only when the three-line clamp actually hid something.
-    const bioEl = panelBodyEl.querySelector("[data-kaposts-profile-bio]");
-    const bioMore = panelBodyEl.querySelector("[data-kaposts-bio-more]");
-    if (bioEl && bioMore) bioMore.hidden = !(bioEl.scrollHeight > bioEl.clientHeight + 1);
     const profileTab = panel.tab === "replies" ? "replies" : "posts";
     mountPagerSentinel(
       `profile-${profileTab}`,
@@ -9071,6 +9078,8 @@ export function initKaPosts(dependencies) {
       if (found) deps.openKaChatLink?.(found.challenge.url, { author: post.posterAddress || null });
       return;
     }
+    const bioLink = event.target.closest("[data-kaposts-bio-link]");
+    if (bioLink) { openPostLink(bioLink.dataset.kapostsBioLink); return; }
     const link = event.target.closest("[data-kaposts-link]");
     if (link) {
       event.stopPropagation();
@@ -9180,11 +9189,6 @@ export function initKaPosts(dependencies) {
     if (event.target.closest("[data-kaposts-wallet]")) { deps.openChattingWallet?.(); return; }
     if (event.target.closest("[data-kaposts-referral]")) { deps.openReferralLink?.(); return; }
     if (event.target.closest("[data-kaposts-request]")) { deps.openRequestPayment?.(); return; }
-    if (event.target.closest("[data-kaposts-bio-more]") && activePanel?.type === "profile") {
-      const bio = posterProfilePieces(activePanel.address).bio || "";
-      deps.alertDialog?.({ title: "Bio", message: bio, confirmLabel: "Done" });
-      return;
-    }
     if (profileFollow && activePanel?.type === "profile") {
       toggleFollow({ posterAddress: activePanel.address, posterPubkey: activePanel.pubkey });
       renderPanel();

@@ -5,7 +5,7 @@
 // boards and the record store take their I/O as arguments, so tools/test-arcade-services.mjs runs
 // them under node. ui/arcade.js wires them to the wallet, fetch and localStorage.
 
-import { arcadeGame, arcadeSeedHex } from "./arcade.js";
+import { ARCADE_GAMES, arcadeGame, arcadeSeedHex } from "./arcade.js";
 import { isPaymentAddress } from "./payment-request.js";
 import {
   periodSinceMs, LEADERBOARD_PERIODS, isRetryableSendError, friendlySendErrorMessage, sendOutcomeUnknownTxid,
@@ -196,10 +196,10 @@ export class ArcadeStampJob {
 
   /** The game-over button's title (K shareTitle): the share's state first, then the stamp's. */
   get shareTitle() {
-    if (this.share === "posting") return "Posting to KaPost…";
-    if (this.share === "shared") return "Shared to KaPost";
+    if (this.share === "posting") return "Posting…";
+    if (this.share === "shared") return "Shared as a Post";
     if (this.share === "unconfirmed") return "Not confirmed";
-    return this.state === "failed" ? "Retry the Stamp" : "Share to KaPost";
+    return this.state === "failed" ? "Retry the Stamp" : "Share as a Post";
   }
 
   /** Post was clicked in the quick composer. */
@@ -243,7 +243,7 @@ export function parseArcadeRecords(raw) {
 export function addArcadeRecord(list, record) {
   const all = [...list.filter((r) => r.gameId !== record.gameId), record];
   const kept = [];
-  for (const game of ["snake", "2048"]) {
+  for (const { id: game } of ARCADE_GAMES) {
     kept.push(...all.filter((r) => r.game === game).sort((a, b) => b.score - a.score).slice(0, RECORDS_PER_GAME));
   }
   return kept;

@@ -69,7 +69,6 @@ test("wiring", () => {
   // Receive hands out regular addresses since KaPay 3d126db, so its quantum spent check went with it.
   assert.match(app, /lowestUnusedIndex: lowestUnusedRegularIndex,/);
   assert.match(app, /for \(const earlier of takePreviousChattingAddresses\(address\)\)/);
-  assert.match(app, /movePreviousChattingAddresses\(previousAddress, engine\.address\);/);
   assert.match(app, /const cache = loadSpendingBalCache\(\);\n\s+\/\/ none saved either[^\n]*\n\s+balances = new Map/);
   assert.match(read("index.html"), /data-spending-detail-options/);
 });

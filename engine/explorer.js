@@ -29,7 +29,7 @@ export const TX_KINDS = Object.freeze({
   kachatMessage: { title: "K Message", plural: "K Messages", icon: "lock", explanation: "An end-to-end encrypted K message. Only the two people in the chat can read it." },
   handshake: { title: "Handshake", plural: "Handshakes", icon: "wave", explanation: "Opens an encrypted K chat between two addresses." },
   paymentNotice: { title: "Payment Notice", plural: "Payment Notices", icon: "bell", explanation: "Tells a chat about a payment made from another address." },
-  kapost: { title: "Post", plural: "Posts", icon: "post", explanation: "A public post on KaPost, signed by its author." },
+  kapost: { title: "Post", plural: "Posts", icon: "post", explanation: "A public post on K, signed by its author." },
   publicChat: { title: "Public Chat", plural: "Public Chat Messages", icon: "hash", explanation: "A message in a public chat room, readable by anyone." },
   kachatName: { title: "Username", plural: "Username Actions", icon: "at", explanation: "A .kachat username registered, renewed or traded on the registry." },
   kusdtTransfer: { title: "kUSDT Transfer", plural: "kUSDT Transfers", icon: "dollar", explanation: "kUSDT, a dollar token on Kaspa, moved between addresses." },

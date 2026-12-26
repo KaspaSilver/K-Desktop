@@ -1,0 +1,25 @@
+/* Sliding a bubble to reply, and the blurred chat while a reply is written (ui/reply-mode.js, K 0cfb9cd4 ReplySlide). */
+.message-area .message-row, .broadcast-room-body .broadcast-msg-row { touch-action: pan-y pinch-zoom; }
+.reply-sliding { overflow-x: hidden !important; user-select: none; -webkit-user-select: none; }
+.reply-slid { position: relative; }
+.reply-slide-arrow { position: absolute; z-index: 2; width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; opacity: 0; pointer-events: none; background: var(--ios-gray5, var(--surface-2)); color: var(--muted); }
+.reply-slide-arrow.far { background: var(--kaspa); color: #000; }
+.reply-slide-arrow svg { width: 15px; height: 15px; fill: currentColor; }
+
+.replying :is(.message-area, .broadcast-room-body):not(.reply-focus-row) { filter: blur(14px); clip-path: inset(0); transition: filter .25s ease; }
+.replying .group-scroll-bottom { display: none; }
+/* back, the bell and the chess button step aside for the X */
+.replying :is(.conversation-header, .kaposts-thread-header) > :is(.back-button, .conversation-call-button, .kaposts-icon-button) { visibility: hidden; }
+.replying :is(.conversation-header, .kaposts-thread-header) { position: relative; }
+.reply-close { display: none; }
+.replying .reply-close { position: absolute; z-index: 3; top: 50%; right: 12px; width: 40px; height: 40px; margin-top: -20px; padding: 0; display: grid; place-items: center; border-radius: 50%; border: 1px solid var(--glass-stroke); background: var(--material); color: var(--text); cursor: pointer; }
+.reply-close svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; }
+
+.reply-focus { position: absolute; z-index: 4; box-sizing: border-box; padding-bottom: 6px; display: flex; flex-direction: column; justify-content: flex-end; background: color-mix(in srgb, var(--bg-plain) 65%, transparent); animation: replyFocusIn .25s ease; cursor: default; }
+.reply-focus.leaving { opacity: 0; transition: opacity .2s ease; }
+.reply-focus > .reply-focus-date { flex: 0 0 34px; margin: 0; display: grid; grid-auto-flow: column; gap: 4px; place-content: center; font-family: inherit; font-size: 12px; color: var(--muted); white-space: pre; }
+.reply-focus-date strong { font-weight: 600; }
+.reply-focus > .reply-focus-row { flex: 0 1 auto; min-height: 0; height: auto; max-height: none; width: 100%; max-width: none; margin: 0; padding: 0 !important; overflow: visible; background: none; border: 0; pointer-events: none; text-align: left; }
+.reply-focus > .reply-focus-row.is-cut { overflow: hidden; -webkit-mask-image: linear-gradient(#000 85%, transparent); mask-image: linear-gradient(#000 85%, transparent); }
+@keyframes replyFocusIn { from { background: transparent; } }
+@media (prefers-reduced-motion: reduce) { .reply-focus { animation: none; } }

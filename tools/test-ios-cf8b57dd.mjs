@@ -56,7 +56,7 @@ await test("the push: a gift_opened of a transaction this device sent back says 
   const base = { account: me, giftLinks: { [link]: "invite" }, names: {} };
   assert.notEqual(push(base).suppress, true, "an opening from someone else still rings");
   assert.equal(push({ ...base, giftTakenBack: ["ab12"] }).suppress, true, "sent back here: quiet");
-  assert.match(read("public/sw-push.js"), /if \(sentBack \|\| forAnotherAccount \|\|/);
+  assert.match(read("public/sw-push.js"), /const returned = !isInvite && \(sentBack \|\| cameHome\);/);
 });
 
 console.log(`\n${passed} passed, ${failed} failed`);

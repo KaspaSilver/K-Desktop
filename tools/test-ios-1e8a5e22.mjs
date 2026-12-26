@@ -124,7 +124,7 @@ await test("the pot takes no less than a request needs (L3)", () => {
 
 // MARK: - Gifts
 
-await test("returned only once the chain shows it; a take-back by hand is silent in the push (M11, M13)", () => {
+await test("returned only once the chain shows it; a take-back by hand says it was returned (M11, M13; K 5f571d4d)", () => {
   const gifts = read("ui/gift-manager.js");
   assert.doesNotMatch(gifts, /sompi: next\.sompi, at: now\(\)/);
   assert.match(gifts, /if \(entry === "open" && gift\.senderAddress === owner\) deps\.noteTakenBack\?\.\(transaction\.txId\);/);
@@ -136,9 +136,9 @@ await test("returned only once the chain shows it; a take-back by hand is silent
   const push = (mirror, tx = "AB12") => notificationFromPush({ type: "gift_opened", tx_id: tx, address: LINK, taken: "500000000", outputs: [{ address: ME, amount: "499990000" }] },
     { account: ME, unit: "KAS", names: {}, giftLinks: { [LINK]: "gift" }, ...mirror });
   assert.equal(push({}).title, "Your gift has returned", "its time ran out");
-  assert.equal(push({ giftTakenBack: ["ab12"] }).suppress, true, "taken back by hand here");
-  assert.equal(push({ giftExpiries: { [LINK]: Date.now() + 3_600_000 } }).suppress, true, "back before its end: by hand");
-  assert.equal(push({ giftExpiries: { [LINK]: Date.now() - 60_000 } }).suppress, false);
+  assert.equal(push({ giftTakenBack: ["ab12"] }).title, "Your gift was returned", "taken back by hand here");
+  assert.equal(push({ giftExpiries: { [LINK]: Date.now() + 3_600_000 } }).title, "Your gift was returned", "back before its end: by hand");
+  assert.equal(push({ giftExpiries: { [LINK]: Date.now() - 60_000 } }).title, "Your gift has returned");
   assert.match(app, /giftTakenBack: giftTakenBackForPush\(\),\n\s+giftExpiries: giftExpiriesForPush\(\),/);
 });
 

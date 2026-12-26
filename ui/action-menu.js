@@ -47,8 +47,8 @@ const HINTED_WIDTH = 310;
  * the list still scrolls from it) or "dock" (over a dock item; `align: "end"` from the right), and `intercept: () => boolean`, run first on a press that would open it: true when the
  * screen handled it another way. `holdOnly`: a tap is the button's own; only holding or sliding up
  * opens the panel, while `canHold()`. `onRowContext(id)`: a right-click on a row. `items`, `question` and `warning` are asked with the
- * button pressed. `question`: `{ title, note }` over the rows, which answer it; a hold does nothing then, the
- * answer is always a tap of its own. `warning`: a line under the rows.
+ * button pressed. `question`: `{ title, note }` over the rows, which answer it (nothing else closes it); a hold does
+ * nothing then, the answer is always a tap of its own. `warning`: a line under the rows.
  */
 export function registerActionMenu(selector, config) { menus.push([selector, config]); }
 
@@ -222,19 +222,19 @@ function openActionMenu(button, config, { focus = false } = {}) {
     root.appendChild(close);
   }
   button.setAttribute("aria-expanded", "true");
-  open = { root, panel, items, button, config };
+  // a question is answered, never closed by a click outside (K f4e704f4 mustAnswer); a menu still closes
+  open = { root, panel, items, button, config, keepsOpen: Boolean(question) };
   if (placement === "above") followButton(open, at);
   if (focus) (panel.querySelector('[aria-checked="true"]') || panel.querySelector("[data-action-menu-item]"))?.focus({ preventScroll: true });
 }
 
 /**
  * A question or a notice in the middle of the screen, in the same panel (K e36493c5 panelQuestion, owner
- * 2026-12-03; an alert before). Answers with the choice's id; a click outside and Escape are the last one, unless
- * `tapOutsideCloses` is false: then only a choice closes it, and a resize of the window keeps it up too (the starter
- * tips, K 70a67c46, owner 2026-12-22).
+ * 2026-12-03; an alert before). Answers with the choice's id. Only a choice closes it, never a click outside or Escape
+ * (K f4e704f4, owner 2026-12-25), and a resize of the window keeps it up too: there's always a choice that backs out, last.
  * `choices`: `[{ id, title, hint, showsHint, icon, picture, checked, startsGroup, destructive }]`; `warning`: a line under them.
  */
-export function askInPanel({ title, note = "", choices, warning = "", tapOutsideCloses = true }) {
+export function askInPanel({ title, note = "", choices, warning = "" }) {
   closeActionMenu();
   return new Promise((resolve) => {
     let answer = choices.at(-1)?.id ?? null;
@@ -246,7 +246,7 @@ export function askInPanel({ title, note = "", choices, warning = "", tapOutside
     panel.style.maxHeight = `${window.innerHeight - 40}px`;
     const before = document.activeElement;
     // the choice's action runs after the panel has closed, and says which it was
-    open = { root, panel, items, button: null, config: null, keepsOpen: !tapOutsideCloses, openedAt: performance.now(), release: () => {
+    open = { root, panel, items, button: null, config: null, keepsOpen: true, openedAt: performance.now(), release: () => {
       window.setTimeout(() => { if (before?.isConnected) before.focus?.({ preventScroll: true }); resolve(answer); });
     } };
     panel.querySelector("[data-action-menu-item]")?.focus({ preventScroll: true });
@@ -566,7 +566,7 @@ if (typeof document !== "undefined" && typeof document.addEventListener === "fun
     const index = rows.indexOf(document.activeElement);
     if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); if (!open.keepsOpen) closeActionMenu({ focus: true }); }
     // a question in the middle keeps the focus on its answers (Tab goes round them); a button's panel closes
-    else if (event.key === "Tab" && !open.button) {
+    else if (event.key === "Tab" && (!open.button || open.keepsOpen)) {
       event.preventDefault();
       rows[(index + (event.shiftKey ? -1 : 1) + rows.length) % rows.length]?.focus();
     } else if (event.key === "Tab") closeActionMenu();
@@ -578,7 +578,8 @@ if (typeof document !== "undefined" && typeof document.addEventListener === "fun
   // (a composer's panel follows its + instead: the keyboard going down resizes some phones' window)
   window.addEventListener("resize", () => {
     if (!open || open.config?.placement === "above") return;
-    // one that keeps open stays in the middle, sized to the new window
+    // a button's question comes out of its button again; one in the middle stays there, sized to the new window
+    if (open.keepsOpen && open.button) { openActionMenu(open.button, open.config); return; }
     if (open.keepsOpen) {
       open.panel.style.width = `${Math.min(320, window.innerWidth - 40)}px`;
       open.panel.style.maxHeight = `${window.innerHeight - 40}px`;

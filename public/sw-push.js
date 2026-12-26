@@ -277,6 +277,9 @@
       // A contact set to Off rings nothing, a payment included: their chat is out of the
       // registration, but a payment to you is keyed on your own address (K 8cb4c88e).
       if (has(m.off, sender)) out.suppress = true;
+      // A bot that isn't one of this account's chats was deleted, and goes on sending: silent until it's added back
+      // (K 1e5ef6ca).
+      if (BOT_NAMES[sender] && Array.isArray(m.chats) && !has(m.chats, sender)) out.suppress = true;
       // Someone the app holds as a Message Request was announced once already: their later
       // messages are silent until accepted, as in the open app (K chat_request_addresses).
       if (type !== "payment" && has(m.requests, sender)) out.suppress = true;
@@ -395,7 +398,7 @@
           const amount = String(p.body || "").split(": ").pop().split(" ")[0];
           // a Posts notice, never the tipper's chat (K 5.6 applyTipAsPostsNotice): being tipped starts no chat, and
           // its row is filed in Your Address
-          out.title = "KaPost";
+          out.title = "Posts";
           const tipText = /^\d+(\.\d+)?$/.test(amount) ? `Received a tip: ${amount} ${unit}` : "Received a tip";
           const tipperName = actorName || nameFor(m, tipper);
           out.options.body = tipperName ? `${tipperName}: ${tipText}` : tipText;
@@ -411,7 +414,7 @@
           return out;
         }
       }
-      out.title = "KaPost";
+      out.title = "Posts";
       out.options.body = joined(actorName || String(p.subtitle || "").trim(), tidy(p.body, ""), " ") || "New activity";
       out.options.tag = `kachat-kaposts-${p.tx_id || p.post_id || "activity"}`;
       const target = kapostsPushTarget(p);
@@ -472,23 +475,22 @@
       // Sent back by this device (a gift taken back, an invite cancelled or gone back), or paid into the shared invite pot:
       // never "opened", checked before anything else (K cf8b57dd, owner 2026-12-07: a cancelled invite read as opened)
       const sentBack = Boolean(lower(p.tx_id) && (m.giftTakenBack || []).includes(lower(p.tx_id)));
-      // back on your own address: a gift whose time ran out (K e15d1503) says so; an invite never comes back there
-      if (sentBack || forAnotherAccount || !isOwnLink || otherNetwork(address) || (cameHome && isInvite) || outputs.some((o) => pot && o.address === pot)) out.suppress = true;
+      // back on your own address: a gift whose time ran out (K e15d1503), or one taken back, says so; an invite never comes
+      // back there. One taken back by hand, on this device or before its time ran out, was returned, and nobody "didn't
+      // open" it (K 5f571d4d, owner 2026-12-25). The network takes a gift back on its own only from its end on; two
+      // minutes' room for clocks.
+      const returned = !isInvite && (sentBack || cameHome);
+      if (forAnotherAccount || !isOwnLink || otherNetwork(address) || (isInvite && (sentBack || cameHome)) || (!returned && outputs.some((o) => pot && o.address === pot))) out.suppress = true;
       const opener = outputs.filter((o) => o.address !== address).sort((a, b) => (big(b.amount) > big(a.amount) ? 1 : -1))[0];
       const name = opener ? String(((m.names || {})[opener.address]) || BOT_NAMES[opener.address] || "").trim() : "";
       // with no amount known, it says none (audit 2026-12-05-2 L13: never "0 KAS")
       const kas = kasFromSompi(p.taken);
       const amount = kas ? `${kas} ${unit}` : "";
-      // taken back by hand, on this device or before its time ran out: no news, and nobody "didn't open" it (K audit
-      // 2026-12-06 M11). The network takes a gift back on its own only from its end on; two minutes' room for clocks.
-      if (cameHome && !isInvite) {
-        const tx = lower(p.tx_id);
+      if (returned) {
         const ends = Number((m.giftExpiries || {})[address]);
-        if ((tx && (m.giftTakenBack || []).includes(tx)) || (Number.isFinite(ends) && Date.now() < ends - 120_000)) out.suppress = true;
-      }
-      if (cameHome && !isInvite) {
-        out.title = "Your gift has returned";
-        out.options.body = `Nobody opened your gift link, so ${amount || unit} is yours again.`;
+        const byHand = sentBack || (Number.isFinite(ends) && ends > 0 && Date.now() < ends - 120_000);
+        out.title = byHand ? "Your gift was returned" : "Your gift has returned";
+        out.options.body = byHand ? `${amount || unit} is yours again.` : `Nobody opened your gift link, so ${amount || unit} is yours again.`;
         // the same tag and key as K's own banner for it, so it's said once
         out.options.tag = `kachat-gift-returned-${lower(p.tx_id) || address}`;
         out.options.data.key = lower(p.tx_id);
@@ -551,6 +553,24 @@
   function roomPushWaitsForApp(payload) {
     const p = payload && typeof payload === "object" ? payload : {};
     return String(p.type || "") === "broadcast" && Boolean(lower(p.channel));
+  }
+
+  /** Kaspa received with K in front (K f4e704f4 ReceivedBanner, owner 2026-12-25): the app draws its own banner for it, so
+   *  this asks the window in front first (public/sw.js). What the banner needs, or null for any other push. */
+  function receivedPush(payload, mirror) {
+    const p = payload && typeof payload === "object" ? payload : {};
+    const type = String(p.type || "");
+    const m = mirror || {};
+    const isTip = type === "kaposts" && kapostsKind(p.kaposts_kind, p.body) === "tip";
+    if (type !== "address_activity" && type !== "payment" && !isTip) return null;
+    // a tip's amount is in the server's own sentence, as notificationFromPush reads it
+    const said = isTip ? String(p.body || "").split(": ").pop().split(" ")[0] : "";
+    const kas = isTip ? (/^\d+(\.\d+)?$/.test(said) ? said : "") : type === "address_activity" ? String(p.amount_kas || "").trim() || kasFromSompi(p.amount_sompi) : kasFromSompi(p.amount);
+    return {
+      type, isTip, txId: lower(p.tx_id), address: lower(p.address), sender: lower(p.sender),
+      amount: kas ? `${kas} ${m.unit || "KAS"}` : "",
+      isOwnChange: type === "address_activity" && (m.ownChange || []).indexOf(`${lower(p.tx_id)}|${lower(p.address)}`) >= 0,
+    };
   }
 
   /** The route a focused screen is showing, in the same terms a push's route uses, so the worker
@@ -654,5 +674,5 @@
     return mapped;
   }
 
-  root.KaChatPushMap = { applyPreview, isTrue, kapostsKindEnabled, holdsBackWhileOpen, roomPushWaitsForApp, ROOM_PUSH_WAIT_MS, noteHiddenRequest, notificationFromPush, routeKey, shortAddress, kasFromSompi, partBurstKey, applyPartBurst, PART_BURST_MS, giftRequestRings, GIFT_REQUEST_RING_MS, kaspaAddressFromXOnly, kapostsKind, noteArrival, recordPushArrival, isTipPush, PUSH_ARRIVAL_MS };
+  root.KaChatPushMap = { receivedPush, applyPreview, isTrue, kapostsKindEnabled, holdsBackWhileOpen, roomPushWaitsForApp, ROOM_PUSH_WAIT_MS, noteHiddenRequest, notificationFromPush, routeKey, shortAddress, kasFromSompi, partBurstKey, applyPartBurst, PART_BURST_MS, giftRequestRings, GIFT_REQUEST_RING_MS, kaspaAddressFromXOnly, kapostsKind, noteArrival, recordPushArrival, isTipPush, PUSH_ARRIVAL_MS };
 })(typeof self !== "undefined" ? self : globalThis);

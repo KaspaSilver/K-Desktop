@@ -54,7 +54,7 @@ import { historyIconHtml } from "./explorer.js";
 import { addressHistoryMemory, fetchAddressHistoryResult, loadAddressHistory } from "./address-history.js";
 import {
   recipientCardHtml, recipientStatusHtml, amountEntryHtml, layoutAmountEntry, sanitizeAmountText,
-  feeControlsHtml, coinControlSummaryText, refreshRecipientAddressBook, nameNotFoundText,
+  feeControlsHtml, feeSpeedsHtml, resetFeeSection, coinControlSummaryText, refreshRecipientAddressBook, nameNotFoundText,
   createSwipeUpScreen, formatSompiPlain,
 } from "./send-kaspa-components.js";
 // Cold Storage's send in steps (KaPay 05db583): the shared step pieces and their look.
@@ -2010,6 +2010,7 @@ async function openSendFlow({ compound = false, index = activeAddressIndex, mult
   // Compound into the address itself; a quantum address compounds into a fresh one instead, picked
   // once the sheet is up (setupSendCompound).
   const compoundsIntoItself = compound && !isQuantumSource;
+  resetFeeSection("cold-send");
   send = {
     // "to" | "amount" | "review" | "fee" | "coincontrol" | "qr" | "scanning" | "signed" | "failed"
     step: compound ? "review" : "to",
@@ -2930,7 +2931,7 @@ function sendStepHtml() {
             <div class="ss-review-stack">
               ${made ? multisigSummaryHtml(made.transaction, { walletLabel: send.multisig.label, recipientName: made.name }) + multisigReplacesNoteHtml(made.transaction, send.multisig.id) : send.error ? "" : '<div class="msig-building"><span class="sk-spinner" aria-hidden="true"></span></div>'}
               ${send.error ? `<p class="field-error sk-error">${esc(send.error)}</p>` : ""}
-              <div class="settings-segmented full sk-fee-tiers" role="group" aria-label="Network fee speed">${["normal", "fast", "priority"].map((tier) => `<button type="button" class="settings-segmented-option${send.feeTier === tier ? " active" : ""}" data-cold-send-fee="${tier}" aria-pressed="${send.feeTier === tier}">${tier[0].toUpperCase()}${tier.slice(1)}</button>`).join("")}</div>
+              ${feeSpeedsHtml({ prefix: "cold-send", tier: send.feeTier })}
             </div>`,
         });
       }
@@ -2966,7 +2967,7 @@ function sendStepHtml() {
               // is nothing to pick there either (K 961fc05a).
               showCoinControl: !send.isCompound && !send.isQuantumSource,
               coinSummary: coinControlSummaryText(send.manualUtxoKeys?.length || 0),
-              editPill: true,
+              editPill: true, short: true,
             })}
             ${send.error ? `<p class="field-error sk-error">${esc(send.error)}</p>` : ""}
           </div>`,

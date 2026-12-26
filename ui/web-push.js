@@ -675,6 +675,12 @@ export function initWebPush(dependencies) {
       const type = event.data?.type;
       if (type === "kachat:push-subscription-changed") scheduleWebPushSync({ force: true, delayMs: 500 });
       else if (type === "kachat:push") { try { deps.onPush?.(event.data.data || {}); } catch { /* next poll */ } }
+      // Kaspa received while this window is in front: K's own banner in place of the system's (K f4e704f4)
+      else if (type === "kachat:received-push") {
+        let shown = false;
+        try { shown = Boolean(deps.onReceivedPush?.(event.data.data || {})); } catch { shown = false; }
+        try { event.ports?.[0]?.postMessage({ shown }); } catch { /* the worker's timer ends it */ }
+      }
       // A room push held by public/sw.js until this window has its message (K 961fc05a): answered
       // on the port once the room has it, or the fetch gave up.
       else if (type === "kachat:room-push") {

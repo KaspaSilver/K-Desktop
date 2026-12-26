@@ -64,9 +64,9 @@ test("a tip is filed in Your Address, its card saying who it's from or to", () =
   const parts = fnOf(app, "parsePaymentCardParts");
   assert.match(parts, /words\.length === 2 && words\[0\]\.endsWith\(":"\) && isPaymentAddress/);
   assert.match(fnOf(app, "buildPaymentCard"), /`\$\{outgoing \? "To" : "From"\} \$\{displayNameForAddress/);
-  // and the notice is Posts': "KaPost", opening the post
-  assert.match(app, /tipCheck\.then\(\(tipPostId\) => showAppNotification\(tipPostId && postsFeatureOn\(\) \? \{\n    title: "KaPost",/);
-  assert.match(read("public/sw-push.js"), /out\.title = "KaPost";\n          const tipText/);
+  // and the notice is Posts': "Posts", opening the post
+  assert.match(app, /tipCheck\.then\(\(tipPostId\) => showAppNotification\(tipPostId && postsFeatureOn\(\) \? \{\n    title: "Posts",/);
+  assert.match(read("public/sw-push.js"), /out\.title = "Posts";\n          const tipText/);
 });
 
 test("Explorer: full dates past an hour, Decode, Top Addresses in Market Cap's place", () => {
@@ -124,7 +124,7 @@ test("testnet-10's default node, the faucet in Transact, Continue without a bar"
 });
 
 test("version 5.6", () => {
-  assert.match(app, /const APP_VERSION = "5\.6";/);
+  assert.match(app, /const APP_VERSION = "5\.6(\.\d+)?";/);
 });
 
 console.log(`ios 5.6 c0c4ee64: ${passed} passed`);

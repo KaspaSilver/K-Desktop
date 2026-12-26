@@ -278,7 +278,7 @@ await test("the service worker holds a room push for the open app, at most 4 s",
   assert.equal(map.roomPushWaitsForApp({ type: "contextual", channel: "kaspa" }), false);
   assert.equal(map.ROOM_PUSH_WAIT_MS, 4000);
   assert.match(sw, /if \(!suppress && appInFront\) \{\n    let waits = false;\n    try \{ waits = Boolean\(self\.KaChatPushMap\?\.roomPushWaitsForApp\(payload\)\); \}/);
-  assert.match(sw, /if \(waits\) await askOpenAppToFetchRoom\(clients, payload\);\n  \}\n  if \(suppress\) \{/);
+  assert.match(sw, /if \(waits\) await askOpenAppToFetchRoom\(clients, payload\);\n  \}/);
   assert.match(sw, /type: "kachat:room-push", data: \{ channel: String\(payload\.channel \|\| ""\), txId: String\(payload\.tx_id \|\| ""\) \} \}, \[port\.port2\]/);
   assert.match(webPush, /else if \(type === "kachat:room-push"\) \{[\s\S]*?deps\.onRoomPush\?\.\(event\.data\.data \|\| \{\}\)[\s\S]*?\.finally\(reply\);/);
   assert.match(app, /onRoomPush: \(data = \{\}\) => \(engine\.address && data\.channel \? fetchRoomBeforePushBanner\(data\.channel, data\.txId\) : false\),/);
@@ -298,7 +298,7 @@ await test("the rooms alone: Add Public Chat, its empty card, and the rooms' cou
 });
 
 await test("Add Public Chat (K 824a30bb), no gear, room links and pushes bring the rooms up", () => {
-  assert.match(app, /intercept: \(\) => \{ const only = \{ groups: openGroupCreate, publicChats: openAddRoomSheet \}\[chatListFilter\]; only\?\.\(\); return Boolean\(only\); \}/);
+  assert.match(app, /intercept: \(\) => \{ const only = \{ groups: openGroupCreate, publicChats: openAddRoomSheet, bots: openAddBotSheet \}\[chatListFilter\]; only\?\.\(\); return Boolean\(only\); \}/);
   assert.match(app, /document\.querySelector\("\[data-empty-rooms-add\]"\)\?\.addEventListener\("click", \(\) => openAddRoomSheet\(\)\);/);
   const pages = fnSource(app, "addRoomPageHtml");
   assert.match(pages, /addRoomNavHtml\("Add Public Chat", \{ create: true \}\)/);

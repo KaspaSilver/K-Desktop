@@ -109,7 +109,7 @@ await test("bots share their link; it draws as the bot's card and opens its chat
   assert.match(card, /const title = bot \? bot\.name :/);
   assert.match(card, /const subtitle = bot \? bot\.summary :/);
   assert.match(fnSource(app, "openProfileLink"), /if \(bot && engine\.address\) \{ openKachatBotChat\(bot\); return; \}/);
-  assert.match(app, /return kachatBotFor\(internal\.address\) \? `Bot: \$\{kachatBotFor\(internal\.address\)\.name\}` : "Shared a KaChat profile";/);
+  assert.match(app, /return kachatBotFor\(internal\.address\) \? `Bot: \$\{kachatBotFor\(internal\.address\)\.name\}` : "Shared a profile";/);
 });
 
 await test("Kaspa Hub is its own page of cards; Covenants is Wallet's again, Buy/Sell History the clock", () => {
@@ -126,12 +126,9 @@ await test("Kaspa Hub is its own page of cards; Covenants is Wallet's again, Buy
   assert.match(fnSource(app, "paintCovenantsSquare"), /walletValuesHidden \? WALLET_MASKED/);
 });
 
-await test("the Setup Guide: three fee cards, dots for the steps", () => {
-  assert.match(app, /title: "How K Uses Kaspa", body: "K lets you send and receive messages on the Kaspa network itself\.", extra: "change-address" \}/);
-  for (const card of ["Messages Cost a Tiny Fee", "Fees Secure the Network", "A Little Goes a Long Way", "How People Reach You", "Get a Username"]) assert.match(app, new RegExp(`title: "${card}"`), card);
-  // the How Your Address Works step went again in K a7670f6b (tools/test-ios-a7670f6b.mjs)
+await test("the Setup Guide: dots for the steps", () => {
+  // the fee and address steps went in K f4e704f4 (tools/test-ios-a7670f6b.mjs)
   assert.match(app, /setupProgressEl\.innerHTML = SETUP_STEPS\.map/);
-  assert.match(fnSource(app, "fitSetupStep"), /card\.classList\.add\("compact"\);[\s\S]*card\.classList\.add\("no-hero"\);/);
 });
 
 await test("Light is back: Theme in Appearance (System, Light, Dark), K's light accent, QR screens dark only in Dark", () => {

@@ -38,7 +38,7 @@ await test("a click on a chat's link: its choices, in private, group and public 
 await test("a gift that came home: \"Your gift has returned\", in the bell and as a banner, once", () => {
   assert.ok(!app.includes("Your gift came back"));
   assert.match(app, /recordBack: announceGiftReturned,/);
-  assert.match(app, /const title = "Your gift has returned";/);
+  assert.match(app, /const title = byHand \? "Your gift was returned" : "Your gift has returned";/);
   assert.match(app, /tag: `kachat-gift-returned-\$\{txId\}`, key: txId, route: \{ kind: "gifts" \}/);
   // said once the chain shows it, from refresh, never at the take-back's send (K audit 2026-12-06 M13)
   assert.doesNotMatch(gifts, /sompi: next\.sompi, at: now\(\), txId: transaction\.txId/);

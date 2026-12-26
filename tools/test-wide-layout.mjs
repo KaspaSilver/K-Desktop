@@ -35,9 +35,9 @@ test("the wide sheet is the last one app.js imports", () => {
   assert.equal(sheets.at(-1), "wide-layout.css");
 });
 
-test("the bar, the backup strip and the screens share the page's edges", () => {
+test("the bar and the screens share the page's edges", () => {
   assert.match(css, /--page-edge: max\(var\(--page-pad\)/);
-  for (const screen of [".app-topbar", ".app-backup-banner", ".profile-screen", ".apps-tab-screen", ".kaposts-feed-head", ".settings-large-title"]) assert.ok(css.includes(screen), screen);
+  for (const screen of [".app-topbar", ".profile-screen", ".apps-tab-screen", ".kaposts-feed-head", ".settings-large-title"]) assert.ok(css.includes(screen), screen);
 });
 
 test("your own Profile is one centred column, as anyone else's", () => {

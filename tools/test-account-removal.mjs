@@ -168,7 +168,7 @@ function removalHarness(storage) {
     loadAccountMetaMap: () => ({}), saveAccountMetaMap: noop, ACCOUNT_SHELL_META_KEY: "meta",
     PERSISTED_WALLET_KEY: "wallet", HANDSHAKE_SYNC_KEY: "hs", readActiveAccountAddress: () => "", ACTIVE_ACCOUNT_KEY: "active",
     GROUP_MSG_KEY: "gm", GROUP_REACTIONS_KEY: "gr", GROUP_EDITS_KEY: "ge", GROUP_UNREAD_KEY: "gu", GROUP_HIDDEN_MEMBERS_KEY: "gh",
-    GROUP_MUTED_MEMBERS_KEY: "gmu", SPENDING_STATE_KEY: "kachat-spending-state-v1", GROUP_PREFS_KEY: "gp",
+    GROUP_MUTED_MEMBERS_KEY: "gmu", SPENDING_STATE_KEY: "kachat-spending-state-v1", GROUP_PREFS_KEY: "gp", ADDED_BOTS_KEY: "kachat-added-bots-v1",
     // the deleted log and the big group stores moved to the chat storage (audit 2026-11-25)
     DELETED_GROUP_MESSAGES_KEY: "dg", CHAT_STORAGE_GLOBAL_KEYS: ["gm", "kachat-group-seen-msgs-v1", "gr", "ge"],
   };

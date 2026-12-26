@@ -271,7 +271,7 @@ async function kapostFetch(url, timeoutMs, onAnswer) {
     try { json = text ? JSON.parse(text) : null; } catch { json = null; }
     if (!response.ok) {
       const detail = json?.error ? `: ${json.error}` : "";
-      const error = new Error(`KaPost indexer request failed (${response.status})${detail}.`);
+      const error = new Error(`Posts indexer request failed (${response.status})${detail}.`);
       // the indexer answered (not a network failure): what it said is its verdict
       error.indexerAnswered = true;
       error.status = response.status;
@@ -280,7 +280,7 @@ async function kapostFetch(url, timeoutMs, onAnswer) {
       throw error;
     }
     // A proxy's page in the indexer's place, once that has confirmed an outage: not an empty feed.
-    if (json === null && isIndexerDown(url.href)) throw new Error("KaPost indexer sent an unreadable answer.");
+    if (json === null && isIndexerDown(url.href)) throw new Error("Unexpected response from the indexer.");
     if (json && typeof json === "object") onAnswer?.(text);
     return json;
   } finally {
@@ -668,7 +668,7 @@ async function submitKaPostPayload(engine, protocolString) {
     log: engine.log,
   });
   const txid = sendResult.txids?.[0] || "";
-  if (!txid) throw new Error("KaPost transaction broadcast returned no txid.");
+  if (!txid) throw new Error("The post's transaction returned no id.");
   if (kapostActionShowsOnProfile(protocolString)) ownKaPostActivity = { address: owner, at: Date.now() };
   engine.log?.(`KaPost action on-chain: ${protocolString.slice(0, 12)}… tx ${txid.slice(0, 12)}…`);
   return txid;
@@ -821,7 +821,7 @@ async function kapostPostJson(path, body) {
     try { json = text ? JSON.parse(text) : null; } catch { json = null; }
     if (!response.ok) {
       const detail = json?.error ? `: ${json.error}` : "";
-      const error = new Error(`KaPost indexer request failed (${response.status})${detail}.`);
+      const error = new Error(`Posts indexer request failed (${response.status})${detail}.`);
       // the indexer answered (not a network failure): what it said is its verdict
       error.indexerAnswered = true;
       error.status = response.status;

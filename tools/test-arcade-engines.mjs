@@ -8,6 +8,7 @@ import assert from "node:assert/strict";
 import {
   ARCADE_GAMES, arcadeGame, ArcadeRandom, newArcadeSeed, arcadeSeedHex, arcadeSeedFromHex,
   SnakeEngine, replaySnake, snakeStepMs, Game2048Engine, replay2048, slideLine2048, lineIndices2048,
+  BlocksEngine, BLOCKS_SHAPES, replayBlocks, blocksStepMs,
 } from "../engine/arcade.js";
 
 // --- §2 SplitMix64 ------------------------------------------------------------------------------
@@ -138,7 +139,50 @@ assert.deepEqual(lineIndices2048(1, "D"), [13, 9, 5, 1]);
   assert.deepEqual(replay2048(seed, game.moves), { score: game.score, isOver: true });
 }
 
-assert.deepEqual(ARCADE_GAMES.map((g) => g.id), ["snake", "2048"]);
+// --- §4b Blocks ----------------------------------------------------------------------------------
+{
+  const vector = "114I2AEHUX7BWWEYbXJ3HG3HBHbbAD1BHVFZ(CRDDDDDC)F24";
+  assert.deepEqual(replayBlocks(0x157n, vector), { score: 70, rows: 4, pieces: 40, isOver: true }, "ARCADE.md's test vector");
+  assert.equal(replayBlocks(0x157n, `${vector}0`), null, "no piece after the end");
+  assert.equal(replayBlocks(0x157n, vector.slice(0, -1)).isOver, false, "cut short, it isn't over");
+  assert.equal(replayBlocks(0x157n, "e"), null, "not a character of the drops");
+  assert.equal(replayBlocks(0x157n, "(D)"), null, "brackets end with the piece landed");
+  assert.equal(replayBlocks(0x157n, "(LL"), null, "an open bracket");
+  for (const kind of BLOCKS_SHAPES) for (const turn of kind) assert.equal(turn.length, 4);
+  // the vertical bar, from (0,1)…(3,1) in a box of four
+  assert.deepEqual(BLOCKS_SHAPES[0][1], [[2, 0], [2, 1], [2, 2], [2, 3]]);
+}
+{
+  // Games of every kind of move replay to their own score.
+  for (let seed = 1n; seed <= 40n; seed += 1n) {
+    const game = new BlocksEngine(seed);
+    const random = new ArcadeRandom(seed * 7919n);
+    while (!game.isOver) {
+      const act = random.below(9);
+      if (act < 3) game.shift(-1); else if (act < 6) game.shift(1); else if (act === 6) game.turn(); else if (act === 7) game.fall(); else game.drop();
+    }
+    const again = replayBlocks(seed, game.moves);
+    assert.deepEqual(again, { score: game.score, rows: game.rows, pieces: game.pieces, isOver: true }, `seed ${seed}`);
+  }
+}
+{
+  const game = new BlocksEngine(5n);
+  const landing = game.landing;
+  assert.equal(game.isResting, false);
+  assert.ok(landing.y > game.piece.y, "it falls from the top");
+  for (let i = 0; i < 20; i += 1) game.shift(-1);
+  assert.equal(game.shift(-1), false, "the wall");
+  assert.equal(game.shift(2), false, "one column at a time");
+  while (!game.isResting) assert.equal(game.fall(), false);
+  assert.equal(game.fall(), true, "landed: fixed");
+  assert.equal(game.pieces, 1);
+}
+assert.equal(blocksStepMs(1), 800);
+assert.equal(Math.round(blocksStepMs(2)), 688);
+assert.equal(blocksStepMs(40), 90, "never under 90");
+
+assert.deepEqual(ARCADE_GAMES.map((g) => g.id), ["snake", "2048", "blocks"]);
+assert.equal(arcadeGame("blocks").title, "Blocks");
 assert.equal(arcadeGame("2048").title, "2048");
 assert.equal(arcadeGame("SNAKE").title, "Snake");
 assert.equal(arcadeGame("tetris"), null);

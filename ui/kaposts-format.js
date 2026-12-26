@@ -299,13 +299,12 @@ export function kachatSiteLinkIn(text) {
   return null;
 }
 
-/** The link a post draws as its preview card (KaPost b78fdb0 textParts): only for a poster with a
- *  .kachat name (`named`) - anyone else's links never preview. KaChat's own site first, else the
+/** The link a post draws as its preview card (KaPost b78fdb0 textParts), whoever posted it (K f4e704f4,
+ *  owner 2026-12-25; a username was needed before). KaChat's own site first, else the
  *  post's first link written as a link (http(s):// or www.) when it is on an allowed site and
  *  isn't a KaChat link drawn its own way. Returns { url, raw, bodyText } - the post without that
  *  link, whose card stands in for it - or null. */
-export function kapostsPreviewLinkIn(text, { named = false } = {}) {
-  if (!named) return null;
+export function kapostsPreviewLinkIn(text) {
   const site = kachatSiteLinkIn(text);
   if (site) return site;
   const value = String(text ?? "");

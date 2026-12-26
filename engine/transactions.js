@@ -1045,7 +1045,7 @@ async function sendPayloadToSelfNow({ kaspa, rpc, withRpc, privateKey, sourceAdd
   let entries = await fetchUtxoEntries({ rpc, withRpc, sourceAddress, label: "Self-stash UTXO refresh" });
   if (!entries || entries.length === 0) throw new Error("No UTXOs found. Fund the receive address first.");
   entries = excludeReservedUtxos(entries);
-  if (entries.length === 0) throw new Error("Every coin is reserved by a scheduled post. Wait for it to go out, or cancel it in KaPost > Scheduled.");
+  if (entries.length === 0) throw new Error("Every coin is reserved by a scheduled post. Wait for it to go out, or cancel it in Posts > Scheduled.");
   return sendSelfPayloadFromEntries({ kaspa, rpc, withRpc, privateKey, sourceAddress, payload, entries, label: "Self-stash", log });
 }
 
@@ -1262,7 +1262,7 @@ async function sendKaspaNow({ kaspa, rpc, withRpc = null, privateKey, sourceAddr
   let entries = listing.entries;
   if (!entries || entries.length === 0) throw new Error("No UTXOs found. Fund the receive address first.");
   entries = excludeReservedUtxos(entries);
-  if (entries.length === 0) throw new Error("Every coin is reserved by a scheduled post. Wait for it to go out, or cancel it in KaPost > Scheduled.");
+  if (entries.length === 0) throw new Error("Every coin is reserved by a scheduled post. Wait for it to go out, or cancel it in Posts > Scheduled.");
   requireSigningScriptFor(entries, redeemScript);
   // Only money moving out remembers its coins after an unknown outcome (K 46bde0ad L3): a payload
   // that isn't a chat payment's (a handshake) is a message.

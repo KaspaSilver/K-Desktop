@@ -69,17 +69,19 @@ const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
  * - `screenIsFree()`: nothing over the tabs (no sheet, panel or guide);
  * - `lacksUsername(account)`: true only once a complete read says it owns no name (false when unknown);
  * - `lacksPublicChat(account)`: true only while its own list holds no public chat (false when unknown);
+ * - `isWaiting()`: the backup pop-up is being asked, or about to be: it goes first (K f4e704f4);
  * - `ask({title, note, choices})`: the panel, resolving with the choice's id;
  * - `claimUsername()`, `findPublicChats()`: where the first choices go;
  * - `always`: the test switch (both, every launch, nothing counted).
  * Resolves with the tips shown, in order (for tests and the log).
  */
-export async function runStarterTips(deps, { settleMs = 3000, betweenMs = 600, storage = globalThis.localStorage, now = () => Date.now() } = {}) {
+export async function runStarterTips(deps, { settleMs = 3000, betweenMs = 600, waitMs = 700, storage = globalThis.localStorage, now = () => Date.now() } = {}) {
   const shown = [];
   const always = Boolean(deps.always);
   if (deps.held()) return shown;
   // the tabs settle first: a launch's routes, a notification's screen
   await pause(settleMs);
+  while (deps.isWaiting?.()) await pause(waitMs);
   const account = deps.account();
   if (!account || deps.held()) return shown;
   const still = () => deps.account() === account && !deps.held() && deps.screenIsFree();

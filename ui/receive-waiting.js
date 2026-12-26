@@ -178,8 +178,4 @@ export function receiveQrFitSize(overflow, { max = RECEIVE_QR_MAX, min = RECEIVE
   return Math.max(min, Math.floor(max - over));
 }
 
-/** The fund button's Buy half sheet row (K BuyKaspaSheet onReceive). */
-export const FUND_RECEIVE_OPTION = Object.freeze({
-  id: "receive", title: "Receive Kaspa", subtitle: "Show your Chatting Address's QR code to be paid, or copy the address.",
-});
 export const FUND_BUTTON_TEXT = "Tap To Fund Your Chatting Address";

@@ -1,6 +1,6 @@
 // node tools/test-ios-b78fdb0-previews.mjs - KaPost iOS b78fdb0's link preview rules (Build 302):
-// posts and Public Chats preview a link only for a sender with a .kachat name, only an explicit
-// link to an allowed site with no adult words; redirects and images held to the same list by both
+// posts and Public Chats preview only an explicit link, whoever sent it (K f4e704f4; a username was needed before),
+// to an allowed site with no adult words; redirects and images held to the same list by both
 // relays; social networks drawn as their logo; 1:1 chats untouched.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -55,16 +55,15 @@ await test("only a link written as a link previews", () => {
   assert.equal(firstExplicitLink("see www.bbc.com/news.").url, "https://www.bbc.com/news");
   assert.equal(firstExplicitLink("watch https://youtu.be/abc!").raw, "https://youtu.be/abc");
 });
-await test("a post's card: named posters only, the link left out of the text, KaChat links skipped", async () => {
+await test("a post's card: whoever posted it, the link left out of the text, KaChat links skipped", async () => {
   const { kapostsPreviewLinkIn } = await import("../ui/kaposts-format.js");
   const text = "Big news https://www.reuters.com/markets/kaspa today";
-  assert.equal(kapostsPreviewLinkIn(text, { named: false }), null);
-  const card = kapostsPreviewLinkIn(text, { named: true });
+  const card = kapostsPreviewLinkIn(text);
   assert.equal(card.url, "https://www.reuters.com/markets/kaspa");
   assert.equal(card.bodyText, "Big news  today");
-  assert.equal(kapostsPreviewLinkIn("look https://evil.example/x", { named: true }), null);
-  assert.equal(kapostsPreviewLinkIn("https://kachat.app/post/" + "a".repeat(64), { named: true }), null, "a KaChat link has its own card");
-  assert.equal(kapostsPreviewLinkIn("https://home.kachat.app/kachat/", { named: true }).url, "https://home.kachat.app/kachat/");
+  assert.equal(kapostsPreviewLinkIn("look https://evil.example/x"), null);
+  assert.equal(kapostsPreviewLinkIn("https://kachat.app/post/" + "a".repeat(64)), null, "a KaChat link has its own card");
+  assert.equal(kapostsPreviewLinkIn("https://home.kachat.app/kachat/").url, "https://home.kachat.app/kachat/");
 });
 await test("social networks draw their logo; YouTube keeps its thumbnail", async () => {
   assert.equal(socialPreviewBrand("https://x.com/a"), "x");
@@ -89,13 +88,33 @@ await test("both relays hold every hop of a KaPost preview to the policy", async
     assert.match(read(file), /const policyRefusal = previewHopRefusal\(previewPolicy, hopTarget, hop\);/, file);
   }
 });
-await test("posts and rooms ask for a .kachat name; rooms no longer tap-to-load; chats unchanged", () => {
+await test("posts and rooms ask for no username (K f4e704f4); rooms no longer tap-to-load; chats unchanged", () => {
   const feed = read("ui/kaposts.js");
   const rooms = read("ui/broadcasts.js");
-  assert.match(feed, /kapostsPreviewLinkIn\(textWithoutCards, \{ named: Boolean\(deps\.hasKachatName\?\.\(post\.posterAddress\)\) \}\)/);
-  assert.match(rooms, /if \(!senderNamed \|\| !\(isKaChatSiteLink\(url\) \|\| allowsPreview\(url\)\)\) return null;/);
+  assert.match(feed, /kapostsPreviewLinkIn\(textWithoutCards\)/);
+  assert.match(rooms, /if \(!\(isKaChatSiteLink\(url\) \|\| allowsPreview\(url\)\)\) return null;/);
   assert.doesNotMatch(rooms, /buildTapToLoadCard/);
-  assert.match(read("ui/app.js"), /hasKachatName: \(address\) => Boolean\(address && kachatCachedLabel\(address\)\),/);
+  assert.doesNotMatch(feed + rooms + read("ui/app.js"), /hasKachatName/);
+});
+
+await test("a post on X: its author, its picture seen whole or its words (K 5f571d4d)", async () => {
+  const { isXLink, xLinkParts, xPostPreview, xPostText } = await import("../engine/link-preview-policy.js");
+  assert.ok(isXLink("https://mobile.twitter.com/a/status/1") && !isXLink("https://x.com.evil.example/a") && !isXLink("https://help.x.com/a"));
+  const at = xLinkParts("https://twitter.com/kaspaunchained/status/1234567890?s=20&t=secret");
+  assert.equal(at.oembedUrl, "https://publish.x.com/oembed?url=https%3A%2F%2Fx.com%2Fkaspaunchained%2Fstatus%2F1234567890&omit_script=1&dnt=true");
+  assert.equal(at.pictureUrl, "https://jf.x.com/images/post/1234567890.png");
+  assert.ok(allowsPreview(at.oembedUrl) && allowsPreviewImage(at.pictureUrl, "https://x.com/a"), "both within the relay's rules as they are");
+  assert.equal(xLinkParts("https://x.com/kaspaunchained").named.title, "@kaspaunchained on X");
+  assert.equal(xLinkParts("https://x.com/i/spaces/1").named.title, "X");
+  assert.equal(xLinkParts("https://x.com/a/status/12ab").postId, null);
+  const answer = { author_name: "Kaspa", author_url: "https://x.com/KaspaCurrency", html: '<blockquote><p lang="en">Fast &amp; fair<br>10 BPS <a href="https://t.co/x">pic.twitter.com/abc</a></p>&mdash; Kaspa</blockquote>' };
+  assert.equal(xPostText(answer.html), "Fast & fair\n10 BPS");
+  const url = "https://x.com/i/status/1";
+  assert.deepEqual(xPostPreview({ url, answer, hasPicture: false }), { title: "Kaspa (@KaspaCurrency)", site: "x.com", description: "Fast & fair\n10 BPS", image: "", imageAspect: null });
+  const pictured = xPostPreview({ url, answer, hasPicture: true });
+  assert.equal(pictured.image, "https://jf.x.com/images/post/1.png");
+  assert.equal(pictured.description, "", "its words are on the picture");
+  assert.equal(pictured.imageAspect, 1200 / 630);
 });
 
 if (failures) { console.log(`${failures} failed`); process.exit(1); }

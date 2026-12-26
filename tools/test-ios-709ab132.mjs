@@ -26,8 +26,10 @@ function fnSource(source, name) {
 }
 
 const addressOf = (id) => KACHAT_BOTS.find((bot) => bot.id === id).address;
-function botsEnv({ chats = {}, query = "", page = "bots", blocked = [], deleted = [], mainnet = true, pins = [] } = {}) {
+// `added` as in ui/kachat-bots.js createAddedBots: address -> when, in ms; all of them unless said otherwise.
+function botsEnv({ chats = {}, query = "", page = "bots", blocked = [], deleted = [], mainnet = true, pins = [], added = Object.fromEntries(KACHAT_BOTS.map((bot) => [bot.address, 0])) } = {}) {
   const env = {
+    addedBots: () => ({ has: (address) => address in added, addedAt: (address) => added[address] || 0, add: (address) => { added[address] ??= 5; } }),
     KACHAT_BOTS, chatListFilter: page, searchInput: { value: query },
     chatCirclePins: () => pins, chatRoomPins: () => [], chatListRooms: () => [], pinnedRoomsInOrder: () => [], getGroupManager: () => null, state: { conversations: [] },
     chatCirclePinId: (address) => `c:${address}`, isOwnChattingAddress: () => false, displayNameForAddress: () => "", isKachatBot: () => false, openedGroupIds: () => null, groupDisplayUnread: () => 0,
@@ -42,7 +44,7 @@ function botsEnv({ chats = {}, query = "", page = "bots", blocked = [], deleted 
   return env;
 }
 
-test("every bot is always a row: latest activity first, the others in their order", () => {
+test("every added bot is a row (K 1e5ef6ca): latest activity first, one with none by when it was added", () => {
   const ids = (env) => [...env.visibleBots()].map((entry) => entry.bot.id);
   assert.deepEqual(ids(botsEnv()), KACHAT_BOTS.map((bot) => bot.id));
   const chats = {
@@ -56,15 +58,18 @@ test("every bot is always a row: latest activity first, the others in their orde
   assert.deepEqual(ids(botsEnv({ chats, page: "chats" })), [], "not with the filter on Private Chats");
   assert.equal(ids(botsEnv({ chats, page: "all" })).length, 4, "and with everything else");
   assert.deepEqual(ids(botsEnv({ chats, mainnet: false })), [], "bots run on mainnet only");
-  // one deleted while bots could be: there, with no chat
+  assert.deepEqual(ids(botsEnv({ added: {} })), [], "none until one is added");
+  assert.deepEqual(ids(botsEnv({ chats, added: {} })), ["kaspa-answers", "price"], "one with messages is added");
+  assert.deepEqual(ids(botsEnv({ chats, added: { [addressOf("wallet")]: 15 } })), ["kaspa-answers", "wallet", "price"]);
+  // one deleted and added back: there, with no chat
   const gone = botsEnv({ chats, deleted: [addressOf("price")] }).visibleBots().find((entry) => entry.bot.id === "price");
   assert.equal(gone.conversation, null);
 });
 
-test("a bot can't be deleted, and its chat brings the filter back if it hides the bots", () => {
-  assert.match(fnSource(app, "deleteConversationsByIds"), /!isSelfConversation\(entry\) && !isKachatBot\(contactForConversation\(entry\)\?\.address\)/);
+test("a bot can be deleted, its pin with it, and its chat brings the filter back if it hides the bots", () => {
+  assert.doesNotMatch(fnSource(app, "deleteConversationsByIds"), /isKachatBot/);
+  assert.match(fnSource(app, "deleteBots"), /addedBots\(\)\.remove\(bot\.address\);[\s\S]*dropChatCirclePins\(bots\.map\(botPinId\)\);/);
   assert.match(fnSource(app, "openConversation"), /showInChatList\(isKachatBot\(contact\.address\) \? "bots" : "chats"\);/);
-  assert.match(css, /\.app-sidebar\[data-chat-list-filter="bots"\] \.new-chat-fab \{ display: none; \}/, "nothing to add there");
   // the circles hold only what's pinned
   assert.doesNotMatch(fnSource(app, "visibleChatCircles"), /KACHAT_BOTS/);
   const env = { accountScopedKey: (k) => k, localStorage: { getItem: () => JSON.stringify(["b:x", "c:y", "r:z", "g:1"]) } };
@@ -84,18 +89,18 @@ test("a pinned bot is a circle above the rows, newest pin first; search lists it
   assert.deepEqual([...searching.visibleBots()].map((entry) => entry.bot.id), ["price"]);
 });
 
-test("a bot's menu and swipes: the read state, Pin, Silence; only Pin for one never written to; never Delete", () => {
+test("a bot's menu and swipes: the read state, Pin, Silence; only Pin for one never written to; Delete last (K 1e5ef6ca)", () => {
   const items = (chat, said) => {
     const env = { botEntries: () => [{ bot: { address: "b" }, conversation: chat }], lastMessageFor: () => (said ? {} : null), chatCirclePins: () => [], botPinId: () => "b:b", getContactNotifyOverride: () => null, runBotChoice() {}, ACTION_TILE_ICONS: {} };
-    vm.runInNewContext(`${["holdMenuReadItem", "holdMenuPinItem", "holdMenuSilenceItem", "botHoldMenu"].map((name) => fnSource(app, name)).join("\n")}; const runsChoice = (list) => list; this.menu = botHoldMenu({ address: "b", name: "Bot" });`, env);
+    vm.runInNewContext(`${["holdMenuReadItem", "holdMenuPinItem", "holdMenuSilenceItem", "holdMenuDeleteItem", "botHoldMenu"].map((name) => fnSource(app, name)).join("\n")}; const runsChoice = (list) => list; this.menu = botHoldMenu({ address: "b", name: "Bot" });`, env);
     return env.menu.items.map((item) => item.title);
   };
   // and Share last, its link copied (K 63daa3ed)
-  assert.deepEqual([...items({ unreadCount: 2 }, true)], ["Mark as Read", "Pin", "Silence", "Share"]);
-  assert.deepEqual([...items({ unreadCount: 0 }, false)], ["Pin", "Silence", "Share"]);
-  assert.deepEqual([...items(null, false)], ["Pin", "Share"]);
-  assert.match(app, /left: actions\.left\.filter\(\(action\) => action\.id !== "delete" && \(chat \|\| action\.id !== "silence"\)\)/);
-  assert.match(fnSource(app, "runBotChoice"), /if \(chat && choice !== "delete"\)/);
+  assert.deepEqual([...items({ unreadCount: 2 }, true)], ["Mark as Read", "Pin", "Silence", "Share", "Delete"]);
+  assert.deepEqual([...items({ unreadCount: 0 }, false)], ["Pin", "Silence", "Share", "Delete"]);
+  assert.deepEqual([...items(null, false)], ["Pin", "Share", "Delete"]);
+  assert.match(app, /left: actions\.left\.filter\(\(action\) => chat \|\| action\.id !== "silence"\)/);
+  assert.match(fnSource(app, "runBotChoice"), /if \(chat && lastMessageFor\(chat\) && !await confirmDialog\([\s\S]*deleteBots\(\[bot\]\);/);
 });
 
 test("Open Chat in User Info comes up on Chats, wherever User Info was opened (the bell)", () => {

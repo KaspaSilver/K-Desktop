@@ -45,7 +45,7 @@ export const TRADE_MESSAGES = Object.freeze({
   breaker: "The pool's circuit breaker limits sells right now. Try a smaller amount, or again later.",
   // Trestly's code picks its own coins and can't be told which to leave (audit 2026-11-25 #31).
   coinsUnreadable: "K couldn't read this address's coins to check them before the trade. Nothing was sent. Try again in a moment.",
-  coinsReserved: "A scheduled KaPost holds coins on this address, and a swap could spend them. Swap from another address, or wait for the post to go out (or cancel it in KaPost > Scheduled). Nothing was sent.",
+  coinsReserved: "A scheduled post holds coins on this address, and a swap could spend them. Swap from another address, or wait for the post to go out (or cancel it in Posts > Scheduled). Nothing was sent.",
   coinsHeld: "A send from this address hasn't reached a block yet. Try the swap again in a moment. Nothing was sent.",
 });
 

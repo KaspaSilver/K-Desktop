@@ -9,7 +9,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   revealReceivePatch, releaseFundedWaiting, showsFundButton, readWaitingSet, writeWaitingSet,
-  RECEIVE_SWITCHER, FUND_RECEIVE_OPTION, FUND_BUTTON_TEXT, RECEIVE_WAITING_KEY,
+  RECEIVE_SWITCHER, FUND_BUTTON_TEXT, RECEIVE_WAITING_KEY,
 } from "../ui/receive-waiting.js";
 import { createCoalescedJsonCache, createRecentList } from "../ui/coalesced-json-cache.js";
 import { QUANTUM_INDEX_BASE } from "../engine/quantum.js";
@@ -145,19 +145,16 @@ test("the fund button shows only at a balance known to be exactly 0, or while it
   assert.equal(FUND_BUTTON_TEXT, "Tap To Fund Your Chatting Address");
 });
 
-test("app.js: the top bar swaps in the button; Buy Kaspa offers Receive Kaspa; the flow keeps it (H1)", () => {
+test("app.js: the top bar swaps in the button; it opens the Chatting Address QR at once (K 0cfb9cd4), which keeps it (H1)", () => {
   const render = app.slice(app.indexOf("function renderToolbarBalance("), app.indexOf('document.addEventListener("kachat:portfolio-amounts-hidden"'));
   assert.match(render, /showsFundButton\(currentBalanceKas, fundFlowOpen\(\)\)/);
   assert.match(render, /toolbarBalance\.classList\.toggle\("toolbar-fund", fund\)/);
   assert.match(app, /if \(toolbarBalance\.classList\.contains\("toolbar-fund"\)\) \{ openFundChattingAddress\(\); return; \}/);
-  assert.match(app, /choice = await openBuyKaspa\(\{ toChatting: true, offersReceive: true \}\)/);
-  assert.match(app, /offersReceive \? FUND_RECEIVE_OPTION : null/);
-  assert.match(app, /else if \(choice === "receive"\) openChattingAddressScreen\(\);/);
-  const open = app.slice(app.indexOf("function fundFlowOpen("), app.indexOf("async function openFundChattingAddress("));
-  assert.match(open, /screen === "sheet"/);
+  assert.match(app, /fundFlow\.screen = "receive";\n  openChattingAddressScreen\(\);/);
+  assert.doesNotMatch(app, /offersReceive|FUND_RECEIVE_OPTION/);
+  assert.match(app, /title: "Get Kaspa"/);
+  const open = app.slice(app.indexOf("function fundFlowOpen("), app.indexOf("function openFundChattingAddress("));
   assert.match(open, /screen === "receive" && chattingAddressScreen && !chattingAddressScreen\.hidden/);
-  assert.match(open, /screen === "swaps" && toolbarBalanceScreen === "swaps"/);
-  assert.deepEqual({ ...FUND_RECEIVE_OPTION }, { id: "receive", title: "Receive Kaspa", subtitle: "Show your Chatting Address's QR code to be paid, or copy the address." });
   assert.match(css, /\.toolbar-balance\.toolbar-fund \{/);
 });
 

@@ -9,8 +9,7 @@ function sync(box) {
   const clear = box.querySelector("[data-pinned-search-clear]");
   const cancel = box.querySelector("[data-pinned-search-cancel]");
   if (clear) clear.hidden = !input.value;
-  // a field a button opens (Chats' search icon) keeps Cancel, which closes it
-  if (cancel) cancel.hidden = document.activeElement !== input && !box.hasAttribute("data-pinned-search-opens");
+  if (cancel) cancel.hidden = document.activeElement !== input;
 }
 
 function setValue(input, value) {
@@ -39,7 +38,6 @@ export function attachPinnedSearch(root) {
     } else if (event.target.closest("[data-pinned-search-cancel]")) {
       setValue(input, "");
       input.blur();
-      box.dispatchEvent(new CustomEvent("pinnedsearchcancel"));
     }
     sync(box);
   });

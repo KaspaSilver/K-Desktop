@@ -165,16 +165,4 @@ await test("#30 both private key copy buttons use it; the \" \" write is gone", 
   assert.match(app, /clearPrivateKeyClipboardLater\(engine\.privateKeyHex\);/);
 });
 
-// --- #14 the chatting-address switch carries the password (logic: tools/test-key-vault-carry.mjs) --
-await test("#14 the switch begins the carry before the import, finishes it after, abandons on failure", async () => {
-  const fn = extractFunction(app, "performChattingAddressSwitch");
-  const begin = fn.indexOf("beginAccountVaultCarry(previousAddress, candidate.address)");
-  const imp = fn.indexOf("await importAndEnterAccount(");
-  const drop = fn.indexOf("persistSavedAccounts(loadSavedAccounts().filter(");
-  const finish = fn.indexOf("finishAccountVaultCarry(previousAddress, engine.address)");
-  assert.ok(begin > 0 && begin < imp, "begin before the import");
-  assert.ok(drop > 0 && finish > drop, "finish after the old entry is dropped");
-  assert.match(fn.slice(fn.lastIndexOf("} catch (error) {")), /abandonAccountVaultCarry\(previousAddress, candidate\.address\)/);
-});
-
 console.log(`\n${passed} passed`);

@@ -912,7 +912,7 @@ function onMarketInput(event) {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Edit KaChat Profile
+// Edit Profile
 // ---------------------------------------------------------------------------------------------
 
 export function openKachatProfileEditor() {
@@ -924,9 +924,9 @@ export function openKachatProfileEditor() {
   openLayer({
     owner: "profile",
     kind: "tall",
-    label: "Edit KaChat Profile",
+    label: "Edit Profile",
     html: `
-      ${navBar("Edit KaChat Profile", { trailing: { label: "Done", bold: true } })}
+      ${navBar("Edit Profile", { trailing: { label: "Done", bold: true } })}
       <div class="kmkt-sheet-body kmkt-form">
         ${formSection(
           `<button class="kmkt-form-row kmkt-link-row" type="button" data-kmkt-open-guide>Setup Guide</button>`,
@@ -976,7 +976,7 @@ const guideBullets = (lines) => `
 
 // The .kachat names guide (iOS cdc5611 KachatSetupGuideView): claim a name, how a name works, make
 // it your name, keep it. About the name only - an avatar, banner and bio are the address's profile,
-// set in Edit KaChat Profile, not part of a name.
+// set in Edit Profile, not part of a name.
 function guideStepHtml(step) {
   switch (step) {
     case "claim": {
@@ -1044,10 +1044,10 @@ export function openKachatSetupGuide() {
   openLayer({
     owner: "guide",
     kind: "cover",
-    label: ".kachat Names",
+    label: "Usernames Guide",
     dismissOnBackdrop: false,
     html: `
-      ${navBar(".kachat Names", { leading: { label: "Close" } })}
+      ${navBar("Usernames Guide", { leading: { label: "Close" } })}
       <div class="kmkt-guide" data-kmkt-guide-body>${guideBodyHtml(index)}</div>`,
     onClick(event, layer) {
       if (event.target.closest("[data-kmkt-guide-prev]")) {

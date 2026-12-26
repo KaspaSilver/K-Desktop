@@ -135,7 +135,7 @@ globalThis.window = { setTimeout: (fn, ms) => setTimeout(fn, Math.min(ms, 5)), c
 const handlers = {};
 const docHandlers = {};
 const root = { innerHTML: "", contains: () => false, querySelector: () => null, querySelectorAll: () => [], addEventListener: (type, fn) => { handlers[type] = fn; } };
-const countEl = { textContent: "" };
+const countEl = { hidden: true };
 const sheets = [];
 const makeSheet = () => {
   const body = { className: "", innerHTML: "", querySelector: () => null, querySelectorAll: () => [] };
@@ -146,7 +146,7 @@ const makeSheet = () => {
 const sheet = (name) => sheets.find((s) => s.dataset.swapSheet === name);
 globalThis.document = {
   activeElement: null,
-  querySelector: (sel) => (sel === "[data-swaps-root]" ? root : sel === "[data-wallet-swap-history-count]" ? countEl : null),
+  querySelector: (sel) => (sel === "[data-swaps-root]" ? root : sel === "[data-wallet-swap-history]" ? countEl : null),
   addEventListener: (type, fn) => { docHandlers[type] = fn; },
   createElement: () => makeSheet(),
   body: { appendChild: () => {} },
@@ -261,7 +261,7 @@ const sheetClick = async (name, attr, dataset = {}) => { await docHandlers.click
 const title = () => /<h1 class="kaposts-title[^"]*">([^<]*)<\/h1>/.exec(root.innerHTML)?.[1];
 
 await check("the Wallet card's count: what Buy/Sell History holds", () => {
-  assert.equal(countEl.textContent, "3");
+  assert.equal(countEl.hidden, false);
   assert.equal(swaps.swapHistoryCount(), 3);
 });
 
@@ -438,7 +438,7 @@ await check("Buy/Sell History: Select (top left), Done (top right), no trash; Se
   assert.equal(confirms.at(-1).title, "Delete 2 Swaps?");
   assert.equal(confirms.at(-1).message, "This only removes it from your local history - it doesn't affect the actual exchange.");
   assert.equal(swaps.swapHistoryCount(), before - 2);
-  assert.equal(countEl.textContent, String(before - 2), "the Wallet card follows");
+  assert.equal(countEl.hidden, before - 2 === 0, "the Wallet's clock shows only with a trade in it (K 0cfb9cd4)");
   assert.deepEqual(JSON.parse(store.get(historyKey())).map((s) => s.id).filter((id) => id.startsWith("cn")), ["cn1"]);
   assert.match(root.innerHTML, /data-swap-history-select>Select<\/button>/, "done selecting");
 });
@@ -529,7 +529,7 @@ await check("the Wallet's actions, out of Transact (K a512e744): Send, Receive, 
   assert.deepEqual([...items.matchAll(/title: "([^"]+)"/g)].map((m) => m[1]), ["Send", "Receive", "Request Payment", "Swap", "Buy with Debit Card"]);
   assert.doesNotMatch(html + app, /data-wallet-sell|wallet-actions/);
   // the clock at Wallet's top left since K 63daa3ed (a square with its count before)
-  assert.match(html, /data-wallet-swap-history aria-label="Buy\/Sell History"/);
+  assert.match(html, /data-wallet-swap-history hidden aria-label="Buy\/Sell History"/);
 });
 await check("app.js: Swap and Buy ask first, then open what was picked", () => {
   assert.match(app, /import \{ initSwaps, refreshSwaps, resetSwapsForAccount, selectSwapCoin, openSwapFlow, chooseCardBuyAddress, chooseWalletSwap, chooseWalletBuy, chooseWalletReceive, chooseWalletReceiveKaspa \} from "\.\/swaps\.js";/);

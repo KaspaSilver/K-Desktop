@@ -297,6 +297,91 @@ export const SEND_FEE_TIERS = [
   { id: "priority", label: "Priority" },
 ];
 
+// Whether the network is busy enough for the fee speeds to matter (K f4e704f4 NetworkCongestion, owner 2026-12-25), by the
+// usernames' own rule (engine/kachat-names/actions.js isBusyEstimate). Unknown is not busy.
+const CONGESTION_ASK_MS = 20_000, CONGESTION_AGAIN_MS = 21_000, CONGESTION_SECOND_LOOK_MS = 2_000;
+export function createNetworkCongestion({ read, secondLookMs = CONGESTION_SECOND_LOOK_MS, now = () => Date.now() } = {}) {
+  let isBusy = false, readAt = -Infinity;
+  const busyNow = async () => { try { return (await read())?.isBusy ?? null; } catch { return null; } };
+  return {
+    get isBusy() { return isBusy; },
+    /** Asks a node, at most every 20 seconds. Busy only when a second look, 2 seconds on, says so too: a node's estimate
+     *  jumps for a second at a time on a quiet network. */
+    async refresh() {
+      if (now() - readAt <= CONGESTION_ASK_MS) return isBusy;
+      readAt = now();
+      let busy = await busyNow();
+      if (busy == null) { readAt = -Infinity; return isBusy; }
+      if (busy && !isBusy) {
+        await new Promise((resolve) => setTimeout(resolve, secondLookMs));
+        busy = (await busyNow()) ?? false;
+      }
+      isBusy = busy;
+      return isBusy;
+    },
+  };
+}
+let congestion = createNetworkCongestion({ read: async () => null });
+let congestionTimer = 0;
+// Sections opened since their screen did: once open they stay open, so nothing moves under a finger.
+const openFeeSections = new Set();
+const shortFeeSections = () => (typeof document === "undefined" ? [] : [...document.querySelectorAll("[data-sk-fee-section].is-short")]);
+function openFeeSection(section) {
+  openFeeSections.add(section.getAttribute("data-sk-fee-section"));
+  section.classList.remove("is-short");
+}
+async function watchCongestion() {
+  window.clearTimeout(congestionTimer);
+  congestionTimer = 0;
+  const onScreen = () => shortFeeSections().filter((section) => section.offsetParent !== null);
+  if (!onScreen().length) return;
+  if (await congestion.refresh()) shortFeeSections().forEach(openFeeSection);
+  else if (!congestionTimer && onScreen().length) congestionTimer = window.setTimeout(watchCongestion, CONGESTION_AGAIN_MS);
+}
+/** `read()`: the node's fee picture, `{ isBusy }`, or null. Once, at start. */
+export function configureNetworkCongestion({ read }) {
+  congestion = createNetworkCongestion({ read });
+  document.addEventListener("click", (event) => {
+    const button = event.target.closest?.("[data-sk-fee-advanced]");
+    const section = button?.closest("[data-sk-fee-section]");
+    if (!section) return;
+    event.preventDefault();
+    openFeeSection(section);
+    section.querySelector(".sk-fee-tiers button")?.focus({ preventScroll: true });
+  }, true);
+}
+/** A screen with a one-line fee opened: back to the one line on a quiet network. */
+export function resetFeeSection(prefix) {
+  openFeeSections.delete(attrName(prefix));
+  if (typeof document === "undefined") return;
+  document.querySelectorAll(`[data-sk-fee-section="${attrName(prefix)}"]`).forEach((section) => section.classList.toggle("is-short", !congestion.isBusy));
+}
+/** All of it, whatever the network says: a screen picked a speed by itself. */
+export function openFeeSectionFor(prefix) {
+  document.querySelectorAll(`[data-sk-fee-section="${attrName(prefix)}"]`).forEach(openFeeSection);
+}
+/** The section's own attributes as it's drawn: one line, or all of it. */
+function feeSectionAttrs(prefix, isPlain) {
+  const p = attrName(prefix);
+  const isShort = isPlain && !congestion.isBusy && !openFeeSections.has(p);
+  if (!isShort) openFeeSections.add(p);
+  if (typeof window !== "undefined") window.setTimeout(watchCongestion, 0); // once it's on the page
+  return { p, isShort };
+}
+const ADVANCED_BUTTON = '<button type="button" class="sk-fee-advanced" data-sk-fee-advanced>Advanced</button>';
+
+/** The fee speeds alone, for a Review that already shows its fee (multisig): there from the start on a busy network, behind
+ *  Advanced on a quiet one (K SendFeeSpeeds). */
+export function feeSpeedsHtml({ prefix, tier = "normal", tiersHtml = null }) {
+  const { p, isShort } = feeSectionAttrs(prefix, tier === "normal");
+  return `<div class="sk-fee-speeds${isShort ? " is-short" : ""}" data-sk-fee-section="${p}">
+    <div class="sk-fee-short">${ADVANCED_BUTTON}</div>
+    ${tiersHtml ? `<div class="sk-fee-tiers">${tiersHtml}</div>` : feeTiersHtml(p, tier)}</div>`;
+}
+const feeTiersHtml = (p, tier) => `<div class="settings-segmented full sk-fee-tiers" role="group" aria-label="Network fee speed">
+        ${SEND_FEE_TIERS.map((t) => `<button type="button" class="settings-segmented-option${tier === t.id ? " active" : ""}" data-${p}-fee="${t.id}" aria-pressed="${tier === t.id ? "true" : "false"}">${esc(t.label)}</button>`).join("")}
+      </div>`;
+
 /**
  * UTXO Selection (coin control) in its own card above, so people notice they can pick the coins a
  * send spends (K b0f0a4e6), then Network Fee (click the amount to type a custom one) and the fee
@@ -305,12 +390,15 @@ export const SEND_FEE_TIERS = [
  * P-fee-estimating, P-coin-toggle (the UTXO Selection card, its value in P-coin-summary) and
  * P-coin-list (an inline UTXO list under it, when `coinList` is set). `editPill`: the fee shows with
  * an Edit capsule, for a review whose Edit opens the fee editor (KaPay 05db583 onEditFee).
+ * `short`: on a quiet network one line, the fee and Advanced, which opens the rest; busy, with a speed or a fee of one's own
+ * picked, all of it from the start (K f4e704f4). Its screen calls resetFeeSection when it opens.
  */
 export function feeControlsHtml({
   prefix, feeText = null, estimating = false, editing = false, customValue = "", tier = "normal",
-  showCoinControl = true, coinSummary = "Automatic", coinList = false, coinListHtml = "", editPill = false,
+  showCoinControl = true, coinSummary = "Automatic", coinList = false, coinListHtml = "", editPill = false, short = false,
 } = {}) {
   const p = attrName(prefix);
+  const isShort = short && feeSectionAttrs(prefix, tier === "normal" && !editing).isShort;
   const showButton = !editing && !estimating;
   const utxoCard = showCoinControl ? `
       <button type="button" class="sk-card sk-utxo-card" data-${p}-coin-toggle aria-expanded="false">
@@ -321,7 +409,15 @@ export function feeControlsHtml({
       </button>
       ${coinList ? `<div class="manage-send-coin-list sk-coin-list" data-${p}-coin-list hidden>${coinListHtml}</div>` : ""}` : "";
   return `
-    <div class="sk-fee-stack">${utxoCard}
+    <div class="sk-fee-stack${isShort ? " is-short" : ""}"${short ? ` data-sk-fee-section="${p}"` : ""}>${utxoCard}
+    ${short ? `<div class="sk-card sk-fee-short"><div class="sk-fee-row">
+      <span class="sk-fee-title">Network Fee</span>
+      <span class="sk-fee-value">
+        <span class="sk-fee-estimating" data-${p}-fee-estimating ${estimating ? "" : "hidden"} aria-label="Estimating fee"><span class="sk-spinner" aria-hidden="true"></span></span>
+        <span class="sk-fee-plain" data-${p}-fee-summary ${estimating ? "hidden" : ""}>${esc(feeText ?? "--")}</span>
+        ${ADVANCED_BUTTON}
+      </span>
+    </div></div>` : ""}
     <div class="sk-card sk-fee${editPill ? " ss-fee-edit" : ""}" data-${p}-fee-card>
       <div class="sk-fee-row">
         <span class="sk-fee-title">Network Fee</span>
@@ -337,9 +433,7 @@ export function feeControlsHtml({
           </button>
         </span>
       </div>
-      <div class="settings-segmented full sk-fee-tiers" role="group" aria-label="Network fee speed">
-        ${SEND_FEE_TIERS.map((t) => `<button type="button" class="settings-segmented-option${tier === t.id ? " active" : ""}" data-${p}-fee="${t.id}" aria-pressed="${tier === t.id ? "true" : "false"}">${esc(t.label)}</button>`).join("")}
-      </div>
+      ${feeTiersHtml(p, tier)}
       <p class="sk-caption">If the network is busy, Fast or Priority pays a higher fee to help this confirm sooner. ${editPill ? "Edit sets a fee of your own." : "Click the fee amount to set a custom fee."}</p>
     </div></div>`;
 }
@@ -354,28 +448,32 @@ export function coinControlSummaryText(count) {
 export function feeControls(root, prefix) {
   const p = attrName(prefix);
   const q = (name) => root?.querySelector(`[data-${p}-${name}]`);
+  const all = (name) => [...(root?.querySelectorAll(`[data-${p}-${name}]`) || [])];
+  const showAll = () => { const section = root?.querySelector(`[data-sk-fee-section="${p}"].is-short`); if (section) openFeeSection(section); };
   let editing = false;
   let estimating = false;
   function paint() {
     const editor = q("fee-editor");
     const button = q("fee-edit");
-    const spinner = q("fee-estimating");
     if (editor) editor.hidden = !editing;
-    if (spinner) spinner.hidden = editing || !estimating;
+    for (const spinner of all("fee-estimating")) spinner.hidden = editing || !estimating;
+    for (const text of all("fee-summary")) if (text.classList.contains("sk-fee-plain")) text.hidden = estimating;
     if (button) button.hidden = editing || estimating;
   }
   return {
     setTier(tier) {
+      if (tier !== "normal") showAll();
       root?.querySelectorAll(`[data-${p}-fee]`).forEach((b) => {
         const on = b.getAttribute(`data-${p}-fee`) === tier;
         b.classList.toggle("active", on);
         b.setAttribute("aria-pressed", on ? "true" : "false");
       });
     },
-    setText(text) { const el = q("fee-summary"); if (el) el.textContent = text ?? "--"; },
+    setText(text) { for (const el of all("fee-summary")) el.textContent = text ?? "--"; },
     setEstimating(on) { estimating = Boolean(on); paint(); },
     setEditing(on, value = null) {
       editing = Boolean(on);
+      if (editing) showAll();
       const input = q("fee-custom");
       if (input && value != null) input.value = value;
       paint();

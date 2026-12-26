@@ -65,13 +65,9 @@ await test("Show Request As QR: the kachat.app link, always", async () => {
 await test("a sheet over another closes alone on Escape", () => {
   assert.match(app, /if \(\[\.\.\.document\.querySelectorAll\("\[data-payment-request-sheet\]"\)\]\.pop\(\) !== backdrop\) return;/);
 });
-await test("no funding or node step (K 824a30bb): the fees step says what 5 Kaspa buys; the guide ends on Share", () => {
+await test("no funding or node step (K 824a30bb), and the first sync runs with no progress screen after the guide", () => {
   assert.doesNotMatch(app, /title: "Fund Your Chatting Address"|title: "Connect to a Node"/);
-  // the fee step's line is a card since K 63daa3ed
-  assert.match(app, /caption: "5 Kaspa lets you send around 2,500 messages\." \}/);
-  assert.match(app, /\{ icon: SETUP_ICONS\.share, title: "Share Your Chatting Address", body: "Send it to someone so they can find and message you on K\.", extra: "share" \},\n\];/);
-  assert.match(app, /title: "Get a Username", caption: "Claim a username, like @alice/);
-  assert.match(app, /if \(completed && wasOnboardingRun\) void runPostOnboardingSync\(\{ quiet: true \}\);/, "no progress screen after the guide");
+  assert.match(app, /if \(completed && wasOnboardingRun\) void runPostOnboardingSync\(\{ quiet: true \}\);/);
 });
 
 if (failures) { console.log(`${failures} failed`); process.exit(1); }

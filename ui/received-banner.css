@@ -1,0 +1,23 @@
+/* K's own banner for Kaspa received while K is in front (ui/received-banner.js, K f4e704f4 ReceivedBanner). Over sheets and
+   panels, only as large as itself. */
+.received-banner {
+  position: fixed; z-index: 100000; top: max(10px, env(safe-area-inset-top)); left: 50%; width: min(calc(100vw - 20px), 460px);
+  display: flex; align-items: center; gap: 12px; padding: 12px 14px; box-sizing: border-box; border-radius: 24px;
+  border: 1px solid color-mix(in srgb, var(--kaspa) 45%, transparent); color: var(--text); text-align: left; font: inherit; cursor: pointer;
+  background: var(--material, var(--panel)); -webkit-backdrop-filter: blur(24px) saturate(180%); backdrop-filter: blur(24px) saturate(180%);
+  box-shadow: 0 6px 28px rgba(0, 0, 0, .28); touch-action: none; user-select: none; -webkit-user-select: none;
+  transform: translate(-50%, calc(var(--pull, 0px))); transition: transform .45s cubic-bezier(.2, 1.2, .35, 1), opacity .25s ease;
+}
+.received-banner.pulled { transition: none; }
+.received-banner.away { transform: translate(-50%, calc(-100% - 40px)); }
+.received-banner.leaving { transition: transform .25s ease-in, opacity .25s ease-in; pointer-events: none; }
+.received-banner-picture { flex: 0 0 42px; width: 42px; height: 42px; border-radius: 50%; overflow: hidden; display: grid; place-items: center; font-size: 17px; font-weight: 600; }
+.received-banner-picture img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.received-banner-copy { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.received-banner-copy small { font-size: 13px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.received-banner-copy strong { font-size: 15px; font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; }
+.received-banner:focus-visible { outline: 2px solid var(--kaspa); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) {
+  .received-banner, .received-banner.leaving { transition: opacity .25s ease; }
+  .received-banner.away { transform: translate(-50%, 0); opacity: 0; }
+}

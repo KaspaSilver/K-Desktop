@@ -1,9 +1,10 @@
-/* KaPlay's arcade (ui/arcade.js, K 518fdc8c ArcadeViews.swift): Snake and 2048 inside KaPlay's
+/* KaPlay's arcade (ui/arcade.js, K 518fdc8c ArcadeViews.swift): Snake, 2048 and Blocks inside KaPlay's
    screen, which keeps Chess Online's header, body and rows (.chess-t-*). One board that fits a phone
    (bottom bar) and the desktop layout (left dock). */
 
 /* The game's mark (ui/arcade-icon.js): Snake's symbol, 2048 as the number. */
 .arcade-icon-snake { width: 30px; height: 30px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+.arcade-icon-blocks { width: 30px; height: 30px; fill: currentColor; }
 .arcade-icon-2048 { display: inline-block; font-weight: 900; font-size: 17px; letter-spacing: -.02em; line-height: 1; font-variant-numeric: tabular-nums; font-family: ui-rounded, "SF Pro Rounded", system-ui, sans-serif; }
 .chess-t-game-card-icon .arcade-icon-snake { width: 32px; height: 32px; stroke-width: 2.1; }
 
@@ -21,6 +22,7 @@
 .arcade-hero small { color: var(--muted); font-size: 12px; max-width: 420px; }
 .arcade-hero-icon { width: 84px; height: 84px; border-radius: 22px; display: grid; place-items: center; background: var(--kaspa); color: #fff; }
 .arcade-hero-icon .arcade-icon-snake { width: 44px; height: 44px; stroke-width: 2; }
+.arcade-hero-icon .arcade-icon-blocks { width: 42px; height: 42px; }
 .arcade-hero-icon .arcade-icon-2048 { font-size: 25px; }
 .arcade-best { font-size: 17px; }
 .arcade-play-button { width: 100%; max-width: 420px; min-height: 50px; border-radius: 999px; font-size: 17px; font-weight: 700; }
@@ -91,6 +93,35 @@
   .arcade-2048-tile.new .arcade-2048-face, .arcade-2048-face.pop { animation: none; }
 }
 
+/* Blocks: 10 by 18, as tall as fits, with its row of buttons under it on a touch screen. */
+.arcade-play.arcade-play-blocks { padding-bottom: 4px; }
+.arcade-blocks-bar { gap: 8px; }
+.arcade-blocks-bar .arcade-score-box { padding: 7px 4px; min-width: 0; height: 52px; box-sizing: border-box; justify-content: center; }
+.arcade-next { padding: 0; }
+.arcade-next canvas { display: block; width: 100%; height: 100%; }
+.arcade-board.arcade-blocks-board {
+  aspect-ratio: 10 / 18; width: min(100%, max(150px, calc((100dvh - 352px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)) * 10 / 18)));
+  border-radius: 12px; background: var(--surface-2); box-shadow: 0 0 0 1px rgba(112, 199, 186, .4); cursor: pointer;
+}
+.arcade-blocks-board canvas { display: block; width: 100%; height: 100%; }
+.arcade-blocks-start {
+  position: absolute; inset: 50% 14px auto; transform: translateY(-50%); display: flex; flex-direction: column; align-items: center; gap: 16px; padding: 18px;
+  border-radius: 18px; background: color-mix(in srgb, var(--bg) 94%, transparent); text-align: center; cursor: default;
+}
+.arcade-blocks-start[hidden] { display: none; }
+.arcade-blocks-start p { margin: 0; font-size: 13px; line-height: 1.4; }
+.arcade-blocks-start .primary-button { min-height: 48px; padding: 0 36px; border-radius: 999px; font-size: 17px; font-weight: 700; }
+.arcade-blocks-pad { display: flex; gap: 8px; direction: ltr; touch-action: none; user-select: none; -webkit-user-select: none; }
+.arcade-blocks-pad .arcade-pad-button { flex: 1; width: auto; min-width: 0; height: 56px; }
+.arcade-blocks-pad .arcade-pad-button:active { background: rgba(112, 199, 186, .28); }
+.arcade-blocks-pad .arcade-pad-button:disabled { opacity: .4; cursor: default; }
+.arcade-keys-only { display: none; }
+@media (hover: hover) and (pointer: fine) {
+  .arcade-blocks-pad, .arcade-touch-only { display: none; }
+  .arcade-keys-only { display: block; }
+  .arcade-board.arcade-blocks-board { width: min(100%, max(150px, calc((100dvh - 260px) * 10 / 18))); }
+}
+
 /* Game over: over the game, which stays where it was. */
 .arcade-over { position: absolute; inset: 0; z-index: 6; display: grid; place-items: center; padding: 16px; background: rgba(0, 0, 0, .55); }
 .arcade-over-card {
@@ -116,6 +147,7 @@
 .kaposts-arcade-card .kaposts-bot-card-top { flex: 1; align-items: center; }
 .kaposts-arcade-card .kaposts-bot-card-pill { align-self: center; flex: none; }
 .kaposts-arcade-card-icon .arcade-icon-snake { width: 22px; height: 22px; fill: none; }
+.kaposts-arcade-card-icon .arcade-icon-blocks { width: 21px; height: 21px; }
 .kaposts-arcade-card-icon .arcade-icon-2048 { font-size: 11px; }
 .kaposts-composer-link-card { margin: 4px 0 8px; }
 .kaposts-composer-link-card[hidden] { display: none; }

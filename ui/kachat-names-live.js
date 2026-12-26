@@ -9,7 +9,7 @@
 // kachatNamesLaunched - the runtime `kachatNames()` exists only there). On a network without a
 // registry the hub pages, Your Usernames and each address's .kachat tab render empty under "Coming
 // soon", and nothing reads or writes a registry. Address profiles are not registry data (iOS
-// d36fc42, `kachatProfiles()`): Edit KaChat Profile saves on every network (the primary name shows
+// d36fc42, `kachatProfiles()`): Edit Profile saves on every network (the primary name shows
 // "Coming soon" where there is no registry), and the identity cache and the profile hero read
 // profile-only identities there (no label; avatar, banner, bio and Linktree from the record).
 // Every spending or destructive action is the Send Kaspa flow's steps (KaPay 05db583, ui/send-steps.js):
@@ -47,7 +47,7 @@ import { isProxyAvailable, proxiedUrl } from "../engine/endpoints.js";
 import { normalize, p2pkScript, bytesEqual, hex, utf8, unhex32, yearMs, tier, Failure } from "../engine/kachat-names/codec.js";
 import { isRegistryUpgrading, registryUpgradingMessage } from "../engine/kachat-names/service.js";
 import {
-  feeControlsHtml, feeControls, infoPillHtml, recipientCardHtml, recipientStatusHtml, refreshRecipientAddressBook,
+  feeControlsHtml, feeSpeedsHtml, feeControls, resetFeeSection, openFeeSectionFor, infoPillHtml, recipientCardHtml, recipientStatusHtml, refreshRecipientAddressBook,
   createSwipeUpScreen, SWIPE_UP_LABELS, NOT_CONFIRMED_ON_DEVICE, swipeBarIsTapped,
 } from "./send-kaspa-components.js";
 import {
@@ -1414,7 +1414,7 @@ function socialSourceText(link, kind) {
 /** Review before a profile record goes out (iOS 7e238e5 KachatProfileSaveSheet): what will be
  *  saved, the network fee - quoted by estimating the record the way the save builds it - and the
  *  chatting address's balance before and after; then the device lock, then the done sheet. Used by
- *  Edit KaChat Profile and Set as Primary. `makeProfile` builds the record when the sheet opens.
+ *  Edit Profile and Set as Primary. `makeProfile` builds the record when the sheet opens.
  *  Works on every network (kachatProfiles: a profile is a self-send, not registry data). */
 function openProfileSaveSheet({ title, confirmTitle, doneTitle, makeProfile, onSaved = null, owner = "market" }) {
   const rt = kachatProfiles();
@@ -2062,6 +2062,7 @@ function openTxSheet(cfg) {
 
   const close = () => { if (sheet.layer && !sheet.closed) kit.closeLayer(sheet.layer); };
 
+  resetFeeSection("kltx");
   sheet.layer = kit.openLayer({
     owner: cfg.owner || "market",
     kind: "tall",
@@ -2079,7 +2080,7 @@ function openTxSheet(cfg) {
         <div data-kl-rows></div>
         ${!cfg.entry && cfg.inputsHtml ? `<fieldset class="kl-fieldset kl-cards" data-kl-inputs>${cfg.inputsHtml}</fieldset>` : ""}
         <div data-kl-busy></div>
-        <div data-kl-fee-host>${feeControlsHtml({ prefix: "kltx", estimating: true, tier: sheet.fee.tier, showCoinControl: false, editPill: true })}</div>
+        <div data-kl-fee-host>${feeControlsHtml({ prefix: "kltx", estimating: true, tier: sheet.fee.tier, showCoinControl: false, editPill: true, short: true })}</div>
         <div class="sk-pills kl-pills" data-kl-pills></div>
         ${cfg.warning ? warningCardHtml(cfg.warning) : ""}
         <div data-kl-notes></div>
@@ -3081,6 +3082,7 @@ function openClaimSheet({ name, gap, owner = "market" }) {
     render();
   };
 
+  resetFeeSection("klclaim");
   layer = kit.openLayer({
     owner,
     kind: "tall",
@@ -3096,7 +3098,7 @@ function openClaimSheet({ name, gap, owner = "market" }) {
         <fieldset class="kl-fieldset kl-cards" data-kl-claim-inputs>
           ${cardHtml(`
             <div class="sk-fee-row"><span class="sk-fee-title">Network Fee</span><span class="kl-form-value kl-claim-fee-text" data-kl-claim-fee-text></span></div>
-            ${segmentedHtml("fee", tierOptions, feeTier, "Network fee speed")}
+            ${feeSpeedsHtml({ prefix: "klclaim", tier: feeTier, tiersHtml: segmentedHtml("fee", tierOptions, feeTier, "Network fee speed") })}
             ${cardNote("Claiming sends two transactions: the commit now, the registration about a minute later. Both pay this fee rate.")}`)}
         </fieldset>
         <div class="sk-pills kl-pills" data-kl-claim-pills></div>
@@ -3167,6 +3169,7 @@ function openClaimSheet({ name, gap, owner = "market" }) {
     if (closed) return;
     if (estimate?.isBusy && !feeTouched && feeTier === FeeTier.normal) {
       feeTier = FeeTier.fast;
+      openFeeSectionFor("klclaim");
       layer.el.querySelectorAll('[data-kl-seg-group="fee"] [data-kl-seg]').forEach((b) => {
         const on = b.dataset.klSeg === feeTier;
         b.classList.toggle("active", on);
@@ -5012,7 +5015,7 @@ function hydrateSocialImages(root) {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Edit KaChat Profile (KachatLiveProfileEditor, KachatSourceInput, KachatSocialPreview)
+// Edit Profile (KachatLiveProfileEditor, KachatSourceInput, KachatSocialPreview)
 // ---------------------------------------------------------------------------------------------
 
 const SOCIAL_KINDS = [SocialKind.avatar, SocialKind.banner, SocialKind.bio];
@@ -5094,7 +5097,7 @@ export function openLiveProfileEditor(owner = "profile") {
     <div class="kl-nav" data-kl-nav>
       <header class="kmkt-navbar">
         <button class="kmkt-nav-button leading" type="button" data-kmkt-close>Cancel</button>
-        <h2 class="kmkt-navbar-title">Edit KaChat Profile</h2>
+        <h2 class="kmkt-navbar-title">Edit Profile</h2>
         <button class="kmkt-nav-button trailing bold" type="button" data-kl-profile-save ${canSave() ? "" : "disabled"}>Save</button>
       </header>
     </div>`;
@@ -5401,7 +5404,7 @@ export function openLiveProfileEditor(owner = "profile") {
   layer = kit.openLayer({
     owner,
     kind: "tall",
-    label: "Edit KaChat Profile",
+    label: "Edit Profile",
     html: `
       ${navFor()}
       <div class="kmkt-sheet-body kmkt-form" data-kl-profile-body></div>`,

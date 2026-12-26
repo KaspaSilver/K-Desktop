@@ -324,7 +324,7 @@ test("public room, KaPosts, .kachat names, Address Activity: wording, tags and r
   assert.equal(notificationFromPush({ type: "broadcast", channel: "kaspa" }, { ...mirror, childMode: true }).suppress, false);
   const postTx = "cd".repeat(32);
   const post = plain(notificationFromPush({ type: "kaposts", subtitle: "alice.kas", body: "liked your post", post_id: postTx, tx_id: "k1" }, mirror));
-  assert.equal(post.title, "KaPost"); // the feature is KaPost wherever it is read (iOS 4c0d5a8)
+  assert.equal(post.title, "Posts"); // never KaPost (K 5f571d4d, owner 2026-12-25)
   assert.equal(post.options.body, "alice.kas liked your post");
   assert.deepEqual(post.options.data.route, { kind: "kapost", txId: postTx });
   // a post_id that isn't a txid opens no post (KaPost b78fdb0)

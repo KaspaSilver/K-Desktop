@@ -52,10 +52,7 @@
   font-size: 14px; font-weight: 700; line-height: 1.2;
 }
 .kaposts-under-counts > .kaposts-follow.following { background: rgba(142, 142, 147, .35); color: var(--text); }
-.kaposts-under-counts > .kaposts-profile-chat { padding: 8px 16px; font-size: 14px; line-height: 1.2; }
-.kaposts-under-counts > .kaposts-profile-chat svg { width: 16px; height: 16px; }
 /* Tip beside Chat on someone's Posts profile (K 46bde0ad): the Kaspa logo, as the post's own Tip. */
-.kaposts-under-counts > .kaposts-profile-tip { font-weight: 700; }
 .kaposts-under-counts > .kaposts-profile-tip img { width: 16px; height: 16px; object-fit: contain; }
 
 /* --- Notifications' cog (iOS d37f64d): top left of the screen ------------------------------------ */
@@ -141,7 +138,7 @@
 .kaposts-root-buttons { flex-wrap: wrap; }
 /* A profile's posts move sideways with the finger (K 804cbcb7); scrolling stays the browser's. */
 .kaposts-profile-tabs + [data-kaposts-panel-list] { touch-action: pan-y; }
-.kaposts-root-buttons .kaposts-logout { color: var(--danger, #ff3b30); }
+.kaposts-root-buttons .kaposts-logout, .kaposts-root-buttons .kaposts-logout svg { color: var(--danger, #ff3b30); stroke: var(--danger, #ff3b30); }
 /* The Profile tab's profile scrolls in its own body (.kaposts-panel-body), so the area around it
    never scrolls: a second, full-height scrollbar showed beside the profile's own (owner, 2026-11-26). */
 .kaposts-root-profile .kaposts-content { position: relative; overflow-y: hidden; }

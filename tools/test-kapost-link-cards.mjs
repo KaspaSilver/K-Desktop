@@ -55,8 +55,8 @@ test("a post not found is asked again after five minutes", () => {
 
 test("the card and the chat list read as iOS's do", () => {
   // "Posts" since K d88891ea (no KaPost in what people read)
-  assert.match(app, /entry\?\.authorName \|\| "A post"/);
-  assert.match(app, /"Tap to open it in Posts\."/);
+  assert.match(app, /entry\?\.authorName \|\| "A post on K"/);
+  assert.match(app, /"Tap to open the post\."/);
   assert.doesNotMatch(app, /Shared a KaPost post/);
   assert.equal(app.split('"Shared a post"').length - 1, 2);
 });

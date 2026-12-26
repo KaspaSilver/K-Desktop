@@ -46,7 +46,7 @@ import { createGroupManager, setGroupBulkStorage, GROUP_BULK_STORE_KEYS } from "
 import { sompiFromUserText, kasTextFromSompi, kasToSompi, fiatTextFloorFromSompi, checkedUtxoAnswer, kasExact8Text } from "../engine/amounts.js";
 import { makePaymentRequest, signPaymentRequest, parsePaymentRequestLink, isPaymentAddress, paymentRequestAmountText, paymentRequestAmountLabel, isAnyAmountRequest, paymentRequestUniversalLink, clampMemoText, memoCharacters, PAYMENT_REQUEST_MEMO_LIMIT } from "../engine/payment-request.js";
 import { onOwnChange, excludeReservedUtxos, excludeJustSpentUtxos, noteSpentOutpoints, excludeCovenantUtxos, totalUtxoSompi, isTransactionKnown, maxSendOutpointKeys, MAX_AMOUNT_CHANGED, MAX_AMOUNT_CHANGED_MESSAGE, MAX_SEND_INPUT_LIMIT, SEND_FEE_CHANGED, SEND_OUTCOME_UNKNOWN, SEND_OUTCOME_UNKNOWN_MESSAGE } from "../engine/transactions.js";
-import { isLeftoverSend, undeliveredRowFor, settleLeftoverGroupRows } from "./leftover-sends.js";
+import { isLeftoverSend, undeliveredRowFor, withoutFailedTwins, settleLeftoverGroupRows } from "./leftover-sends.js";
 import { FAILED_ROW_TAKEOVER_WINDOW_MS } from "./leftover-sends.js";
 import { fullHistoryWindow } from "./chat-history-cap.js";
 import { setCapped } from "./capped-map.js";
@@ -63,11 +63,11 @@ import { loadPhotoSource, prepareJpegForTiers } from "./photo-tiers.js";
 import { isAnimatedGif, prepareGifForTiers, GifNotAnimatedError } from "./gif.js";
 import { setGuardedImageSrc, planForDataUrl } from "./image-guard.js";
 import { initKaPosts, refreshKaPostsFeed, resetKaPostsForAccount, openKaPostFromNotification, stopKaPostsPolling, peekKaPostLinkPreview, resolveKaPostLinkPreview, canOfferTextTranslation, textTranslationState, translatedTextFor, showOriginalText, showTranslatedText, readerLanguageName, translateText, onTranslationChange, showKaPostsActionToast } from "./kaposts.js";
-import { allowsPreviewPage, allowsPreviewImage, socialPreviewBrand, isSameSiteHost } from "../engine/link-preview-policy.js";
+import { allowsPreviewPage, allowsPreviewImage, socialPreviewBrand, isSameSiteHost, isXLink, xLinkParts, xPostPreview } from "../engine/link-preview-policy.js";
 import { SOCIAL_LOGOS } from "./social-logos.js";
 import { kapostsFiatFieldText, kapostsKasFieldText, kapostsTipFieldAmount, kapostsSwitchTipText, kapostsDefaultTipSompi, KAPOSTS_TIP_MIN_SOMPI } from "./kaposts-format.js";
 import { requesterPubkeyFor, KAPOSTS_PROTOCOL, KACHAT_MARKER as KAPOSTS_MARKER, utf8ToBase64 as kapostsUtf8ToBase64, buildKaPostTipPayload } from "../engine/kaposts.js";
-import { initBroadcasts, refreshBroadcasts, repaintBroadcastIdentities, resetBroadcastsForAccount, stopBroadcastPolling, openBroadcastChannelFromNotification, openBroadcastMessageFromNotification, openBroadcastRoomFromLink, addRoomChoices, joinBroadcastRoom, watchAddRoomChoices, broadcastNotifyingUnreadTotal, broadcastJoinError, joinBroadcastChannelFromSheet, chatListRooms, openBroadcastRoom, closeBroadcastRoom, markBroadcastRooms, removeBroadcastRooms, setBroadcastRoomNotify, shareBroadcastRoom, fetchRoomBeforePushBanner, checkListedRoomsAgainstIndexer } from "./broadcasts.js";
+import { initBroadcasts, refreshBroadcasts, repaintBroadcastIdentities, resetBroadcastsForAccount, stopBroadcastPolling, openBroadcastChannelFromNotification, openBroadcastMessageFromNotification, openBroadcastRoomFromLink, addRoomChoices, joinBroadcastRoom, watchAddRoomChoices, broadcastNotifyingUnreadTotal, broadcastJoinError, joinBroadcastChannelFromSheet, chatListRooms, openBroadcastRoom, openBroadcastRoomAtMessage, searchableRoomMessages, broadcastSenderName, closeBroadcastRoom, markBroadcastRooms, removeBroadcastRooms, setBroadcastRoomNotify, shareBroadcastRoom, fetchRoomBeforePushBanner, checkListedRoomsAgainstIndexer } from "./broadcasts.js";
 import { initChessTournaments, showChessTournaments, hideChessTournaments, resetChessTournamentsForAccount, chessTournamentsMayLeave, openChessBotChallenge, openArcadeChallenge } from "./chess-tournaments.js";
 import { parseBotChallengeLink, botChallengeFromLaunchSearch } from "../engine/chess-bot-links.js";
 import { parseArcadeChallengeLink, arcadeChallengeFromLaunchSearch } from "../engine/arcade-services.js";
@@ -77,7 +77,7 @@ import { createProfileRescans } from "./profile-rescan.js";
 import { kachatHeroProfile, kachatCachedOwnedNameCount, onKachatSocialChange, kachatCachedIdentity, kachatCachedLabel, kachatCachedDisplayLabel, kachatNameDisplay, kachatCachedAvatarUrl, kachatCachedProfilePieces, onKachatIdentityChange, kachatRetryImage, kachatOwnersOfNames, kachatRescanProfile, kachatOwnedNameCount, onKachatRegistryChange, kachatClearProfileCache, kachatExpiredNames, startKachatUnnamedIdentitySweep, setKachatSocialLookupGate, kachatProfileOpened } from "./kachat-names-live.js";
 import { startKachatNamesNotifier, openKachatNameFromNotification as openKachatNameFromBell, removeKachatNameReminders, kachatNamesNotificationSettingsChanged } from "./kachat-names-notifier.js";
 import { initKachatMarket, showKachatMarket, hideKachatMarket, openKachatProfileEditor, openKachatSetupGuide, KACHAT_AT_SVG, kachatAddressDomainsHtml, renderKachatLiveDomainsTab, openKachatMarketSheet } from "./kachat-market.js";
-import { historyKind } from "../engine/explorer.js";
+import { historyKind, explorerApiBase } from "../engine/explorer.js";
 import { historyIconHtml, initExplorer, showExplorer, hideExplorer, explorerToHome, openExplorerRoute } from "./explorer.js";
 // Closed-app notifications (Web Push) and the app icon's badge.
 import { initWebPush, saveWebPushPictures, scheduleWebPushSync, webPushStatus, webPushStatusText, webPushSignOut, webPushForgetAccount, setAppIconBadge, forgetAppliedAppIconBadge, takePendingNotificationClick, needsHomeScreenInstall, pushArrivedRecently } from "./web-push.js";
@@ -111,7 +111,7 @@ import { kaPostTermsHtml } from "./kapost-moderation.js";
 // requires it of apps with posts and rooms; Desktop doesn't, so nothing asks before signing in,
 // KaPost, Profile or a public room. The terms are still there to read, in Settings.
 import { expectSend, landed as flightLanded } from "./send-flight.js";
-import { isKachatBot, kachatBotFor, kachatBotName, kachatBotIconHtml, KACHAT_BOTS } from "./kachat-bots.js";
+import { isKachatBot, kachatBotFor, kachatBotName, kachatBotIconHtml, KACHAT_BOTS, ADDED_BOTS_KEY, createAddedBots } from "./kachat-bots.js";
 import {
   configureAddressBook, addressBookName, addressBookEntry, addressBookEntries, addressBookPhoto, addressBookIsEmpty, archiveAddressBook,
   importAddressBookArchive, removeAddressBookForWallet, saveAddressBookEntry,
@@ -125,7 +125,7 @@ import { initColdStorage, coldStorageAccountCount, refreshColdStorage, refreshCo
 import { scanKaspaAddress, scanQrCode } from "./qr-scan.js";
 import {
   mountSendPieces, recipientCardHtml, recipientStatusHtml, setRecipientLocked, amountEntryHtml, layoutAmountEntry,
-  sanitizeAmountText, availablePillInnerHtml, infoPillHtml, feeControlsHtml, feeControls,
+  sanitizeAmountText, availablePillInnerHtml, infoPillHtml, feeControlsHtml, feeControls, resetFeeSection, configureNetworkCongestion,
   mountOwnAddressList, mountMultiPickList, lockedSourceMismatch, LOCKED_SOURCE_NOT_IN_ACCOUNT,
   sendFromSectionHtml, sendFromControls, selectablePillHtml, setSelectedPill,
   nameNotFoundText,
@@ -144,6 +144,8 @@ import "./cycle-button.css";
 import { updateCycleButton, restartFade } from "./cycle-button.js";
 import "./title-picker.css";
 import "./action-menu.css";
+import "./received-banner.css";
+import "./reply-mode.css";
 import "./wallet-home.css";
 import "./setup-guide.css";
 import "./theme-light.css";
@@ -178,7 +180,7 @@ import { createWaitingPeriodManager } from "./waiting-period-manager.js";
 import { WAIT_MINIMUM_DEPOSIT_SOMPI } from "../engine/waiting-period.js";
 import { initCovenantScreens, covenantsTabHtml, covenantsTestnetSwitchHtml, openWaitingPeriods, waitTitle, ruleReviewNote, DEPOSIT_REVIEW_NOTE, holdOutcomeHtml } from "./covenant-screens.js";
 import { CHESS_ICON_HTML } from "./arcade-icon.js";
-import { registerActionMenu, attachHoldMenu, openMessageHold, stillWhileHeld, showActionMenu, closeActionMenu, actionMenuIsOpen, askInPanel, refreshActionMenu } from "./action-menu.js";
+import { registerActionMenu, attachHoldMenu, openMessageHold, stillWhileHeld, showActionMenu, closeActionMenu, actionMenuIsOpen, askInPanel, refreshActionMenu, noticeInPanel } from "./action-menu.js";
 import { growField } from "./grow-field.js";
 import { isLocalHostname } from "./nextcloud-availability.js";
 // K has no Nextcloud of its own since 5.6 (K fda98c49): a login left from before is revoked, then forgotten.
@@ -230,11 +232,13 @@ import { sendEmptiesSource } from "../engine/transactions.js";
 // `kachatReadOwnersOfNames` ({ owners, complete }), read through the namespace: Manage Addresses'
 // one-time tidy runs only once it is there and answers complete (K 46bde0ad S2).
 import * as kachatNamesLive from "./kachat-names-live.js";
-import { RECEIVE_WAITING_KEY, RECEIVE_HANDED_OUT_KEY, FRESH_SLOT_PURPOSE, createFreshSlotHolds, readWaitingSet, writeWaitingSet, reservedReceiveIndices, revealReceivePatch, releaseFundedWaiting, showsFundButton, RECEIVE_SWITCHER, receiveSwitcherPages, receiveQrFitSize, RECEIVE_QR_MAX, FUND_RECEIVE_OPTION, FUND_BUTTON_TEXT } from "./receive-waiting.js";
+import { RECEIVE_WAITING_KEY, RECEIVE_HANDED_OUT_KEY, FRESH_SLOT_PURPOSE, createFreshSlotHolds, readWaitingSet, writeWaitingSet, reservedReceiveIndices, revealReceivePatch, releaseFundedWaiting, showsFundButton, RECEIVE_SWITCHER, receiveSwitcherPages, receiveQrFitSize, RECEIVE_QR_MAX, FUND_BUTTON_TEXT } from "./receive-waiting.js";
 import { createCoalescedJsonCache, createRecentList } from "./coalesced-json-cache.js";
+import { createBackupReminder } from "./backup-reminder.js";
+import { createReceivedBanner, receivedFromPush, receivedChime } from "./received-banner.js";
 import { configureAccountBackup, openAccountBackup, openBackupHygiene, closeAccountBackup } from "./account-backup.js";
 import { ownedNamesStorageKey } from "../engine/kachat-names/owned-names-cache.js";
-import { marketAddressesStorageKey } from "../engine/kachat-names/actions.js";
+import { marketAddressesStorageKey, saneFeeEstimate } from "../engine/kachat-names/actions.js";
 import { ownProfileStorageKey } from "../engine/kachat-names/registry.js";
 import * as Chess from "../engine/chess.js";
 // Imported, not written as string paths: Vite only rewrites and emits the assets it can SEE, and
@@ -248,6 +252,8 @@ import { onContextGesture, pressOn, attachDoubleTap, onMessageClick, isTouchDevi
 import { attachRowSwipes, chatRowSwipeActions } from "./row-swipe.js";
 import { IMPORT_ADDRESS_SEARCH_TIMEOUT_MS, raceImportSearch, rankImportAccounts, importChoiceKey, visibleImportRows, importFundsHint, rediscoveredGroupIsRead, pastedWordsInvalidMessage } from "./account-import.js";
 import { attachPinnedSearch } from "./pinned-search.js";
+import { attachReplySlide, createReplyMode } from "./reply-mode.js";
+import { createMessageSearch, searchableWords } from "./message-search.js";
 import { edgeBackWouldClaim } from "./edge-back.js";
 import { startAppUpdateChecks } from "./app-update.js";
 import { saveFile } from "./save-file.js";
@@ -255,7 +261,7 @@ import { createStoredZip } from "./zip-store.js";
 import { crashCapture } from "./crash-capture.js";
 import { fetchAddressActivity, runSpendingDiscovery, applySpendingDiscovery, applyQuantumDiscovery, captureSpendingAccount, deriveSpendingAddressForAccount, deriveSpendingAddressesForAccount, probeFreshQuantumSlot, chooseReceiveAddress, revealSpendingIndexFor, setPrimarySpendingIndexFor, markQuantumSpentFor } from "./spending-discovery.js";
 import { restoreRememberedVaults } from "./vault-remember.js";
-import { configureKeyVault, hasAppPassword as vaultHasAppPassword, isAppLocked, unlockKeyVault, unlockKeyVaultFromSession, lockKeyVault, setAppPassword as vaultSetAppPassword, resetForgottenAppPassword, releaseAppPasswordIfUnused, forgetAccountSecrets, isPasswordStorageKey, isBiometricStorageKey, readAccountRecords, writeAccountRecords, persistedWalletRecordForStorage, readLegacyWalletKey, clearLegacyWalletKey, appPasswordLockoutMessage, MIN_APP_PASSWORD_LENGTH, writeKeyVaultHandoff, keyVaultStorageChanged, onKeyVaultLockedByAnotherTab, VAULT_HANDOFF_TTL_MS, LOCKED_IN_ANOTHER_TAB_MESSAGE, hasBiometricUnlock, biometricUnlockRetiredReason, loadBiometricRecord, removeBiometricUnlock, beginAccountVaultCarry, finishAccountVaultCarry, abandonAccountVaultCarry, onKeyVaultStateChanged } from "./key-vault.js";
+import { configureKeyVault, hasAppPassword as vaultHasAppPassword, isAppLocked, unlockKeyVault, unlockKeyVaultFromSession, lockKeyVault, setAppPassword as vaultSetAppPassword, resetForgottenAppPassword, releaseAppPasswordIfUnused, forgetAccountSecrets, isPasswordStorageKey, isBiometricStorageKey, readAccountRecords, writeAccountRecords, persistedWalletRecordForStorage, readLegacyWalletKey, clearLegacyWalletKey, appPasswordLockoutMessage, MIN_APP_PASSWORD_LENGTH, writeKeyVaultHandoff, keyVaultStorageChanged, onKeyVaultLockedByAnotherTab, VAULT_HANDOFF_TTL_MS, LOCKED_IN_ANOTHER_TAB_MESSAGE, hasBiometricUnlock, biometricUnlockRetiredReason, loadBiometricRecord, removeBiometricUnlock, onKeyVaultStateChanged } from "./key-vault.js";
 import { biometricName, biometricRowLabel, biometricButtonLabel, biometricEnvironmentProblem, canOfferBiometricUnlock, canAutoPromptBiometric, checkBiometricSupport, enrolBiometric, finishBiometricEnrolment, unlockWithBiometric, turnOffBiometricUnlock, BIOMETRIC_UNSUPPORTED_MESSAGE } from "./biometric-unlock.js";
 import { sameAccountAddress as sameStoredAccountAddress } from "../engine/network.js";
 import { openEmojiReactionPicker, openComposerEmojiPopover, closeComposerEmojiPopover, recordEmojiRecent } from "./emoji.js";
@@ -2067,7 +2073,7 @@ function deleteAccountWarningHtml({ notBackedUp, canBackUpHere, withBalance = fa
   return `<span class="delete-account-warning">
     <span class="delete-account-warning-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 4 21 19.5H3z"/><path d="M12 10v4.2"/><circle cx="12" cy="16.6" r=".3"/></svg></span>
     ${notBackedUp ? `<span class="delete-account-warning-strong">This account isn't backed up. If you delete it now, it and its funds can never be recovered.</span>` : ""}
-    ${notBackedUp && !canBackUpHere ? "<span>To back it up first, sign in to it and click the backup banner at the top of the window.</span>" : ""}
+    ${notBackedUp && !canBackUpHere ? "<span>To back it up first, sign in to it and click Back Up Now.</span>" : ""}
     <span>Make sure your 12 or 24 words are backed up, and your passphrase too if you have one. They are the only way to recover this account and its funds.</span>
     ${withBalance ? `<span class="delete-account-balance" data-delete-account-balance>
       <span class="delete-account-balance-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="13" rx="2.5"/><path d="M3 10h18M16 14.5h2"/></svg></span>
@@ -2400,7 +2406,7 @@ function removeAccountScopedLocalData(address, { spendingAddresses = [], keepCoi
     const groupsAll = JSON.parse(localStorage.getItem("kachat-groups-v1") || "null") || {};
     for (const bucketKey of bucketKeys) for (const groupId of Object.keys(groupsAll?.[bucketKey] || {})) removedGroupIds.add(groupId);
   } catch { /* unreadable: no group ids to clear */ }
-  for (const key of ["kachat-groups-v1", "kachat-group-seen-msgs-v1", GROUP_MSG_KEY, GROUP_REACTIONS_KEY, GROUP_EDITS_KEY, GROUP_UNREAD_KEY, GROUP_HIDDEN_MEMBERS_KEY, GROUP_MUTED_MEMBERS_KEY, "kachat-group-tombstones-v1", "kachat-group-control-cursor-v1", "kachat-group-msg-counter-v1", "kachat-group-invites-v1", "kachat-group-invite-answers-v1", "kachat-group-member-status-v1", SPENDING_STATE_KEY, UTXO_LABELS_KEY]) {
+  for (const key of ["kachat-groups-v1", "kachat-group-seen-msgs-v1", GROUP_MSG_KEY, GROUP_REACTIONS_KEY, GROUP_EDITS_KEY, GROUP_UNREAD_KEY, GROUP_HIDDEN_MEMBERS_KEY, GROUP_MUTED_MEMBERS_KEY, "kachat-group-tombstones-v1", "kachat-group-control-cursor-v1", "kachat-group-msg-counter-v1", "kachat-group-invites-v1", "kachat-group-invite-answers-v1", "kachat-group-member-status-v1", SPENDING_STATE_KEY, UTXO_LABELS_KEY, ADDED_BOTS_KEY]) {
     // Group messages, seen ids, reactions and edits live in the chat storage (IndexedDB), the rest in localStorage.
     const inChatStorage = CHAT_STORAGE_GLOBAL_KEYS.includes(key);
     try {
@@ -2433,18 +2439,11 @@ function removeAccountScopedLocalData(address, { spendingAddresses = [], keepCoi
   } catch { /* prefs stay */ }
 }
 
-// The chatting addresses an account used before its current one (iOS 4f8e14bb): their chats stay on
-// this device under those addresses until the account is removed.
+// The chatting addresses an account used before its current one (iOS 4f8e14bb; no switching since K f4e704f4): their chats
+// stay on this device under those addresses until the account is removed.
 const PREVIOUS_CHATTING_ADDRESSES_KEY = "kachat-previous-chatting-addresses-v1";
 function readPreviousChattingAddresses() {
   try { return JSON.parse(localStorage.getItem(PREVIOUS_CHATTING_ADDRESSES_KEY) || "{}") || {}; } catch { return {}; }
-}
-function movePreviousChattingAddresses(previous, current) {
-  const all = readPreviousChattingAddresses();
-  const list = [...(all[previous] || []), previous].filter((address) => !sameStoredAccountAddress(address, current));
-  delete all[previous];
-  if (list.length) all[current] = [...new Set(list)]; else delete all[current];
-  try { localStorage.setItem(PREVIOUS_CHATTING_ADDRESSES_KEY, JSON.stringify(all)); } catch { /* the old chats just stay */ }
 }
 /** One since added as an account of its own is left out: from then on that data is that account's. */
 function takePreviousChattingAddresses(address) {
@@ -3257,17 +3256,24 @@ function buildInternalLinkCard(link) {
     : isProfile
       ? '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8.5" r="4"/><path d="M4.5 20a7.5 7.5 0 0 1 15 0"/></svg>'
       : '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="2"/><path d="M8.5 15.5a5 5 0 0 1 0-7M15.5 8.5a5 5 0 0 1 0 7M5.6 18.4a9 9 0 0 1 0-12.8M18.4 5.6a9 9 0 0 1 0 12.8"/></svg>';
-  const eyebrow = bot ? "Bot" : isPost ? (entry?.action === "reply" ? "Reply" : entry?.action === "quote" ? "Quote" : "Post") : isProfile ? "KaChat Profile" : "Public Chat Room";
+  const eyebrow = bot ? "Bot" : isPost ? (entry?.action === "reply" ? "Reply" : entry?.action === "quote" ? "Quote" : "Post") : isProfile ? "Profile" : "Public Chat Room";
+  // What you call them yourself, else their username, else as anywhere (K 5f571d4d); your own card goes by your username
+  const isOwnProfile = isProfile && link.address === String(engine.address || "").toLowerCase();
+  const savedName = isProfile && !bot && !isOwnProfile
+    ? (profileContact?.nameIsCustom && String(profileContact.name || "").trim()) || addressBookName(link.address) || "" : "";
+  const usernameLabel = isProfile && !bot && kachatNamesUiEnabled() ? kachatCachedDisplayLabel(link.address) : null;
+  const username = usernameLabel ? `@${usernameLabel}` : "";
   const title = bot ? bot.name : isPost
-    ? (entry?.authorName || "A post")
+    ? (entry?.authorName || "A post on K")
     : isProfile
-      ? (profileContact ? displayNameForAddress(profileContact) : (kachatNamesUiEnabled() ? identityNameForAddress(link.address) : shortAddress(link.address)))
+      ? savedName || username || (profileContact ? displayNameForAddress(profileContact) : (kachatNamesUiEnabled() ? identityNameForAddress(link.address) : shortAddress(link.address)))
       : `#${link.channel}`;
   // what it does, whole (K: a "Tap to…" line after it was cut off; the card opens it anyway)
   const subtitle = bot ? bot.summary : isPost
-    ? (entry?.snippet || (entry?.action === "quote" ? "Reposted a post." : "Tap to open it in Posts."))
+    ? (entry?.snippet || (entry?.action === "quote" ? "Reposted a post." : "Tap to open the post."))
     : isProfile
-      ? (profileContact ? "Tap to see their User Info." : "Tap to see their profile on K.")
+      // your own name for them is the title: their username goes under it
+      ? `${savedName && username ? `${username}\n` : ""}Tap to view profile`
       // iOS: a featured room or one in your list just opens; any other is joined on the tap.
       : (knownBroadcastRoom(link.channel) ? "Tap to open this public chat room." : "Tap to join this public chat room.");
   const profileAvatar = isProfile && !bot ? (avatarHtmlForAnyAddress(link.address, "message-avatar") || "") : "";
@@ -3276,7 +3282,7 @@ function buildInternalLinkCard(link) {
     <span class="message-link-card-meta">
       <span class="message-link-card-site">${escapeHtml(eyebrow)}</span>
       <strong>${escapeHtml(title)}</strong>
-      <small>${escapeHtml(subtitle)}</small>
+      <small>${escapeHtml(subtitle).replace(/\n/g, "<br>")}</small>
     </span>`;
   card.addEventListener("click", (event) => { event.stopPropagation(); openKaChatInternalLink(link); });
   return card;
@@ -4209,11 +4215,42 @@ async function fetchYouTubeMeta(url, id) {
   return { title, description: "", image, site: "YouTube" };
 }
 
+// A post on X (K 5f571d4d fetchXPreview): who wrote it and what it says, from X's own open oEmbed endpoint, with the
+// picture X makes of every post for previews (its author, words and photo). Both are on x.com, so the relay's preview
+// rules take them as they are. Any other X link, or a post X doesn't show, is named from the link itself. X busy: null, asked again later.
+async function fetchXPreview(url) {
+  const { postId, oembedUrl, pictureUrl, named } = xLinkParts(url);
+  if (!postId) return named;
+  if (!(await isProxyAvailable())) return named;
+  const headers = { Accept: "application/json", "x-preview-policy": "page" };
+  const signal = typeof AbortSignal?.timeout === "function" ? AbortSignal.timeout(15_000) : undefined;
+  let answer;
+  try {
+    const res = await fetch(proxiedUrl(oembedUrl), { headers, signal });
+    if (res.status === 408 || res.status === 429 || res.status >= 500) return null;
+    if (!res.ok) return named;
+    answer = JSON.parse((await res.text()).slice(0, 200_000));
+  } catch { return null; }
+  // the picture has the words on it already; without it, the card says them
+  let hasPicture = previewImageBlobs.has(pictureUrl);
+  if (!hasPicture) {
+    try { await previewImageBlobs.load(pictureUrl, () => fetchPostPicture(pictureUrl, url), `x|${pictureUrl}`); hasPicture = true; } catch { hasPicture = false; }
+  }
+  return xPostPreview({ url, answer, hasPicture });
+}
+async function fetchPostPicture(pictureUrl, pageUrl) {
+  const res = await fetch(proxiedUrl(pictureUrl), { headers: { "x-preview-image": "1", "x-preview-referer": pageUrl, "x-preview-policy": "image" } });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const blob = await res.blob();
+  if (!blob.size || !/^image\//i.test(blob.type || "")) throw new Error("not an image");
+  return URL.createObjectURL(blob);
+}
+
 function resolveLinkPreview(url) {
   if (linkPreviewCache.has(url)) return Promise.resolve(linkPreviewCache.get(url));
   if (linkPreviewPending.has(url)) return linkPreviewPending.get(url);
   const ytId = youtubeVideoId(url);
-  const fetcher = ytId ? fetchYouTubeMeta(url, ytId) : fetchOpenGraph(url);
+  const fetcher = ytId ? fetchYouTubeMeta(url, ytId) : isXLink(url) ? fetchXPreview(url) : fetchOpenGraph(url);
   const p = fetcher.catch(() => null).then((data) => {
     // the 1,000 newest: a long session no longer keeps every page it ever previewed (audit 2026-12-07 L14)
     if (linkPreviewCache.size >= 1_000) linkPreviewCache.delete(linkPreviewCache.keys().next().value);
@@ -4319,7 +4356,7 @@ function resolveKaPostWebPreview(url) {
   if (kapostPreviewCache.has(url)) return Promise.resolve(kapostPreviewCache.get(url));
   if (kapostPreviewPending.has(url)) return kapostPreviewPending.get(url);
   const ytId = youtubeVideoId(url);
-  const fetcher = ytId ? fetchYouTubeMeta(url, ytId) : fetchOpenGraph(url, { policy: true });
+  const fetcher = ytId ? fetchYouTubeMeta(url, ytId) : isXLink(url) ? fetchXPreview(url) : fetchOpenGraph(url, { policy: true });
   const p = fetcher.catch(() => null).then((data) => {
     kapostPreviewPending.delete(url);
     // a failure isn't kept: the next paint tries again
@@ -4370,7 +4407,8 @@ function buildRichLinkCard(url, data, { kapost = false } = {}) {
     event.preventDefault();
     host.kLinkChoices(event);
   });
-  const brand = kapost ? socialPreviewBrand(url) : null;
+  // X's post says who and what itself (K 5f571d4d), so it's never drawn as X's logo
+  const brand = kapost && !isXLink(url) ? socialPreviewBrand(url) : null;
   if (brand && SOCIAL_LOGOS[brand]) {
     // the network's white logo on its colour (KaPost b78fdb0), never its scraped image
     const logo = SOCIAL_LOGOS[brand];
@@ -4382,6 +4420,8 @@ function buildRichLinkCard(url, data, { kapost = false } = {}) {
   } else if (data.image) {
     const thumb = document.createElement("div");
     thumb.className = "message-link-card-thumb";
+    // a picture that has to be seen whole, never cropped to the card
+    if (data.imageAspect) { thumb.style.height = "auto"; thumb.style.aspectRatio = String(data.imageAspect); }
     const img = document.createElement("img");
     img.loading = "lazy"; img.alt = "";
     img.addEventListener("error", () => thumb.remove(), { once: true });
@@ -4818,6 +4858,13 @@ function probeNextcloudMedia(placeholder, shareUrl, downloadUrl) {
 // --- Reply-to-message (matches iOS's ChatService.replyingTo/cancelReply) ---
 
 let replyingToMessageId = null;
+// Written over the blurred chat, the message waiting above the composer (K 0cfb9cd4; ui/reply-mode.js). The banner is an
+// edit's only.
+const directReplyMode = createReplyMode({
+  screen: document.querySelector("[data-conversation]"), header: document.querySelector("[data-conversation] > .conversation-header"),
+  list: document.querySelector("[data-message-area]"), input: () => composer?.elements?.message, onCancel: () => cancelReply(),
+});
+const replyWhen = (at) => ({ day: daySeparatorLabel(at), time: formatTime(at || Date.now()) });
 const replyBanner = document.querySelector("[data-reply-banner]");
 const replyBannerPreview = document.querySelector("[data-reply-banner-preview]");
 
@@ -4825,6 +4872,7 @@ function cancelReply() {
   replyingToMessageId = null;
   editingMessageId = null;
   if (replyBanner) replyBanner.hidden = true;
+  directReplyMode.close();
 }
 
 // Editing (iOS 913e95f): Edit fills the composer with the current text under an "Editing
@@ -4888,16 +4936,20 @@ function startReplyTo(messageId) {
   const conversationEntry = state.conversations.find((entry) => entry.id === activeConversationId);
   const message = conversationEntry?.messages.find((entry) => entry.id === messageId);
   if (!message) return;
+  cancelReply(); // an edit being written ends
   replyingToMessageId = messageId;
-  if (replyBannerPreview) replyBannerPreview.textContent = replyPreviewTextFor(message);
-  const replyBannerTitle = replyBanner?.querySelector("[data-reply-banner-title]");
-  if (replyBannerTitle) {
-    const contact = contactForConversation(conversationEntry);
-    // iOS replyDisplayName: "You" for your own message.
-    replyBannerTitle.textContent = `Replying to ${message.direction === "outgoing" ? "You" : (displayNameForAddress(contact) || shortAddress(contact?.address || ""))}`;
-  }
-  if (replyBanner) replyBanner.hidden = false;
-  composer.elements.message?.focus();
+  const bubble = messageArea.querySelector(`[data-message-id="${CSS.escape(messageId)}"]`);
+  directReplyMode.open({ row: bubble?.closest(".message-row"), ...replyWhen(message.createdAt) });
+}
+/** The row a finger may slide to reply to (K canSlideToReply): not while selecting or editing, nor where there's no composer. */
+function slidableDirectRow(target) {
+  const row = target.closest(".message-row");
+  if (!row || messageSelectionMode || editingMessageId || target === row || target.matches(".message-bubble-stack")) return null;
+  const conversationEntry = state.conversations.find((entry) => entry.id === activeConversationId);
+  const id = row.querySelector("[data-message-id]")?.dataset.messageId;
+  const message = conversationEntry?.messages.find((entry) => entry.id === id);
+  if (!message || message.messageType === "giftRequest" || !hasChainTxid(message)) return null;
+  return isMessageRequest(conversationEntry) || contactForConversation(conversationEntry)?.relationshipState === "declined" ? null : row;
 }
 
 // The banner's X: cancelling an edit also empties the composer (iOS editBanner: cancelEditing +
@@ -4933,7 +4985,7 @@ document.querySelector(".conversation-header")?.addEventListener("click", (event
 // Scrolls to and briefly highlights the message a reply-quote points at,
 // within the currently open conversation only (matches iOS's
 // pendingJumpToTxId scroll-and-highlight behavior).
-function jumpToMessageByTxid(txid) {
+function jumpToMessageByTxid(txid, { atOnce = false } = {}) {
   if (!txid || !activeConversationId) return;
   const conversationEntry = state.conversations.find((entry) => entry.id === activeConversationId);
   const target = conversationEntry?.messages.find((entry) => entry.txid === txid || entry.id === txid);
@@ -4948,7 +5000,7 @@ function jumpToMessageByTxid(txid) {
     window.setTimeout(() => el.classList.remove("message-highlight"), 1200);
   };
   const onScreen = messageArea.querySelector(`[data-message-id="${CSS.escape(target.id)}"]`);
-  if (onScreen) { highlight(onScreen, "smooth"); return; }
+  if (onScreen) { highlight(onScreen, atOnce ? "auto" : "smooth"); return; }
   // The original sits above the rendered window: open the window far enough to reach it, with
   // a little history above, and land there WITHOUT animation a turn later. Animating across
   // hundreds of freshly added rows lays every one of them out mid-flight and stalls for seconds.
@@ -5479,7 +5531,9 @@ function maybeNotifyIncoming(conversationEntry, contact, message) {
   if (!message || message.direction !== "incoming") return;
   // nor for one the chat won't show (undecryptable / cross-device placeholder, iOS c130dc1)
   if (isHiddenPlaceholderMessage(message)) return;
-  if (typeof Notification === "undefined" || Notification.permission !== "granted") return;
+  // K's own banner for Kaspa received needs no leave from the browser (showAppNotification `received`)
+  const mayNotify = typeof Notification !== "undefined" && Notification.permission === "granted";
+  if (!mayNotify && !(isPaymentBubble(message) && appIsInFront())) return;
   // Settings > Notifications > Chats master toggle, then this contact's own override on top of
   // the global default - the same three-way rule iOS applies (off / No Sound / Sound).
   const mode = effectiveNotifyMode(contact?.address);
@@ -5549,9 +5603,18 @@ function maybeNotifyIncoming(conversationEntry, contact, message) {
   // sender's address, the same one a closed-app push for this chat uses (public/sw-push.js), so a
   // push's "New message" and this one's real text replace each other instead of stacking.
   // A KaPost tip is one notice, "Received a tip", opening this chat (its KaPost banner is skipped).
-  // A tip is a Posts notice (K 5.6): "KaPost", "Received a tip", opening the post; its row is in Your Address.
+  // A tip is a Posts notice (K 5.6): "Posts", "Received a tip", opening the post; its row is in Your Address.
+  const isKaspa = isPaymentBubble(message) && !poolEnvelope && !parsePaymentCardParts(message)?.token;
+  const amountText = String(message.paymentAmountKas || "").trim() || parsePaymentCardParts(message)?.amountText || "";
+  const received = (tip) => (isKaspa ? {
+    txId: message.txid || message.id,
+    title: tip ? "Received tip" : title,
+    text: tip ? (amountText ? `${amountText} ${KAS_UNIT}` : "Posts") : `Received ${amountText ? `${amountText} ${KAS_UNIT}` : "Kaspa"}`,
+    person: tip ? null : contact?.address,
+  } : null);
   tipCheck.then((tipPostId) => showAppNotification(tipPostId && postsFeatureOn() ? {
-    title: "KaPost",
+    title: "Posts",
+    received: received(true),
     body: tipNotificationBody(message),
     tag: `kachat-tip-${String(message.txid || message.id).toLowerCase()}`,
     sender: contact?.address,
@@ -5560,6 +5623,7 @@ function maybeNotifyIncoming(conversationEntry, contact, message) {
     onClick: () => { setActiveAppTab("kaposts"); try { openKaPostFromNotification(tipPostId); } catch { /* KaPost not started */ } },
   } : {
     title,
+    received: received(false),
     body: tipPostId ? tipNotificationBody(message) : body,
     tag: `kachat-chat-${String(contact?.address || conversationEntry.id).toLowerCase()}`,
     sender: contact?.address,
@@ -5666,10 +5730,34 @@ async function syncNotificationPictures() {
   const pictures = await senderPictures().forWorker([...chats, ...members].filter((address) => address && address !== owner));
   if (engine.address === owner) await saveWebPushPictures(pictures);
 }
-/** `sender`: a message's, whose picture it shows instead of K's icon. */
-async function showAppNotification({ title, body, tag, key = "", silent = false, renotify = true, route = null, onClick = null, sender = null } = {}) {
+// Kaspa received with K in front shows as K's own banner, never the system's (K f4e704f4, owner 2026-12-25).
+configureNetworkCongestion({ read: async () => {
+  const { normal, priority } = await engine.getFeeEstimate();
+  return saneFeeEstimate({ normal: normal.feerate, normalSeconds: normal.seconds, priority: priority.feerate, prioritySeconds: priority.seconds });
+} });
+const receivedBanner = createReceivedBanner({ pictureHtml: (address) => avatarHtmlForAnyAddress(address, "received-banner-face"), logoUrl: kaspaLogoUrl, chime: receivedChime });
+/** Once per transaction, whether its push or K's own sync came first. True when it's shown, or was. */
+function showReceivedBanner({ txId, ...item }) {
+  if (claimNotificationKey(`received|${String(txId || "").toLowerCase()}`)) receivedBanner.show(item);
+  return true;
+}
+/** A push the worker asks this window about first (public/sw.js): true once K's banner has it. */
+function showReceivedPush({ type, isTip, txId, address, sender, amount, isOwnChange, silent, route }) {
+  if (!engine.address || isAppLocked() || !appIsInFront() || !pushNotificationsEnabled() || !txId) return false;
+  const said = receivedFromPush({ type, isTip, address, sender, amount, isOwnChange, shortAddress, nameOf: (who) => nameForReceivedBanner(who) });
+  if (!said) return false;
+  return showReceivedBanner({ txId, ...said, silent, open: () => { if (route) routeNotificationClick({ route }); } });
+}
+function nameForReceivedBanner(address) {
+  const contact = (state.contacts || []).find((entry) => String(entry.address || "").toLowerCase() === String(address).toLowerCase());
+  return (contact ? displayNameForAddress(contact) || contact.name : kachatCachedDisplayLabel(address)) || shortAddress(address);
+}
+/** `sender`: a message's, whose picture it shows instead of K's icon. `received`: Kaspa came in, `{ txId, title, text,
+ *  person }`, for K's own banner while K is in front. */
+async function showAppNotification({ title, body, tag, key = "", silent = false, renotify = true, route = null, onClick = null, sender = null, received = null } = {}) {
   // Push Notifications off silences every OS notification (iOS NotificationsHubPage footer).
   if (!pushNotificationsEnabled()) return false;
+  if (received && appIsInFront()) return showReceivedBanner({ ...received, silent, open: () => onClick?.() });
   if (key && !claimNotificationKey(`${tag || ""}|${key}`)) return false;
   // Show in Notifications (K 9ca47639 NotificationPrivacy): every notification K shows passes it
   const shown = applyNotificationPreview({ title, body }, { preview: notificationPreview(), isMessage: isMessageNotification({ route, sender }) });
@@ -6000,9 +6088,11 @@ function noteGiftOpenedHere({ kind, txId, giver, sompi, link, inviter }) {
 }
 /** A gift nobody opened in time is home (K e15d1503): "Your gift has returned" in the bell, and as a banner while it's
  *  news. The bell row is one per gift; the banner is keyed by its transaction, so the chain's later read says it once. */
-function announceGiftReturned({ id, sompi, at, txId }) {
-  const title = "Your gift has returned";
-  const body = `Nobody opened your gift link, so ${formatSompiPlain(sompi)} ${KAS_UNIT} is yours again.`;
+function announceGiftReturned({ id, sompi, at, txId, byHand = false }) {
+  // taken back by hand before its time ran out (K 5f571d4d): nobody "didn't open" it
+  const title = byHand ? "Your gift was returned" : "Your gift has returned";
+  const amount = `${formatSompiPlain(sompi)} ${KAS_UNIT}`;
+  const body = byHand ? `${amount} is yours again.` : `Nobody opened your gift link, so ${amount} is yours again.`;
   const when = Number(at) || Date.now();
   recordGlobalNotification({ id, source: "wallet", title, body, timestamp: when, targetKind: "gifts" });
   if (txId && Date.now() - when < 3 * 60_000) void showAppNotification({ title, body, tag: `kachat-gift-returned-${txId}`, key: txId, route: { kind: "gifts" }, silent: giftBannerSilent() });
@@ -6765,14 +6855,14 @@ const hexBytes = (hex) => Uint8Array.from(hex.match(/../g) || [], (byte) => pars
 // activity, KaPosts). Honors the Play sound preference; falls back to the
 // in-app toast when browser notifications are unavailable/denied. `key` (default: the tag) keeps one
 // notification per event across tabs.
-function postDesktopNotification({ title, body, tag, key = null, onClick, route = null, sender = null } = {}) {
+function postDesktopNotification({ title, body, tag, key = null, onClick, route = null, sender = null, received = null } = {}) {
   if (!pushNotificationsEnabled()) return;
-  if (typeof Notification === "undefined" || Notification.permission !== "granted") {
+  if (!(received && appIsInFront()) && (typeof Notification === "undefined" || Notification.permission !== "granted")) {
     showCopyToast(title && body ? `${title}: ${body}` : title || body);
     return;
   }
   showAppNotification({
-    title, body, tag, route, onClick, sender, key: key ?? tag ?? "",
+    title, body, tag, route, onClick, sender, received, key: key ?? tag ?? "",
     silent: (accountShellPrefs.notificationSound ?? true) === false,
   }).catch(() => showCopyToast(title && body ? `${title}: ${body}` : title || body));
 }
@@ -8212,7 +8302,7 @@ function normalizeConversation(conversationEntry) {
   const id = String(conversationEntry?.id || nowId());
   const createdAt = Number(conversationEntry?.createdAt || Date.now());
   const messages = Array.isArray(conversationEntry?.messages)
-    ? conversationEntry.messages.map((message) => normalizeMessage(message, id)).filter((message) => message.text)
+    ? withoutFailedTwins(conversationEntry.messages.map((message) => normalizeMessage(message, id)).filter((message) => message.text), { isText: isTextMessage })
     : [];
   const lastMessage = messages.at(-1);
   const lastActivityAt = Number(conversationEntry?.lastActivityAt || conversationEntry?.updatedAt || lastMessage?.createdAt || createdAt);
@@ -8532,11 +8622,15 @@ function clearDeletedContactAddress(address) {
 /// tombstone lifts, but the deletion instant stays as a history floor. Re-fetching what came
 /// before brought back the old chat, our own old messages included, and those made the new
 /// request read as a chat already accepted, so it skipped Message Requests.
-function reopenDeletedContactAddress(address) {
+///
+/// `startingNow` (a bot added back, K 1e5ef6ca) moves the floor up to now: what came while it was deleted stays out too. Two
+/// minutes back, so a clock running ahead of the network's doesn't hold off the first answers.
+function reopenDeletedContactAddress(address, { startingNow = false } = {}) {
   const map = loadDeletedContactMap();
   const key = String(address || "");
   if (!(key in map) || map[key].reopened) return;
-  map[key] = { ...map[key], reopened: true };
+  const floor = Date.now() - 120_000;
+  map[key] = { ...map[key], ...(startingNow && floor > map[key].at ? { at: floor, txIds: [] } : {}), reopened: true };
   saveDeletedContactMap(map);
 }
 
@@ -8555,6 +8649,9 @@ function isContactDeletedAsOf(address, txId, blockTime) {
   const key = String(address || "");
   if (!(key in map)) return false;
   const { at, txIds, reopened } = map[key];
+  // A deleted bot doesn't know it was, and goes on sending its alerts: none of them brings it back, only Add Bot does
+  // (K 1e5ef6ca, owner 2026-12-25).
+  if (!reopened && isKachatBot(key)) return true;
   // A reopened chat: only what came before the deletion stays out (its floor); no time in hand
   // is new traffic there, not a re-serve.
   if (!at) return !reopened;
@@ -8756,12 +8853,20 @@ function accountHasStoredContacts(address) {
     return Array.isArray(parsed?.contacts) && parsed.contacts.length > 0;
   } catch { return false; }
 }
+/** The search field emptied, and what it found let go of. */
+function forgetChatSearch() {
+  searchInput.value = "";
+  messageSearch().close();
+  searchInput.dispatchEvent(new Event("input"));
+}
 function activateWalletDataScope(address, { migrateLegacy = true } = {}) {
   try { closeKeySheets(); } catch { /* not yet initialized */ }
   // Creating or importing an account while signed in keeps this page alive, so the chat, group or
   // room open in the old account would stay open in the new one. Every account starts on its own
   // list, nothing selected (iOS c130dc1 ChatListView). Rooms close in resetBroadcastsForAccount.
   try { closeChatsForAccountSwitch(); } catch { /* not yet initialized */ }
+  // Nor what was searched for: the words found are the old account's messages.
+  try { forgetChatSearch(); receivedBanner.clear(); } catch { /* not yet initialized */ }
   // Profile's spending total belongs to the account it was read for (iOS c130dc1).
   try { profileSpendingTotal.clear(); } catch { /* not yet initialized */ }
   // Each account's leftover sends are settled again when it loads: a send cut off by a switch is
@@ -9017,6 +9122,7 @@ function deleteSelectedMessages() {
   persistState();
   closeDeleteSelectedConfirmation();
   exitMessageSelection();
+  renderChats(); // its row says the one before now
   setStatus(countedText(count, "1 message deleted locally", "{n} messages deleted locally"));
 }
 
@@ -9103,7 +9209,7 @@ function webLinkPreviewLabel(text) {
   if (gift) return gift;
   const internal = firstInternalLinkIn(text);
   if (internal?.kind === "kapost") return "Shared a post";
-  if (internal?.kind === "profile") return "Shared a KaChat profile";
+  if (internal?.kind === "profile") return "Shared a profile";
   if (internal?.kind === "broadcast") return `Public chat room #${internal.channel}`;
   if (internal?.kind === "pay") return isAnyAmountRequest(internal.request) ? "Payment Request" : kasLabel(`Payment request: ${paymentRequestAmountText(internal.request)} KAS`);
   if (internal?.kind === "hub") return `Kaspa Hub: ${hubCardInfo(internal.slug)?.label || ""}`;
@@ -9125,7 +9231,7 @@ function chatListPreviewText(message) {
   if (internal && unwrapped.trim() === internal.raw) {
     if (internal.kind === "kapost") return "Shared a post";
     // a bot's link names the bot (K 63daa3ed)
-    if (internal.kind === "profile") return kachatBotFor(internal.address) ? `Bot: ${kachatBotFor(internal.address).name}` : "Shared a KaChat profile";
+    if (internal.kind === "profile") return kachatBotFor(internal.address) ? `Bot: ${kachatBotFor(internal.address).name}` : "Shared a profile";
     if (internal.kind === "broadcast") return `Public chat room #${internal.channel}`;
     if (internal.kind === "pay") return isAnyAmountRequest(internal.request) ? "Payment Request" : kasLabel(`Payment request: ${paymentRequestAmountText(internal.request)} KAS`);
     // "Kaspa Hub: KaPlay" (K 961fc05a ChatListView)
@@ -9907,6 +10013,7 @@ async function syncOneConversationWork(conversationEntry, { quiet, catchUp, cont
       appendEngineLog(`Sent message sync failed for ${contact.name}: ${error.message}`);
     }
   }
+  if (sentAdded && dropFailedTwins(conversationEntry)) sentReplaced = true;
   const sendsSettled = (sentCopiesRead && !sendsInFlight && settleLeftoverSends(conversationEntry)) || sentReplaced;
   // The self-chat does NOT run the incoming-payment sync: payments to your own chatting address
   // are already collected (with a self-send filter) by syncStrangerPaymentsIntoSelfChat. Running
@@ -12018,11 +12125,35 @@ async function spendingAddressUsedState(address, owner = engine.address) {
   if (!String(address || "").trim()) return null;
   // the account's map in memory (audit 2026-11-28 M11), not parsed again per address
   if (loadSpendingBalCache(owner)[address]?.used === true) return true;
-  const used = await spendingAddressHasHistory(address, { timeoutMs: 8000 });
+  return rememberUsedState(address, owner, await spendingAddressHasHistory(address, { timeoutMs: 8000 }));
+}
+function rememberUsedState(address, owner, used) {
   if (used === true && spendingAccountStillSaved(owner)) {
     saveSpendingBalCacheEntries({ [address]: { ...loadSpendingBalCache(owner)[address], used: true } }, owner);
   }
   return used;
+}
+/// The same for an address about to be handed out as fresh (K f4e704f4 freshAddressUsedState): one slow or refused answer
+/// isn't the end of it. It's asked again, of the Explorer's server too when K's own address is the one set (never past a
+/// server someone chose), and coins on it, as a node sees them, make it used whatever the history says. Null: nobody answered.
+async function freshAddressUsedState(address, owner = engine.address) {
+  if (!String(address || "").trim()) return null;
+  if (loadSpendingBalCache(owner)[address]?.used === true) return true;
+  const own = getEndpoint("kaspaApi");
+  const other = own === ENDPOINT_DEFAULTS.kaspaApi ? explorerApiBase(NETWORK_ID) : own;
+  let used = null;
+  for (const [base, timeoutMs] of [[own, 5000], [other, 5000], [own, 4000]]) {
+    used = await spendingAddressHasHistory(address, { timeoutMs, base });
+    if (used !== null) break;
+    await new Promise((resolve) => setTimeout(resolve, 300));
+  }
+  if (used !== true) {
+    try {
+      const coins = await Promise.race([engine.getUtxosWithCovenants([address]), new Promise((resolve) => setTimeout(resolve, 5000, null))]);
+      if (Array.isArray(coins) && coins.length) used = true;
+    } catch { /* no node: the history is all there is */ }
+  }
+  return rememberUsedState(address, owner, used);
 }
 
 /// The next fresh quantum-safe slot of a captured account, checked on chain first (iOS 6891935
@@ -12090,7 +12221,7 @@ async function freshQuantumSlotFor(account) {
       // a slot used elsewhere is covered so it's never handed out, but not listed while it's empty
       // (K 46bde0ad raiseQuantumChainEndHidden, owner 2026-12-01)
       writeQMaxIndex: (qMaxIndex) => raiseQuantumChainEndHidden(qMaxIndex, owner),
-      usedState: (address) => spendingAddressUsedState(address, owner),
+      usedState: (address) => freshAddressUsedState(address, owner),
       stillSaved: () => spendingAccountStillSaved(owner),
       onSkip: (index) => appendEngineLog(`Quantum slot ${chainLocalIndex(index)} already has history - skipping it.`),
       reservedIndex: receiveIndexOf(owner),
@@ -13076,6 +13207,7 @@ async function attributeAndNotifyAddressActivity(increases, wallet = engine.addr
       if (rings && isRecentForBanner(happenedAt)) postDesktopNotification({
         title: "",
         body: receivedTitle(toAddress, address),
+        received: { txId: txid, text: receivedTitle(toAddress, address) },
         tag: `kachat-addr-activity-${txid}`,
         // its push (address_activity) carries the same txid
         key: txid,
@@ -13153,6 +13285,7 @@ async function announceUnattributedCoins({ address, delta, kind, rings, listed, 
     if (rings && isRecentForBanner(blockTime)) postDesktopNotification({
       title: "",
       body: receivedTitle(amount, address),
+      received: { txId: txid, text: receivedTitle(amount, address) },
       // the same tag and key as the history path and the push, so the two replace each other
       tag: `kachat-addr-activity-${txid}`,
       key: txid,
@@ -14117,8 +14250,8 @@ function walletAmountLabel(sompi) {
 function renderProfileAccountTotal() {
   // a wallet-only account's top bar shows this total too
   if (walletOnlyActive()) { try { renderToolbarBalance(); } catch { /* not drawn yet */ } }
-  renderAccountBackupBanner();
-  renderBackupHygieneCard();
+  renderAccountBackupState();
+  
   const screen = document.querySelector('[data-app-tab-screen="wallet"]');
   if (!screen) return;
   const chatting = sompiFromUserText(String(currentBalanceKas ?? ""));
@@ -14396,51 +14529,37 @@ function debitCardBuyOffered() {
 // The funding cards' Buy (K 824a30bb BuyKaspaSheet; K 5d9bb760 keeps Buy Kaspa with Crypto here, the
 // Wallet's Buy is cards only): Buy Kaspa with Crypto or with Debit Card, on mainnet; elsewhere Buy
 // goes straight to crypto (Trestly sells by card on mainnet only).
-// `offersReceive` (the top bar's fund button, K 09c9e601 buyKaspaFlow(offersReceive:)): the sheet
-// also has Receive Kaspa, the Chatting Address's QR, and shows on testnet too. Answers the choice.
-async function openBuyKaspa({ toChatting = false, offersReceive = false } = {}) {
+async function openBuyKaspa({ toChatting = false } = {}) {
   if (!engine.address) return null;
-  if (IS_TESTNET && !offersReceive) { openBuySell("buy", { toChatting }); return "crypto"; }
+  if (IS_TESTNET) { openBuySell("buy", { toChatting }); return "crypto"; }
   const choice = await chooseDialog({
-    title: "Buy Kaspa",
+    title: "Get Kaspa", // K 0cfb9cd4, owner 2026-12-25
     options: [
       { id: "crypto", title: "Buy Kaspa with Crypto", subtitle: "Pay with another coin, like kUSDT or Bitcoin." },
       debitCardBuyOffered() ? { id: "card", title: "Buy Kaspa with Debit Card", subtitle: "Pay by card on Trestly's site. It lands as kUSDT, then you buy Kaspa with it." } : null,
-      offersReceive ? FUND_RECEIVE_OPTION : null,
       // no Buy kUSDT here any more (K 5d9bb760: the Wallet's Buy has Buy kUSDT with Debit Card, its
       // Swap Kaspa with kUSDT)
     ],
   });
   if (choice === "crypto") openBuySell("buy", { toChatting });
   else if (choice === "card") openDebitCardBuy({ toChatting });
-  else if (choice === "receive") openChattingAddressScreen();
   return choice;
 }
 
 // Tap To Fund Your Chatting Address (K 09c9e601 FundChattingAddressButton, owner 2026-11-28): the
-// top bar's chatting balance at exactly 0 KAS. It opens Buy Kaspa with Receive Kaspa too, landing on
-// the Chatting Address. The button stays while a screen it opened is up (audit 2026-11-28 H1,
-// FundOrBalance / BuyKaspaFlowPresence): the sheet, the Chatting Address QR, or the Buy steps on
-// the Buy/Sell tab, so the Kaspa arriving doesn't swap it out from under them.
-const fundFlow = { screen: null }; // "sheet" | "receive" | "swaps" | null
+// top bar's chatting balance at exactly 0 KAS. It opens the Chatting Address's QR code at once (K 0cfb9cd4, owner
+// 2026-12-25; the Buy Kaspa sheet before), and stays while that's up (audit 2026-11-28 H1), so the Kaspa arriving
+// doesn't swap it out from under it.
+const fundFlow = { screen: null }; // "receive" | null
 function fundFlowOpen() {
-  const screen = fundFlow.screen;
-  if (!screen) return false;
-  if (screen === "sheet") return true;
-  if (screen === "receive" && chattingAddressScreen && !chattingAddressScreen.hidden) return true;
-  if (screen === "swaps" && toolbarBalanceScreen === "swaps") return true;
-  fundFlow.screen = null; // what it opened is gone
+  if (fundFlow.screen === "receive" && chattingAddressScreen && !chattingAddressScreen.hidden) return true;
+  fundFlow.screen = null;
   return false;
 }
-async function openFundChattingAddress() {
-  if (!engine.address || fundFlow.screen === "sheet") return;
-  fundFlow.screen = "sheet";
-  let choice = null;
-  try { choice = await openBuyKaspa({ toChatting: true, offersReceive: true }); }
-  finally {
-    fundFlow.screen = choice === "receive" ? "receive" : choice === "crypto" ? "swaps" : null;
-    renderToolbarBalance();
-  }
+function openFundChattingAddress() {
+  if (!engine.address) return;
+  fundFlow.screen = "receive";
+  openChattingAddressScreen();
 }
 
 // Buy Kaspa with Debit Card on Desktop (owner, 2026-11-27): K runs Trestly's buy page inside the app
@@ -14661,49 +14780,26 @@ function scheduleWalletRefresh() {
   }, 500);
 }
 
-// The strip under the bar on every main screen, and above Settings' title, until this account's
-// backup steps are finished (iOS bfe9f022 AccountBackupBanner). Red once the chatting address holds
-// funds, that address only. Back Up Account's first row follows the same state.
-function renderAccountBackupBanner() {
-  const pending = accountBackupStatus.isPending(engine.address);
-  const hasFunds = pending && accountHasFunds(sompiFromUserText(String(currentBalanceKas ?? "")), null);
-  document.querySelectorAll("[data-account-backup-banner]").forEach((banner) => {
-    banner.hidden = !pending;
-    banner.dataset.tone = hasFunds ? "funds" : "owed";
-    banner.querySelector("[data-account-backup-banner-note]").textContent = hasFunds
-      ? "You now have funds that aren't backed up."
-      : "If you lose this device, your 12 or 24 words are the only way back.";
-  });
-  document.body.classList.toggle("has-backup-banner", pending);
-  publishBackupBannerHeight();
+// Whether this account's words are still to be backed up: Settings > Account's Complete Your Backup row. The asking is a
+// pop-up each time K opens (ui/backup-reminder.js; a strip on every screen and a card on Wallet before K f4e704f4).
+function renderAccountBackupState() {
   const completeCard = document.querySelector("[data-settings-complete-backup-card]");
-  if (completeCard) completeCard.hidden = !pending;
-}
-/// Publishes the strip's real height, so the screens below can reserve exactly that much: it wraps
-/// to more lines on a narrow window.
-function publishBackupBannerHeight() {
-  const banner = document.querySelector(".app-backup-banner");
-  const height = banner && !banner.hidden ? Math.round(banner.getBoundingClientRect().height) : 0;
-  document.documentElement.style.setProperty("--backup-banner-h", `${height}px`);
-}
-if (typeof ResizeObserver === "function") {
-  const bannerEl = document.querySelector(".app-backup-banner");
-  if (bannerEl) new ResizeObserver(publishBackupBannerHeight).observe(bannerEl);
+  if (completeCard) completeCard.hidden = !accountBackupStatus.isPending(engine.address);
 }
 async function openAccountBackupSteps() {
   if (await unlockForSeedPhrase()) await openAccountBackup();
-  renderAccountBackupBanner();
+  renderAccountBackupState();
 }
-document.querySelectorAll("[data-account-backup-banner]").forEach((banner) => banner.addEventListener("click", openAccountBackupSteps));
-
-// Wallet's Backup Hygiene card, every six months (iOS bfe9f022 WalletView).
-function renderBackupHygieneCard() {
-  const card = document.querySelector("[data-backup-hygiene-card]");
-  if (card) card.hidden = !accountBackupStatus.isHygieneDue(engine.address);
-}
-document.querySelector("[data-backup-hygiene-card]")?.addEventListener("click", async () => {
-  await openBackupHygiene();
-  renderBackupHygieneCard();
+const backupReminder = createBackupReminder({
+  account: () => (engine.address && !isAppLocked() ? String(engine.address) : ""),
+  isPending: (account) => accountBackupStatus.isPending(account),
+  isCheckDue: (account) => accountBackupStatus.isHygieneDue(account),
+  hasFunds: () => accountHasFunds(sompiFromUserText(String(currentBalanceKas ?? "")), null),
+  isHeld: () => isOnboardingRunPending() || Boolean(setupGuideModal && !setupGuideModal.hidden),
+  screenIsFree: () => document.visibilityState === "visible" && screenIsFreeForTips(),
+  ask: (question) => askInPanel(question),
+  backUpNow: openAccountBackupSteps,
+  checkNow: () => openBackupHygiene(),
 });
 configureAccountBackup({
   status: accountBackupStatus,
@@ -14715,7 +14811,7 @@ configureAccountBackup({
     return words.length ? { words, passphrase: String(record.passphrase || ""), passphraseForm: passphraseFormForRecord(record) } : null;
   },
   unlockSeed: () => unlockForSeedPhrase(),
-  onStatusChanged: () => { renderAccountBackupBanner(); renderBackupHygieneCard(); },
+  onStatusChanged: () => renderAccountBackupState(),
   setEye: (button, revealed) => setPassphraseEye(button, revealed),
 });
 
@@ -14944,10 +15040,10 @@ function chattingAddressRowHtml(hasDomain = false) {
 // live answer. `timeoutMs` bounds a probe so a hung REST endpoint can't stall a
 // caller; others keep the previous unbounded behavior.
 // 8 s unless asked otherwise: one that hung kept Generate Address busy for good, and Receive waiting (audit 2026-12-07 M16)
-async function spendingAddressHasHistory(address, { timeoutMs = 8_000 } = {}) {
+async function spendingAddressHasHistory(address, { timeoutMs = 8_000, base = getEndpoint("kaspaApi") } = {}) {
   if (!String(address || "").trim()) return false; // empty address would 404 as /addresses//…
   try {
-    const url = `${getEndpoint("kaspaApi")}/addresses/${encodeURIComponent(address)}/full-transactions?limit=1&offset=0&resolve_previous_outpoints=no`;
+    const url = `${base}/addresses/${encodeURIComponent(address)}/full-transactions?limit=1&offset=0&resolve_previous_outpoints=no`;
     const signal = timeoutMs > 0 && typeof AbortSignal?.timeout === "function" ? AbortSignal.timeout(timeoutMs) : undefined;
     const response = await fetch(url, { headers: { Accept: "application/json" }, cache: "no-store", signal });
     if (!response.ok) return null; // unknown, not "unused": a rate-limited probe must not recycle a used address
@@ -17848,6 +17944,9 @@ async function openChattingAddressScreen(options = {}) {
   if (privacyEl) { privacyEl.innerHTML = privacyHtml; privacyEl.hidden = !privacyHtml; }
   if (notesEl) { notesEl.innerHTML = notesHtml; notesEl.hidden = !notesHtml; }
   if (subtitleEl && options.subtitle === undefined && notesHtml) subtitleEl.hidden = true;
+  // What is this? on the Chatting Address (K 0cfb9cd4): not on a wallet-only account, where nobody chats from it
+  const what = chattingAddressScreen.querySelector("[data-chatting-address-what]");
+  if (what) what.hidden = address !== engine.address || notesKind !== "chatting" || walletOnlyActive();
   chattingAddressScreenAddress = address;
   if (chattingAddressValue) chattingAddressValue.textContent = address;
   if (chattingAddressBalance) chattingAddressBalance.textContent = balanceText;
@@ -17874,6 +17973,16 @@ document.querySelector("[data-close-chatting-address]")?.addEventListener("click
 });
 document.querySelector("[data-chatting-address-done]")?.addEventListener("click", closeChattingAddressScreen);
 
+// A text costs about 0.0018 KAS, so 1 KAS is some 500 of them (K ChattingAddressQRView explanation).
+document.querySelector("[data-chatting-address-what]")?.addEventListener("click", (event) => {
+  event.stopPropagation();
+  noticeInPanel("What Is the Chatting Address?", [
+    "It's the address you chat from. Your messages and posts come from it, so people know it's you.",
+    "Each message is a Kaspa transaction with a small network fee: about 0.002 KAS for a text, more for photos and voice notes.",
+    "1 KAS is plenty to start. It covers hundreds of messages.",
+    "Keep only what you need for chatting here, and the rest on your other addresses in Wallet.",
+  ].join("\n\n"));
+});
 // Tap anywhere on the chatting-address card to copy it (iOS ChattingAddressQRView, which has no
 // Copy button: "Tap anywhere to copy" is the whole affordance). The back button keeps its own
 // behaviour; Receive's "Preparing" / unlocking states have nothing to copy.
@@ -18139,13 +18248,13 @@ document.querySelector("[data-help-kusdt]")?.addEventListener("click", () => { o
 
 // --- Settings > Help & About: Version (iOS d1844582 AccountAboutPage).
 // 5.5.1: the bug-fix release after 5.5 (65) (owner, 2026-12-09; K Android started 5.5.1 build 1 too).
-const APP_VERSION = "5.6";
+const APP_VERSION = "5.6.1";
 // The build shown: "5.5.1 (1)". Bumped by one on every push, so About says exactly which build is
 // running; it starts over at 1 with each new version (5.5 ran from 1 to 65).
-const APP_DISPLAY_BUILD = 39;
+const APP_DISPLAY_BUILD = 1;
 // Never shown, never reset: bumped by one on every push too, so an open K compares builds in order
 // (ui/app-update.js reads version.json's build) - a reset count would leave everyone behind.
-const APP_BUILD = 516;
+const APP_BUILD = 517;
 // "5.2.2 (194)", as iOS AppVersion.display writes it.
 const APP_VERSION_LABEL = `${APP_VERSION} (${APP_DISPLAY_BUILD})`;
 // The log across reloads starts with this page load's "Launch K …" line (iOS 8e1c3500).
@@ -18197,7 +18306,7 @@ async function shareOwnProfile() {
   // The link and nothing else (iOS 7ce35ef): it previews with your name and avatar on its own.
   const url = profileUniversalLink(engine.address);
   if (typeof navigator.share === "function") {
-    try { await navigator.share({ title: "My KaChat profile", url }); return; }
+    try { await navigator.share({ title: "My profile on K", url }); return; }
     catch (error) { if (error?.name === "AbortError") return; }
   }
   try { await navigator.clipboard.writeText(url); showCopyToast("Profile link copied"); }
@@ -18562,7 +18671,7 @@ mountSendPieces(sendKaspaModal, {
   pills: `<div class="sk-pills" data-send-kaspa-pills hidden>${infoPillHtml({ attr: "send-kaspa-source-pill" })}</div>`,
   // Coin Control opens the shared picker (iOS CoinControlView), like the chat's Send KAS sheet.
   // The review's fee: Edit opens the fee editor (KaPay 05db583).
-  fee: feeControlsHtml({ prefix: "send-kaspa", editPill: true }),
+  fee: feeControlsHtml({ prefix: "send-kaspa", editPill: true, short: true }),
   action: "",
 });
 // Swipe up to Send / Swipe up to Consolidate (iOS 59593af / 7abc06e8 WithdrawKaspaView,
@@ -20129,6 +20238,7 @@ sendKaspaModal?.querySelector("[data-send-kaspa-address-book]")?.addEventListene
 
 // Reset the extra controls and (re)load price + balance/UTXOs each time the modal opens.
 function resetSendKaspaExtras() {
+  resetFeeSection("send-kaspa");
   sendKaspaUnit = "kas";
   sendKaspaMaxMode = false;
   sendKaspaMaxCapped = false;
@@ -23088,14 +23198,8 @@ function visibleChatConversations() {
     if (!query) return !pinnedIds.has(chatCirclePinId(contact.address));
     if (displayNameForAddress(contact).toLowerCase().includes(query)) return true;
     if (contact.name.toLowerCase().includes(query)) return true;
-    if (contact.address.toLowerCase().includes(query)) return true;
-    // Every message body, not just the last one - a search for something said last week has to
-    // find the chat. Media envelopes (multi-KB base64) are skipped by size, as on iOS.
-    return (conversationEntry.messages || []).some((message) => {
-      const text = messageContent(message);
-      if (!text || isHiddenPlaceholder(text) || isHiddenPlaceholder(message?.text) || text.length > 4096) return false;
-      return text.toLowerCase().includes(query);
-    });
+    // what was said in it is under Messages (ui/message-search.js)
+    return contact.address.toLowerCase().includes(query);
   });
 }
 
@@ -23180,14 +23284,23 @@ function showInChatList(kind) {
 }
 
 // --- Bots in the list (K 709ab132, 948c57ec, db9dc228; owner 2026-12-02) ---------------------------
-// Every bot, always, as a row: its last message, or what it does when nothing was said yet; the ones
-// never written to come last, in their order. Silence, Pin and the read state by swipe, right-click or
-// Select; never Delete.
-/** The bots that can be messaged on this network, each with its chat when there is one. */
+// The bots added (K 1e5ef6ca, owner 2026-12-25; every one, always, before), each a row: its last message, or what it does
+// when nothing was said yet, by when it was added. Silence, Pin, the read state and Delete by swipe, right-click or Select.
+function addedBots() {
+  return addedBots.it || (addedBots.it = createAddedBots({
+    storage: localStorage, key: () => (engine.address ? accountScopedKey(ADDED_BOTS_KEY) : null), pins: () => chatCirclePins(),
+  }));
+}
+/** The added bots that can be messaged on this network, each with its chat when there is one. */
 function botEntries() {
-  const deleted = loadDeletedContactAddresses();
+  const deleted = loadDeletedContactAddresses(), added = addedBots();
   return KACHAT_BOTS.filter((bot) => isOnActiveNetwork(bot.address))
-    .map((bot) => ({ bot, conversation: deleted.has(bot.address) ? null : kachatBotConversation(bot.address) }));
+    .map((bot) => ({ bot, conversation: deleted.has(bot.address) ? null : kachatBotConversation(bot.address) }))
+    .filter(({ bot, conversation: chat }) => {
+      // one with messages is added, for good: Message Retention can clear a chat later
+      if (chat && lastMessageFor(chat)) added.add(bot.address);
+      return added.has(bot.address);
+    });
 }
 /** A bot's id in the circle pins (K botPinId). */
 function botPinId(bot) { return `b:${bot.address.toLowerCase()}`; }
@@ -23198,8 +23311,8 @@ function visibleBots() {
   const pinned = shownPinIds();
   return botEntries()
     .filter((entry) => (query ? entry.bot.name.toLowerCase().includes(query) : !pinned.has(botPinId(entry.bot))))
-    .map((entry, order) => ({ ...entry, order, last: entry.conversation ? lastMessageFor(entry.conversation) : null }))
-    .sort((a, b) => Number(b.last?.createdAt || 0) - Number(a.last?.createdAt || 0) || a.order - b.order);
+    .map((entry, order) => { const last = entry.conversation ? lastMessageFor(entry.conversation) : null; return { ...entry, order, last, at: Number(last?.createdAt || 0) || addedBots().addedAt(entry.bot.address) }; })
+    .sort((a, b) => b.at - a.at || a.order - b.order);
 }
 function botRowAvatarHtml(bot) {
   return `<span class="chat-avatar bot-row-avatar" aria-hidden="true">${kachatBotIconHtml(bot)}</span>`;
@@ -23250,7 +23363,7 @@ function syncChatListFilterControls() {
   if (sidebar) sidebar.dataset.chatListFilter = chatListFilter;
   // Chat Actions says what it does with only the groups or the public chats showing (K 5.6 newButtonTitle)
   const fab = document.querySelector("[data-new-chat-fab]");
-  const fabLabel = chatListFilter === "groups" ? "New Group Chat" : chatListFilter === "publicChats" ? "Add Public Chat" : "Chat Actions";
+  const fabLabel = chatListFilter === "groups" ? "New Group Chat" : chatListFilter === "publicChats" ? "Add Public Chat" : chatListFilter === "bots" ? "Add Bot" : "Chat Actions";
   if (fab && fab.getAttribute("aria-label") !== fabLabel) {
     fab.setAttribute("aria-label", fabLabel);
     const title = fab.querySelector("[data-new-chat-fab-title]");
@@ -23267,6 +23380,7 @@ function setChatListFilter(filter) {
   if (chatListShows("rooms")) { try { checkListedRoomsAgainstIndexer(); } catch { /* rooms not started */ } }
   if (chatSelectionModeActive) setChatSelectionMode(false);
   lastChatListHtml = null;
+  if (searchInput?.value.trim()) messageSearch().search(searchInput.value, { again: true });
   renderChats();
   restartFade(document.querySelector("[data-app-sidebar] .sidebar-scroll"));
 }
@@ -23321,6 +23435,99 @@ function groupRowHtml(g, { selecting = false, selected = false, active = false }
       `;
 }
 
+// --- The messages a search finds (K 0cfb9cd4, owner 2026-12-25; ui/message-search.js) ---------------------------------
+// (A function, not a const: the boot-time renderChats reaches here before a const would exist.)
+function messageSearch() {
+  return messageSearch.it || (messageSearch.it = createMessageSearch({ readAll: searchableMessages, shows: chatListShows, onChange: () => { lastChatListHtml = null; renderChats(); } }));
+}
+function wordsOf(content) {
+  return searchableWords(content, { unwrapReply: (text) => parseReplyEnvelope(text)?.text ?? text, isHidden: isHiddenPlaceholder, linkPreview: giftLinkPreview });
+}
+/** Every message in the chats, groups and rooms the list shows, and the bots'. Requests, and blocked and deleted chats,
+ *  aren't looked through, nor hidden members and senders; an edited message by its newest words. */
+function* searchableMessages() {
+  const me = engine.address || "";
+  for (const conversationEntry of state.conversations || []) {
+    const contact = contactForConversation(conversationEntry);
+    if (!contact) continue;
+    const isBot = isKachatBot(contact.address);
+    if (!isBot && (isMessageRequest(conversationEntry) || isChatBlocked(contact.address) || contact.relationshipState === "declined")) continue;
+    for (const message of conversationEntry.messages || []) {
+      if (message.messageType === "handshake" || isHiddenPlaceholderMessage(message)) continue;
+      const text = isPaymentLikeMessage(message) ? chatListPreviewText(message) : wordsOf(messageContent(message));
+      if (text) yield { kind: isBot ? "bots" : "chats", place: conversationEntry.id, id: message.txid || message.id, sender: message.sender || contact.address, isMine: message.direction === "outgoing", at: Number(message.createdAt || 0), text };
+    }
+  }
+  let groups = [];
+  try { groups = getGroupManager()?.listGroups() || []; } catch { groups = []; }
+  for (const group of groups) {
+    const hidden = new Set(groupHiddenMembersFor(group.groupId));
+    for (const message of groupMessages(group.groupId)) {
+      const isMine = message.direction !== "incoming" || message.senderAddress === me;
+      if (message.system || (!isMine && hidden.has(message.senderAddress)) || isGroupControlEnvelopeText(message.text)) continue;
+      const words = wordsOf(groupMessageContent(group.groupId, message));
+      if (words) yield { kind: "groups", place: group.groupId, id: groupMsgKey(message), sender: message.senderAddress, isMine, at: Number(message.createdAt || 0), text: decodeGroupMentions(words) };
+    }
+  }
+  for (const row of searchableRoomMessages()) {
+    const text = wordsOf(row.content);
+    if (text) yield { kind: "rooms", place: row.room, id: row.txId, sender: row.sender, isMine: row.sender === me, at: row.at, text };
+  }
+}
+/** A hit's row: its chat's picture and name, when, and the words around the match. "" once its chat has gone. */
+function messageHitRowHtml(hit) {
+  let picture, title, who = hit.isMine ? "You" : "";
+  if (hit.kind === "groups") {
+    const group = getGroupManager()?.getGroup(hit.place);
+    if (!group) return "";
+    picture = `<span class="chat-avatar group-row-avatar">${groupAvatarHtml(group.photoHex)}</span>`;
+    title = group.name || "Group";
+    who ||= groupSenderLabel(hit.sender);
+  } else if (hit.kind === "rooms") {
+    picture = '<span class="chat-avatar room-row-avatar" aria-hidden="true">#</span>';
+    title = `#${hit.place}`;
+    who ||= broadcastSenderName(hit.sender);
+  } else {
+    const conversationEntry = state.conversations.find((entry) => entry.id === hit.place);
+    const contact = contactForConversation(conversationEntry);
+    if (!contact) return "";
+    const bot = hit.kind === "bots" ? kachatBotFor(contact.address) : null, isOwn = isSelfConversation(conversationEntry);
+    picture = bot ? botRowAvatarHtml(bot) : avatarHtmlFor(contact, "chat-avatar");
+    title = bot ? bot.name : isOwn ? "Your Address" : displayNameForAddress(contact) || contact.name;
+    if (isOwn) who = "";
+  }
+  const words = hit.snippet.map((part) => (part.isMatch ? `<mark>${escapeHtml(part.text)}</mark>` : escapeHtml(part.text))).join("");
+  return `
+        <button class="chat-row message-hit-row" type="button" data-message-hit="${escapeHtml(hit.key)}">
+          <span class="chat-row-time">${escapeHtml(formatChatListDate(hit.at))}</span>
+          ${picture}
+          <span class="chat-meta">
+            <strong>${escapeHtml(title)}</strong>
+            <span class="message-hit-words">${who ? `${escapeHtml(who)}: ` : ""}${words}</span>
+          </span>
+        </button>`;
+}
+/** What a search shows under the chats that match by name; "" with no search. */
+function messageHitsHtml() {
+  const search = messageSearch();
+  if (search.isReading) return '<div class="message-hits-reading" role="status" aria-label="Searching"><span class="sk-spinner" aria-hidden="true"></span></div>';
+  const rows = search.hits.map(messageHitRowHtml).join("");
+  return rows ? `<h2 class="chat-search-heading">Messages</h2>${rows}` : "";
+}
+/** Opens the chat, group or room at that message. The search stays as it was for the way back. */
+function openMessageHit(key) {
+  const hit = messageSearch().hits.find((entry) => entry.key === key);
+  if (!hit) return;
+  if (hit.kind === "rooms") { openBroadcastRoomAtMessage(hit.place, hit.id); return; }
+  if (hit.kind === "groups") {
+    if (hit.place !== activeGroupId) openGroupChat(hit.place);
+    window.requestAnimationFrame(() => { if (activeGroupId === hit.place) jumpToGroupMessage(hit.id, { atOnce: true }); });
+    return;
+  }
+  if (hit.place !== activeConversationId) openConversation(hit.place);
+  window.requestAnimationFrame(() => { if (activeConversationId === hit.place) jumpToMessageByTxid(hit.id, { atOnce: true }); });
+}
+
 function renderChats() {
   // Keep one stable in-memory state object during the session. Browser storage is
   // for startup/recovery only; reloading it here used to replace live conversation
@@ -23370,23 +23577,24 @@ function renderChats() {
   let anyPinned = false;
   try { anyPinned = visibleChatCircles().length > 0; } catch { anyPinned = false; }
   const showsEmpty = noRows && !anyPinned && !searching;
+  // Chat Actions is never over what a search found (K 0cfb9cd4)
+  document.querySelector("[data-app-sidebar]")?.classList.toggle("searching-chats", searching);
+  const hitsHtml = searching && !chatSelectionModeActive ? messageHitsHtml() : "";
   emptyState.hidden = !(showsEmpty && showsChats);
   const emptyRoomsState = document.querySelector("[data-empty-rooms-state]");
   if (emptyRoomsState) emptyRoomsState.hidden = !(showsEmpty && chatListFilter === "publicChats");
   const emptyGroupsState = document.querySelector("[data-empty-groups-state]");
   if (emptyGroupsState) emptyGroupsState.hidden = !(showsEmpty && chatListFilter === "groups");
-  chatList.hidden = !requestsRowHtml && noRows;
-  // Bots run on mainnet only: a testnet account's list says so.
-  if (showsEmpty && chatListFilter === "bots") {
-    chatList.hidden = false;
-    lastChatListHtml = null;
-    chatList.innerHTML = `<p class="chat-list-count">Bots run on mainnet only.</p>`;
-    chatRowSwipes?.refresh();
-    return;
+  chatList.hidden = !requestsRowHtml && noRows && !searching;
+  const emptyBotsState = document.querySelector("[data-empty-bots-state]");
+  if (emptyBotsState) {
+    emptyBotsState.hidden = !(showsEmpty && chatListFilter === "bots");
+    emptyBotsState.querySelector("[data-empty-bots-text]").textContent = KACHAT_BOTS.some((bot) => isOnActiveNetwork(bot.address))
+      ? "Add one to get price alerts, follow a wallet or mining address, or ask about Kaspa." : "Bots run on mainnet only.";
   }
   if (noRows) {
     lastChatListHtml = null;
-    chatList.innerHTML = requestsRowHtml;
+    chatList.innerHTML = searching ? hitsHtml || '<p class="chat-search-none">No Results</p>' : requestsRowHtml;
     chatRowSwipes?.refresh();
     return;
   }
@@ -23411,12 +23619,13 @@ function renderChats() {
       selecting: chatSelectionModeActive,
       selected: selectedRoomNames.has(room.name),
     }) })),
-    // the bots never written to come last
-    ...bots.map((entry, order) => ({ at: Number(entry.last?.createdAt || 0) || -2, order, html: () => botRowHtml(entry) })),
+    // a bot nothing was said to yet: by when it was added
+    ...bots.map((entry, order) => ({ at: entry.at || -2, order, html: () => botRowHtml(entry) })),
   ].sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)) || b.at - a.at || a.order - b.order);
   // iOS: "{n} chat(s)" under the list, wherever the chats show.
-  const countLineHtml = !(showsChats || showsGroups) ? "" : `<p class="chat-list-count">${countedText(rows.length, "1 chat", "{n} chats")}</p>`;
-  const listHtml = requestsRowHtml + rows.map((row) => row.html()).join("") + countLineHtml;
+  const countLineHtml = !(showsChats || showsGroups) || searching ? "" : `<p class="chat-list-count">${countedText(rows.length, "1 chat", "{n} chats")}</p>`;
+  const headingHtml = searching && !chatSelectionModeActive ? `<h2 class="chat-search-heading">${escapeHtml(chatListFilter === "all" ? "Chats" : chatListFilterOptions().find((option) => option.id === chatListFilter)?.title || "Chats")}</h2>` : "";
+  const listHtml = requestsRowHtml + headingHtml + rows.map((row) => row.html()).join("") + countLineHtml + hitsHtml;
   if (listHtml !== lastChatListHtml) {
     chatList.innerHTML = listHtml;
     lastChatListHtml = listHtml;
@@ -24674,8 +24883,8 @@ function paintChatInfoKachat(contact) {
   const bio = String(pieces.bio || "").trim();
   if (chatInfoBio && chatInfoAddressCaption) {
     if (bio) {
-      if (chatInfoBio.textContent !== bio) { chatInfoBio.textContent = bio; chatInfoBio.classList.remove("expanded"); }
-      chatInfoBio.title = "Click to expand. Right-click to copy.";
+      // always whole, its links opened by K's router (K 0cfb9cd4, owner 2026-12-25)
+      if (chatInfoBio.textContent !== bio) { chatInfoBio.replaceChildren(); renderTextWithLinks(chatInfoBio, bio); }
       chatInfoBio.hidden = false;
       chatInfoAddressCaption.hidden = true;
     } else {
@@ -24978,8 +25187,11 @@ document.addEventListener("keydown", (event) => {
 // Chat Info opens fresh every time, so a sheet left open must not still be up on the next visit.
 document.querySelector("[data-open-chat-info]")?.addEventListener("click", closeChatInfoSheet);
 
-// iOS caps the bio at five lines and expands it on tap.
-chatInfoBio?.addEventListener("click", () => chatInfoBio.classList.toggle("expanded"));
+// a link of K's own in a bio stays in K; any other opens in the browser
+chatInfoBio?.addEventListener("click", (event) => {
+  const link = event.target instanceof Element ? parseKaChatInternalLink(event.target.closest("a")?.href || "") : null;
+  if (link) { event.preventDefault(); event.stopPropagation(); openKaChatInternalLink(link); }
+}, true);
 // The .kachat bio copies on right-click (iOS: long-press).
 if (kachatNamesUiEnabled()) {
   chatInfoBio?.addEventListener("contextmenu", async (event) => {
@@ -25155,7 +25367,7 @@ mountSendPieces(tipModal, {
   from: sendFromSectionHtml({ prefix: "tip" }),
   amount: amountEntryHtml({ prefix: "tip", unitText: KAS_UNIT, ariaLabel: `Amount (${KAS_UNIT})` }),
   // Prefix "tip-kas" so its data-tip-kas-fee="tier" buttons never collide with the other data-tip-*.
-  fee: feeControlsHtml({ prefix: "tip-kas", editPill: true }),
+  fee: feeControlsHtml({ prefix: "tip-kas", editPill: true, short: true }),
   action: "",
 });
 const tipFeeCtl = feeControls(tipModal, "tip-kas");
@@ -26213,6 +26425,7 @@ async function openTipModal({ address, name, tip = null, onTipped = null, error 
     : null;
 
   closeCoinControlPicker();
+  resetFeeSection("tip-kas");
   if (tipFeeTimer) window.clearTimeout(tipFeeTimer);
   tipFeeTimer = null;
   tipFeeEstimateToken += 1;
@@ -27714,6 +27927,8 @@ contactForm.addEventListener("submit", async (event) => {
 });
 
 chatList.addEventListener("click", (event) => {
+  const hitRow = event.target.closest("[data-message-hit]");
+  if (hitRow) { openMessageHit(hitRow.dataset.messageHit); return; }
   if (event.target.closest("[data-open-message-requests]")) { openMessageRequestsSheet(); return; }
   const groupRow = event.target.closest("[data-group-row]");
   if (groupRow) {
@@ -27783,7 +27998,7 @@ function selectedChatEntries() {
   // the chats with something to silence, and of them the ones with something to mark
   const threads = [...chats, ...bots.map((entry) => entry.conversation).filter(Boolean)];
   const written = threads.filter((entry) => lastMessageFor(entry));
-  // Delete leaves out the bots and your own chat, which always stay; your own chat isn't pinned either
+  // Delete leaves out your own chat, which always stays; it isn't pinned either
   const deletable = chats.filter((entry) => !isSelfConversation(entry));
   const pinIds = [
     ...deletable.map((entry) => chatCirclePinId(contactForConversation(entry)?.address)),
@@ -27843,7 +28058,7 @@ function updateChatSelectionBar() {
   paint(button("silence-selected"), { disabled: picked.threads.length + others === 0, label: silent ? "Unsilence" : "Silence", icon: silent ? ACTION_TILE_ICONS.bell : ACTION_TILE_ICONS.bellSlash });
   const pinned = selectionIsPinned(picked);
   paint(button("pin-selected"), { disabled: picked.pinIds.length === 0, label: pinned ? "Unpin" : "Pin", icon: pinned ? ACTION_TILE_ICONS.unpin : ACTION_TILE_ICONS.pin });
-  paint(button("delete-selected"), { disabled: picked.deletable.length + others === 0 });
+  paint(button("delete-selected"), { disabled: picked.deletable.length + picked.bots.length + others === 0 });
   if (chatSelectAll) {
     chatSelectAll.textContent = isEverythingSelected() ? "Deselect All" : "Select All";
     chatSelectAll.disabled = visibleChatConversations().length + visibleChatGroups().length + visibleChatRooms().length + visibleBots().length + visibleChatCircles().length === 0;
@@ -28059,8 +28274,7 @@ function dropChatCirclePins(ids) {
 // Group Chats list did.
 function groupMatchesChatSearch(g, query) {
   if (String(g.name || "").toLowerCase().includes(query)) return true;
-  if ((g.members || []).some((m) => String(m.address || "").toLowerCase().includes(query) || groupSenderLabel(m.address).toLowerCase().includes(query))) return true;
-  return groupMessages(g.groupId).some((m) => String(m.text || "").slice(0, 4096).toLowerCase().includes(query));
+  return (g.members || []).some((m) => String(m.address || "").toLowerCase().includes(query) || groupSenderLabel(m.address).toLowerCase().includes(query));
 }
 
 // (Functions, not consts: the boot-time renderChats reaches here before a const below would exist.)
@@ -28140,13 +28354,21 @@ async function shareKachatBot(bot) {
 }
 /** Opens (or starts) the 1:1 chat with a bot, the way Contacts does (K KaChatBot.startChat). Starting
  *  it accepts it, so the bot's replies land in the chat, not in Message Requests; the bot's name is
- *  the contact's name, always (K 7e0a520b). A chat deleted before (bots could be, until K
- *  709ab132) starts again: the deletion's block is lifted, but what came before it stays deleted (the
- *  floor reopenDeletedContactAddress keeps, iOS clearDeletionTombstone). */
+ *  the contact's name, always (K 7e0a520b). It's in Chats from then on. One deleted before starts again empty: what it said
+ *  before, and what it sent while it was deleted, stay out (K 1e5ef6ca). */
 function openKachatBotChat(bot) {
-  if (!bot?.address || !engine.address) return;
+  const conversationEntry = startKachatBotChat(bot);
+  if (!conversationEntry) return;
+  // Chats wherever it lives - its dock tab or Kaspa Hub (setActiveAppTab routes a Hub tab there).
+  setActiveAppTab("chats");
+  openConversation(conversationEntry.id);
+}
+/** The bot added to Chats, not opened: its chat, or null. */
+function startKachatBotChat(bot) {
+  if (!bot?.address || !engine.address || !isOnActiveNetwork(bot.address)) return null;
   const address = bot.address;
-  reopenDeletedContactAddress(address);
+  reopenDeletedContactAddress(address, { startingNow: true });
+  addedBots().add(address);
   let contact = state.contacts.find((entry) => entry.address === address);
   if (!contact) {
     const createdAt = Date.now();
@@ -28169,9 +28391,8 @@ function openKachatBotChat(bot) {
   }
   persistState();
   renderChats();
-  // Chats wherever it lives - its dock tab or Kaspa Hub (setActiveAppTab routes a Hub tab there).
-  setActiveAppTab("chats");
-  openConversation(conversationEntry.id);
+  try { scheduleWebPushSync(); } catch { /* not started yet */ }
+  return conversationEntry;
 }
 
 function chatCircleGroupPhotoUrl(g) {
@@ -28344,7 +28565,7 @@ function roomHoldMenu(name) {
     ...(room.tracked || room.joined ? [holdMenuDeleteItem()] : []),
   ], (choice) => runRoomRowChoice(name, choice)) };
 }
-/** A bot: the read state once something was said, Pin, Silence once it has a chat; never Delete. */
+/** A bot: the read state once something was said, Pin, Silence once it has a chat, Share and Delete. */
 function botHoldMenu(bot) {
   const entry = botEntries().find((candidate) => candidate.bot.address === bot?.address);
   if (!entry) return null;
@@ -28355,6 +28576,7 @@ function botHoldMenu(bot) {
     ...(chat ? [holdMenuSilenceItem(getContactNotifyOverride(bot.address) === "off")] : []),
     // its link, copied, as a room's Share (K 63daa3ed): pasted anywhere in K it's the bot's card
     { id: "share", title: "Share", icon: ACTION_TILE_ICONS.share },
+    holdMenuDeleteItem(),
   ], (choice) => runBotChoice(bot, choice)) };
 }
 /** Your own chat has no Contacts and no Delete, and isn't pinned from here (as from its swipe). */
@@ -28480,21 +28702,25 @@ document.querySelector("[data-chat-pin-selected]")?.addEventListener("click", ()
 });
 
 document.querySelector("[data-chat-delete-selected]")?.addEventListener("click", async () => {
-  const { deletable, groups, rooms } = selectedChatEntries();
-  if (!deletable.length && !groups.length && !rooms.length) return;
+  const { deletable, bots, groups, rooms } = selectedChatEntries();
+  if (!deletable.length && !bots.length && !groups.length && !rooms.length) return;
   // One whole text per count, never an "s" glued on (K audit 2026-11-24 #34).
-  const threads = deletable.length + groups.length;
+  const threads = deletable.length + bots.length + groups.length;
   const title = threads === 0
     ? countedText(rooms.length, "Delete 1 Public Chat?", "Delete {n} Public Chats?")
     : countedText(threads + rooms.length, "Delete 1 Chat?", "Delete {n} Chats?");
   const parts = [];
   if (deletable.length) parts.push("This permanently deletes every message in each selected chat from this device. This cannot be undone.");
+  if (bots.length) parts.push(deletable.length ? "You can add the bots back anytime, but not their messages." : bots.length === 1 ? BOT_DELETE_NOTE : "This permanently deletes every message in each selected chat from this device. You can add the bots back anytime, but not their messages.");
   if (groups.length) parts.push(`This removes each selected group and its messages from this device. This cannot be undone. ${groupDeleteMembersLine(groups.map((g) => g.groupId))}`);
   if (rooms.length) parts.push("Rooms the indexer keeps can be added again from Add Public Chat. Rooms you made are deleted with their messages on this device.");
   if (!await confirmDialog({ title, message: parts.join("\n\n"), confirmLabel: "Delete", destructive: true })) return;
   const groupIds = groups.map((g) => g.groupId);
   // iOS shows the chats toast, then the groups one over it; rooms have none.
-  if (deletable.length) deleteConversationsByIds(deletable.map((entry) => entry.id), { quiet: groupIds.length > 0 });
+  const chats = deletable.length + bots.length;
+  if (bots.length) deleteBots(bots.map((entry) => entry.bot), { quiet: chats > 1 || groupIds.length > 0 });
+  if (deletable.length) deleteConversationsByIds(deletable.map((entry) => entry.id), { quiet: groupIds.length > 0 || bots.length > 0 });
+  if (bots.length && chats > 1 && !groupIds.length) showCopyToast(countedText(chats, "Chat deleted.", "{n} chats deleted."));
   if (groupIds.length) await deleteGroupsWithOwnerNotice(groupIds);
   if (rooms.length) { try { removeBroadcastRooms(rooms.map((room) => room.name)); } catch { /* rooms not started */ } }
   dropChatCirclePins(groupIds.map((id) => `g:${id}`));
@@ -28505,12 +28731,8 @@ document.querySelector("[data-chat-delete-selected]")?.addEventListener("click",
 // Removes chats and their contacts from this device. Shared by the Select-mode bulk bar and the
 // row menu, so both delete exactly the same way (iOS deleteConversations).
 function deleteConversationsByIds(ids, { quiet = false } = {}) {
-  // Your chat with yourself cannot be deleted (iOS ef4f183): bulk delete skips it. Nor a bot's: it's
-  // always on the Bots page (K 709ab132).
-  const idsToDelete = new Set(ids.filter((id) => {
-    const entry = state.conversations.find((candidate) => candidate.id === id);
-    return !isSelfConversation(entry) && !isKachatBot(contactForConversation(entry)?.address);
-  }));
+  // Your chat with yourself cannot be deleted (iOS ef4f183): bulk delete skips it.
+  const idsToDelete = new Set(ids.filter((id) => !isSelfConversation(state.conversations.find((candidate) => candidate.id === id))));
   if (!idsToDelete.size) return;
   const contactIdsToDelete = new Set(
     state.conversations.filter((entry) => idsToDelete.has(entry.id)).map((entry) => entry.contactId),
@@ -28543,6 +28765,21 @@ function deleteConversationsByIds(ids, { quiet = false } = {}) {
   persistState();
   renderChats();
   if (!quiet) showCopyToast(countedText(idsToDelete.size, "Chat deleted.", "{n} chats deleted."));
+}
+
+const BOT_DELETE_NOTE = "This permanently deletes every message in this chat from this device. You can add the bot back anytime, but not its messages.";
+/** Takes bots out of Chats, their chats and pins with them (K 1e5ef6ca). Whatever one goes on sending stays out until it's
+ *  added back from Add Bot (isContactDeletedAsOf). */
+function deleteBots(bots, { quiet = false } = {}) {
+  const chats = bots.map((bot) => kachatBotConversation(bot.address));
+  for (const bot of bots) addedBots().remove(bot.address);
+  const ids = chats.filter(Boolean).map((chat) => chat.id);
+  const silent = bots.filter((bot, index) => !chats[index]).map((bot) => bot.address);
+  if (silent.length) recordDeletedContactAddresses(silent);
+  dropChatCirclePins(bots.map(botPinId));
+  if (ids.length) deleteConversationsByIds(ids, { quiet: true }); else renderChats();
+  try { scheduleWebPushSync(); } catch { /* not started yet */ }
+  if (!quiet && bots.length === 1) showCopyToast(`${bots[0].name} removed. Add it back anytime from Add Bot.`);
 }
 
 // A chat, group, room or bot row holds for its menu, and swipes for the same on touch.
@@ -28578,7 +28815,7 @@ chatRowSwipes = attachRowSwipes(chatList, {
       return room && chatRowSwipeActions({ unread: room.unread, isSilent: !room.notify, isPinned: chatRoomPins().includes(room.name) });
     }
     if (id.startsWith("bot:")) {
-      // Silence and Pin, and the read state once something was said (K 948c57ec botRow); never Delete.
+      // Delete, Silence and Pin, and the read state once something was said (K 948c57ec botRow, 1e5ef6ca)
       const entry = botEntries().find((candidate) => candidate.bot.address === id.slice(4));
       if (!entry) return null;
       const chat = entry.conversation;
@@ -28588,7 +28825,7 @@ chatRowSwipes = attachRowSwipes(chatList, {
         isPinned: chatCirclePins().includes(botPinId(entry.bot)),
       });
       return {
-        left: actions.left.filter((action) => action.id !== "delete" && (chat || action.id !== "silence")),
+        left: actions.left.filter((action) => chat || action.id !== "silence"),
         right: chat && lastMessageFor(chat) ? actions.right : [],
       };
     }
@@ -28620,7 +28857,15 @@ function runBotChoice(bot, choice) {
   if (choice === "pin") { toggleChatCirclePin(botPinId(bot)); return; }
   if (choice === "share") { void shareKachatBot(bot); return; }
   const chat = kachatBotConversation(bot.address);
-  if (chat && choice !== "delete") runChatRowChoice(chat, choice);
+  if (choice === "delete") {
+    // asked first when it has messages, which go for good; one that never said anything just leaves
+    void (async () => {
+      if (chat && lastMessageFor(chat) && !await confirmDialog({ title: "Delete Chat?", message: BOT_DELETE_NOTE, confirmLabel: "Delete", destructive: true })) return;
+      deleteBots([bot]);
+    })();
+    return;
+  }
+  if (chat) runChatRowChoice(chat, choice);
 }
 
 /** Read, unread, pin, silence or delete on one chat: its menu and its row's swipes. */
@@ -28895,6 +29140,12 @@ importPayloadForm?.addEventListener("submit", (event) => {
 // Coalesced: each keystroke previously rebuilt the entire chat list synchronously
 // (innerHTML + per-row preview derivation), which was visible typing lag with many chats. 180 ms
 // after the last change, but never more than a second stale (K 518fdc8c, audit 2026-11-24 #27).
+searchInput.addEventListener("input", () => {
+  const query = searchInput.value;
+  if (query.trim()) messageSearch().search(query); else messageSearch().close();
+});
+// back to the field with words still in it: what was sent or deleted since shows
+searchInput.addEventListener("focus", () => { if (searchInput.value.trim()) messageSearch().search(searchInput.value, { again: true }); });
 const scheduleChatSearchRender = coalescedRunner({ run: () => renderChats(), delayMs: 180, maxWaitMs: 1000 });
 searchInput.addEventListener("input", () => scheduleChatSearchRender());
 attachPinnedSearch(document.querySelector("[data-app-sidebar]"));
@@ -28938,11 +29189,23 @@ document.addEventListener("keydown", (event) => {
   if (event.key === "Escape" && importPayloadModal && !importPayloadModal.hidden) closeImportPayloadModal();
 });
 
+// When a message was last tried, by its id: a copy read back after a late Retry is still that message's (K outgoingTriedAt).
+const outgoingTriedAt = new Map();
+/** Failed messages whose text went out after all leave the chat (K f4e704f4 dropFailedTwins). True when any did. */
+function dropFailedTwins(conversationEntry) {
+  const kept = withoutFailedTwins(conversationEntry?.messages || [], { isText: isTextMessage, triedAt: outgoingTriedAt });
+  if (!conversationEntry || kept === conversationEntry.messages || kept.length === (conversationEntry.messages || []).length) return false;
+  appendEngineLog(`Dropped ${conversationEntry.messages.length - kept.length} failed copy of a message that went out`);
+  conversationEntry.messages = kept;
+  return true;
+}
+function isTextMessage(message) { return message?.messageType !== "handshake" && !isPaymentLikeMessage(message); }
 function updateMessageStatus(conversationId, messageId, patch) {
   const conversationEntry = state.conversations.find((entry) => entry.id === conversationId);
   const message = conversationEntry?.messages.find((entry) => entry.id === messageId);
   if (!conversationEntry || !message) return;
   applyMessagePatch(message, patch);
+  if (message.txid && message.direction === "outgoing") { outgoingTriedAt.delete(message.id); dropFailedTwins(conversationEntry); }
   conversationEntry.updatedAt = Date.now();
   conversationEntry.lastActivityAt = Math.max(conversationEntry.lastActivityAt, message.updatedAt);
   // Debounced: a send walks through several status steps, and each used to write the whole
@@ -28961,6 +29224,7 @@ async function runEngineSendPipeline(conversationId, messageId) {
   // during the build below must not have the next account sign and pay for it (iOS dfaba68).
   const ownerAddress = engine.address || "";
   let envelopeDetails = null;
+  outgoingTriedAt.set(messageId, Date.now());
 
   try {
     updateMessageStatus(conversationId, messageId, { status: MESSAGE_STATUSES.BUILDING });
@@ -29233,7 +29497,7 @@ mountSendPieces(paySheet, {
   }),
   // iOS 62c2773: the shared SendFeeControls card in place of the fee pill. Prefix "pay-kas" so its
   // data-pay-kas-fee="tier" buttons never collide with the sheet's other data-pay-* lookups.
-  fee: feeControlsHtml({ prefix: "pay-kas", editPill: true }),
+  fee: feeControlsHtml({ prefix: "pay-kas", editPill: true, short: true }),
   action: "",
 });
 const payFeeCtl = feeControls(paySheet, "pay-kas");
@@ -29921,6 +30185,7 @@ function openPaymentSheet() {
   paymentSourceLabel = null;
   payChoosingFrom = false;
   paymentSourceBalanceSompi = null;
+  resetFeeSection("pay-kas");
   resetPaymentSheetFields();
   paySwipe.reset();
   paySwipe.setKasUnit(KAS_UNIT);
@@ -35020,38 +35285,17 @@ const setupProgressEl = document.querySelector("[data-setup-progress]");
 // at a single weight so they read as one family the way SF Symbols do, and so they take the
 // accent colour from CSS like every other icon in the app.
 const SETUP_ICONS = {
-  family: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="7.5" cy="4.5" r="2"/><path d="M7.5 8v6M5.5 21l2-7 2 7"/><circle cx="16.5" cy="7" r="1.7"/><path d="M16.5 10v4M15 21l1.5-5 1.5 5"/><path d="M9.5 12h5.5"/></svg>',
   globe: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3a14 14 0 0 1 0 18a14 14 0 0 1 0-18Z"/></svg>',
   currency: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 6v12"/><path d="M15 9.2A2.7 2.7 0 0 0 12.4 8h-.8a2.2 2.2 0 0 0 0 4.4h.8a2.2 2.2 0 0 1 0 4.4h-.8A2.7 2.7 0 0 1 9 15.6"/></svg>',
-  network: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3.6 9h16.8M3.6 15h16.8"/></svg>',
-  qrcode: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3zM20 14v3M14 20h3M20 20h1"/></svg>',
-  server: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="6" rx="1.5"/><rect x="3" y="14" width="18" height="6" rx="1.5"/><path d="M7 7h.01M7 17h.01"/></svg>',
-  chat: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 6.5A2.5 2.5 0 0 1 5 4h8.5A2.5 2.5 0 0 1 16 6.5v3A2.5 2.5 0 0 1 13.5 12H7.5L4 15v-3.2A2.5 2.5 0 0 1 2.5 9.5Z"/><path fill="var(--accent, #70c7ba)" stroke="none" d="M10.5 11.5A2.5 2.5 0 0 1 13 9h6.5A2.5 2.5 0 0 1 22 11.5v3A2.5 2.5 0 0 1 19.5 17h-3L13 20v-3h0a2.5 2.5 0 0 1-2.5-2.5Z"/></svg>',
-  paperplane: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 3 3 10.5l6.8 2.7L12.5 20Z"/><path d="M21 3 9.8 13.2"/></svg>',
-  eye: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z"/><circle cx="12" cy="12" r="3"/></svg>',
-  at: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.6"/><path d="M15.6 12v1.4a2.6 2.6 0 0 0 5.2 0V12a8.8 8.8 0 1 0-3.4 6.9"/></svg>',
-  share: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V4"/><path d="m8 8 4-4 4 4"/><path d="M5 12v6.5A1.5 1.5 0 0 0 6.5 20h11a1.5 1.5 0 0 0 1.5-1.5V12"/></svg>',
-  // K 63daa3ed: person.text.rectangle, lock.shield, shield.lefthalf.filled, bolt
-  card: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="4.5" width="19" height="15" rx="2.5"/><circle cx="8.5" cy="10.5" r="2.2"/><path d="M5.3 16.2c.7-1.7 1.8-2.5 3.2-2.5s2.5.8 3.2 2.5M14 10h4.5M14 13.5h4.5"/></svg>',
-  shield: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.8 19.5 6v5.6c0 4.6-3.1 8.4-7.5 9.6-4.4-1.2-7.5-5-7.5-9.6V6Z"/><path d="M12 2.8v18.4"/></svg>',
-  bolt: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13.5 2.5 4.5 13.5h6.5l-1 8 9-11h-6.5Z"/></svg>',
 };
 
 // The guide's look (K 63daa3ed, owner 2026-12-10: bolder and easier to read): a teal glow behind every step, the steps
 // as dots at the top, a big glowing icon, larger and brighter text, cards with their icon in a badge (ui/setup-guide.css).
+// Only these since K f4e704f4 (owner, 2026-12-25): the language, the currency, and for an account made from a gift or invite
+// link the gift itself; then straight into K. How K uses Kaspa, the Chatting Address and sharing it were steps until then.
 const SETUP_STEPS = [
-  // no Welcome to K step (K a7670f6b, owner 2026-12-10): the guide opens on the language
   { icon: SETUP_ICONS.globe, title: "Choose Your Language", body: "Select the language you'd like to use in K.", extra: "language" },
   { icon: SETUP_ICONS.currency, title: "Choose Your Currency", body: "Select the currency you'd like prices displayed in.", extra: "currency" },
-  // No Fund Your Chatting Address step (K 824a30bb, owner 2026-11-26): its line is here, and an
-  // import's Change Chatting Address moved here with it. No Connect to a Node step either: K starts
-  // on the default node, and the choice is in Settings > Advanced.
-  // three short cards in place of one long paragraph (K 63daa3ed)
-  { icon: SETUP_ICONS.network, title: "How K Uses Kaspa", body: "K lets you send and receive messages on the Kaspa network itself.", extra: "change-address" },
-  { icon: SETUP_ICONS.card, title: "Your Chatting Address", body: "Think of it like your phone number on K.", extra: "addresses" },
-  // no How Your Address Works follow-up step (K a7670f6b, owner 2026-12-10)
-  // The guide's final step (K 824a30bb): share the chatting address so people can reach you.
-  { icon: SETUP_ICONS.share, title: "Share Your Chatting Address", body: "Send it to someone so they can find and message you on K.", extra: "share" },
 ];
 let setupStepIndex = 0;
 
@@ -35062,7 +35306,7 @@ let setupStepIndex = 0;
 let setupGuideIsOnboardingRun = false;
 let setupGuideIsImportRun = false;
 // A gift or invite link a new account came with (K d866f750 WelcomeGuideView.Step.gift): the gift's own screen, after
-// Choose Your Currency and before How K Uses Kaspa. Left unopened there, it comes up again once the guide is done.
+// Choose Your Currency, the guide's last. Left unopened there, it comes up again once the guide is done.
 // Onboarding runs only; a Help replay never gets it.
 let setupGuideGift = null; // { link, invite, ask, parsed }
 /** The inviter's address whose Say Hi was clicked on the guide's invite step: their chat once the guide is done. */
@@ -35136,56 +35380,6 @@ function renderSetupExtra(kind) {
     setupExtraEl.appendChild(buildSetupChoiceList(Object.entries(LANGUAGES), (k) => k === selectedLanguage, wizardSetLanguage));
   } else if (kind === "currency") {
     setupExtraEl.appendChild(buildSetupChoiceList(Object.entries(CURRENCIES).map(([k, v]) => [k, v.name]), (k) => k === selectedCurrency, wizardSetCurrency));
-  } else if (kind === "change-address") {
-    // the fee step's three cards (K 63daa3ed)
-    setupExtraEl.hidden = false;
-    for (const card of [
-      { icon: SETUP_ICONS.paperplane, title: "Messages Cost a Tiny Fee", caption: "Kaspa is required to pay fees when sending your messages." },
-      { icon: SETUP_ICONS.shield, title: "Fees Secure the Network", caption: "The fee you pay goes to miners, who secure the network." },
-      // the Kaspa logo in the badge's place (K a7670f6b)
-      { icon: SETUP_ICONS.bolt, logo: kaspaLogoUrl, title: "A Little Goes a Long Way", caption: "5 Kaspa lets you send around 2,500 messages." },
-    ]) setupExtraEl.appendChild(setupGuideCard(card));
-    // INITIAL IMPORT ONBOARDING RUNS ONLY, never Help replays: an imported seed may hold its real
-    // identity (a username, a funded chatting balance) at a nonzero derivation index. Opens the
-    // batched scanner. It lived on the Fund step until that step left (K 824a30bb).
-    if (setupGuideIsOnboardingRun && setupGuideIsImportRun && activeAccountMnemonic()) {
-      const pickerBtn = document.createElement("button");
-      pickerBtn.type = "button";
-      pickerBtn.className = "linklike-button setup-funding-link";
-      pickerBtn.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4.5" width="18" height="15" rx="2"/><circle cx="8.5" cy="10.5" r="2"/><path d="M5.5 16c.6-1.6 1.6-2.4 3-2.4s2.4.8 3 2.4M14 9.5h4M14 13h4"/></svg><span>Change Chatting Address</span>`;
-      pickerBtn.addEventListener("click", () => openChattingAddressPicker());
-      setupExtraEl.appendChild(pickerBtn);
-    }
-  } else if (kind === "share") {
-    // The chatting address to share (K 824a30bb shareAddressStep): its QR, the address, Share and
-    // Copy Share Link, as Profile's Share Profile has them (the same kachat.app link).
-    const address = engine.address || "";
-    const wrap = document.createElement("div");
-    wrap.className = "setup-share";
-    wrap.innerHTML = `<span class="setup-share-qr"><canvas width="360" height="360" data-setup-share-qr></canvas></span>
-      <span class="setup-share-address"></span>
-      <span class="setup-share-buttons">
-        <button type="button" class="primary-button" data-setup-share>Share</button>
-        <button type="button" class="secondary-button" data-setup-share-copy>Copy Share Link</button>
-      </span>`;
-    wrap.querySelector(".setup-share-address").textContent = address;
-    const canvas = wrap.querySelector("[data-setup-share-qr]");
-    // drawn at 360 and shown at 180, as the funding card's code
-    if (address) engine.drawQrFor(canvas, address, { dark: "#06110f", light: "#ffffff" })
-      .then(() => { canvas.style.width = "180px"; canvas.style.height = "180px"; }).catch(() => {});
-    wrap.querySelector("[data-setup-share]").addEventListener("click", () => shareOwnProfile());
-    wrap.querySelector("[data-setup-share-copy]").addEventListener("click", async () => {
-      if (!address) return;
-      try { await copyTextToClipboard(profileUniversalLink(address)); showCopyToast("Share link copied."); } catch { /* clipboard refused */ }
-    });
-    setupExtraEl.appendChild(wrap);
-  } else if (kind === "addresses") {
-    // K 63daa3ed: the address and a username here; paying and what others see on the next step
-    for (const card of [
-      { icon: SETUP_ICONS.chat, title: "How People Reach You", value: engine.address || "--", caption: "Share this address and people can message you. Only you can read what they send." },
-      // a username makes the address easy to find (K 824a30bb)
-      { icon: SETUP_ICONS.at, title: "Get a Username", caption: "Claim a username, like @alice, so people can find and message you without your long address. Get one in Usernames." },
-    ]) setupExtraEl.appendChild(setupGuideCard(card));
   }
 }
 /** A step fits with nothing to scroll (K 63daa3ed fitted): its big icon shrinks, then goes, before anything would.
@@ -35201,45 +35395,20 @@ function fitSetupStep() {
   if (overflows()) card.classList.add("no-hero");
 }
 window.addEventListener("resize", () => { try { fitSetupStep(); } catch { /* not open */ } });
-/** A point on a step (K 63daa3ed guideCard): its icon in a glowing badge (or `logo`, an image in its place: the Kaspa
- *  logo, K a7670f6b), a bold title, the address if any, a short line. */
-function setupGuideCard({ icon, logo = "", title, value = "", caption }) {
-  const box = document.createElement("div");
-  box.className = "setup-address-row with-icon setup-guide-card";
-  box.innerHTML = `<span class="setup-address-icon${logo ? " logo" : ""}" aria-hidden="true">${logo ? `<img src="${escapeHtml(logo)}" alt="" />` : icon}</span><span class="setup-guide-card-copy"><strong></strong>${value ? `<span class="setup-address-value"></span>` : ""}<small></small></span>`;
-  box.querySelector("strong").textContent = title;
-  if (value) box.querySelector(".setup-address-value").textContent = value;
-  box.querySelector("small").textContent = caption;
-  return box;
-}
-
 function renderSetupStep() {
   const step = SETUP_STEPS[setupStepIndex];
   if (!step) return;
   if (setupIconEl) {
-    if (step.qr && engine.address) {
-      // Real QR of the chatting address, rendered in the teal (kaspa) scheme.
-      setupIconEl.replaceChildren();
-      const canvas = document.createElement("canvas");
-      canvas.width = 320; canvas.height = 320;
-      canvas.className = "setup-guide-qr";
-      setupIconEl.appendChild(canvas);
-      setupIconEl.hidden = false;
-      Promise.resolve(engine.drawQr(canvas, { dark: "#70c7ba", light: "#00000000" }))
-        .catch(() => { setupIconEl.innerHTML = step.icon; });
-    } else if (step.icon) {
+    if (step.icon) {
       setupIconEl.innerHTML = step.icon;
       setupIconEl.hidden = false;
-    } else {
-      // The address explainer leads with its title on iOS - no glyph above it.
-      setupIconEl.replaceChildren();
-      setupIconEl.hidden = true;
     }
   }
   if (setupTitleEl) setupTitleEl.textContent = step.title;
   if (setupBodyEl) { setupBodyEl.textContent = step.body || ""; setupBodyEl.hidden = !step.body; }
   renderSetupExtra(step.extra);
-  if (setupNextBtn) setupNextBtn.textContent = setupStepIndex === SETUP_STEPS.length - 1 ? "Finish" : "Next";
+  // the gift or invite this account came with follows the currency (K f4e704f4): Next, not Finish
+  if (setupNextBtn) setupNextBtn.textContent = setupStepIndex === SETUP_STEPS.length - 1 && !setupGuideGift ? "Finish" : "Next";
   // Previous is available on every step after the first, onboarding runs included -
   // only skipping forward stays forbidden.
   // Disabled and dimmed on the first step rather than hidden, so Next stays in the exact
@@ -35324,8 +35493,9 @@ function scheduleStarterTips() {
       const joined = joinedPublicChatCount();
       return joined === 0;
     },
-    // only their own buttons close them, never a click outside or Escape (K 70a67c46, owner 2026-12-22)
-    ask: (tip) => askInPanel({ ...tip, tapOutsideCloses: false }),
+    ask: (tip) => askInPanel(tip),
+    // the backup is asked first (K f4e704f4)
+    isWaiting: () => backupReminder.isAsking(),
     claimUsername: () => { setActiveAppTab("kachat-names", { fromEntryPoint: true }); },
     findPublicChats: () => {
       // Chats first, then Add Public Chat once it's up (K AddPublicChatRoute)
@@ -35417,7 +35587,6 @@ function closeSetupGuide({ completed = false } = {}) {
     setupGuideIsImportRun = false;
   }
   if (setupGuideModal) setupGuideModal.hidden = true;
-  closeChattingAddressPicker();
   // A finished ONBOARDING run's first sync runs on its own, with no progress screen after the guide
   // (K 824a30bb: the first sync runs during the guide). A Help replay is someone re-reading the
   // guide on an account that has been syncing all along.
@@ -35438,6 +35607,8 @@ function closeSetupGuide({ completed = false } = {}) {
     }
   }
   if (completed) { setupGuideGift = null; setupGuideGiftLeftUnopened = true; }
+  // a new account's backup is asked for once it's in (K f4e704f4); one opened with K is already waiting for the guide
+  if (completed && wasOnboardingRun && !backupReminder.isAsking()) void backupReminder.opened().catch(() => {});
   // an invite opened in the guide whose Say Hi was clicked: their chat, now the guide is out of the way (audit 2026-12-05-2 M14)
   if (completed && setupGuideSayHi) {
     const address = setupGuideSayHi;
@@ -35446,10 +35617,10 @@ function closeSetupGuide({ completed = false } = {}) {
   }
 }
 setupNextBtn?.addEventListener("click", async () => {
-  if (setupStepIndex >= SETUP_STEPS.length - 1) { closeSetupGuide({ completed: true }); return; }
-  // after Choose Your Currency, the gift this account came with (K d866f750)
-  if (SETUP_STEPS[setupStepIndex]?.extra === "currency" && (setupGuideGift || takeSetupGuideGift())) {
-    showSetupGuideGift(() => { setupStepIndex += 1; renderSetupStep(); });
+  // after Choose Your Currency, the gift this account came with (K d866f750), then straight into K
+  if (setupStepIndex >= SETUP_STEPS.length - 1) {
+    if (setupGuideGift || takeSetupGuideGift()) showSetupGuideGift(() => closeSetupGuide({ completed: true }));
+    else closeSetupGuide({ completed: true });
     return;
   }
   setupStepIndex += 1;
@@ -35457,412 +35628,11 @@ setupNextBtn?.addEventListener("click", async () => {
 });
 setupBackBtn?.addEventListener("click", () => {
   if (setupStepIndex <= 0) return;
-  // Previous from How K Uses Kaspa is the gift's screen again
-  if (setupGuideGift && SETUP_STEPS[setupStepIndex - 1]?.extra === "currency") { showSetupGuideGift(() => {}); return; }
   setupStepIndex -= 1;
   renderSetupStep();
 });
 setupSkipBtn?.addEventListener("click", () => closeSetupGuide());
 setupGuideModal?.addEventListener("click", (event) => { if (event.target === setupGuideModal) closeSetupGuide(); });
-
-// --- "Change Chatting Address" picker (iOS ChattingAddressPickerView) --------
-//
-// Reached only from the setup guide's funding step on IMPORT onboarding runs.
-// Scans the identity chain of the account's own source family (standard,
-// legacy-972, OneKey) in batches of 50, deriving each batch off a single master
-// key, then checking the whole batch for KAS balance (ONE pooled
-// getUtxosByAddresses call) and .kachat names (NameServicesClient.kachatNames(of:)).
-// Only interesting slots are listed: a balance, at least one name, index 0, or the current index.
-const CHATTING_PICKER_BATCH = 50;
-const chattingPickerScreen = document.querySelector("[data-chatting-picker-screen]");
-const chattingPickerListEl = document.querySelector("[data-chatting-picker-list]");
-const chattingPickerFooterEl = document.querySelector("[data-chatting-picker-footer]");
-const chattingPickerErrorEl = document.querySelector("[data-chatting-picker-error]");
-const chattingPickerDetailScreen = document.querySelector("[data-chatting-picker-detail]");
-const chattingPickerDetailBody = document.querySelector("[data-chatting-picker-detail-body]");
-const chattingPickerSetBtn = document.querySelector("[data-chatting-picker-set]");
-const chattingPickerConfirmModal = document.querySelector("[data-chatting-picker-confirm]");
-
-let chattingPickerCandidates = [];
-let chattingPickerScanned = 0;
-let chattingPickerScanning = false;
-// Bumped on every open/close so a batch still in flight when the screen goes
-// away can never write into the next session's list.
-let chattingPickerToken = 0;
-let chattingPickerDetailIndex = null;
-let chattingPickerSwitching = false;
-
-function setChattingPickerError(message) {
-  if (!chattingPickerErrorEl) return;
-  chattingPickerErrorEl.textContent = message || "";
-  chattingPickerErrorEl.hidden = !message;
-}
-
-function chattingPickerCandidateAt(index) {
-  return chattingPickerCandidates.find((entry) => entry.index === index) || null;
-}
-
-function visibleChattingPickerCandidates() {
-  const current = activeChattingIndex();
-  return chattingPickerCandidates.filter((entry) =>
-    entry.balanceSompi > 0n || chattingPickerNameCount(entry) > 0 || entry.index === 0 || entry.index === current);
-}
-
-// The .kachat names it holds (iOS nameCount / onlyName; .kachat only since K 518fdc8c).
-function chattingPickerNameCount(entry) {
-  return entry.kachatNames?.length || 0;
-}
-function chattingPickerOnlyName(entry) {
-  if (chattingPickerNameCount(entry) !== 1) return null;
-  return entry.kachatNames?.[0]?.display || null;
-}
-
-function renderChattingPickerFooter() {
-  if (!chattingPickerFooterEl) return;
-  // A single-address wallet type (Chainge) has nothing further to scan (iOS ChattingAddressPickerView).
-  const scansFurther = sourceFamilySupportsIndexScan(activeAccountSourceFamily());
-  if (chattingPickerScanning) {
-    const from = escapeHtml(String(chattingPickerScanned + 1));
-    const to = escapeHtml(String(chattingPickerScanned + CHATTING_PICKER_BATCH));
-    chattingPickerFooterEl.innerHTML = scansFurther
-      ? `<span>Scanning addresses ${from} to ${to}...</span>`
-      : "<span>Checking this wallet's address...</span>";
-    return;
-  }
-  if (!chattingPickerScanned) { chattingPickerFooterEl.replaceChildren(); return; }
-  if (!scansFurther) {
-    chattingPickerFooterEl.innerHTML = "<span>This wallet type has a single address, so there is nothing further to scan.</span>";
-    return;
-  }
-  chattingPickerFooterEl.innerHTML = `<span>Scanned the first ${escapeHtml(String(chattingPickerScanned))} addresses.</span>`
-    + `<button type="button" class="chatting-picker-scan-more" data-chatting-picker-scan-more>Scan Further</button>`;
-}
-
-function renderChattingPickerList() {
-  if (!chattingPickerListEl) return;
-  const current = activeChattingIndex();
-  const rows = visibleChattingPickerCandidates();
-  if (!rows.length) {
-    chattingPickerListEl.innerHTML = chattingPickerScanning
-      ? ""
-      : '<div class="manage-address-empty">No addresses with a balance or usernames on these words yet.</div>';
-    renderChattingPickerFooter();
-    return;
-  }
-  chattingPickerListEl.innerHTML = rows.map((entry) => {
-    const nameCount = chattingPickerNameCount(entry);
-    const pillText = nameCount > 0 ? (chattingPickerOnlyName(entry) || `${nameCount} domains`) : "";
-    const pill = pillText ? `<span class="chatting-picker-domain-pill">${escapeHtml(pillText)}</span>` : "";
-    const badge = entry.index === current
-      ? '<span class="chatting-picker-row-badge is-current">Current</span>'
-      : entry.index === 0 ? '<span class="chatting-picker-row-badge">Default</span>' : "";
-    return `<button type="button" class="chatting-picker-row${entry.index === current ? " current" : ""}" data-chatting-picker-open="${escapeHtml(String(entry.index))}">`
-      + `<span class="chatting-picker-row-index">#${escapeHtml(String(entry.index))}</span>`
-      + `<span class="chatting-picker-row-copy">`
-      + `<span class="chatting-picker-row-address">${escapeHtml(savedAccountShortAddress(entry.address))}</span>`
-      + `<span class="chatting-picker-row-meta"><span>${escapeHtml(formatSompiForNotification(entry.balanceSompi))} ${KAS_UNIT}</span>${pill}</span>`
-      + `</span>${badge}`
-      + `<svg class="chatting-picker-row-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg>`
-      + `</button>`;
-  }).join("");
-  renderChattingPickerFooter();
-}
-
-async function scanChattingAddressBatch() {
-  if (chattingPickerScanning) return;
-  const mnemonic = activeAccountMnemonic();
-  if (!mnemonic) {
-    setChattingPickerError("This account has no 12 or 24 words, so its chatting address can't be changed.");
-    return;
-  }
-  const token = chattingPickerToken;
-  const start = chattingPickerScanned;
-  const family = activeAccountSourceFamily();
-  const passphrase = activeAccountPassphrase();
-  chattingPickerScanning = true;
-  setChattingPickerError("");
-  renderChattingPickerList();
-  try {
-    let derived = [];
-    try {
-      derived = await engine.deriveIdentityAddressRange(mnemonic, passphrase, { family, start, count: CHATTING_PICKER_BATCH, passphraseForm: activeAccountPassphraseForm() });
-    } catch (error) {
-      appendEngineLog(`Chatting address scan failed: ${error.message}`);
-    }
-    if (token !== chattingPickerToken) return;
-    if (!derived.length) {
-      setChattingPickerError("Could not derive addresses from these words. Please try again.");
-      return;
-    }
-    const addresses = derived.map((entry) => entry.address);
-
-    // One batched balance call for the whole batch. A failure isn't zero (K 1c54aa68, audit 2026-12-10-3 M18): a funded
-    // address would read as empty and the scan move past it. It says so, with Try Again, and nothing is added.
-    const balances = new Map();
-    try {
-      await engine.connect();
-      const response = await engine.withRpc(
-        async (rpc) => checkedUtxoAnswer(await rpc.getUtxosByAddresses(addresses)),
-        { retries: 1, label: "Chatting address scan" },
-      );
-      for (const entry of response?.entries || []) {
-        const address = String(entry.address ?? entry.entry?.address ?? "");
-        if (!address) continue;
-        balances.set(address, (balances.get(address) || 0n) + BigInt(entry.amount ?? entry.entry?.amount ?? 0));
-      }
-    } catch (error) {
-      appendEngineLog(`Chatting address scan balances failed: ${error?.message || error}`);
-      if (token !== chattingPickerToken) return;
-      setChattingPickerError("Couldn't check these addresses' balances. Check your connection and try again.");
-      return;
-    }
-
-    if (token !== chattingPickerToken) return;
-    // .kachat names (active or in grace) where the registry is live: an identity can live at an
-    // address whose only trace is a name (iOS 6ac48a7).
-    let kachatNamesByAddress = new Map();
-    try { kachatNamesByAddress = await engine.kachatNamesFor(addresses); } catch { /* none counted */ }
-    if (token !== chattingPickerToken) return;
-
-    for (const entry of derived) {
-      chattingPickerCandidates.push({
-        index: entry.index,
-        address: entry.address,
-        balanceSompi: balances.get(entry.address) || 0n,
-        kachatNames: kachatNamesByAddress.get(entry.address) || [],
-      });
-    }
-    chattingPickerScanned = start + CHATTING_PICKER_BATCH;
-  } finally {
-    if (token === chattingPickerToken) {
-      chattingPickerScanning = false;
-      renderChattingPickerList();
-    }
-  }
-}
-
-function openChattingAddressPicker() {
-  if (!chattingPickerScreen) return;
-  if (!activeAccountMnemonic()) {
-    showCopyToast("This account has no 12 or 24 words, so its chatting address can't be changed.");
-    return;
-  }
-  chattingPickerToken += 1;
-  chattingPickerCandidates = [];
-  chattingPickerScanned = 0;
-  chattingPickerScanning = false;
-  chattingPickerDetailIndex = null;
-  setChattingPickerError("");
-  renderChattingPickerList();
-  chattingPickerScreen.hidden = false;
-  void scanChattingAddressBatch();
-}
-
-function closeChattingPickerDetail() {
-  chattingPickerDetailIndex = null;
-  if (chattingPickerConfirmModal) chattingPickerConfirmModal.hidden = true;
-  if (chattingPickerDetailScreen) chattingPickerDetailScreen.hidden = true;
-}
-
-function closeChattingAddressPicker() {
-  chattingPickerToken += 1;
-  chattingPickerScanning = false;
-  closeChattingPickerDetail();
-  if (chattingPickerScreen) chattingPickerScreen.hidden = true;
-}
-
-function renderChattingPickerDetail() {
-  if (!chattingPickerDetailBody) return;
-  const candidate = chattingPickerCandidateAt(chattingPickerDetailIndex);
-  if (!candidate) { chattingPickerDetailBody.replaceChildren(); return; }
-  const isCurrent = candidate.index === activeChattingIndex();
-  const kachatNames = candidate.kachatNames || [];
-  const kachatNamesHtml = kachatNames.length
-    ? `<div class="chatting-picker-detail-domains"><strong>.kachat Names (${escapeHtml(String(kachatNames.length))})</strong>`
-      + kachatNames.map((name) => `<div class="chatting-picker-detail-domain"><span>${escapeHtml(name.display)}</span></div>`).join("")
-      + `</div>`
-    : "";
-  chattingPickerDetailBody.innerHTML = `
-    <p class="chatting-picker-detail-heading">Address #${escapeHtml(String(candidate.index))}</p>
-    <button type="button" class="chatting-picker-detail-address" data-chatting-picker-copy>${escapeHtml(candidate.address)}</button>
-    <p class="chatting-picker-detail-hint" data-chatting-picker-copy-hint>Tap the address to copy it</p>
-    <div class="chatting-picker-detail-stat"><span>Balance</span><span>${escapeHtml(formatSompiForNotification(candidate.balanceSompi))} ${KAS_UNIT}</span></div>
-    ${kachatNamesHtml}
-    ${chattingPickerDetailError ? `<p class="field-error chatting-picker-detail-error">${escapeHtml(chattingPickerDetailError)}</p>` : ""}`;
-  if (chattingPickerSetBtn) {
-    chattingPickerSetBtn.disabled = isCurrent || chattingPickerSwitching;
-    chattingPickerSetBtn.textContent = chattingPickerSwitching
-      ? "Switching..."
-      : isCurrent ? "Current Chatting Address" : "Set as Chatting Address";
-  }
-}
-// iOS ChattingAddressDetailView errorMessage: a failed switch says why in the sheet, not a toast.
-let chattingPickerDetailError = "";
-
-function openChattingPickerDetail(index) {
-  if (!chattingPickerDetailScreen || !chattingPickerCandidateAt(index)) return;
-  chattingPickerDetailIndex = index;
-  chattingPickerDetailError = "";
-  renderChattingPickerDetail();
-  chattingPickerDetailScreen.hidden = false;
-}
-
-// The clean identity switch (iOS WalletManager.setChattingAddress): the same
-// seed, re-derived within its own source family at the chosen index, funnelled
-// through the ordinary import path so every consumer (data scope, saved
-// account record, subscriptions, sync) switches exactly like an account import
-// does. Nothing is deleted — the old address's chats stay in their own scope.
-/** One seed's spending data, from its old chatting address to its new one (K 1c54aa68 moveSpendingData, audit
- *  2026-12-10-2 M3): merged, never overwritten, so nothing either side knew is lost. The spending state's bounds grow
- *  to the larger, its hidden indices, spent marks and labels join (the new side's label wins); the waiting and
- *  handed-out receive slots join; listed balances fill in what the new side hasn't; the receive pointer, the tidy and
- *  notify flags are copied where the new side has none. */
-function carrySpendingData(from, to) {
-  if (!from || !to || from === to) return;
-  try {
-    const all = loadAllSpendingState();
-    if (all[from]) {
-      const old = getSpendingState(from);
-      const now = all[to] ? getSpendingState(to) : null;
-      const merged = now ? {
-        ...now,
-        maxIndex: Math.max(old.maxIndex, now.maxIndex),
-        qMaxIndex: Math.max(old.qMaxIndex, now.qMaxIndex),
-        hidden: [...new Set([...old.hidden, ...now.hidden])],
-        labels: { ...old.labels, ...now.labels },
-        qSpent: [...new Set([...old.qSpent, ...now.qSpent])],
-      } : old;
-      saveSpendingState(merged, to);
-    }
-  } catch (error) { appendEngineLog(`Spending state carry: ${error.message}`); }
-  for (const key of [RECEIVE_WAITING_KEY, RECEIVE_HANDED_OUT_KEY]) {
-    try {
-      const joined = new Set([...readWaitingSet(localStorage, accountScopedKey(key, from)), ...readWaitingSet(localStorage, accountScopedKey(key, to))]);
-      if (joined.size) writeWaitingSet(localStorage, accountScopedKey(key, to), joined);
-    } catch { /* best-effort */ }
-  }
-  try {
-    const listed = loadSpendingBalCache(from) || {};
-    const have = loadSpendingBalCache(to) || {};
-    const missing = Object.fromEntries(Object.entries(listed).filter(([address]) => !(address in have)));
-    if (Object.keys(missing).length) saveSpendingBalCacheEntries(missing, to);
-  } catch { /* best-effort */ }
-  for (const key of [RECEIVE_INDEX_KEY, SPENDING_TIDY_KEY, "kachat-spending-receive-notify-v1"]) {
-    try {
-      const value = localStorage.getItem(accountScopedKey(key, from));
-      if (value != null && localStorage.getItem(accountScopedKey(key, to)) == null) localStorage.setItem(accountScopedKey(key, to), value);
-    } catch { /* best-effort */ }
-  }
-}
-async function performChattingAddressSwitch() {
-  const candidate = chattingPickerCandidateAt(chattingPickerDetailIndex);
-  if (!candidate || chattingPickerSwitching) return;
-  if (candidate.index === activeChattingIndex()) return;
-  const record = activeSavedAccountRecord();
-  const mnemonic = String(record?.mnemonic || "");
-  if (!mnemonic) { showCopyToast("This account has no 12 or 24 words."); return; }
-  // Captured BEFORE the import moves engine.address: the index moves WITHIN
-  // the account's existing family, and the name/passphrase belong to the seed.
-  const family = activeAccountSourceFamily();
-  const passphrase = String(record?.passphrase || "");
-  const passphraseForm = passphraseFormForRecord(record); // a "raw" (pre-EXT-010) account stays raw
-  const name = String(activeAccountMetadata()?.name || record?.name || "My Account");
-  const previousAddress = String(engine.address || "");
-  chattingPickerSwitching = true;
-  chattingPickerDetailError = "";
-  renderChattingPickerDetail();
-  // (audit 2026-11-25) The account's password, Face ID and Nextcloud connection go with it to the
-  // new address (key-vault.js beginAccountVaultCarry): before, the new address had no password, so
-  // "Set a Password" was forced and the old address's vault was left behind.
-  let carriedVault = false;
-  try {
-    carriedVault = beginAccountVaultCarry(previousAddress, candidate.address);
-    await importAndEnterAccount({
-      name,
-      recoveryPhrase: mnemonic,
-      passphrase,
-      passphraseForm,
-      family,
-      chattingIndex: candidate.index,
-      resetState: false,
-    });
-    // The old identity's saved-account row is stale the moment the switch
-    // lands — the account IS this seed, now living at the new address. Its own
-    // chat scope is deliberately left in place.
-    if (previousAddress && previousAddress !== engine.address) {
-      // the seed's spending addresses go with it: their hidden and spent marks, labels, handed-out receive slots and
-      // listed balances were filed under the old address, so a slot handed out could go to a second payer and Wallet
-      // lost them (K 1c54aa68, audit 2026-12-10-2 M3); then a Discover, as an import runs
-      carrySpendingData(previousAddress, engine.address);
-      const carriedTo = engine.address;
-      void discoverSpendingAddressesFor(carriedTo)
-        .then((count) => appendEngineLog(`Chatting address switch: Discover Addresses found ${count} address${count === 1 ? "" : "es"} with a balance or username.`))
-        .catch((error) => appendEngineLog(`Chatting address switch: Discover Addresses failed: ${error?.message || error}`));
-      movePreviousChattingAddresses(previousAddress, engine.address);
-      persistSavedAccounts(loadSavedAccounts().filter((entry) => entry.address !== previousAddress));
-      accountBackupStatus.carry(previousAddress, engine.address);
-      // The old address's copies (its vault, its Nextcloud connection) go now that nothing uses them.
-      if (carriedVault) { try { finishAccountVaultCarry(previousAddress, engine.address); } catch (error) { appendEngineLog(`Old address password cleanup: ${error.message}`); } }
-    } else if (carriedVault) {
-      abandonAccountVaultCarry(previousAddress, candidate.address);
-    }
-    carriedVault = false;
-    chattingPickerSwitching = false;
-    closeChattingAddressPicker();
-    // Back on the funding step, which re-renders with the new address.
-    if (setupGuideModal && !setupGuideModal.hidden) renderSetupStep();
-  } catch (error) {
-    if (carriedVault) { try { abandonAccountVaultCarry(previousAddress, candidate.address); } catch { /* released when unused */ } }
-    appendEngineLog(`Chatting address switch failed: ${error.message}`);
-    chattingPickerDetailError = userFacingError(error);
-    chattingPickerSwitching = false;
-    renderChattingPickerDetail();
-  }
-}
-
-chattingPickerListEl?.addEventListener("click", (event) => {
-  const row = event.target.closest("[data-chatting-picker-open]");
-  if (!row) return;
-  openChattingPickerDetail(Math.max(0, Math.floor(Number(row.dataset.chattingPickerOpen) || 0)));
-});
-chattingPickerFooterEl?.addEventListener("click", (event) => {
-  if (!event.target.closest("[data-chatting-picker-scan-more]")) return;
-  void scanChattingAddressBatch();
-});
-chattingPickerDetailBody?.addEventListener("click", async (event) => {
-  const button = event.target.closest("[data-chatting-picker-copy]");
-  if (!button) return;
-  // iOS: the hint under the address turns into "Copied to clipboard" for 1.5 s, no toast.
-  try {
-    await copyTextToClipboard(button.textContent);
-    const hint = chattingPickerDetailBody.querySelector("[data-chatting-picker-copy-hint]");
-    if (hint) {
-      hint.textContent = "Copied to clipboard";
-      window.setTimeout(() => { if (hint.isConnected) hint.textContent = "Tap the address to copy it"; }, 1500);
-    }
-  }
-  catch (error) { appendEngineLog(error.message); }
-});
-document.querySelector("[data-close-chatting-picker]")?.addEventListener("click", () => closeChattingAddressPicker());
-document.querySelector("[data-close-chatting-picker-detail]")?.addEventListener("click", () => closeChattingPickerDetail());
-chattingPickerSetBtn?.addEventListener("click", () => {
-  const candidate = chattingPickerCandidateAt(chattingPickerDetailIndex);
-  if (!candidate || chattingPickerSwitching || candidate.index === activeChattingIndex()) return;
-  // Existing conversations on the current identity: confirm first. Nothing is
-  // deleted either way — the old history simply stays with the old address.
-  if (state.conversations.length > 0) {
-    if (chattingPickerConfirmModal) chattingPickerConfirmModal.hidden = false;
-    return;
-  }
-  void performChattingAddressSwitch();
-});
-document.querySelector("[data-chatting-picker-confirm-cancel]")?.addEventListener("click", () => {
-  if (chattingPickerConfirmModal) chattingPickerConfirmModal.hidden = true;
-});
-document.querySelector("[data-chatting-picker-confirm-switch]")?.addEventListener("click", () => {
-  if (chattingPickerConfirmModal) chattingPickerConfirmModal.hidden = true;
-  void performChattingAddressSwitch();
-});
 
 const importAccountModal = document.querySelector("[data-import-account-modal]");
 const importNameInput = document.querySelector("[data-import-name]");
@@ -36781,6 +36551,9 @@ async function performLogout({ fromAnotherTab = false } = {}) {
   try {
     closeKeySheets();
     clearShownNotifications().catch(() => {});
+    receivedBanner.clear();
+    forgetChatSearch();
+    backupReminder.reset();
     // a gift request of this account's still waiting its turn is kept for it: it goes on when it signs in again (K audit
     // 2026-12-06 L8); the links it was about to open go (L23)
     dropPendingLinksOfAccount();
@@ -36882,6 +36655,9 @@ async function deleteCurrentAccount() {
     const removal = accountRemovalContext(address);
     closeKeySheets();
     clearShownNotifications().catch(() => {});
+    receivedBanner.clear();
+    forgetChatSearch();
+    backupReminder.reset();
     // No more closed-app notifications for it; signed with the wallet key while it is still here.
     if (engine.privateKeyHex) webPushSignOut({ privateKeyHex: engine.privateKeyHex, address }).catch(() => {});
     localStorage.setItem(SESSION_LOGGED_OUT_KEY, "true");
@@ -37786,6 +37562,7 @@ initWebPush({
   },
   // A room push held by the worker until the room has its message (K 961fc05a
   // fetchBeforePushBanner): resolves once it's here, or after 4 s.
+  onReceivedPush: (data = {}) => showReceivedPush(data),
   onRoomPush: (data = {}) => (engine.address && data.channel ? fetchRoomBeforePushBanner(data.channel, data.txId) : false),
 });
 routePendingNotificationClick();
@@ -38207,7 +37984,6 @@ queueMicrotask(async () => {
       // gift, invite, gift request, profile and post links as cards (K 217f59ed)
       kLinkIn: kaPostKLinkIn,
       buildKaPostKCard,
-      hasKachatName: (address) => Boolean(address && kachatCachedLabel(address)),
       showFeeEstimate: () => feeEstimateEnabled(),
       // iOS KaPostsAPIClient.estimatePostFee: the real post payload with a dummy pubkey and
       // signature of the right width, so the estimate is for the bytes that will actually go.
@@ -38304,7 +38080,6 @@ queueMicrotask(async () => {
       // KaPost's own link cards and who may have them (KaPost b78fdb0: a sender with a .kachat name)
       buildKaPostWebCard,
       resolveKaPostWebPreview,
-      hasKachatName: (address) => Boolean(address && kachatCachedLabel(address)),
       buildVoicePlayer,
       isPreviewableUrl,
       // Voice notes: same MediaRecorder wrapper as the 1:1 composer, on chain. A room draws its own
@@ -38937,14 +38712,21 @@ queueMicrotask(async () => {
 
   // A page reload mid-setup doesn't dodge an onboarding run: the persisted run
   // marker re-presents it as an onboarding run (unskippable) from the top,
-  // because that is what was interrupted. The stored run kind keeps an interrupted IMPORT run's import-only
-  // affordances (the funding step's "Change Chatting Address" picker).
+  // because that is what was interrupted, as an import's or a new account's.
   // Only once an account is open: on the locked sign-in screen the guide waited over it, in front
   // of the password. Unlocking or signing in reloads into the open account, which resumes it here.
   const pendingRunKind = pendingOnboardingRunKind();
   const accountOpen = Boolean(engine.address) && !isAppLocked();
   if (accountOpen && isOnboardingRunPending()) {
     openSetupGuide({ onboardingRun: true, importRun: pendingRunKind === "import" });
+  }
+  // the backup is asked for each time K opens, or is come back to, until it's done (K f4e704f4, owner 2026-12-25)
+  if (accountOpen) {
+    void backupReminder.opened().catch((error) => appendEngineLog(`Backup reminder: ${error?.message || error}`));
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "hidden") backupReminder.left();
+      else void backupReminder.cameBack().catch(() => {});
+    });
   }
   // Get a Username, then Find People to Talk To (K 63daa3ed, owner 2026-12-10)
   if (accountOpen) scheduleStarterTips();
@@ -39888,21 +39670,7 @@ function setChatToolRowsForGroupsTab(isGroups) {
 // The Chats title is its filter (K db9dc228 TitlePicker): All, Private Chats, Public Chats or Bots.
 registerTitlePicker("chats-filter", { title: "Chats", options: chatListFilterOptions(), value: () => chatListFilter, onPick: setChatListFilter });
 paintTitlePickers("chats-filter");
-// Search is an icon at the top left (K db9dc228, instead of a bar that was always there): it opens the
-// field with the keyboard in it; Cancel, or the icon again, closes it and shows everything.
-function setChatSearchOpen(open) {
-  const box = document.querySelector("[data-chats-search]");
-  const toggle = document.querySelector("[data-chats-search-toggle]");
-  if (!box || box.hidden === !open) return;
-  box.hidden = !open;
-  toggle?.setAttribute("aria-expanded", String(open));
-  if (open) { searchInput?.focus(); return; }
-  if (searchInput?.value) { searchInput.value = ""; searchInput.dispatchEvent(new Event("input", { bubbles: true })); }
-  searchInput?.blur();
-}
 document.querySelector("[data-chats-invite]")?.addEventListener("click", () => { if (invitesOpen()) openInvites(); });
-document.querySelector("[data-chats-search-toggle]")?.addEventListener("click", () => setChatSearchOpen(Boolean(document.querySelector("[data-chats-search]")?.hidden)));
-document.querySelector("[data-chats-search]")?.addEventListener("pinnedsearchcancel", () => setChatSearchOpen(false));
 
 const GROUP_AVATAR_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Z"/><path d="M2.5 19.5c.6-3.9 3-6.3 6.5-6.3s5.9 2.4 6.5 6.3"/><path d="M16.3 6.2a3.2 3.2 0 1 1 1.9 5.8"/><path d="M15.8 13.3c2.9.4 4.7 2.3 5.2 5.4"/></svg>';
 // Group photo is stored/transmitted as hex of a compressed JPEG (see gctl_photo). These convert
@@ -40236,12 +40004,25 @@ function groupDaySeparatorLabel(ts) {
 }
 
 // Scroll to + briefly highlight a group message by its target key (reply-jump).
-function jumpToGroupMessage(targetKey) {
-  if (!groupMessageArea || !targetKey) return;
-  let row = null;
-  try { row = groupMessageArea.querySelector(`[data-group-msg-key="${CSS.escape(targetKey)}"]`); } catch { row = null; }
+function jumpToGroupMessage(targetKey, { atOnce = false } = {}) {
+  if (!groupMessageArea || !activeGroupId || !targetKey) return;
+  const find = () => { try { return groupMessageArea.querySelector(`[data-group-msg-key="${CSS.escape(targetKey)}"]`); } catch { return null; } };
+  let row = find();
+  let behavior = atOnce ? "auto" : "smooth";
+  if (!row) {
+    // above the rendered window: opened far enough to reach it, with a little history above (as jumpToMessageByTxid)
+    const messages = groupMessages(activeGroupId);
+    const index = messages.findIndex((message) => groupMsgKey(message) === targetKey);
+    const key = `g:${activeGroupId}`, needed = messages.length - Math.max(0, index - 20);
+    if (index >= 0 && (messageWindowByThread.get(key) || MESSAGE_WINDOW_FIRST) < needed) {
+      messageWindowByThread.set(key, needed);
+      renderGroupMessages();
+      row = find();
+      behavior = "auto";
+    }
+  }
   if (!row) { showCopyToast("Original message not available."); return; }
-  row.scrollIntoView({ behavior: "smooth", block: "center" });
+  row.scrollIntoView({ behavior, block: "center" });
   row.classList.add("message-row-highlight");
   window.setTimeout(() => row.classList.remove("message-row-highlight"), 1600);
 }
@@ -42232,18 +42013,70 @@ function closeNewChatSheet() {
   document.querySelector("[data-new-chat-sheet]")?.closeSheet?.();
 }
 
-// Chats' + raises New Chat, New Group Chat and Add Public Chat out of itself (K db9dc228 newButton); with only
-// the groups or the public chats showing it's New Group Chat or Add Public Chat. Nothing to add to the bots (ui/styles.css hides it).
+// Chats' + raises New Chat, New Group Chat, Add Public Chat and Add Bot out of itself (K db9dc228 newButton, 1e5ef6ca); with
+// only the groups, the public chats or the bots showing it's that one alone.
 registerActionMenu("[data-new-chat-fab]", {
   label: "Chat Actions",
   placement: "pill",
-  intercept: () => { const only = { groups: openGroupCreate, publicChats: openAddRoomSheet }[chatListFilter]; only?.(); return Boolean(only); },
+  intercept: () => { const only = { groups: openGroupCreate, publicChats: openAddRoomSheet, bots: openAddBotSheet }[chatListFilter]; only?.(); return Boolean(only); },
   items: () => [
     { id: "chat", title: "New Chat", hint: "Message someone by their address or name.", icon: newChatSheetIcon("chat"), action: () => showContactModal() },
     { id: "group", title: "New Group Chat", hint: "Start a group with the people you choose.", icon: newChatSheetIcon("group"), action: () => openGroupCreate() },
     { id: "room", title: "Add Public Chat", hint: "Join a public chat, or create your own.", icon: newChatSheetIcon("public"), action: () => openAddRoomSheet() },
+    { id: "bot", title: "Add Bot", hint: "Price alerts, wallet tracking and answers about Kaspa.", icon: kachatBotIconHtml(null), action: () => openAddBotSheet() },
   ],
 });
+document.querySelector("[data-empty-bots-add]")?.addEventListener("click", () => openAddBotSheet());
+
+/** Add Bot (K 1e5ef6ca AddBotView, owner 2026-12-25), laid out as Add Public Chat: every bot with what it does, and Add, or
+ *  Open once it's in Chats. */
+function addBotPageHtml() {
+  const added = new Set(botEntries().map((entry) => entry.bot.id));
+  const offered = KACHAT_BOTS.some((bot) => isOnActiveNetwork(bot.address));
+  return `${addRoomNavHtml("Add Bot")}
+    <div class="add-room-list">${KACHAT_BOTS.map((bot) => {
+      const word = added.has(bot.id) ? "Open" : "Add";
+      return `<div class="add-room-row add-bot-row">
+      ${botRowAvatarHtml(bot)}
+      <span class="add-room-row-text"><strong>${escapeHtml(bot.name)}</strong><small>${escapeHtml(bot.summary)}</small></span>
+      <button type="button" class="add-room-join${added.has(bot.id) ? " is-open" : ""}" data-add-bot="${escapeHtml(bot.id)}" aria-label="${word}, ${escapeHtml(bot.name)}"${isOnActiveNetwork(bot.address) ? "" : " disabled"}>${word}</button>
+    </div>`;
+    }).join("")}</div>
+    <p class="add-room-footer">${offered ? "Each bot answers in its own chat. Delete one anytime, and add it back here." : "Bots run on mainnet only."}</p>`;
+}
+function openAddBotSheet() {
+  closeNewChatSheet();
+  const backdrop = document.createElement("div");
+  backdrop.className = "modal-backdrop new-chat-sheet-backdrop";
+  backdrop.setAttribute("data-new-chat-sheet", "");
+  backdrop.innerHTML = `<section class="contact-modal new-chat-sheet add-room-sheet" role="dialog" aria-modal="true" aria-label="Add Bot">${addBotPageHtml()}</section>`;
+  const sheet = backdrop.querySelector(".add-room-sheet");
+  const onKey = (event) => {
+    if (event.key !== "Escape") return;
+    event.preventDefault();
+    event.stopPropagation();
+    close();
+  };
+  function close() {
+    backdrop.remove();
+    document.removeEventListener("keydown", onKey, true);
+  }
+  backdrop.closeSheet = close;
+  backdrop.addEventListener("click", (event) => {
+    if (event.target === backdrop || event.target.closest("[data-add-room-close]")) { close(); return; }
+    const button = event.target.closest("[data-add-bot]");
+    const bot = KACHAT_BOTS.find((entry) => entry.id === button?.dataset.addBot);
+    if (!bot) return;
+    if (button.classList.contains("is-open")) { close(); openKachatBotChat(bot); return; }
+    if (startKachatBotChat(bot)) {
+      sheet.innerHTML = addBotPageHtml();
+      sheet.querySelector(`[data-add-bot="${bot.id}"]`)?.focus();
+    }
+  });
+  document.addEventListener("keydown", onKey, true);
+  document.body.append(backdrop);
+  sheet.querySelector("[data-add-bot]:not([disabled])")?.focus();
+}
 document.querySelector("[data-empty-groups-add]")?.addEventListener("click", () => openGroupCreate());
 document.querySelector("[data-empty-rooms-add]")?.addEventListener("click", () => openAddRoomSheet());
 
@@ -42605,6 +42438,22 @@ const groupCancelReplyBtn = document.querySelector("[data-group-cancel-reply]");
 const groupMentionSuggestions = document.querySelector("[data-group-mention-suggestions]");
 
 let groupReplyTarget = null;            // message currently being replied to
+const groupReplyMode = createReplyMode({
+  screen: document.querySelector("[data-group-chat-screen] .group-chat-inner"), header: document.querySelector("[data-group-chat-screen] .group-chat-header"),
+  list: groupMessageArea, input: () => groupComposerInput, onCancel: () => cancelGroupReply(),
+});
+attachReplySlide(groupMessageArea, {
+  rowOf: (target) => {
+    const row = target.closest(".message-row[data-group-msg-key]");
+    if (!row || groupSelectionMode || groupEditTarget || target === row || target.matches(".message-bubble-stack")) return null;
+    return groupMessageForRow(row) && !groupComposerInput?.disabled ? row : null;
+  },
+  onReply: (row) => { const message = groupMessageForRow(row); if (message) startGroupReply(message); },
+});
+function groupMessageForRow(row) {
+  const message = groupMessages(activeGroupId).find((entry) => groupMsgKey(entry) === row.dataset.groupMsgKey);
+  return message && !message.system && hasChainTxid(message) ? message : null;
+}
 let groupVoiceRecorder = null, groupVoiceChunks = [], groupVoiceStartMs = 0, groupVoiceTimer = null, groupVoiceMime = "";
 // A start waiting on the microphone prompt (startGroupVoice): a second tap meanwhile is ignored, and
 // cancelGroupVoice (trash, another group, an account switch) clears it so the stream the prompt
@@ -42617,17 +42466,16 @@ function autoGrowGroupComposer() {
 }
 
 function startGroupReply(message) {
+  cancelGroupReply(); // an edit being written ends
   groupReplyTarget = message;
-  const title = document.querySelector("[data-group-reply-title]");
-  if (title) title.textContent = `Replying to ${message.direction === "incoming" ? groupSenderLabel(message.senderAddress) : "You"}`;
-  if (groupReplyPreview) groupReplyPreview.textContent = decodeGroupMentions(replyPreviewTextFor({ ...message, text: groupMessageContent(activeGroupId, message) })) || "Message";
-  if (groupReplyBanner) groupReplyBanner.hidden = false;
-  groupComposerInput?.focus();
+  const row = groupMessageArea?.querySelector(`[data-group-msg-key="${CSS.escape(groupMsgKey(message))}"]`);
+  groupReplyMode.open({ row, ...replyWhen(message.createdAt) });
 }
 function cancelGroupReply() {
   groupReplyTarget = null;
   groupEditTarget = null;
   if (groupReplyBanner) groupReplyBanner.hidden = true;
+  groupReplyMode.close();
 }
 
 /** The bare .kachat username an address is @'d by, or null: only people with one can be mentioned
@@ -43438,6 +43286,7 @@ function keepChatPinnedWhileGrowing(area) {
   // loader keeps the place, and the pin leaves it (audit 2026-11-29 #9).
   area.addEventListener("kachat:pin-hold", () => { hold(); release(); });
 }
+attachReplySlide(messageArea, { rowOf: slidableDirectRow, onReply: (row) => startReplyTo(row.querySelector("[data-message-id]")?.dataset.messageId) });
 keepChatPinnedWhileGrowing(messageArea);
 keepChatPinnedWhileGrowing(groupMessageArea);
 // A public room too: a link preview landing after the first scroll left a room opened for the

@@ -1,6 +1,6 @@
 // Which web links in KaPost (posts and Public Chats) may draw a preview card - KaPost iOS b78fdb0
-// KaPostLinkPreviewPolicy, the owner's call of 2026-11-18. Only a poster or room sender with a
-// .kachat name gets previews at all, and then only for popular, mainstream sites on this list, so a
+// KaPostLinkPreviewPolicy, the owner's call of 2026-11-18: only popular, mainstream sites on this
+// list, whoever sent the link (a username isn't needed since 2026-12-25, K f4e704f4), so a
 // preview never fetches from an unknown server or shows adult content. Anything else stays a plain
 // link. A host matches itself and its subdomains (www., m., mobile.). The same list holds for every
 // hop: a redirect is followed only to an allowed https page (allowsPreviewRedirect), and a preview's
@@ -149,4 +149,56 @@ export function previewPolicyRefusal(kind, url, { page = null, hop = 0 } = {}) {
   if (kind === "page") return (hop === 0 ? allowsPreviewPage(url) : allowsPreviewRedirect(url)) ? null : "Preview target not allowed";
   if (kind === "image") return allowsPreviewImage(url, page) ? null : "Preview image not allowed";
   return null;
+}
+
+// --- X (K 5f571d4d LinkPreviewService.fetchXPreview) ---------------------------------------------------
+
+const X_HOSTS = new Set(["x.com", "www.x.com", "mobile.x.com", "twitter.com", "www.twitter.com", "mobile.twitter.com"]);
+const X_RESERVED = new Set(["i", "home", "explore", "search", "hashtag", "intent", "share", "settings",
+  "messages", "notifications", "jobs", "tos", "privacy", "login", "signup"]);
+
+export function isXLink(url) {
+  const u = parsed(url);
+  return Boolean(u) && X_HOSTS.has(u.hostname.toLowerCase());
+}
+/** An X link's post, what to ask X for it, and the card named from the link itself. Only the post's number and
+ *  author are asked for, never what else the link carries (`?s=20&t=…`). */
+export function xLinkParts(url) {
+  const parts = (parsed(url)?.pathname || "").split("/").filter(Boolean);
+  const first = parts[0] || "";
+  const handle = /^[A-Za-z0-9_]{1,15}$/.test(first) && !X_RESERVED.has(first.toLowerCase()) ? first : null;
+  const named = { title: handle ? `@${handle} on X` : "X", description: "", image: "", site: "x.com" };
+  const marker = parts.findIndex((part) => part === "status" || part === "statuses");
+  const id = marker >= 0 ? parts[marker + 1] || "" : "";
+  if (!/^[0-9]{1,20}$/.test(id)) return { handle, postId: null, oembedUrl: null, pictureUrl: null, named };
+  const asked = new URLSearchParams({ url: `https://x.com/${handle || "i"}/status/${id}`, omit_script: "1", dnt: "true" });
+  return { handle, postId: id, oembedUrl: `https://publish.x.com/oembed?${asked}`, pictureUrl: `https://jf.x.com/images/post/${id}.png`, named };
+}
+const HTML_ENTITIES = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: "\u00a0", mdash: "\u2014", ndash: "\u2013", hellip: "\u2026" };
+function decodeEntities(text) {
+  return String(text).replace(/&(?:#(\d{1,7})|#x([0-9a-f]{1,6})|([a-z]{2,8}));/gi, (whole, dec, hex, name) => {
+    if (name) return HTML_ENTITIES[name.toLowerCase()] ?? whole;
+    const code = dec ? Number(dec) : parseInt(hex, 16);
+    return code > 0 && code <= 0x10ffff && !(code >= 0xd800 && code <= 0xdfff) ? String.fromCodePoint(code) : whole;
+  });
+}
+/** The words of a post in X's embed code: what its first paragraph holds, without the tags. */
+export function xPostText(html) {
+  const inner = /<p(?:\s[^>]*)?>([\s\S]*?)<\/p>/i.exec(String(html ?? ""))?.[1];
+  if (inner == null) return "";
+  const text = decodeEntities(inner.replace(/<br\s*\/?>/gi, "\n").replace(/<[^>]*>/g, ""));
+  // a photo's own short link says nothing here
+  return text.split(" ").filter((word) => !/^pic\.(?:twitter|x)\.com\//.test(word)).join(" ").trim();
+}
+/** The card of a post from X's oEmbed answer. `imageAspect`: its picture is seen whole, never cropped. */
+export function xPostPreview({ url, answer, hasPicture = false }) {
+  const { handle, pictureUrl, named } = xLinkParts(url);
+  let author = handle;
+  try { author = new URL(String(answer?.author_url)).pathname.split("/").filter(Boolean).pop() || handle; } catch { /* the link's own */ }
+  const name = typeof answer?.author_name === "string" ? answer.author_name.trim() : "";
+  const title = name && author ? `${name} (@${author})` : name || named.title;
+  return {
+    title, site: "x.com", description: hasPicture ? "" : xPostText(answer?.html),
+    image: hasPicture ? pictureUrl : "", imageAspect: hasPicture ? 1200 / 630 : null,
+  };
 }

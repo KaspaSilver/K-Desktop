@@ -52,11 +52,9 @@ test("the title picker: a heading with a menu button, its tab, and a check on th
   for (const name of ["chats-filter", "kaposts-feed"]) assert.match(html, new RegExp(`data-title-picker="${name}"`));
 });
 
-test("search is an icon beside the title; Cancel closes the field and shows everything", () => {
-  assert.match(html, /data-chats-search-toggle aria-label="Search"/);
-  assert.match(html, /data-chats-search data-pinned-search-opens hidden>/);
-  assert.match(fnSource(app, "setChatSearchOpen"), /if \(searchInput\?\.value\) \{ searchInput\.value = "";/);
-  assert.match(read("ui/pinned-search.js"), /dispatchEvent\(new CustomEvent\("pinnedsearchcancel"\)\)/);
+test("search is always there, with no icon and no Cancel (K 0cfb9cd4)", () => {
+  assert.doesNotMatch(html, /data-chats-search-toggle|data-pinned-search-opens/);
+  assert.match(html, /<div class="pinned-search chats-pinned-search" data-chats-search>/);
 });
 
 // --- pins ------------------------------------------------------------------------------------------
@@ -146,7 +144,7 @@ test("the action panel: a finger a little wide of it still picks; off it, nothin
 });
 test("what each floating button raises", () => {
   const chats = app.slice(app.indexOf('registerActionMenu("[data-new-chat-fab]"'), app.indexOf("});", app.indexOf('registerActionMenu("[data-new-chat-fab]"')));
-  assert.deepEqual([...chats.matchAll(/title: "([^"]+)"/g)].map((m) => m[1]), ["New Chat", "New Group Chat", "Add Public Chat"]);
+  assert.deepEqual([...chats.matchAll(/title: "([^"]+)"/g)].map((m) => m[1]), ["New Chat", "New Group Chat", "Add Public Chat", "Add Bot"]);
   const posts = fnSource(kaposts, "postsActionItems");
   assert.deepEqual([...posts.matchAll(/title: "([^"]+)"/g)].map((m) => m[1]), ["New Post", "Bookmarks", "Drafts", "Scheduled"]);
   // on the feed only, at every width: Profile has none since Posts is on the dock (K 1de489f0)

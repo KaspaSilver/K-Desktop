@@ -15,10 +15,10 @@ const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), "utf
 const menu = read("ui/action-menu.js"), app = read("ui/app.js");
 const fnSource = (src, name) => { const i = src.indexOf(`function ${name}(`); assert.ok(i >= 0, name); return src.slice(i, src.indexOf("\n}\n", i) + 2); };
 
-test("askInPanel takes tapOutsideCloses, true unless said, and the panel keeps open only when it's false", () => {
+test("a question in a panel closes only from its own options, whoever asks (K f4e704f4)", () => {
   const ask = fnSource(menu, "askInPanel");
-  assert.match(menu, /export function askInPanel\(\{ title, note = "", choices, warning = "", tapOutsideCloses = true \}\)/);
-  assert.match(ask, /keepsOpen: !tapOutsideCloses/);
+  assert.match(ask, /keepsOpen: true/);
+  assert.doesNotMatch(`${menu}\n${app}`, /tapOutsideCloses/);
 });
 
 test("a click on the dim, Escape and a resize leave a panel that keeps open; other panels still close", () => {
@@ -28,12 +28,6 @@ test("a click on the dim, Escape and a resize leave a panel that keeps open; oth
   assert.match(resize, /if \(open\.keepsOpen\) \{[\s\S]*?return;\s*\}\s*closeActionMenu\(\);/);
   // a choice still closes it: pick() is the same for every panel
   assert.match(fnSource(menu, "pick"), /closeActionMenu\(\);\s*item\?\.action\(\);/);
-});
-
-test("both starter tips ask with tapOutsideCloses false; nothing else does", () => {
-  assert.match(fnSource(app, "scheduleStarterTips"), /ask: \(tip\) => askInPanel\(\{ \.\.\.tip, tapOutsideCloses: false \}\)/);
-  const uses = [...`${app}\n${read("ui/coldstorage.js")}\n${read("ui/covenant-screens.js")}`.matchAll(/tapOutsideCloses: false/g)];
-  assert.equal(uses.length, 1);
 });
 
 console.log(`\n${passed} passed, ${failed} failed`);

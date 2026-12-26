@@ -1,4 +1,4 @@
-// KaPlay's arcade (K 518fdc8c ArcadeEngines.swift, ARCADE.md): Snake and 2048. Every game is
+// KaPlay's arcade (K 518fdc8c ArcadeEngines.swift, ARCADE.md): Snake, 2048 and Blocks (K 5f571d4d). Every game is
 // seeded and deterministic, so a finished game's stamp (its seed and its moves) replays to the same
 // score anywhere: the indexer checks a score by playing it again. Nothing here knows about time or
 // the screen: ui/arcade.js drives these engines and draws them. Tests: tools/test-arcade-engines.mjs.
@@ -7,6 +7,7 @@
 export const ARCADE_GAMES = Object.freeze([
   Object.freeze({ id: "snake", title: "Snake", detail: "Eat, grow, don't hit the walls or yourself. Scores go on Kaspa." }),
   Object.freeze({ id: "2048", title: "2048", detail: "Swipe to merge tiles and reach 2048. Scores go on Kaspa." }),
+  Object.freeze({ id: "blocks", title: "Blocks", detail: "Fill rows to clear them, before the stack reaches the top. Scores go on Kaspa." }),
 ]);
 export function arcadeGame(id) {
   return ARCADE_GAMES.find((game) => game.id === String(id ?? "").toLowerCase()) || null;
@@ -304,3 +305,211 @@ export function replay2048(seed, moves) {
   }
   return { score: game.score, isOver: game.isOver };
 }
+
+// --- Blocks (ARCADE.md §4b) ------------------------------------------------------------------------
+
+export const BLOCKS_WIDTH = 10;
+export const BLOCKS_HEIGHT = 18;
+
+/** The four turns of each shape in its own box, each a quarter turn clockwise of the one before:
+ *  BLOCKS_SHAPES[kind][rotation] is four [x, y]. */
+export const BLOCKS_SHAPES = Object.freeze([
+  [4, [[0, 1], [1, 1], [2, 1], [3, 1]]],
+  [2, [[0, 0], [1, 0], [0, 1], [1, 1]]],
+  [3, [[1, 0], [0, 1], [1, 1], [2, 1]]],
+  [3, [[1, 0], [2, 0], [0, 1], [1, 1]]],
+  [3, [[0, 0], [1, 0], [1, 1], [2, 1]]],
+  [3, [[0, 0], [0, 1], [1, 1], [2, 1]]],
+  [3, [[2, 0], [0, 1], [1, 1], [2, 1]]],
+].map(([box, cells]) => {
+  const turns = [cells];
+  for (let i = 1; i < 4; i += 1) turns.push(turns[i - 1].map(([x, y]) => [box - 1 - y, x]));
+  return Object.freeze(turns);
+}));
+const BLOCKS_START_X = [3, 4, 3, 3, 3, 3, 3];
+/** Where a turn that doesn't fit is tried next, in this order. */
+const BLOCKS_NUDGES = [[0, 0], [-1, 0], [1, 0], [0, -1], [-2, 0], [2, 0]];
+/** Points for 1, 2, 3 and 4 rows at once, times the level. */
+const BLOCKS_ROW_POINTS = [0, 10, 30, 60, 100];
+/** A straight drop in the stamp: one character for the turn and the leftmost column. */
+const BLOCKS_DROPS = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcd";
+/** The stamp has to fit in one transaction: a game this long ends with the piece that reaches it. */
+export const BLOCKS_MOVES_LIMIT = 12_000;
+
+/** A board 10 wide and 18 high. Pieces of four squares come one at a time from the top, dealt from
+ *  shuffled bags of the seven shapes; a full row goes, and the game ends when a new piece has no
+ *  room. Called Blocks, never by the well-known trademark (owner, 2026-12-25). Time isn't part of
+ *  it: the screen decides when a piece falls (`fall`), the stamp keeps only where each piece went. */
+export class BlocksEngine {
+  constructor(seed) {
+    this.random = new ArcadeRandom(seed);
+    this.bag = [];
+    /** Row by row: cells[y * 10 + x], 0 for empty, else the shape's number + 1. */
+    this.cells = new Array(BLOCKS_WIDTH * BLOCKS_HEIGHT).fill(0);
+    this.score = 0;
+    this.rows = 0;
+    this.pieces = 0;
+    this.moves = "";
+    this.isOver = false;
+    /** This piece's own moves so far, kept only when a straight drop doesn't lead to the same place. */
+    this.steps = "";
+    const first = this.deal();
+    this.nextKind = this.deal();
+    this.piece = this.startOf(first);
+  }
+
+  /** Every ten rows is a level: faster, and worth more. */
+  get level() { return 1 + Math.floor(this.rows / 10); }
+  /** Nothing under it to fall into. */
+  get isResting() { return !this.fits(this.moved(0, 1)); }
+  /** Where it would land straight down from here. */
+  get landing() { return this.dropped(this.piece); }
+
+  cellsOf(piece) { return BLOCKS_SHAPES[piece.kind][piece.rotation].map(([x, y]) => ({ x: x + piece.x, y: y + piece.y })); }
+
+  /** One column left (-1) or right (1). */
+  shift(dx) {
+    if (this.isOver || (dx !== 1 && dx !== -1) || !this.fits(this.moved(dx, 0))) return false;
+    this.piece = this.moved(dx, 0);
+    this.steps += dx < 0 ? "L" : "R";
+    return true;
+  }
+
+  /** A quarter turn clockwise, nudged aside when there's no room for it where it is. */
+  turn() {
+    if (this.isOver) return false;
+    const rotation = (this.piece.rotation + 1) % 4;
+    for (const [dx, dy] of BLOCKS_NUDGES) {
+      const tried = { ...this.piece, rotation, x: this.piece.x + dx, y: this.piece.y + dy };
+      if (!this.fits(tried)) continue;
+      this.piece = tried;
+      this.steps += "C";
+      return true;
+    }
+    return false;
+  }
+
+  /** One row down, or fixed where it is when it can't: true when it was fixed. */
+  fall() {
+    if (this.isOver) return false;
+    if (!this.isResting) {
+      this.piece = this.moved(0, 1);
+      this.steps += "D";
+      return false;
+    }
+    this.fix();
+    return true;
+  }
+
+  /** Straight down, and fixed there. */
+  drop() {
+    if (this.isOver) return;
+    while (!this.isResting) {
+      this.piece = this.moved(0, 1);
+      this.steps += "D";
+    }
+    this.fix();
+  }
+
+  startOf(kind) { return { kind, rotation: 0, x: BLOCKS_START_X[kind], y: 0 }; }
+
+  /** The next shape: from the bag, a new one shuffled when it's empty. */
+  deal() {
+    if (!this.bag.length) {
+      this.bag = [0, 1, 2, 3, 4, 5, 6];
+      for (let i = 6; i > 0; i -= 1) {
+        const j = this.random.below(i + 1);
+        [this.bag[i], this.bag[j]] = [this.bag[j], this.bag[i]];
+      }
+    }
+    return this.bag.shift();
+  }
+
+  moved(dx, dy) { return { ...this.piece, x: this.piece.x + dx, y: this.piece.y + dy }; }
+
+  fits(piece) {
+    return this.cellsOf(piece).every(({ x, y }) =>
+      x >= 0 && x < BLOCKS_WIDTH && y >= 0 && y < BLOCKS_HEIGHT && this.cells[y * BLOCKS_WIDTH + x] === 0);
+  }
+
+  dropped(from) {
+    let to = from;
+    for (let below = { ...to, y: to.y + 1 }; this.fits(below); below = { ...to, y: to.y + 1 }) to = below;
+    return to;
+  }
+
+  /** What the stamp keeps of this piece: one character when dropping it straight down from the top,
+   *  turned as it is, lands it in the same place; else its own moves in brackets. */
+  get record() {
+    const { kind, rotation, x, y } = this.piece;
+    const left = Math.min(...BLOCKS_SHAPES[kind][rotation].map(([cx]) => cx));
+    const top = { kind, rotation, x, y: 0 };
+    if (this.fits(top) && this.dropped(top).y === y) return BLOCKS_DROPS[rotation * BLOCKS_WIDTH + x + left];
+    return `(${this.steps})`;
+  }
+
+  fix() {
+    this.moves += this.record;
+    this.steps = "";
+    this.pieces += 1;
+    for (const { x, y } of this.cellsOf(this.piece)) this.cells[y * BLOCKS_WIDTH + x] = this.piece.kind + 1;
+    const kept = [];
+    for (let y = 0; y < BLOCKS_HEIGHT; y += 1) {
+      const row = this.cells.slice(y * BLOCKS_WIDTH, (y + 1) * BLOCKS_WIDTH);
+      if (row.includes(0)) kept.push(row);
+    }
+    const cleared = BLOCKS_HEIGHT - kept.length;
+    if (cleared > 0) {
+      // at the level it was cleared on
+      this.score += BLOCKS_ROW_POINTS[cleared] * this.level;
+      this.rows += cleared;
+      this.cells = [...new Array(cleared * BLOCKS_WIDTH).fill(0), ...kept.flat()];
+    }
+    this.piece = this.startOf(this.nextKind);
+    this.nextKind = this.deal();
+    if (!this.fits(this.piece) || this.moves.length >= BLOCKS_MOVES_LIMIT) this.isOver = true;
+  }
+}
+
+/** Replays a Blocks stamp: `{ score, rows, pieces, isOver }`, or null when it isn't a game (a bad
+ *  character, a move there's no room for, brackets that don't end with the piece landed, or
+ *  pieces after the end). */
+export function replayBlocks(seed, moves) {
+  const text = String(moves ?? "");
+  const game = new BlocksEngine(seed);
+  let i = 0;
+  while (i < text.length) {
+    if (game.isOver) return null;
+    if (text[i] === "(") {
+      const end = text.indexOf(")", i);
+      if (end < 0) return null;
+      for (const step of text.slice(i + 1, end)) {
+        if (step === "L" || step === "R") { if (!game.shift(step === "L" ? -1 : 1)) return null; }
+        else if (step === "C") { if (!game.turn()) return null; }
+        else if (step === "D") { if (game.isResting) return null; game.fall(); }
+        else return null;
+      }
+      if (!game.isResting) return null;
+      i = end + 1;
+    } else {
+      const index = BLOCKS_DROPS.indexOf(text[i]);
+      if (index < 0) return null;
+      const { kind } = game.piece;
+      const rotation = Math.floor(index / BLOCKS_WIDTH);
+      const left = Math.min(...BLOCKS_SHAPES[kind][rotation].map(([x]) => x));
+      const top = { kind, rotation, x: (index % BLOCKS_WIDTH) - left, y: 0 };
+      if (!game.fits(top)) return null;
+      game.piece = game.dropped(top);
+      i += 1;
+    }
+    game.fix();
+  }
+  return { score: game.score, rows: game.rows, pieces: game.pieces, isOver: game.isOver };
+}
+
+/** How long a row takes: 800 ms to start with, faster with every level, never under 90. */
+export function blocksStepMs(level) {
+  return Math.max(90, 800 * 0.86 ** (Math.max(1, Number(level) || 1) - 1));
+}
+/** A piece that has landed can still be moved for this long, however fast it's going. */
+export const BLOCKS_REST_MS = 450;

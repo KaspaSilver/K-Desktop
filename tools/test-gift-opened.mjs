@@ -66,9 +66,13 @@ test("a gift taken back on this device is never announced as opened (K 7aea37ee)
   assert.equal(run("AB12"), true);
   assert.equal(run("cd34"), false);
   assert.equal(run(""), false);
-  // the push worker already stays silent for it, outputs named or not (K cf8b57dd)
+  // the push says it was returned, outputs named or not (K 5f571d4d; silent before)
   const taken = notificationFromPush({ type: "gift_opened", tx_id: "AB12", address: LINK, taken: "500000000", outputs: [] }, { ...mirror, giftTakenBack: ["ab12"] });
-  assert.equal(taken.suppress, true);
+  assert.equal(taken.suppress, false);
+  assert.equal(taken.title, "Your gift was returned");
+  assert.equal(taken.options.body, "5 KAS is yours again.");
+  const invite = notificationFromPush({ type: "gift_opened", tx_id: "AB12", address: INVITE, taken: "20000000", outputs: [] }, { ...mirror, giftTakenBack: ["ab12"] });
+  assert.equal(invite.suppress, true, "an invite cancelled here is no news");
 });
 test("the registration carries the waiting links, sorted, at most 100, lower case", () => {
   const many = Array.from({ length: 130 }, (_, i) => `kaspa:PP${String(i).padStart(3, "0")}`);
@@ -97,7 +101,7 @@ test("the app files it in the bell (a day back) and as a banner (3 minutes), nam
   assert.match(app, /if \(data\.type === "gift_opened"\) \{[\s\S]{0,160}followGiftsOpened\(\);\n\s+return;/);
 });
 test("a new account's gift link is a Setup Guide step after Choose Your Currency, and comes back if left unopened", () => {
-  assert.match(app, /if \(SETUP_STEPS\[setupStepIndex\]\?\.extra === "currency" && \(setupGuideGift \|\| takeSetupGuideGift\(\)\)\) \{\s*showSetupGuideGift\(\(\) => \{ setupStepIndex \+= 1; renderSetupStep\(\); \}\);/);
+  assert.match(app, /if \(setupStepIndex >= SETUP_STEPS\.length - 1\) \{\s*if \(setupGuideGift \|\| takeSetupGuideGift\(\)\) showSetupGuideGift\(\(\) => closeSetupGuide\(\{ completed: true \}\)\);\s*else closeSetupGuide\(\{ completed: true \}\);/);
   assert.match(fnSource("takeSetupGuideGift"), /if \(!setupGuideIsOnboardingRun \|\| setupGuideGift\) return/);
   // another link that came in during the guide keeps its place (K b4ca4a7b, audit 2026-12-05-2 L14)
   assert.match(app, /const another = waiting != null && waiting !== setupGuideGift\.link;\s*if \(setupGuideGiftLeftUnopened\) \{\s*if \(!another\)[\s\S]{0,260}openPendingGiftLink\(\);\s*\} else \{\s*if \(!another\) dropPendingGiftLink\(\);\s*setClaimGiftOffer\(engine\.address, null\);/);

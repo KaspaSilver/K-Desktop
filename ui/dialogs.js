@@ -32,8 +32,9 @@ function ensureHost() {
   host.innerHTML = `<div class="contact-modal app-dialog" role="dialog" aria-modal="true" tabindex="-1" style="outline: none" data-app-dialog-body></div>`;
   document.body.appendChild(host);
 
-  // A click on the backdrop itself cancels; a click inside must not.
-  host.addEventListener("mousedown", (event) => { if (event.target === host) finish(null); });
+  // A click on the backdrop itself cancels a sheet; a pop-up (is-alert) closes only from one of its buttons (K f4e704f4,
+  // owner 2026-12-25). A click inside does neither.
+  host.addEventListener("mousedown", (event) => { if (event.target === host && !host.classList.contains("is-alert")) finish(null); });
   host.addEventListener("click", (event) => {
     if (event.target.closest("[data-app-dialog-cancel]")) { finish(null); return; }
     if (event.target.closest("[data-app-dialog-extra]")) { finish(PROMPT_EXTRA); return; }
@@ -155,7 +156,7 @@ function present(html, focusSelector, variantClass = "", { alert = false } = {})
 /// Resolves true when confirmed, false otherwise - never rejects, so callers read as an `if`.
 /// `cancelLabel`: the dismiss button's text, where iOS names it ("Keep waiting", "Keep it", "Stay").
 /// The app's panel in the middle of the screen, Cancel last (K 4b37172c panelQuestion, owner 2026-12-05:
-/// no confirmation is a sheet); a click outside and Escape are Cancel. `icon`: the confirm row's own icon,
+/// no confirmation is a sheet); only its choices close it. `icon`: the confirm row's own icon,
 /// else one picked from its words.
 export function confirmDialog({ title, message = "", kicker = null, confirmLabel = "Confirm", cancelLabel = "Cancel", destructive = false, icon = "" } = {}) {
   void kicker;
@@ -329,7 +330,7 @@ export const ACTION_TILE_ICONS = {
 // Every choice is the app's panel in the middle of the screen now (K 4b37172c, owner 2026-12-05: no menu,
 // choice or confirmation is a sheet): each option a row with its round icon (`icon`, else one from its
 // words; `leadingHtml`, a picture, takes its place), its `subtitle` under its name, `footer` under the
-// rows, and Cancel last (added when the caller has none); a click outside and Escape are Cancel. Only a
+// rows, and Cancel last (added when the caller has none); only a choice closes it. Only a
 // sheet with `messageHtml` (Delete Account's warning, which K keeps as a sheet) stays the old centred one.
 export function chooseDialog({ title, message = "", messageHtml = "", kicker = null, options = [], layout = "rows", footer = "", footerHtml = "" } = {}) {
   if (!messageHtml && !footerHtml) return chooseInPanel({ title, message, options, footer });

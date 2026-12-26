@@ -27,7 +27,7 @@ const memoryStorage = () => {
 test("the report email goes to support, with its subject and body encoded", () => {
   const url = reportMailUrl("line one\nline & two");
   assert.equal(SUPPORT_EMAIL, "kaspasilver@gmail.com");
-  assert.equal(url, "mailto:kaspasilver@gmail.com?subject=KaPost%20report&body=line%20one%0Aline%20%26%20two");
+  assert.equal(url, "mailto:kaspasilver@gmail.com?subject=Post%20report&body=line%20one%0Aline%20%26%20two");
 });
 
 test("a post's report: id, author, the text's first 500, what is wrong", () => {

@@ -17,7 +17,7 @@ const market = read("../ui/kachat-market.js");
 const editor = names.slice(names.indexOf("export function openLiveProfileEditor"), names.indexOf("layer.el.addEventListener(\"change\""));
 
 test("Save is the editor's top-right button, Cancel top left, with the same gate as before", () => {
-  assert.match(editor, /data-kmkt-close>Cancel<\/button>\s*<h2 class="kmkt-navbar-title">Edit KaChat Profile<\/h2>\s*<button class="kmkt-nav-button trailing bold" type="button" data-kl-profile-save \$\{canSave\(\) \? "" : "disabled"\}>Save<\/button>/);
+  assert.match(editor, /data-kmkt-close>Cancel<\/button>\s*<h2 class="kmkt-navbar-title">Edit Profile<\/h2>\s*<button class="kmkt-nav-button trailing bold" type="button" data-kl-profile-save \$\{canSave\(\) \? "" : "disabled"\}>Save<\/button>/);
   assert.match(editor, /const canSave = \(\) => loaded && !blocked\(\) && rt != null;/);
   assert.match(editor, /if \(!canSave\(\)\) return;/, "save() keeps the gate");
   assert.match(editor, /syncSave\(\);\s*hydrateSocialImages\(body\)/, "the body's first draw sets it");

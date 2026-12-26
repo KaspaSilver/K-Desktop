@@ -1,5 +1,5 @@
 // KaPlay's arcade (K 518fdc8c ArcadeViews.swift, ARCADE.md): a game's home (Play, your best, the
-// boards), the game itself (Snake, 2048) and the game-over sheet that stamps the score in the hidden
+// boards), the game itself (Snake, 2048, Blocks) and the game-over sheet that stamps the score in the hidden
 // #kplay-arcade room and shares it to KaPost through KaPost's composer, which slides up over the
 // game (K KaPostQuickComposer) - the game stays where it was.
 //
@@ -9,8 +9,9 @@
 // stamp job, records, boards and challenge links engine/arcade-services.js.
 //
 // Controls: arrow keys and WASD on a keyboard, a swipe on the board (touch or mouse), and Snake's
-// arrow pad. Snake pauses whenever K isn't in front (the tab hidden, the window blurred, KaPlay
-// left; audit 2026-11-24 #12) and waits for the next direction.
+// arrow pad; in Blocks the arrows (or WASD) move and turn, Space drops, a tap on the board turns, a drag moves,
+// a swipe down drops, and a touch screen has its row of buttons. Snake and Blocks pause whenever K isn't in front (the tab hidden, the window blurred, KaPlay
+// left; audit 2026-11-24 #12): Snake waits for the next direction, Blocks for Play.
 
 import "./arcade.css";
 import { cycleButtonHtml, cycleChanged } from "./cycle-button.js";
@@ -19,6 +20,7 @@ import kaspaLogoUrl from "./assets/kaspa-logo.png";
 import { arcadeIconHtml } from "./arcade-icon.js";
 import {
   arcadeGame, newArcadeSeed, SnakeEngine, Game2048Engine, snakeStepMs, SNAKE_WIDTH, SNAKE_HEIGHT, G2048_SIZE, lineIndices2048,
+  BlocksEngine, BLOCKS_WIDTH, BLOCKS_HEIGHT, BLOCKS_SHAPES, BLOCKS_REST_MS, blocksStepMs,
 } from "../engine/arcade.js";
 import {
   ARCADE_CHANNEL, ArcadeStampJob, ArcadeProgress, ArcadeBoards, arcadeCheckFromRest, isTxId, readCappedText,
@@ -41,7 +43,7 @@ let gameId = "snake";
 /** The challenge that opened the game's home: the parsed link and the post's signer. */
 let challenge = null;
 let period = "month";
-let round = null;          // the round on screen (snakeRound / g2048Round)
+let round = null;          // the round on screen (of Snake, 2048 or Blocks)
 let job = null;            // the finished round's stamp (ArcadeStampJob)
 let sheetOpen = false;     // its game-over sheet is up
 let feeText = null;
@@ -152,6 +154,8 @@ function newRound() {
   roundSerial += 1;
   if (gameId === "snake") {
     round = { game: "snake", serial: roundSerial, seed, engine: new SnakeEngine(seed), queued: [], started: false, timer: 0, over: false };
+  } else if (gameId === "blocks") {
+    round = { game: "blocks", serial: roundSerial, seed, engine: new BlocksEngine(seed), running: false, timer: 0, over: false };
   } else {
     const engine = new Game2048Engine(seed);
     round = { game: "2048", serial: roundSerial, seed, engine, shown: [], nextTile: 0, settle: null, settleTimer: 0, over: false };
@@ -162,6 +166,7 @@ function newRound() {
 }
 
 function stopRound() {
+  releaseBlocksPad();
   if (!round) return;
   clearTimeout(round.timer);
   clearTimeout(round.settleTimer);
@@ -310,6 +315,82 @@ function move2048(direction) {
   }
 }
 
+// --- Blocks (K 5f571d4d BlocksPlayView) ---
+
+/** Play, or the next piece after a drop: a whole first step before it falls. */
+function runBlocks(r = round) {
+  if (!r || r.game !== "blocks" || r.over || r.engine.isOver || sheetOpen) return;
+  clearTimeout(r.timer);
+  if (!r.running) { r.running = true; paintBlocksStart(); }
+  const step = blocksStepMs(r.engine.level);
+  r.timer = setTimeout(() => {
+    // a piece that has landed can still be moved for a moment, however fast it's going
+    if (r.engine.isResting && step < BLOCKS_REST_MS) r.timer = setTimeout(() => blocksFall(r), BLOCKS_REST_MS - step);
+    else blocksFall(r);
+  }, step);
+}
+
+function blocksFall(r) {
+  if (r !== round || !r.running || r.over) return;
+  if (r.engine.fall() && r.engine.isOver) { blocksOver(r); return; }
+  paintBlocks();
+  runBlocks(r);
+}
+
+function blocksOver(r) {
+  pauseBlocks();
+  paintBlocks();
+  finishRound(r);
+}
+
+/** `move` changes the piece, false when it can't. */
+function blocksAct(move) {
+  const r = round;
+  if (!r || r.game !== "blocks" || !r.running || r.over || r.engine.isOver) return;
+  if (move(r.engine)) paintBlocks();
+}
+const BLOCKS_MOVES = {
+  left: () => blocksAct((engine) => engine.shift(-1)),
+  right: () => blocksAct((engine) => engine.shift(1)),
+  turn: () => blocksAct((engine) => engine.turn()),
+  // never fixes it: that's the drop's, and time's
+  down: () => blocksAct((engine) => { if (engine.isResting) return false; engine.fall(); return true; }),
+  drop: () => {
+    const r = round;
+    if (!r || r.game !== "blocks" || !r.running || r.over || r.engine.isOver) return;
+    r.engine.drop();
+    if (r.engine.isOver) { blocksOver(r); return; }
+    paintBlocks();
+    runBlocks(r);
+  },
+};
+
+function pauseBlocks() {
+  releaseBlocksPad();
+  const r = round;
+  if (!r || r.game !== "blocks" || !r.running) return;
+  clearTimeout(r.timer);
+  r.timer = 0;
+  r.running = false;
+  paintBlocksStart();
+}
+
+/** A button acts as it's pressed, and again while it's held (Left, Right and Down). */
+let padHold = 0;
+function pressBlocksPad(name) {
+  releaseBlocksPad();
+  BLOCKS_MOVES[name]?.();
+  if (name !== "left" && name !== "right" && name !== "down") return;
+  padHold = setTimeout(function again() {
+    BLOCKS_MOVES[name]();
+    padHold = setTimeout(again, 60);
+  }, 220);
+}
+function releaseBlocksPad() {
+  clearTimeout(padHold);
+  padHold = 0;
+}
+
 function playDirection(direction) {
   if (round?.game === "snake") snakeAsk(direction);
   else if (round?.game === "2048") move2048(direction);
@@ -397,6 +478,84 @@ function paintSnake() {
   }
   paintScore();
   paintSnakeHint();
+}
+
+/** K's own look: the accent, a little lighter or darker by shape. */
+const BLOCKS_STRENGTHS = [0.85, 0.45, 0.7, 0.55, 0.38, 0.62, 0.78];
+
+function paintBlocks() {
+  const r = round;
+  const canvas = rootEl?.querySelector("[data-arcade-blocks]");
+  if (!canvas || !r || r.game !== "blocks" || !canvas.isConnected) return;
+  const engine = r.engine;
+  const accent = getComputedStyle(canvas).getPropertyValue("--kaspa").trim() || "#70c7ba";
+  const g = blocksCanvas(canvas);
+  if (g) {
+    const cell = canvas.clientWidth / BLOCKS_WIDTH;
+    const square = (x, y, inset) => roundRect(g, x * cell + inset, y * cell + inset, cell - inset * 2, cell - inset * 2, cell * 0.28);
+    g.fillStyle = accent;
+    engine.cells.forEach((value, index) => {
+      if (!value) return;
+      g.globalAlpha = BLOCKS_STRENGTHS[value - 1];
+      square(index % BLOCKS_WIDTH, Math.floor(index / BLOCKS_WIDTH), 1);
+      g.fill();
+    });
+    if (!engine.isOver) {
+      // where it would land
+      g.globalAlpha = 0.45;
+      g.strokeStyle = accent;
+      g.lineWidth = 1;
+      for (const { x, y } of engine.cellsOf(engine.landing)) { square(x, y, 2); g.stroke(); }
+      g.globalAlpha = 1;
+      for (const { x, y } of engine.cellsOf(engine.piece)) { square(x, y, 1); g.fill(); }
+    }
+    g.globalAlpha = 1;
+  }
+  const next = rootEl.querySelector("[data-arcade-next]");
+  const n = next && blocksCanvas(next);
+  if (n) {
+    const cells = BLOCKS_SHAPES[engine.nextKind][0];
+    const xs = cells.map(([x]) => x);
+    const ys = cells.map(([, y]) => y);
+    const cell = Math.min(20, next.clientHeight / 3.2, next.clientWidth / 5);
+    const left = (next.clientWidth - (Math.max(...xs) - Math.min(...xs) + 1) * cell) / 2 - Math.min(...xs) * cell;
+    const top = (next.clientHeight - (Math.max(...ys) - Math.min(...ys) + 1) * cell) / 2 - Math.min(...ys) * cell;
+    n.fillStyle = accent;
+    n.globalAlpha = BLOCKS_STRENGTHS[engine.nextKind];
+    for (const [x, y] of cells) { roundRect(n, left + x * cell + 1, top + y * cell + 1, cell - 2, cell - 2, cell * 0.28); n.fill(); }
+    n.globalAlpha = 1;
+  }
+  for (const [name, value] of [["rows", engine.rows], ["level", engine.level]]) {
+    const el = rootEl.querySelector(`[data-arcade-${name}]`);
+    if (el) el.textContent = formatArcadeScore(value);
+  }
+  paintScore();
+}
+
+/** The canvas at the screen's own resolution, cleared: null when it isn't laid out. */
+function blocksCanvas(canvas) {
+  const w = canvas.clientWidth;
+  const h = canvas.clientHeight;
+  if (!w || !h) return null;
+  const dpr = Math.max(1, Math.min(3, window.devicePixelRatio || 1));
+  if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
+    canvas.width = Math.round(w * dpr);
+    canvas.height = Math.round(h * dpr);
+  }
+  const g = canvas.getContext("2d");
+  if (!g) return null;
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  g.clearRect(0, 0, w, h);
+  return g;
+}
+
+/** Before the first piece falls, and after a pause: Play over the board, its buttons off. */
+function paintBlocksStart() {
+  const r = round;
+  if (r?.game !== "blocks") return;
+  const start = rootEl?.querySelector("[data-arcade-blocks-start]");
+  if (start) start.hidden = r.running || r.over;
+  rootEl?.querySelectorAll("[data-arcade-blocks-pad] button").forEach((button) => { button.disabled = !r.running; });
 }
 
 function roundRect(g, x, y, w, h, radius) {
@@ -587,6 +746,18 @@ function gameOverHtml() {
     </div>`;
 }
 
+const BLOCKS_PAD = [
+  ["left", "Left", '<path d="m15 6-6 6 6 6"/>'],
+  ["right", "Right", '<path d="m9 6 6 6-6 6"/>'],
+  ["turn", "Turn the Piece", '<path d="M19.4 12.6A7.5 7.5 0 1 1 17 6.6"/><path d="M19.6 3.8v4.6H15"/>'],
+  ["down", "Down", '<path d="m6 9 6 6 6-6"/>'],
+  ["drop", "Drop the Piece", '<path d="M12 3.5v12M7 11l5 5 5-5M5 20h14"/>'],
+];
+function blocksPadHtml(running) {
+  return `<div class="arcade-blocks-pad" data-arcade-blocks-pad>${BLOCKS_PAD.map(([name, label, path]) =>
+    `<button class="arcade-pad-button" type="button" data-arcade-blocks-move="${name}" aria-label="${label}" title="${label}" ${running ? "" : "disabled"}><svg viewBox="0 0 24 24" aria-hidden="true">${path}</svg></button>`).join("")}</div>`;
+}
+
 function padHtml() {
   const arrow = (d) => `<button class="arcade-pad-button" type="button" data-arcade-dir="${d}" aria-label="${ARROW_NAMES[d]}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ARROWS[d]}"/></svg></button>`;
   return `<div class="arcade-pad">${arrow("U")}<div class="arcade-pad-row">${arrow("L")}${arrow("R")}</div>${arrow("D")}</div>`;
@@ -602,6 +773,24 @@ function renderPlay() {
     top = `<div class="arcade-scorebar"><span class="arcade-score-big">Score: <b data-arcade-score>${esc(formatArcadeScore(r.engine.score))}</b></span></div>`;
     board = `<div class="arcade-board arcade-snake-board" data-arcade-board><canvas data-arcade-snake aria-label="Snake board" role="img"></canvas></div>`;
     hint = `<p class="field-hint center" data-arcade-hint ${r.started || r.over ? "hidden" : ""}>Use the arrow keys or WASD, or swipe on the board, to start.</p>${padHtml()}`;
+  } else if (r.game === "blocks") {
+    const box = (title, name, value) => `<span class="arcade-score-box"><small>${title}</small><b data-arcade-${name}>${esc(formatArcadeScore(value))}</b></span>`;
+    top = `
+      <div class="arcade-scorebar arcade-blocks-bar">
+        ${box("Score", "score", r.engine.score)}${box("Rows", "rows", r.engine.rows)}${box("Level", "level", r.engine.level)}
+        <span class="arcade-score-box arcade-next"><canvas data-arcade-next role="img" aria-label="Next Piece"></canvas></span>
+      </div>`;
+    // left is left in every language
+    board = `
+      <div class="arcade-board arcade-blocks-board" data-arcade-board dir="ltr">
+        <canvas data-arcade-blocks aria-label="Blocks board" role="img"></canvas>
+        <div class="arcade-blocks-start" data-arcade-blocks-start ${r.running || r.over ? "hidden" : ""}>
+          <p class="arcade-touch-only">Tap the board to turn a piece, drag to move it, swipe down to drop it.</p>
+          <p class="arcade-keys-only">Move and turn with the arrow keys or WASD, drop with Space. A click turns the piece, a drag moves it.</p>
+          <button class="primary-button" type="button" data-arcade-blocks-run>Play</button>
+        </div>
+      </div>`;
+    hint = blocksPadHtml(r.running);
   } else {
     top = `
       <div class="arcade-scorebar">
@@ -618,7 +807,7 @@ function renderPlay() {
   return `
     <div class="arcade-play-wrap">
       ${headerHtml(gameTitle(r.game))}
-      <div class="chess-t-body arcade-play">
+      <div class="chess-t-body arcade-play${r.game === "blocks" ? " arcade-play-blocks" : ""}">
         ${top}
         ${board}
         ${hint}
@@ -642,7 +831,8 @@ export function initArcade({ deps: dependencies, render, exit, isShown }) {
   // Snake pauses whenever K isn't in front (audit 2026-11-24 #12).
   document.addEventListener("visibilitychange", () => { if (document.hidden) pauseArcade(); });
   window.addEventListener("blur", () => pauseArcade());
-  window.addEventListener("resize", () => { if (screen === "play" && shown()) paintSnake(); });
+  window.addEventListener("resize", () => { if (screen === "play" && shown()) { paintSnake(); paintBlocks(); } });
+  for (const type of ["pointerup", "pointercancel"]) window.addEventListener(type, releaseBlocksPad);
   // Unconfirmed stamps are looked up about once a minute while a game's home is up (audit #9).
   setInterval(() => { if (screen === "home" && shown() && !document.hidden) refreshBoards(); }, BOARD_POLL_MS);
 }
@@ -675,11 +865,45 @@ export function afterArcadeRender(root) {
   if (!root.dataset.arcadeSwipe) {
     root.dataset.arcadeSwipe = "1";
     let start = null;
+    // Blocks: a column for every cell's width across, unless it's going down; a tap turns, a swipe down drops
+    let drag = null;
+    root.addEventListener("pointermove", (event) => {
+      if (!drag || drag.id !== event.pointerId) return;
+      const dx = event.clientX - drag.x;
+      const dy = event.clientY - drag.y;
+      if (!drag.on && Math.hypot(dx, dy) < 10) return;
+      drag.on = true;
+      if (!drag.columns && Math.abs(dx) <= Math.abs(dy)) return;
+      const columns = Math.round(dx / Math.max(1, drag.cell));
+      while (drag.columns !== columns) {
+        const step = columns > drag.columns ? 1 : -1;
+        drag.columns += step;
+        drag.moved = true;
+        BLOCKS_MOVES[step < 0 ? "left" : "right"]();
+      }
+    });
     root.addEventListener("pointerdown", (event) => {
-      if (!event.target.closest?.("[data-arcade-board]")) return;
+      const key = event.target.closest?.("[data-arcade-blocks-move]");
+      if (key && !key.disabled && event.button === 0) { event.preventDefault(); pressBlocksPad(key.dataset.arcadeBlocksMove); return; }
+      const board = event.target.closest?.("[data-arcade-board]");
+      if (!board) return;
+      if (round?.game === "blocks") {
+        if (event.button !== 0 || event.target.closest("[data-arcade-blocks-start]")) return;
+        drag = { x: event.clientX, y: event.clientY, id: event.pointerId, cell: board.clientWidth / BLOCKS_WIDTH, columns: 0, moved: false, on: false };
+        try { board.setPointerCapture(event.pointerId); } catch { /* the drag still ends on the board */ }
+        return;
+      }
       start = { x: event.clientX, y: event.clientY, id: event.pointerId };
     });
     root.addEventListener("pointerup", (event) => {
+      if (drag && drag.id === event.pointerId) {
+        const { x, y, moved, on } = drag;
+        drag = null;
+        const down = event.clientY - y;
+        if (!on) BLOCKS_MOVES.turn();
+        else if (!moved && down > 40 && down > Math.abs(event.clientX - x) * 1.5) BLOCKS_MOVES.drop();
+        return;
+      }
       if (!start || start.id !== event.pointerId) return;
       const dx = event.clientX - start.x;
       const dy = event.clientY - start.y;
@@ -687,11 +911,11 @@ export function afterArcadeRender(root) {
       if (Math.max(Math.abs(dx), Math.abs(dy)) < SWIPE_MIN_PX) return;
       playDirection(Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? "R" : "L") : (dy > 0 ? "D" : "U"));
     });
-    root.addEventListener("pointercancel", () => { start = null; });
+    root.addEventListener("pointercancel", () => { start = null; drag = null; });
   }
   if (screen === "play" && round) {
     tileEls.clear();
-    if (round.game === "snake") paintSnake(); else paint2048();
+    if (round.game === "snake") paintSnake(); else if (round.game === "blocks") paintBlocks(); else paint2048();
   }
   if (resetScroll) {
     resetScroll = false;
@@ -741,6 +965,10 @@ export function arcadeClick(event) {
   if (t.closest("[data-arcade-refresh]")) { refreshBoards(true); return; }
   const user = t.closest("[data-arcade-user]");
   if (user) { deps().openUserInfo?.(user.dataset.arcadeUser); return; }
+  if (t.closest("[data-arcade-blocks-run]")) { runBlocks(); return; }
+  // a button pressed from the keyboard or by a screen reader: the pointer's press has already acted
+  const key = t.closest("[data-arcade-blocks-move]");
+  if (key) { if (event.detail === 0) BLOCKS_MOVES[key.dataset.arcadeBlocksMove]?.(); return; }
   const dir = t.closest("[data-arcade-dir]");
   if (dir) { playDirection(dir.dataset.arcadeDir); return; }
   if (t.closest("[data-arcade-share]")) { share(); }
@@ -774,9 +1002,10 @@ export function arcadeRoundOpen() {
   return screen === "play" && Boolean(round);
 }
 
-/** K isn't in front, or KaPlay was left: Snake waits for the next direction. */
+/** K isn't in front, or KaPlay was left: Snake waits for the next direction, Blocks for Play. */
 export function pauseArcade() {
   pauseSnake();
+  pauseBlocks();
 }
 
 /** Another account: its own records and fee; a stamp of the old one finishes on its own. */
@@ -797,10 +1026,28 @@ function onKeyDown(event) {
   if (target?.closest?.("input, textarea, select, [contenteditable=''], [contenteditable='true']")) return;
   // nothing over the game: the quick composer, a dialog
   if (document.querySelector(".modal-backdrop:not([hidden])")) return;
+  if (round.game === "blocks") { onBlocksKey(event); return; }
   const direction = { ArrowUp: "U", ArrowDown: "D", ArrowLeft: "L", ArrowRight: "R", w: "U", s: "D", a: "L", d: "R", W: "U", S: "D", A: "L", D: "R" }[event.key];
   if (!direction) return;
   event.preventDefault();
   playDirection(direction);
 }
 
-void SNAKE_HEIGHT;
+/** The arrows (or WASD): left, right and down again while held; up turns, Space drops. Space or Enter starts it. */
+function onBlocksKey(event) {
+  const r = round;
+  const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
+  if (!r.running) {
+    if (event.repeat || (key !== " " && key !== "Enter") || event.target?.closest?.("button")) return;
+    event.preventDefault();
+    runBlocks(r);
+    return;
+  }
+  const move = { ArrowLeft: "left", a: "left", ArrowRight: "right", d: "right", ArrowDown: "down", s: "down", ArrowUp: "turn", w: "turn", " ": "drop" }[key];
+  if (!move) return;
+  event.preventDefault();
+  if (event.repeat && (move === "turn" || move === "drop")) return;
+  BLOCKS_MOVES[move]();
+}
+
+void SNAKE_HEIGHT; void BLOCKS_HEIGHT;

@@ -1,8 +1,9 @@
 // The KaChat bots (iOS KaChatBot, 82ab31d / 7dd508a / 64ce0c7 / d576941 / 5fcf755 / K 709ab132).
 // Opening one opens (or starts) the 1:1 chat with it, accepted and named after the bot. A bot is a Kaspa address that answers in an ordinary chat (the KaChat-Bot repo, run
 // from the Kaspa Quick Start panel); it asks its setup questions in the chat. Bots run on mainnet
-// only. A bot's name is locked (K 7e0a520b, kachatBotName). Every bot is always in Chats' one list, under All and the Bots filter (app.js visibleBots;
-// K db9dc228). A bot can be pinned and selected (K 948c57ec), never deleted.
+// only. A bot's name is locked (K 7e0a520b, kachatBotName). A bot is in Chats' one list, under All and the Bots filter (app.js visibleBots;
+// K db9dc228), once it's added from Chat Actions > Add Bot (K 1e5ef6ca, owner 2026-12-25; every one was always there before,
+// and couldn't be deleted).
 
 const svg = (body) => `<svg viewBox="0 0 24 24" aria-hidden="true">${body}</svg>`;
 
@@ -22,7 +23,7 @@ export const KACHAT_BOT_ICONS = {
   chevron: svg('<path d="m9 6 6 6-6 6"/>'),
 };
 
-/** Every bot, in the order Chats lists the ones never written to (iOS KaChatBot.all). The addresses are
+/** Every bot, in the order Add Bot lists them (iOS KaChatBot.all). The addresses are
  *  the mainnet ones (iOS 64ce0c7), checksums verified with engine/network.js. */
 export const KACHAT_BOTS = [
   {
@@ -81,3 +82,32 @@ export function kachatBotIconHtml(bot) {
   return KACHAT_BOT_ICONS[bot?.icon] || KACHAT_BOT_ICONS.cpu;
 }
 
+
+/** Account-scoped: each added bot's address and when it was added (seconds; 0 when it isn't known). */
+export const ADDED_BOTS_KEY = "kachat-added-bots-v1";
+/**
+ * The bots an account has in Chats (K 1e5ef6ca AddedBots). Kept on this device. A bot with messages is always one of them,
+ * so nobody lost one they use, and a restore of the words brings its chat back. `key()`: this account's storage key, null
+ * signed out; `pins()`: its pin ids, read the first time only: one pinned when they were all there was wanted.
+ */
+export function createAddedBots({ storage, key, pins = () => [], now = () => Date.now() }) {
+  const id = (address) => String(address || "").toLowerCase();
+  function read() {
+    const at = key();
+    if (!at) return {};
+    let saved = null;
+    try { saved = JSON.parse(storage.getItem(at) || "null"); } catch { saved = null; }
+    if (saved && typeof saved === "object" && !Array.isArray(saved)) return saved;
+    const first = Object.fromEntries(pins().filter((pin) => String(pin).startsWith("b:")).map((pin) => [id(pin.slice(2)), 0]));
+    write(first);
+    return first;
+  }
+  function write(next) { const at = key(); if (at) try { storage.setItem(at, JSON.stringify(next)); } catch { /* storage full or blocked */ } }
+  return {
+    has: (address) => id(address) in read(),
+    /** When it was added, in ms: where one nothing has been said to yet sits in the list. */
+    addedAt: (address) => Number(read()[id(address)] || 0) * 1000,
+    add(address) { const all = read(); if (id(address) in all) return; all[id(address)] = Math.floor(now() / 1000); write(all); },
+    remove(address) { const all = read(); if (!(id(address) in all)) return; delete all[id(address)]; write(all); },
+  };
+}

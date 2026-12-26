@@ -3,9 +3,7 @@
 // Onboarding-run pending marker: EVERY account-onboarding run — create or
 // import — is fully unskippable end to end, and an interrupted run
 // (reload/kill mid-guide) re-presents on the next launch. The marker stores
-// the run kind ("create" | "import") so the re-presented guide keeps its
-// import-only affordances (the funding step's "Change Chatting Address"
-// picker). Cleared only by Finish on the last step. Help replays never set
+// the run kind ("create" | "import"): an imported account isn't a new one. Cleared only by Finish on the last step. Help replays never set
 // this and stay skippable.
 
 const ONBOARDING_RUN_KEY = "kachat-onboarding-run-pending-v1";

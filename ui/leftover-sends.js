@@ -44,6 +44,27 @@ export function undeliveredRowFor(messages, delivered, { idOf = (m) => m.txid, m
   return found;
 }
 
+/** How long after a Failed message the same text going out settles it. */
+export const FAILED_TWIN_WINDOW_MS = 60 * 60 * 1000;
+
+/** Without the Failed messages that went out after all (K f4e704f4 withoutFailedTwins, owner 2026-12-25): the same content to
+ *  the same person, Sent, at the Failed one's time or up to an hour after its last try (`triedAt`, by message id). Whether K
+ *  was told a send failed that had landed, or the text was typed again, the Failed bubble beside the delivered one was only
+ *  a duplicate. One sent before it settles nothing: that's another message. Never a payment (`isText` says no): two of one
+ *  amount are two payments. The same array when nothing goes. */
+export function withoutFailedTwins(messages, { isText = () => true, triedAt = new Map() } = {}) {
+  const mine = (m) => m?.direction === "outgoing" && isText(m);
+  const failed = (messages || []).filter((m) => mine(m) && m.status === FAILED && !m.txid);
+  if (!failed.length) return messages;
+  const settled = new Set(failed.filter((row) => {
+    const from = Number(row.createdAt || 0);
+    const until = Math.max(from, Number(triedAt.get(row.id) || 0)) + FAILED_TWIN_WINDOW_MS;
+    return messages.some((m) => m.txid && SENT_STATUSES.has(m.status) && mine(m) && m.messageType === row.messageType
+      && Number(m.createdAt || 0) >= from && Number(m.createdAt || 0) <= until && String(m.text ?? "") === String(row.text ?? ""));
+  }));
+  return settled.size ? messages.filter((m) => !settled.has(m)) : messages;
+}
+
 /** A group send left by an ended run (K e0ecf6ec GroupStore.settlePendingMessages, audit 2026-11-29
  *  G4): it may have gone out, so it shows "Not confirmed" (no Retry, which could send it twice),
  *  not Failed. A delivered copy arriving later still takes its place. */

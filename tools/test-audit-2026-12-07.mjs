@@ -133,7 +133,7 @@ await test("M14-M17: payment pages last 30 s and go on activity; one probe per 1
   assert.match(app, /if \(String\(balanceBefore\) !== String\(currentBalanceKas\)\) invalidatePaymentPages\(\);/);
   const engine = read("engine/index.js");
   assert.match(engine, /if \(!force && probed && this\.rpcAnsweredAt && Date\.now\(\) - this\.rpcAnsweredAt < RPC_FRESH_MS\) return probed;/);
-  assert.match(app, /async function spendingAddressHasHistory\(address, \{ timeoutMs = 8_000 \} = \{\}\)/);
+  assert.match(app, /async function spendingAddressHasHistory\(address, \{ timeoutMs = 8_000, base = getEndpoint\("kaspaApi"\) \} = \{\}\)/);
   assert.match(read("engine/transactions.js"), /AbortSignal\.timeout\(8_000\) : undefined;\n\s+const response = await fetch\(`\$\{base\}\/transactions\//);
 });
 

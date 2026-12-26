@@ -7,6 +7,7 @@ import { localUrlBlob } from "../ui/local-url-bytes.js";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { accountGuard } from "../ui/account-guard.js";
+import { withoutFailedTwins } from "../ui/leftover-sends.js";
 import { voiceInfoKey, createVoiceInfoCache } from "../ui/voice-info-cache.js";
 
 const app = readFileSync(new URL("../ui/app.js", import.meta.url), "utf8");
@@ -29,6 +30,7 @@ const test = (name, fn) => tests.push([name, fn]);
 // --- The composer draft ----------------------------------------------------------------------
 const normalizeConversationSource = between("function normalizeConversation(", "function migrateLegacyContacts(");
 const { normalizeConversation } = build(normalizeConversationSource, {
+  withoutFailedTwins, isTextMessage: () => true,
   normalizeMessage: (message) => message,
   nowId: () => "new-id",
 }, "{ normalizeConversation }");

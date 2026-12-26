@@ -16,7 +16,7 @@ export const HUB_LINK_SLUGS = Object.freeze({
   "cold-storage": Object.freeze({ tab: "cold-storage", label: "Cold Storage", blurb: "Watch and sign for your cold wallets." }),
   usernames: Object.freeze({ tab: "kachat-names", label: "Usernames", blurb: "Claim, buy and sell usernames." }),
   kapost: Object.freeze({ tab: "kaposts", label: "Posts", blurb: "Posts and replies on Kaspa." }),
-  kaplay: Object.freeze({ tab: "chess", label: "Arcade", blurb: "Chess, Snake and 2048, scores on chain." }),
+  kaplay: Object.freeze({ tab: "chess", label: "Arcade", blurb: "Chess, Snake, 2048 and Blocks, scores on chain." }),
   websites: Object.freeze({ tab: "apps", label: "Websites", blurb: "Kaspa based websites." }),
   explorer: Object.freeze({ tab: "explorer", label: "Explorer", blurb: "Blocks, transactions and addresses, live." }),
   // on Desktop Kasshi is one of the Websites (owner, 2026-12-23); its link, shared with K, still opens where it is

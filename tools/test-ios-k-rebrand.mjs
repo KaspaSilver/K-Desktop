@@ -144,7 +144,7 @@ await test("the app is K: page title, home-screen name and the sentences that me
     assert.equal(manifest.short_name, "K");
   }
   // (no Welcome to K step since K a7670f6b)
-  for (const line of ["How K Uses Kaspa", "Think of it like your phone number on K.",
+  for (const line of ["It's the address you chat from. Your messages and posts come from it, so people know it's you.",
     "K is having trouble syncing right now.", "Open in K", "Unlock K", "Tap to open this public chat room."]) {
     assert.ok(app.includes(line), line);
   }
@@ -152,7 +152,7 @@ await test("the app is K: page title, home-screen name and the sentences that me
 });
 
 await test("KaChat stays where it names something real", () => {
-  assert.match(app, /"Shared a KaChat profile"/);
+  assert.match(app, /"Shared a profile"/);
   assert.match(read("engine", "sync.js"), /export const DEFAULT_KASIA_ALIAS = "KaChat";/);
   assert.match(read("engine", "name-services.js"), /serviceName: "KaChat Names"/);
   // the hidden username password managers file the password under is unchanged

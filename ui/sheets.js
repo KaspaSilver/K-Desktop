@@ -15,7 +15,6 @@ const CENTRED = [
   "[data-setup-guide-modal]",
   "[data-delete-confirm-modal]",
   "[data-password-modal]",
-  ".chatting-picker-confirm-backdrop",
   "[data-cold-confirm-modal]",
   ".group-refresh-backdrop",
   ".chess-overlay",
