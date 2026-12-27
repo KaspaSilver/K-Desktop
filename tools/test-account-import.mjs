@@ -4,13 +4,13 @@
 //   node tools/test-account-import.mjs
 
 import assert from "node:assert/strict";
-import { rankImportAccounts, importChoiceKey, visibleImportRows, importFundsHint, rediscoveredGroupIsRead, pastedWordsInvalidMessage } from "../ui/account-import.js";
+import { rankImportAccounts, importAddressesWithHistory, likeliestImportFirst, importChoiceKey, visibleImportRows, importFundsHint, rediscoveredGroupIsRead, pastedWordsInvalidMessage } from "../ui/account-import.js";
 import { WALLET_SOURCE_FAMILIES, sourceFamilyImportSearchDepth, sourceFamilyDisplayName, sourceFamilySupportsIndexScan } from "../engine/wallet.js";
 import { createAccountBackupStatus, addCalendarMonths, HYGIENE_MONTHS } from "../ui/account-backup-status.js";
 
 // Every wallet type, in iOS's order (WalletSourceFamily.allCases), and how deep each is searched.
 assert.deepEqual(WALLET_SOURCE_FAMILIES, ["kaspaStandard", "kaspaLegacy972", "chainge", "oneKey"]);
-assert.deepEqual(WALLET_SOURCE_FAMILIES.map(sourceFamilyImportSearchDepth), [50, 20, 1, 20]);
+assert.deepEqual(WALLET_SOURCE_FAMILIES.map(sourceFamilyImportSearchDepth), [100, 20, 1, 20]);
 assert.deepEqual(WALLET_SOURCE_FAMILIES.map(sourceFamilyDisplayName), ["Standard Kaspa Wallet", "KDX / Kaspanet Web", "Chainge", "OneKey"]);
 assert.deepEqual(WALLET_SOURCE_FAMILIES.map(sourceFamilySupportsIndexScan), [true, true, false, true]);
 
@@ -89,5 +89,28 @@ assert.equal(status.isPending("new"), true);
 status.markDone("new");
 assert.equal(status.isPending("new"), false);
 assert.equal(status.isHygieneDue("new", due), false, "never confirmed, so no hygiene timer either");
+
+// Used addresses (K 03fbc59c): every #0, and the 8 past #0 used last; not answered, #0's own history alone.
+{
+  const many = Array.from({ length: 12 }, (_, i) => ({ family: "kaspaStandard", index: i, address: `kaspa:A${i}` }));
+  const when = new Map(many.map((entry) => [entry.address.toLowerCase(), 1000 + entry.index]));
+  const used = importAddressesWithHistory(many, [], when);
+  assert.equal(used.size, 9);
+  assert.ok(used.has("kaspa:A0") && used.has("kaspa:A11") && used.has("kaspa:A4") && !used.has("kaspa:A3"));
+  assert.deepEqual([...importAddressesWithHistory(many, ["kaspa:A0"], null)], ["kaspa:A0"]);
+}
+// Which one comes first (K 03fbc59c): an account already here, else the one with K's own notes when #0 said it has none.
+{
+  const found = [0, 3, 7].map((index) => ({ family: "kaspaStandard", index, address: `a${index}` }));
+  const order = async (deps) => (await likeliestImportFirst(found, { isKnown: () => false, hasNotes: async () => false, ...deps })).map((entry) => entry.index);
+  assert.deepEqual(await order({}), [0, 3, 7]);
+  assert.deepEqual(await order({ isKnown: (address) => address === "a7" }), [7, 0, 3]);
+  assert.deepEqual(await order({ hasNotes: async (address) => address !== "a0" }), [3, 0, 7]);
+  assert.deepEqual(await order({ hasNotes: async (address) => (address === "a0" ? null : true) }), [0, 3, 7], "no answer from #0 is never none");
+  assert.deepEqual(await order({ hasNotes: async () => true }), [0, 3, 7]);
+  let asked = 0;
+  await likeliestImportFirst([found[0]], { isKnown: () => false, hasNotes: async () => { asked += 1; return true; } });
+  assert.equal(asked, 0, "only #0 found: nothing to ask");
+}
 
 console.log("test-account-import: all passed");

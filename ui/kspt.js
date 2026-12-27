@@ -40,6 +40,7 @@ import { getEndpoint } from "../engine/endpoints.js";
 import { KIP22_SIGNATURE_SCRIPT_SIZE, isP2shScript, kip22SignatureScript, verifyKip22Spend } from "../engine/quantum.js";
 import { isNetworkAddress, otherNetworkReason, isValidKaspaAddress as isWellFormedKaspaAddress, lowercasedKaspaAddress } from "../engine/network.js";
 import { checkedUtxoAnswer } from "../engine/amounts.js";
+import { coinAddressFinder } from "../engine/coin-address.js";
 import { submitConfirmingAcceptance, transactionSpends, excludeCovenantUtxos, excludeJustSpentUtxos, SEND_OUTCOME_UNKNOWN } from "../engine/transactions.js";
 import { maxFeerate, p2shScript } from "../engine/kachat-names/codec.js";
 
@@ -989,10 +990,11 @@ export async function fetchCoinsOf(engine, addresses) {
   const entries = answer?.entries || [];
   const free = new Set(excludeCovenantUtxos(excludeJustSpentUtxos(entries)));
   const score = entries.some((entry) => entry.isCoinbase ?? entry.entry?.isCoinbase) ? await engine.currentVirtualDaaScore() : null;
+  const addressOf = coinAddressFinder(engine.kaspa, addresses);
   return entries.map((entry) => {
     const coin = normalizeUtxo(entry);
     const ripe = !coin.isCoinbase || (score != null && BigInt(score) - BigInt(coin.blockDaaScore) >= COINBASE_MATURITY_DAA);
-    return { ...coin, hasCovenant: !excludeCovenantUtxos([entry]).length, spkScriptHex: coin.spkScriptHex.toLowerCase(), address: String(entry.address ?? entry.entry?.address ?? ""), spendable: free.has(entry) && ripe };
+    return { ...coin, hasCovenant: !excludeCovenantUtxos([entry]).length, spkScriptHex: coin.spkScriptHex.toLowerCase(), address: addressOf(entry), spendable: free.has(entry) && ripe };
   });
 }
 /** Blocks a mining reward waits, at 10 a second. */

@@ -172,14 +172,14 @@ export function sourceFamilyDisplayName(family) {
 }
 
 /** How many addresses import's search checks per wallet type (iOS importSearchDepth): the standard
- *  chain keeps the depth of one page of the chatting address picker; the others only have to be
- *  recognised. */
+ *  chain goes two pages into the chatting address picker older builds had (K 03fbc59c); the others
+ *  only have to be recognised. */
 export function sourceFamilyImportSearchDepth(family) {
   switch (normalizeSourceFamily(family)) {
     case "kaspaLegacy972":
     case "oneKey": return 20;
     case "chainge": return 1;
-    default: return 50;
+    default: return 100;
   }
 }
 

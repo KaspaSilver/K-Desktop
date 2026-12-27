@@ -48,6 +48,44 @@ export function rankImportAccounts(candidates, balanceByAddress, withHistory, fa
   });
 }
 
+/** The addresses that count as used, for rankImportAccounts (K 03fbc59c): `usedAtZero` are the #0s with history. `lastUsed`
+ *  (address -> when, or null when it wasn't answered) adds every #0 it names, and of the addresses past #0 the 8 used last:
+ *  a long-used wallet's emptied addresses could be dozens. */
+export function importAddressesWithHistory(candidates, usedAtZero, lastUsed, { mostPastZero = 8 } = {}) {
+  const used = new Set(usedAtZero);
+  if (!lastUsed) return used;
+  const past = [];
+  for (const { index, address } of candidates) {
+    const at = lastUsed.get(String(address).toLowerCase());
+    if (at == null) continue;
+    if (index === 0) used.add(address); else past.push({ address, at });
+  }
+  for (const { address } of past.sort((a, b) => b.at - a.at).slice(0, mostPastZero)) used.add(address);
+  return used;
+}
+
+/**
+ * The found list with the likeliest account first: one that's already an account here (`isKnown(address)`), else one whose
+ * Chatting Address an older K moved off #0 (K 03fbc59c likeliestMovedAccount). K writes notes to itself from the address it
+ * chats from, so the one that has some, when #0 has none, is the account. `hasNotes(address)`: true, false, or null when
+ * nobody can say; no answer from #0 is never "none".
+ */
+export async function likeliestImportFirst(found, { isKnown, hasNotes, mostAsked = 12 }) {
+  let first = found.findIndex((entry) => isKnown(entry.address));
+  if (first < 0) {
+    const standard = found.map((entry, at) => ({ ...entry, at })).filter((entry) => entry.family === "kaspaStandard");
+    if (standard.some((entry) => entry.index > 0)) {
+      const asked = standard.slice(0, mostAsked);
+      const answers = await Promise.all(asked.map((entry) => Promise.resolve(hasNotes(entry.address)).catch(() => null)));
+      if (asked.every((entry, i) => entry.index !== 0 || answers[i] === false)) {
+        const i = answers.findIndex((answer) => answer === true);
+        if (i >= 0) first = asked[i].at;
+      }
+    }
+  }
+  return first > 0 ? [found[first], ...found.slice(0, first), ...found.slice(first + 1)] : found;
+}
+
 /** Which wallet type and address an entry is, for comparing a pick (iOS ImportAccountChoice). */
 export function importChoiceKey({ family = "kaspaStandard", index = 0 } = {}) {
   return `${family}-${Math.max(0, Math.floor(Number(index) || 0))}`;

@@ -96,7 +96,7 @@ test("both threads reuse rows, and never one that reads more than its own messag
   assert.match(group, /reconcileChildren\(groupMessageArea, nodes\);/);
   assert.match(group, /if \(!failedOwn && !row\.querySelector/);
   // a preview landing or a tap-to-load approval redraws the rows that drew a link
-  assert.equal((app.match(/linkPreviewStateVersion \+= 1;/g) || []).length, 3);
+  assert.equal((app.match(/linkPreviewStateVersion \+= 1;/g) || []).length, 4);
 });
 
 test("the KaPost feed redraws only the posts whose HTML changed", () => {

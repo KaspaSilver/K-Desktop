@@ -47,12 +47,24 @@ await test("typing looks once, reads once while fresh, and closing lets go of wh
   assert.equal(search.hits.length, 1);
   search.search("hello"); await settle();
   assert.equal(reads, 1);
+  // read again once something changed, 20 seconds on, or after 10 minutes (K 03fbc59c)
   now = 21_000; search.search("hello t"); await settle();
+  assert.equal(reads, 1);
+  search.changed(); search.search("hello"); await settle();
   assert.equal(reads, 2);
+  search.changed(); search.search("hell"); await settle();
+  assert.equal(reads, 2, "read a moment ago");
+  now = 700_000; search.search("hello th"); await settle();
+  assert.equal(reads, 3);
+  // deleted here: gone at once, before anything is read again
+  search.forget((hit) => hit.id === search.hits[0]?.id);
+  assert.equal(search.hits.length, 0);
+  search.search("hello"); await settle();
+  assert.deepEqual([search.hits.length, reads], [0, 3]);
   search.close();
   assert.equal(search.hits.length, 0);
   search.search("he"); await settle();
-  assert.equal(reads, 3);
+  assert.equal(reads, 4);
 });
 
 test("another account starts with no search: what was found is the last one's", () => {

@@ -207,7 +207,7 @@ await test("an empty pot is read every half hour, not every two minutes", () => 
 
 await test("gift_opened: only this account's own links; returned only when the largest output went home", () => {
   assert.match(sw, /const isOwnLink = Object\.prototype\.hasOwnProperty\.call\(m\.giftLinks \|\| \{\}, address\);/);
-  assert.match(sw, /if \(forAnotherAccount \|\| !isOwnLink \|\| otherNetwork\(address\) \|\| \(isInvite && \(sentBack \|\| cameHome\)\)/);
+  assert.match(sw, /if \(forAnotherAccount \|\| !isOwnLink \|\| otherNetwork\(address\) \|\| \(isInvite && cameHome && !inviteReturned\)/);
   assert.match(sw, /const cameHome = Boolean\(account && largest && largest\.address === account\);/);
 });
 

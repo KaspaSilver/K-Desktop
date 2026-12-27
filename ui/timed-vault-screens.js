@@ -149,11 +149,11 @@ function holdCardHtml(manager, hold, now) {
   const leading = holdIsKnown(hold) ? (!holdLetsThroughBySelf(hold) && holdLeavesAt(hold) <= now ? '<button type="button" class="tv-hold-button" data-step="send-it" data-tx="TX">Send It</button>' : '<button type="button" class="tv-hold-button" data-step="hurry" data-tx="TX">Speed Up</button>') : "";
   // someone else's coin on the hold address: no countdown and no alarm, only a way to move it (K audit 2026-12-21)
   return `<div class="sk-card tv-hold"><span class="tv-hold-top"><strong>${esc(vaultAmount(hold.sompi))}</strong>${ICONS.hourglass}</span>
-    <span class="tv-hold-to">To <b>${esc(manager.titleOf(hold))}</b></span>
+    <span class="tv-hold-to">${hold.stray ? "Someone else sent this here. It isn't a withdrawal of yours, and it's yours to move." : `To <b>${esc(manager.titleOf(hold))}</b>`}</span>
     ${hold.stray ? "" : `<span class="tv-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(done)}"><i style="width:${done.toFixed(1)}%"></i></span>
     <span class="tv-hold-line">${esc(holdLine(manager, hold, now))}</span>`}
     ${holdWasStartedHere(hold) || hold.stray ? "" : `<p class="tv-hold-warn">${ICONS.warn}<span>This wasn't started on this device. If it wasn't you, cancel it now.</span></p>`}
-    <span class="tv-hold-buttons">${leading.replaceAll("TX", esc(hold.txId))}<button type="button" class="tv-hold-button red" data-step="cancel" data-tx="${esc(hold.txId)}"${isBusy ? " disabled" : ""}>${isBusy ? '<span class="sk-spinner" aria-hidden="true"></span>' : "Cancel"}</button></span></div>`;
+    <span class="tv-hold-buttons">${leading.replaceAll("TX", esc(hold.txId))}<button type="button" class="tv-hold-button${hold.stray ? "" : " red"}" data-step="cancel" data-tx="${esc(hold.txId)}"${isBusy ? " disabled" : ""}>${isBusy ? '<span class="sk-spinner" aria-hidden="true"></span>' : hold.stray ? "Move It" : "Cancel"}</button></span></div>`;
 }
 const leftCardHtml = (hold) => `<div class="sk-card tv-left"><span class="sk-spinner" aria-hidden="true"></span><span><strong>${esc(vaultAmount(hold.sompi))}</strong><small>It left your vault. K is finding out where it went.</small></span></div>`;
 function vaultCardHtml(manager, vault, deps) {
@@ -415,9 +415,11 @@ export function openTimedVaultsScreen(host, manager, deps = {}) {
         const hold = holdOf(button);
         if (!hold) return;
         const answer = await askInPanel({
-          title: "Cancel This Send?", note: `${vaultAmount(hold.sompi)} never reaches ${manager.titleOf(hold)}. Put it back in the vault, or, if your account's words may have leaked, send it to a Safe Address with your Recovery Phrase.`,
+          title: hold.stray ? "Where should this Kaspa go?" : "Cancel This Send?",
+          note: hold.stray ? "" : `${vaultAmount(hold.sompi)} never reaches ${manager.titleOf(hold)}. Put it back in the vault, or, if your account's words may have leaked, send it to a Safe Address with your Recovery Phrase.`,
           // none on the last rule: there's no address after it (K audit 2026-12-21 L-Vaults)
-          choices: [...(manager.canPutBack?.(hold) === false ? [] : [{ id: "back", title: "Put Back in Vault", icon: ICONS.back }]), { id: "safe", title: "Send to Safe Address", icon: ICONS.sweep, destructive: true }, { id: "keep", title: "Let It Go Ahead", icon: ICONS.hourglass, startsGroup: true }],
+          choices: [...(manager.canPutBack?.(hold) === false ? [] : [{ id: "back", title: "Put Back in Vault", icon: ICONS.back }]), { id: "safe", title: "Send to Safe Address", icon: ICONS.sweep, destructive: true },
+            hold.stray ? { id: "keep", title: "Cancel", icon: ICONS.xmark, startsGroup: true } : { id: "keep", title: "Let It Go Ahead", icon: ICONS.hourglass, startsGroup: true }],
         });
         if (answer === "back") openPlanReview(manager, deps, { make: () => manager.planBack(hold) });
         else if (answer === "safe") openPhraseAction(manager, deps, { title: "Cancel the Send", make: (words) => manager.planCancel(hold, words) });
@@ -798,6 +800,8 @@ function movePlace(move, deps) {
   if (move.kind === "started" || move.kind === "sent") return move.to ? `To ${deps.labelOf?.(move.to) || `${move.to.slice(0, 12)}...${move.to.slice(-6)}`}` : "";
   if (move.kind === "cancelled" || move.kind === "swept") return "To Safe Address";
   if (move.kind === "escaped") return "To Trusted Address";
+  // straight to the address the vault is on now, which may be several on
+  if (move.kind === "back") return "To the vault's current address";
   return "To the vault's next address";
 }
 function openHistory(manager, deps, vault) {

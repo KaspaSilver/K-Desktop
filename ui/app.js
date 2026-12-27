@@ -51,7 +51,7 @@ import { FAILED_ROW_TAKEOVER_WINDOW_MS } from "./leftover-sends.js";
 import { fullHistoryWindow } from "./chat-history-cap.js";
 import { setCapped } from "./capped-map.js";
 import { parsePaymentPoolEnvelope, validPaymentNotice, encodePaymentNotice, paymentNoticeText, paymentNoticePlacement, checkPaymentNoticeTx, chatPaymentNotificationBody, withLostPaymentTry, withoutLostPaymentTry, lostTriesAfterNotice } from "../engine/payment-notice.js";
-import { invalidatePaymentPages, isScriptAddress, isKachatContractTransaction, legacyWireAliases, transactionBelongsInHistory, restPaymentSompiTo, restPaymentSender, fetchHeldPaymentRows, strangerPaymentStep } from "../engine/sync.js";
+import { hasSavedHandshakeNote, invalidatePaymentPages, isScriptAddress, isKachatContractTransaction, legacyWireAliases, transactionBelongsInHistory, restPaymentSompiTo, restPaymentSender, fetchHeldPaymentRows, strangerPaymentStep } from "../engine/sync.js";
 import { KASIA_PROTOCOL } from "../engine/kasia-protocol.js";
 import { mediaFrameByteLength, mediaFrameForEnvelope } from "../engine/media-frame.js";
 import { groupParts, isLaterPart, VOICE_PATHS, voicePartSizes, PHOTO_TIERS, photoEstimatedFeeSompi, photoTierMaxBytes } from "../engine/voice-parts.js";
@@ -63,6 +63,7 @@ import { loadPhotoSource, prepareJpegForTiers } from "./photo-tiers.js";
 import { isAnimatedGif, prepareGifForTiers, GifNotAnimatedError } from "./gif.js";
 import { setGuardedImageSrc, planForDataUrl } from "./image-guard.js";
 import { initKaPosts, refreshKaPostsFeed, resetKaPostsForAccount, openKaPostFromNotification, stopKaPostsPolling, peekKaPostLinkPreview, resolveKaPostLinkPreview, canOfferTextTranslation, textTranslationState, translatedTextFor, showOriginalText, showTranslatedText, readerLanguageName, translateText, onTranslationChange, showKaPostsActionToast } from "./kaposts.js";
+import { coinAddressFinder } from "../engine/coin-address.js";
 import { allowsPreviewPage, allowsPreviewImage, socialPreviewBrand, isSameSiteHost, isXLink, xLinkParts, xPostPreview } from "../engine/link-preview-policy.js";
 import { SOCIAL_LOGOS } from "./social-logos.js";
 import { kapostsFiatFieldText, kapostsKasFieldText, kapostsTipFieldAmount, kapostsSwitchTipText, kapostsDefaultTipSompi, KAPOSTS_TIP_MIN_SOMPI } from "./kaposts-format.js";
@@ -104,7 +105,7 @@ import { pollKaPostNotificationsSoon } from "./kaposts.js";
 // Kaspa Hub card links (K 961fc05a): kachat.app/hub/<slug> opens that screen here.
 import { parseHubLink, hubCardForSlug, hubLinkUrl, hubSlugForAppTab, HUB_LINK_SLUGS } from "./hub-links.js";
 import { localUrlBlob } from "./local-url-bytes.js";
-import { createBlobUrlCache } from "./preview-image-cache.js";
+import { createBlobUrlCache, createTurns, pictureRefused } from "./preview-image-cache.js";
 import { broadcastBlockedAccountsChanged } from "./broadcasts.js";
 import { kaPostTermsHtml } from "./kapost-moderation.js";
 // No Terms of Use to agree to on the website (owner, 2026-11-21): iOS asks because the App Store
@@ -250,7 +251,7 @@ import { MENTIONS_ENABLED, attachMentionSuggestions, groupMentionCandidates as u
 import { groupActionProgressSheet, groupCreateProgress, groupAddProgress, groupKeyDetail, GROUP_STEP } from "./group-action-sheets.js";
 import { onContextGesture, pressOn, attachDoubleTap, onMessageClick, isTouchDevice, releaseTypingFocus } from "./touch.js";
 import { attachRowSwipes, chatRowSwipeActions } from "./row-swipe.js";
-import { IMPORT_ADDRESS_SEARCH_TIMEOUT_MS, raceImportSearch, rankImportAccounts, importChoiceKey, visibleImportRows, importFundsHint, rediscoveredGroupIsRead, pastedWordsInvalidMessage } from "./account-import.js";
+import { IMPORT_ADDRESS_SEARCH_TIMEOUT_MS, raceImportSearch, rankImportAccounts, importAddressesWithHistory, likeliestImportFirst, importChoiceKey, visibleImportRows, importFundsHint, rediscoveredGroupIsRead, pastedWordsInvalidMessage } from "./account-import.js";
 import { attachPinnedSearch } from "./pinned-search.js";
 import { attachReplySlide, createReplyMode } from "./reply-mode.js";
 import { createMessageSearch, searchableWords } from "./message-search.js";
@@ -4119,7 +4120,22 @@ let linkPreviewRerenderTimer = null;
 
 // Fetch a page through the same-origin /nc-proxy dev middleware (browsers can't read cross-origin
 // HTML directly). `x-preview: 1` asks the proxy to use a crawler UA so more sites emit og:image.
-async function proxiedFetchHtml(url, { policy = false } = {}) {
+const previewTurn = createTurns();
+const previewTimeout = (ms = 15_000) => (typeof AbortSignal?.timeout === "function" ? AbortSignal.timeout(ms) : undefined);
+/** The browser's data saver is on: a click loads a preview (K 03fbc59c, Low Data Mode). */
+function savesData() { return navigator.connection?.saveData === true; }
+function proxiedFetchHtml(url, options = {}) { return previewTurn(() => proxiedFetchHtmlNow(url, options)); }
+/** A preview's picture through the relay, as a blob: URL. */
+function fetchPreviewPicture(imageUrl, headers) {
+  return previewTurn(async () => {
+    const res = await fetch(proxiedUrl(imageUrl), { headers, signal: previewTimeout(30_000) });
+    if (!res.ok) throw pictureRefused(`HTTP ${res.status}`);
+    const blob = await res.blob();
+    if (!blob.size || !/^image\//i.test(blob.type || "")) throw pictureRefused("not an image");
+    return URL.createObjectURL(blob);
+  });
+}
+async function proxiedFetchHtmlNow(url, { policy = false } = {}) {
   // The relay exists on the dev server, the preview server and the Docker build alike; it used
   // to be gated on "dev server", which left the built site with no previews at all.
   if (!(await isProxyAvailable())) return null;
@@ -4127,7 +4143,7 @@ async function proxiedFetchHtml(url, { policy = false } = {}) {
   const headers = { Accept: "text/html,application/xhtml+xml", "x-preview": "1" };
   if (policy) headers["x-preview-policy"] = "page";
   // a page that never answers ends after 15 s, or its link stayed "pending" for good (audit 2026-12-07 L14)
-  const signal = typeof AbortSignal?.timeout === "function" ? AbortSignal.timeout(15_000) : undefined;
+  const signal = previewTimeout();
   let res;
   try { res = await fetch(proxiedUrl(url), { headers, signal }); } catch { return null; }
   if (!res.ok) return null;
@@ -4208,8 +4224,10 @@ async function fetchYouTubeMeta(url, id) {
   let title = "";
   if (await isProxyAvailable()) {
     try {
-      const res = await fetch(proxiedUrl(`https://www.youtube.com/oembed?url=${encodeURIComponent(url)}&format=json`), { headers: { Accept: "application/json" } });
-      if (res.ok) { const d = await res.json(); title = String(d.title || ""); }
+      title = await previewTurn(async () => {
+        const res = await fetch(proxiedUrl(`https://www.youtube.com/oembed?url=${encodeURIComponent(url)}&format=json`), { headers: { Accept: "application/json" }, signal: previewTimeout() });
+        return res.ok ? String((await res.json()).title || "") : "";
+      });
     } catch { /* oEmbed unreachable — keep the thumbnail-only card */ }
   }
   return { title, description: "", image, site: "YouTube" };
@@ -4223,13 +4241,15 @@ async function fetchXPreview(url) {
   if (!postId) return named;
   if (!(await isProxyAvailable())) return named;
   const headers = { Accept: "application/json", "x-preview-policy": "page" };
-  const signal = typeof AbortSignal?.timeout === "function" ? AbortSignal.timeout(15_000) : undefined;
   let answer;
   try {
-    const res = await fetch(proxiedUrl(oembedUrl), { headers, signal });
-    if (res.status === 408 || res.status === 429 || res.status >= 500) return null;
-    if (!res.ok) return named;
-    answer = JSON.parse((await res.text()).slice(0, 200_000));
+    const { status, text } = await previewTurn(async () => {
+      const res = await fetch(proxiedUrl(oembedUrl), { headers, signal: previewTimeout() });
+      return { status: res.status, text: res.ok ? await res.text() : null };
+    });
+    if (status === 408 || status === 429 || status >= 500) return null;
+    if (text == null) return named;
+    answer = JSON.parse(text.slice(0, 200_000));
   } catch { return null; }
   // the picture has the words on it already; without it, the card says them
   let hasPicture = previewImageBlobs.has(pictureUrl);
@@ -4238,12 +4258,20 @@ async function fetchXPreview(url) {
   }
   return xPostPreview({ url, answer, hasPicture });
 }
-async function fetchPostPicture(pictureUrl, pageUrl) {
-  const res = await fetch(proxiedUrl(pictureUrl), { headers: { "x-preview-image": "1", "x-preview-referer": pageUrl, "x-preview-policy": "image" } });
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  const blob = await res.blob();
-  if (!blob.size || !/^image\//i.test(blob.type || "")) throw new Error("not an image");
-  return URL.createObjectURL(blob);
+function fetchPostPicture(pictureUrl, pageUrl) {
+  return fetchPreviewPicture(pictureUrl, { "x-preview-image": "1", "x-preview-referer": pageUrl, "x-preview-policy": "image" });
+}
+/** An X post that came without its picture is asked for again after ten minutes, when it's next drawn (K 03fbc59c); the card
+ *  stays as it is until then, and for good if there's still none. */
+const X_PICTURE_AGAIN_MS = 600_000;
+const xPictureAskedAt = new Map(); // url -> when
+function askAgainForXPicture(url, data, better) {
+  if (!data || data.image || !isXLink(url) || !xLinkParts(url).postId) return;
+  const at = xPictureAskedAt.get(url);
+  if (at && Date.now() - at < X_PICTURE_AGAIN_MS) return;
+  setCapped(xPictureAskedAt, url, Date.now());
+  if (!at) return; // just read
+  fetchXPreview(url).then((next) => { if (next?.image) better(next); }).catch(() => {});
 }
 
 function resolveLinkPreview(url) {
@@ -4317,13 +4345,7 @@ async function loadPreviewImage(img, imageUrl, pageUrl) {
   // from a link a contact sent, the image's server would learn the reader's IP address the moment
   // the card drew, before anything was tapped. Only a KaChat run without a relay loads it directly.
   if (!(await isProxyAvailable())) { img.src = imageUrl; return; }
-  const attempt = async (headers) => {
-    const res = await fetch(proxiedUrl(imageUrl), { headers });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const blob = await res.blob();
-    if (!blob.size || !/^image\//i.test(blob.type || "")) throw new Error("not an image");
-    return URL.createObjectURL(blob);
-  };
+  const attempt = (headers) => fetchPreviewPicture(imageUrl, headers);
   // The page's address goes only to the page's own site, and Meta's crawler retry only to Meta's
   // image servers (KaChat iOS d7c56280).
   let pageHost = "";
@@ -4353,6 +4375,7 @@ const kapostPreviewCache = new Map();
 const kapostPreviewPending = new Map();
 function resolveKaPostWebPreview(url) {
   if (!allowsPreviewPage(url)) return Promise.resolve(null);
+  if (waitsForAClick(url)) return Promise.resolve(null);
   if (kapostPreviewCache.has(url)) return Promise.resolve(kapostPreviewCache.get(url));
   if (kapostPreviewPending.has(url)) return kapostPreviewPending.get(url);
   const ytId = youtubeVideoId(url);
@@ -4371,24 +4394,27 @@ async function loadKaPostPreviewImage(img, imageUrl, pageUrl) {
   if (previewImageBlobs.has(imageUrl)) { img.src = previewImageBlobs.get(imageUrl); return; }
   if (!(await isProxyAvailable())) { img.closest(".message-link-card-thumb")?.remove(); return; }
   try {
-    img.src = await previewImageBlobs.load(imageUrl, async () => {
-      // through the relay, which holds every redirect to the same rule and sends the Referer only
-      // to the page's own host
-      const res = await fetch(proxiedUrl(imageUrl), { headers: { "x-preview-image": "1", "x-preview-referer": pageUrl, "x-preview-policy": "image" } });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const blob = await res.blob();
-      if (!blob.size || !/^image\//i.test(blob.type || "")) throw new Error("not an image");
-      return URL.createObjectURL(blob);
-    }, `kapost|${pageUrl}|${imageUrl}`);
+    // through the relay, which holds every redirect to the same rule and sends the Referer only to
+    // the page's own host
+    img.src = await previewImageBlobs.load(imageUrl, () => fetchPostPicture(imageUrl, pageUrl), `kapost|${pageUrl}|${imageUrl}`);
   } catch {
     img.closest(".message-link-card-thumb")?.remove();
   }
 }
+/** Nothing of it was read yet and the data saver is on. */
+function waitsForAClick(url) { return savesData() && !approvedPreviewUrls.has(url) && !kapostPreviewCache.has(url); }
 /** A KaPost link's card, or null while it loads or when it can't (the link itself shows then). */
 function buildKaPostWebCard(url) {
   if (!allowsPreviewPage(url)) return null;
+  if (waitsForAClick(url)) {
+    const ask = buildTapToLoadCard(url, null, () => {
+      resolveKaPostWebPreview(url).then((data) => { const card = data ? buildKaPostWebCard(url) : null; if (card) ask.replaceWith(card); }).catch(() => {});
+    });
+    return ask;
+  }
   const data = kapostPreviewCache.get(url);
   if (!data) return null;
+  askAgainForXPicture(url, data, (next) => setCapped(kapostPreviewCache, url, next));
   return buildRichLinkCard(url, data, { kapost: true });
 }
 
@@ -4594,6 +4620,7 @@ function buildLinkPreviewCard(url, { autoLoad = false, outgoing = false } = {}) 
   // Any other link: render from cached Open-Graph data, or fetch it and re-render when ready.
   if (linkPreviewCache.has(url)) {
     const data = linkPreviewCache.get(url);
+    askAgainForXPicture(url, data, (next) => { linkPreviewCache.set(url, next); linkPreviewStateVersion += 1; scheduleActiveThreadRerender(); });
     return (data && (data.image || data.title)) ? buildRichLinkCard(url, data) : null;
   }
   resolveLinkPreview(url).then(() => scheduleActiveThreadRerender());
@@ -4935,7 +4962,7 @@ function startReplyTo(messageId) {
   if (!activeConversationId) return;
   const conversationEntry = state.conversations.find((entry) => entry.id === activeConversationId);
   const message = conversationEntry?.messages.find((entry) => entry.id === messageId);
-  if (!message) return;
+  if (!message || !directReplyAction(conversationEntry, message)) return;
   cancelReply(); // an edit being written ends
   replyingToMessageId = messageId;
   const bubble = messageArea.querySelector(`[data-message-id="${CSS.escape(messageId)}"]`);
@@ -4948,8 +4975,7 @@ function slidableDirectRow(target) {
   const conversationEntry = state.conversations.find((entry) => entry.id === activeConversationId);
   const id = row.querySelector("[data-message-id]")?.dataset.messageId;
   const message = conversationEntry?.messages.find((entry) => entry.id === id);
-  if (!message || message.messageType === "giftRequest" || !hasChainTxid(message)) return null;
-  return isMessageRequest(conversationEntry) || contactForConversation(conversationEntry)?.relationshipState === "declined" ? null : row;
+  return message && directReplyAction(conversationEntry, message) ? row : null;
 }
 
 // The banner's X: cancelling an edit also empties the composer (iOS editBanner: cancelEditing +
@@ -5744,7 +5770,9 @@ function showReceivedBanner({ txId, ...item }) {
 /** A push the worker asks this window about first (public/sw.js): true once K's banner has it. */
 function showReceivedPush({ type, isTip, txId, address, sender, amount, isOwnChange, silent, route }) {
   if (!engine.address || isAppLocked() || !appIsInFront() || !pushNotificationsEnabled() || !txId) return false;
-  const said = receivedFromPush({ type, isTip, address, sender, amount, isOwnChange, shortAddress, nameOf: (who) => nameForReceivedBanner(who) });
+  // a push from a server of one's own only claims who sent it (K 03fbc59c)
+  const isNamed = getEndpoint("pushIndexer") === ENDPOINT_DEFAULTS.pushIndexer;
+  const said = receivedFromPush({ type, isTip, address, sender, amount, isOwnChange, isNamed, shortAddress, nameOf: (who) => nameForReceivedBanner(who) });
   if (!said) return false;
   return showReceivedBanner({ txId, ...said, silent, open: () => { if (route) routeNotificationClick({ route }); } });
 }
@@ -5863,6 +5891,8 @@ function routeNotificationClickNow(data, waitedSince = Date.now()) {
     // GiftRequestRoute)
     else if (route.kind === "giftRequests") void openGiftRequestChat(route.txId);
     else if (route.kind === "gifts") openGiftsRoute(route.kind);
+    // an invite canceled or gone back to the pot: Chats' Invites lists it, Kaspa Gifts doesn't (K 03fbc59c)
+    else if (route.kind === "invites") { closeOpenSheets(); setActiveAppTab("chats"); if (invitesOpen()) openInvites(); }
     else if (route.kind === "giftOpened") void openGiftOpenedChat(route.txId);
     else if (route.kind === "tab" && route.tab) setActiveAppTab(route.tab);
     // A "Received" / "Balance increased" for one address opens that address's History (iOS 13046ad).
@@ -7742,6 +7772,8 @@ installWhoCanMessageRow();
 function acceptChat(address) {
   if (!address) return;
   const key = String(address).toLowerCase();
+  // a chat deleted before is fully back (K 03fbc59c); a bot sent everything before now to nobody
+  if (loadDeletedContactAddresses().has(address)) reopenDeletedContactAddress(address, { startingNow: isKachatBot(address) });
   const s = chatRequestState();
   if (s.accepted.has(key) && !s.blocked.has(key)) return;
   s.accepted.add(key);
@@ -8707,6 +8739,7 @@ function persistStateWrites({ includeBackup = true } = {}) {
   // calls into one write of the latest snapshot). In localStorage-fallback
   // mode they write synchronously and can throw QuotaExceededError, which
   // persistState() below still handles.
+  messageSearch.it?.changed();
   const serialized = JSON.stringify(state);
   chatStorageSetSync(accountScopedKey(STORAGE_KEY), serialized);
   // STATE_BACKUP_KEY holds a byte-identical copy of STORAGE_KEY, purely as a corruption-
@@ -9122,6 +9155,8 @@ function deleteSelectedMessages() {
   persistState();
   closeDeleteSelectedConfirmation();
   exitMessageSelection();
+  const gone = new Set(removed.flatMap((message) => [message.id, message.txid].filter(Boolean)));
+  messageSearch.it?.forget((hit) => hit.place === conversationEntry.id && gone.has(hit.id));
   renderChats(); // its row says the one before now
   setStatus(countedText(count, "1 message deleted locally", "{n} messages deleted locally"));
 }
@@ -10179,6 +10214,8 @@ function scheduleReplyGapRefetch(conversationEntry, { force = false, onlyTxid = 
     const env = parseReplyEnvelope(m.text);
     const target = String(env?.replyToId || "");
     if (!target || have.has(target) || have.has(target.toLowerCase())) continue;
+    // a reply to a message that was still Sending names no transaction: nothing to fetch (K 03fbc59c)
+    if (!/^[0-9a-f]{64}$/i.test(target)) continue;
     if (onlyTxid && target !== onlyTxid) continue;
     if (!force && replyGapAttempted.has(target)) continue;
     const at = Number(m.createdAt || 0) || Date.now();
@@ -12136,7 +12173,7 @@ function rememberUsedState(address, owner, used) {
 /// The same for an address about to be handed out as fresh (K f4e704f4 freshAddressUsedState): one slow or refused answer
 /// isn't the end of it. It's asked again, of the Explorer's server too when K's own address is the one set (never past a
 /// server someone chose), and coins on it, as a node sees them, make it used whatever the history says. Null: nobody answered.
-async function freshAddressUsedState(address, owner = engine.address) {
+async function freshAddressUsedState(address, owner = engine.address, { nodeIsEnough = false } = {}) {
   if (!String(address || "").trim()) return null;
   if (loadSpendingBalCache(owner)[address]?.used === true) return true;
   const own = getEndpoint("kaspaApi");
@@ -12151,6 +12188,7 @@ async function freshAddressUsedState(address, owner = engine.address) {
     try {
       const coins = await Promise.race([engine.getUtxosWithCovenants([address]), new Promise((resolve) => setTimeout(resolve, 5000, null))]);
       if (Array.isArray(coins) && coins.length) used = true;
+      else if (Array.isArray(coins) && used == null && nodeIsEnough) used = false;
     } catch { /* no node: the history is all there is */ }
   }
   return rememberUsedState(address, owner, used);
@@ -13053,8 +13091,9 @@ async function runAddressActivityCheck() {
     // The transactions behind each address's coins now (not block rewards): what an increase the
     // history can't explain is checked against (K 46bde0ad announceUnattributedCoins).
     const coinTxIds = new Map();
+    const addressOf = coinAddressFinder(engine.kaspa, addresses);
     for (const entry of response?.entries || []) {
-      const address = String(entry.address ?? entry.entry?.address ?? "");
+      const address = addressOf(entry);
       if (!balances.has(address)) continue;
       balances.set(address, balances.get(address) + BigInt(entry.amount ?? entry.entry?.amount ?? 0));
       const txid = String(entry.outpoint?.transactionId ?? entry.entry?.outpoint?.transactionId ?? "").trim().toLowerCase();
@@ -16539,8 +16578,9 @@ async function spendingBalancesBatchSompi(addresses) {
   );
   const byAddress = new Map(addresses.map((a) => [a, 0]));
   const coins = [];
+  const addressOf = coinAddressFinder(engine.kaspa, addresses);
   for (const entry of response?.entries || []) {
-    const address = String(entry.address ?? entry.entry?.address ?? "");
+    const address = addressOf(entry);
     if (!byAddress.has(address)) continue;
     const amount = Number(entry.amount ?? entry.entry?.amount ?? 0);
     byAddress.set(address, byAddress.get(address) + amount);
@@ -18251,10 +18291,10 @@ document.querySelector("[data-help-kusdt]")?.addEventListener("click", () => { o
 const APP_VERSION = "5.6.1";
 // The build shown: "5.5.1 (1)". Bumped by one on every push, so About says exactly which build is
 // running; it starts over at 1 with each new version (5.5 ran from 1 to 65).
-const APP_DISPLAY_BUILD = 1;
+const APP_DISPLAY_BUILD = 2;
 // Never shown, never reset: bumped by one on every push too, so an open K compares builds in order
 // (ui/app-update.js reads version.json's build) - a reset count would leave everyone behind.
-const APP_BUILD = 517;
+const APP_BUILD = 518;
 // "5.2.2 (194)", as iOS AppVersion.display writes it.
 const APP_VERSION_LABEL = `${APP_VERSION} (${APP_DISPLAY_BUILD})`;
 // The log across reloads starts with this page load's "Launch K …" line (iOS 8e1c3500).
@@ -19032,7 +19072,12 @@ async function freshSelfSendAddress() {
   if (!owner) return null;
   let saved = null;
   try { saved = localStorage.getItem(accountScopedKey(SELF_SEND_FRESH_KEY, owner)); } catch { saved = null; }
-  if (saved && loadSpendingBalCache()[saved]?.used !== true) return saved;
+  if (saved) {
+    // another device with the same words may have used it since (K 03fbc59c); nobody could say: none
+    const used = await freshAddressUsedState(saved, owner, { nodeIsEnough: true });
+    if (engine.address !== owner || used == null) return null;
+    if (!used) return saved;
+  }
   try { await ensureRuntimes({ quiet: true }); } catch { /* checked below */ }
   const fresh = (await reserveFreshSpendingAddresses(1))[0]?.address || null;
   if (!fresh || engine.address !== owner) return null;
@@ -24089,7 +24134,7 @@ function renderMessages(conversationEntry) {
   // drawn again. ("Today" moves at midnight, so the date is in it too.)
   const rowContext = JSON.stringify([
     messageSelectionMode, peerAvatarHtml, ownAvatarHtml, peerName, Boolean(requestContact),
-    isAcceptedContact(requestContact, conversationEntry), photosAreHidden(photosUnlockAt), heldPhotoReveals.size, engine.address || "",
+    isAcceptedContact(requestContact, conversationEntry), directRepliesOpen(conversationEntry), photosAreHidden(photosUnlockAt), heldPhotoReveals.size, engine.address || "",
     new Date().toDateString(),
   ]);
   if (threadRowCache.entry !== conversationEntry || threadRowCache.context !== rowContext) {
@@ -24364,8 +24409,7 @@ function renderMessages(conversationEntry) {
       // Only an accepted contact's links fetch on render. A stranger's link renders as a neutral
       // "Tap to load preview" card and only touches the link's server when you tap it; your own
       // outgoing links and anything already resolved this session show as before.
-      const autoFetch = message.direction === "outgoing"
-        || isAcceptedContact(requestContact, conversationEntry)
+      const autoFetch = (!savesData() && (message.direction === "outgoing" || isAcceptedContact(requestContact, conversationEntry)))
         || (previewable && (linkPreviewCache.has(previewable) || approvedPreviewUrls.has(previewable)));
       // A card can show the linked site's picture or the shared photo itself, so while photos from
       // this person are held back nothing is fetched and it is a hidden photo's tile (iOS 4f8e14bb).
@@ -24398,7 +24442,7 @@ function renderMessages(conversationEntry) {
             openOneToOneMessageMenu(message.id, pressOn(card, event), { kind: "link", url: previewable });
           }, { sinks: true });
           // and a click on it: the link's choices (K audit 2026-12-06 M9)
-          offerLinkChoices(card, () => card, () => startReplyTo(message.id));
+          offerLinkChoices(card, () => card, directReplyAction(conversationEntry, message));
         }
       }
     }
@@ -24415,10 +24459,10 @@ function renderMessages(conversationEntry) {
     onContextGesture(bubble, (event) => {
       event.preventDefault();
       if (messageSelectionMode) return;
-      if (openLinkActionsMenuFor(bubble, event, () => startReplyTo(message.id))) return;
+      if (openLinkActionsMenuFor(bubble, event, directReplyAction(conversationEntry, message))) return;
       openOneToOneMessageMenu(message.id, pressOn(bubble, event));
     }, { sinks: true });
-    offerLinkChoices(bubble, () => bubble, () => startReplyTo(message.id));
+    offerLinkChoices(bubble, () => bubble, directReplyAction(conversationEntry, message));
     // A left click opens the same menu, the quick reactions with it (owner, Build 298).
     onMessageClick(bubble, (event) => {
       if (messageSelectionMode) return;
@@ -25315,6 +25359,9 @@ async function openChatWithAddress({ address, name, paymentMode = false } = {}) 
   const clean = String(address || "").trim();
   if (!clean || !isValidKaspaAddressString(clean)) { showCopyToast("This poster has no valid Kaspa address."); return; }
   if (clean === engine.address) { showCopyToast("That's your own address."); return; }
+  // a bot is added, as from Add Bot: its earlier messages stay out
+  const bot = kachatBotFor(clean);
+  if (bot && !state.contacts.some((entry) => entry.address === clean)) startKachatBotChat(bot);
   let contact = state.contacts.find((entry) => entry.address === clean);
   if (!contact) {
     const createdAt = Date.now();
@@ -28760,6 +28807,7 @@ function deleteConversationsByIds(ids, { quiet = false } = {}) {
   }
   state.conversations = state.conversations.filter((entry) => !idsToDelete.has(entry.id));
   state.contacts = state.contacts.filter((contact) => !contactIdsToDelete.has(contact.id));
+  messageSearch.it?.forget((hit) => idsToDelete.has(hit.place));
   if (activeConversationId && idsToDelete.has(activeConversationId)) setActiveConversationId(null);
   refreshSubscriptionAddresses({ restart: true });
   persistState();
@@ -34862,6 +34910,25 @@ document.querySelector('[data-passphrase-preview="import"]')?.addEventListener("
   if (found) selectImportFoundAddress(nodes, found);
 });
 
+/** When each address was last used (lower-cased address -> ms; one never used is left out), or null when it isn't known in
+ *  time: a request that failed is no evidence of an unused address. */
+async function addressesLastUsed(addresses, { timeoutMs }) {
+  const signal = typeof AbortSignal?.timeout === "function" ? AbortSignal.timeout(timeoutMs) : undefined;
+  const base = String(getEndpoint("kaspaApi") || "").replace(/\/+$/, "");
+  const batches = [];
+  for (let at = 0; at < addresses.length; at += 100) batches.push(addresses.slice(at, at + 100));
+  try {
+    const used = new Map();
+    await Promise.all(batches.map(async (batch) => {
+      const response = await fetch(`${base}/addresses/active`, { method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json" }, body: JSON.stringify({ addresses: batch }), cache: "no-store", signal });
+      const rows = response.ok ? await response.json() : null;
+      if (!Array.isArray(rows)) throw new Error("not answered");
+      for (const row of rows) if (row?.active) used.set(String(row.address || "").toLowerCase(), Number(row.lastTxBlockTime) || 0);
+    }));
+    return used;
+  } catch { return null; }
+}
+
 /**
  * Import's search (iOS da467165 findImportAccounts): every wallet type's addresses in one balance
  * call, plus each type's address #0 on Kaspa REST, so an emptied wallet or a chat identity still
@@ -34875,13 +34942,17 @@ async function findImportAccounts(phrase, passphrase) {
   }
   if (!candidates.length) throw new Error("no addresses to check");
   const atZero = candidates.filter((entry) => entry.index === 0).map((entry) => entry.address);
-  const [balances, history] = await Promise.all([
+  const [balances, history, lastUsed] = await Promise.all([
     spendingBalancesBatchSompi(candidates.map((entry) => entry.address)),
     // A failed probe counts as no history: this only ranks what import shows first, and every
     // wallet type stays one click away.
     Promise.all(atZero.map(async (address) => ((await spendingAddressHasHistory(address, { timeoutMs: 8000 })) === true ? address : null))),
+    // every address's last use, in one question; not answered soon, #0's alone is known (K 03fbc59c)
+    addressesLastUsed(candidates.map((entry) => entry.address), { timeoutMs: 5000 }),
   ]);
-  return rankImportAccounts(candidates, balances, new Set(history.filter(Boolean)), WALLET_SOURCE_FAMILIES);
+  const found = rankImportAccounts(candidates, balances, importAddressesWithHistory(candidates, history.filter(Boolean), lastUsed), WALLET_SOURCE_FAMILIES);
+  const known = new Set(loadSavedAccounts().map((entry) => String(entry?.address || "").toLowerCase()));
+  return likeliestImportFirst(found, { isKnown: (address) => known.has(String(address).toLowerCase()), hasNotes: (address) => hasSavedHandshakeNote(address, { indexerUrl: currentIndexerUrl() }) });
 }
 
 /** Address #0 of every wallet type these words could be: the rows See Every Wallet Type offers.
@@ -37404,6 +37475,8 @@ function giftExpiriesForPush() {
       if (Number.isFinite(ends)) out[address] = ends;
     }
   } catch { /* not started */ }
+  // invites too, over or not: one back in the pot before its end was canceled, after it nobody opened it (K 03fbc59c)
+  try { if (inviteManager && isOffered("invites")) Object.assign(out, inviteManager.linkEnds); } catch { /* not started */ }
   return out;
 }
 /** A link given or over: the push registration and the worker's list follow (only when the waiting set changed). */
@@ -38057,6 +38130,7 @@ queueMicrotask(async () => {
       // messages is taken for one the indexer removed (audit 2026-11-25 #25).
       localAccountAddresses: () => { try { return loadSavedAccounts().map((entry) => entry?.address).filter(Boolean); } catch { return []; } },
       onUnreadChanged: () => updateChatsListTabBadges(),
+      onMessagesChanged: () => messageSearch.it?.changed(),
       // A room switched off or left takes its top-row pin with it (K 518fdc8c).
       onRoomRemoved: (name) => dropChatRoomPin(name),
       readDraft, saveDraft,
@@ -38854,6 +38928,7 @@ function saveGroupMessages(groupId, list, owner = engine.address) {
   if (!all[wallet]) all[wallet] = {};
   all[wallet][groupId] = list;
   saveGroupMsgAll(all);
+  messageSearch.it?.changed();
 }
 // Returns true if this was a new message (deduped by msgIdHex, then txId, then id).
 // A mention of you: `@<your address>` (optionally brace-wrapped, as older desktop builds wrote it).
@@ -39257,6 +39332,7 @@ async function deleteGroupsWithOwnerNotice(groupIds) {
     }
     if (activeGroupId === id) closeGroupChat();
     try { mgr.deleteGroup(id); } catch { /* already gone */ }
+    messageSearch.it?.forget((hit) => hit.kind === "groups" && hit.place === id);
     deleted.push(id);
   }
   setStatus(deleted.length ? "Group deleted" : "");
@@ -40137,8 +40213,19 @@ function openMessageMenu({ press, reaction, items }) {
   });
 }
 
-/** Whether a 1:1 row has its transaction id: what a reply or reaction names, the only id both sides share. */
-function hasChainTxid(message) { return /^[0-9a-f]{64}$/i.test(String(message?.txid || "")); }
+/** Whether a 1:1 or group row (`txid`, `txId`) has its transaction id: what a reply or reaction names, the only id both
+ *  sides share. */
+function hasChainTxid(message) { return /^[0-9a-f]{64}$/i.test(String(message?.txid || message?.txId || "")); }
+/** Not in a Message Request nor a declined chat: there's no composer there. */
+function directRepliesOpen(conversationEntry) {
+  return !isMessageRequest(conversationEntry) && contactForConversation(conversationEntry)?.relationshipState !== "declined";
+}
+/** Reply for a 1:1 message, or null where it can't be: still Sending or Failed (a reply names its transaction, and it has
+ *  none yet), a gift request's row, a chat with no composer (K 03fbc59c). */
+function directReplyAction(conversationEntry, message) {
+  return hasChainTxid(message) && message.messageType !== "giftRequest" && directRepliesOpen(conversationEntry) ? () => startReplyTo(message.id) : null;
+}
+function groupReplyAction(message) { return hasChainTxid(message) && !message.system ? () => startGroupReply(message) : null; }
 function openQuickReactionBar(conversationEntry, message, bubble) {
   const targetTxId = message.txid || message.id;
   const myAddress = engine.address || "";
@@ -40148,7 +40235,7 @@ function openQuickReactionBar(conversationEntry, message, bubble) {
     alignRight: message.direction !== "incoming",
     current,
     onReact: (emoji) => sendReaction(conversationEntry, message, emoji),
-    onReply: () => startReplyTo(message.id),
+    onReply: directReplyAction(conversationEntry, message),
   });
 }
 
@@ -40162,9 +40249,9 @@ function openQuickReactionBarFor({ anchor, alignRight = false, current = null, o
       <button type="button" class="quick-reaction-more" data-quick-more aria-label="More reactions">+</button>
       ${quickReactionEmojis().map((emoji) => `<button type="button" class="quick-reaction-emoji" data-quick-emoji="${escapeHtml(emoji)}">${escapeHtml(emoji)}</button>`).join("")}
     </div>
-    <button type="button" class="quick-reaction-reply" data-quick-reply aria-label="Reply">
+    ${onReply ? `<button type="button" class="quick-reaction-reply" data-quick-reply aria-label="Reply">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 17 4 12 9 7"/><path d="M20 18v-2a4 4 0 0 0-4-4H4"/></svg>
-    </button>`;
+    </button>` : ""}`;
   document.body.append(bar);
   const rect = anchor.getBoundingClientRect();
   const size = bar.getBoundingClientRect();
@@ -40421,7 +40508,7 @@ function openOneToOneMessageMenu(messageId, press, kindOverride = null) {
     kindInfo,
     copyText,
     // a reply only once the message is on chain: before, it named a local id the other side never has (K 1c54aa68)
-    onReply: giftRow || !hasChainTxid(message) ? null : () => startReplyTo(message.id),
+    onReply: giftRow || !hasChainTxid(message) ? null : directReplyAction(conversationEntry, message),
     onSelect: () => enterMessageSelection(message.id),
     onRetry: failed && partCluster ? () => retryOneToOneParts(conversationEntry.id, partCluster)
       : failed && chessRetryFits(conversationEntry, message) ? () => runEngineSendPipeline(conversationEntry.id, message.id) : null,
@@ -40454,7 +40541,7 @@ function openGroupMessageMenu(message, press, kindOverride = null) {
   const failed = message.direction === "local" && (partCluster ? partCluster.status === "failed" : message.status === MESSAGE_STATUSES.FAILED);
   const reactionRows = key ? groupReactionsFor(activeGroupId, key, message.msgIdHex) : [];
   const copyText = decodeGroupMentions(plain);
-  const onReply = () => startGroupReply(message);
+  const onReply = groupReplyAction(message);
   const onSelect = () => enterGroupSelection(key);
   const retryGroupId = activeGroupId;
   const onRetry = failed ? (partCluster ? () => retryGroupParts(retryGroupId, partCluster) : () => retryGroupMessage(message)) : null;
@@ -40462,7 +40549,7 @@ function openGroupMessageMenu(message, press, kindOverride = null) {
   if (kindInfo.kind === "text") {
     const explorer = message.txId ? { label: "View in Explorer", icon: MSG_MENU_ICONS.explorer, onClick: () => window.open(explorerTxUrl(message.txId), "_blank", "noopener,noreferrer") } : null;
     items = [
-      { label: "Reply", icon: MSG_MENU_ICONS.reply, onClick: onReply },
+      onReply ? { label: "Reply", icon: MSG_MENU_ICONS.reply, onClick: onReply } : null,
       message.direction === "local" && message.txId && message.status === MESSAGE_STATUSES.CONFIRMED && isEditableContent(message.text)
         ? { label: "Edit", icon: MSG_MENU_ICONS.edit, onClick: () => startGroupEdit(message) } : null,
       { label: "Copy Message", icon: MSG_MENU_ICONS.copy, onClick: () => copyTextToClipboard(copyText).then(() => showCopyToast("Message copied to clipboard.")).catch(() => {}) },
@@ -40543,6 +40630,7 @@ document.querySelector("[data-group-delete-selected]")?.addEventListener("click"
   const all = groupMessages(activeGroupId);
   rememberDeletedGroupMessages(all.filter((m) => keys.has(groupMsgKey(m))));
   saveGroupMessages(activeGroupId, all.filter((m) => !keys.has(groupMsgKey(m))));
+  messageSearch.it?.forget((hit) => hit.kind === "groups" && hit.place === activeGroupId && keys.has(hit.id));
   exitGroupSelection();
   renderGroupList();
 });
@@ -40780,8 +40868,7 @@ function renderGroupMessages() {
       // The 1:1 rule (iOS 680cff3): your own messages and senders you have accepted as contacts
       // auto-load; anyone else's preview waits for a tap, so their server never learns your IP.
       const senderContact = message.direction === "incoming" ? state.contacts.find((c) => c.address === message.senderAddress) : null;
-      const groupAutoFetch = message.direction !== "incoming"
-        || (senderContact && isAcceptedContact(senderContact))
+      const groupAutoFetch = (!savesData() && (message.direction !== "incoming" || (senderContact && isAcceptedContact(senderContact))))
         || (previewable && (linkPreviewCache.has(previewable) || approvedPreviewUrls.has(previewable)));
       const card = internalLink
         ? buildInternalLinkCard(internalLink)
@@ -40808,7 +40895,7 @@ function renderGroupMessages() {
             if (groupSelectionMode) return;
             openGroupMessageMenu(message, pressOn(card, event), { kind: "link", url: previewable });
           }, { sinks: true });
-          offerLinkChoices(card, () => card, () => startGroupReply(message));
+          offerLinkChoices(card, () => card, groupReplyAction(message));
         }
       }
     }
@@ -40825,10 +40912,10 @@ function renderGroupMessages() {
     onContextGesture(bubble, (event) => {
       event.preventDefault();
       if (groupSelectionMode) return;
-      if (openLinkActionsMenuFor(bubble, event, () => startGroupReply(message))) return;
+      if (openLinkActionsMenuFor(bubble, event, groupReplyAction(message))) return;
       openGroupMessageMenu(message, pressOn(bubble, event));
     }, { sinks: true });
-    offerLinkChoices(bubble, () => bubble, () => startGroupReply(message));
+    offerLinkChoices(bubble, () => bubble, groupReplyAction(message));
     // A left click opens the same menu, the quick reactions with it (owner, Build 298).
     onMessageClick(bubble, (event) => {
       if (groupSelectionMode) return;
@@ -40842,7 +40929,7 @@ function renderGroupMessages() {
       openQuickReactionBarFor({
         anchor: bubble, alignRight: !incoming, current,
         onReact: (emoji) => sendGroupReaction(activeGroupId, message, emoji),
-        onReply: () => startGroupReply(message),
+        onReply: groupReplyAction(message),
       });
     });
     if (groupSelectionMode) {
@@ -42452,7 +42539,7 @@ attachReplySlide(groupMessageArea, {
 });
 function groupMessageForRow(row) {
   const message = groupMessages(activeGroupId).find((entry) => groupMsgKey(entry) === row.dataset.groupMsgKey);
-  return message && !message.system && hasChainTxid(message) ? message : null;
+  return message && groupReplyAction(message) ? message : null;
 }
 let groupVoiceRecorder = null, groupVoiceChunks = [], groupVoiceStartMs = 0, groupVoiceTimer = null, groupVoiceMime = "";
 // A start waiting on the microphone prompt (startGroupVoice): a second tap meanwhile is ignored, and
@@ -42466,6 +42553,7 @@ function autoGrowGroupComposer() {
 }
 
 function startGroupReply(message) {
+  if (!groupReplyAction(message)) return;
   cancelGroupReply(); // an edit being written ends
   groupReplyTarget = message;
   const row = groupMessageArea?.querySelector(`[data-group-msg-key="${CSS.escape(groupMsgKey(message))}"]`);

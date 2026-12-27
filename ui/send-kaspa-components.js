@@ -302,24 +302,30 @@ export const SEND_FEE_TIERS = [
 const CONGESTION_ASK_MS = 20_000, CONGESTION_AGAIN_MS = 21_000, CONGESTION_SECOND_LOOK_MS = 2_000;
 export function createNetworkCongestion({ read, secondLookMs = CONGESTION_SECOND_LOOK_MS, now = () => Date.now() } = {}) {
   let isBusy = false, readAt = -Infinity;
+  let look = null;
   const busyNow = async () => { try { return (await read())?.isBusy ?? null; } catch { return null; } };
   return {
     get isBusy() { return isBusy; },
     /** Asks a node, at most every 20 seconds. Busy only when a second look, 2 seconds on, says so too: a node's estimate
      *  jumps for a second at a time on a quiet network. */
-    async refresh() {
-      if (now() - readAt <= CONGESTION_ASK_MS) return isBusy;
-      readAt = now();
-      let busy = await busyNow();
-      if (busy == null) { readAt = -Infinity; return isBusy; }
-      if (busy && !isBusy) {
-        await new Promise((resolve) => setTimeout(resolve, secondLookMs));
-        busy = (await busyNow()) ?? false;
-      }
-      isBusy = busy;
-      return isBusy;
+    refresh() {
+      // one look for whoever asks meanwhile: a second screen got "quiet" while the first was between its two reads
+      look ??= readNow().finally(() => { look = null; });
+      return look;
     },
   };
+  async function readNow() {
+    if (now() - readAt <= CONGESTION_ASK_MS) return isBusy;
+    readAt = now();
+    let busy = await busyNow();
+    if (busy == null) { readAt = -Infinity; return isBusy; }
+    if (busy && !isBusy) {
+      await new Promise((resolve) => setTimeout(resolve, secondLookMs));
+      busy = (await busyNow()) ?? false;
+    }
+    isBusy = busy;
+    return isBusy;
+  }
 }
 let congestion = createNetworkCongestion({ read: async () => null });
 let congestionTimer = 0;
@@ -334,13 +340,14 @@ async function watchCongestion() {
   window.clearTimeout(congestionTimer);
   congestionTimer = 0;
   const onScreen = () => shortFeeSections().filter((section) => section.offsetParent !== null);
-  if (!onScreen().length) return;
+  if (!onScreen().length || document.hidden) return; // hidden: asked again on the way back
   if (await congestion.refresh()) shortFeeSections().forEach(openFeeSection);
   else if (!congestionTimer && onScreen().length) congestionTimer = window.setTimeout(watchCongestion, CONGESTION_AGAIN_MS);
 }
 /** `read()`: the node's fee picture, `{ isBusy }`, or null. Once, at start. */
 export function configureNetworkCongestion({ read }) {
   congestion = createNetworkCongestion({ read });
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) void watchCongestion(); });
   document.addEventListener("click", (event) => {
     const button = event.target.closest?.("[data-sk-fee-advanced]");
     const section = button?.closest("[data-sk-fee-section]");

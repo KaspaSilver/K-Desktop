@@ -11,12 +11,13 @@ export const RECEIVED_BANNER_MS = 5000;
 
 /** What the banner says for a push the worker holds back (public/sw.js), from the push itself; null: not Kaspa received.
  *  `amount` is "1.5 KAS" or "" when the push names none. */
-export function receivedFromPush({ type, address = "", sender = "", amount = "", isTip = false, isOwnChange = false, shortAddress, nameOf }) {
+export function receivedFromPush({ type, address = "", sender = "", amount = "", isTip = false, isOwnChange = false, isNamed = true, shortAddress, nameOf }) {
   if (type === "address_activity") {
     if (isOwnChange) return { title: "Leftover Kaspa Moved", text: amount || "Kaspa", person: null };
     return { title: "", text: amount ? `Received ${amount} on ${shortAddress(address)}` : "Received Kaspa", person: null };
   }
   if (isTip) return { title: "Received tip", text: amount || "Posts", person: null };
+  if (type === "payment" && sender && !isNamed) return { title: "", text: `Received ${amount || "Kaspa"}`, person: null };
   if (type === "payment" && sender) return { title: nameOf(sender), text: `Received ${amount || "Kaspa"}`, person: sender };
   return null;
 }
@@ -88,6 +89,9 @@ export function createReceivedBanner({ pictureHtml, logoUrl, chime = () => {} })
       hide(item.open);
     });
   }
+  // K left behind another tab, or closed: what's waiting is in Profile's bell, and shown on the way back it would be old
+  // news (K 03fbc59c)
+  document.addEventListener("visibilitychange", () => { if (document.hidden) { waiting = []; hide(); } });
   return {
     show(item) { if (current) waiting.push(item); else draw(item); },
     /** Log Out or an account switch: nothing of the last account's stays or follows. */

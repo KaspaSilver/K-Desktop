@@ -7,8 +7,11 @@
 export const MAX_SEARCHED_LENGTH = 24_000;
 /** Newest first; a letter alone can match everything. */
 export const MAX_HITS = 300;
-/** Read again once older than this, so what arrived since is found. */
+/** What was read is used at least this long, so a busy moment doesn't read everything on every letter; after it, again once
+ *  something changed (K 03fbc59c). */
 const FRESH_FOR_MS = 20_000;
+/** Read again after this whatever happened. */
+const OLD_AFTER_MS = 600_000;
 /** A word typed fast is looked for once. */
 const TYPING_MS = 120;
 
@@ -83,7 +86,7 @@ export function findMessages(words, messages, shows = () => true) {
  * `shows(kind)`; `onChange()` when `hits` or `isReading` did.
  */
 export function createMessageSearch({ readAll, shows, onChange, now = () => Date.now(), typingMs = TYPING_MS }) {
-  let messages = null, readAt = 0, run = 0, timer = null;
+  let messages = null, readAt = 0, isStale = false, run = 0, timer = null;
   let hits = [], isReading = false, asked = "";
   const set = (nextHits, reading) => {
     const same = isReading === reading && nextHits.length === hits.length && nextHits.every((hit, i) => hit.key === hits[i].key && JSON.stringify(hit.snippet) === JSON.stringify(hits[i].snippet));
@@ -118,8 +121,9 @@ export function createMessageSearch({ readAll, shows, onChange, now = () => Date
       const words = searchWords(text);
       if (!words.length) { set([], false); return; }
       timer = setTimeout(async () => {
-        if (!messages || now() - readAt > FRESH_FOR_MS) {
+        if (!messages || now() - readAt > (isStale ? FRESH_FOR_MS : OLD_AFTER_MS)) {
           if (!messages) set([], true);
+          isStale = false;
           const all = await read(mine);
           if (!all) return;
           messages = all;
@@ -128,11 +132,20 @@ export function createMessageSearch({ readAll, shows, onChange, now = () => Date
         if (mine === run) set(findMessages(words, messages, shows), false);
       }, typingMs);
     },
+    /** A message came, changed or went: what was read is read again, once it's 20 seconds old. */
+    changed() { isStale = true; },
+    /** Deleted on this device: out of what was read and of what's shown, at once. `isGone({ kind, place, id })`. */
+    forget(isGone) {
+      isStale = true;
+      if (messages) messages = messages.filter((message) => !isGone(message));
+      const kept = hits.filter((hit) => !isGone(hit));
+      if (kept.length !== hits.length) set(kept, isReading);
+    },
     /** The search closed, or another account: nothing read stays in memory. */
     close() {
       clearTimeout(timer);
       run += 1;
-      messages = null; readAt = 0; asked = "";
+      messages = null; readAt = 0; isStale = false; asked = "";
       set([], false);
     },
   };

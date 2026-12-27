@@ -674,6 +674,13 @@ export function createInviteManager(deps, { storage = globalThis.localStorage, n
     get sent() { load(); return made.filter((item) => item.txId).sort((a, b) => b.createdAt - a.createdAt); },
     /** Made and not over yet: what the push service watches for its opening (K d866f750 waitingAddresses). */
     waitingAddresses: () => { load(); return made.filter((item) => !over[item.address]).sort((a, b) => (Number(b.createdAt) || 0) - (Number(a.createdAt) || 0)).map((item) => item.address.toLowerCase()); },
+    /** When each link goes back to the pot by itself (address -> ms), for the push worker's words. A little early, as it's
+     *  counted in blocks: canceled before then, "Nobody opened your invite" after (K 03fbc59c linkEnds). */
+    get linkEnds() {
+      load();
+      const life = Number(c.linkBack) * 100 * 0.98;
+      return Object.fromEntries(made.filter((item) => Number(item.createdAt) > 0).map((item) => [item.address.toLowerCase(), Math.round(Number(item.createdAt) + life)]));
+    },
     isWorking: (address) => working.has(address), wasOpenedHere: (address) => openedHere.has(address), get isNotNew() { return isNotNew(); },
     /** The pot couldn't cover what the next invite would take out of it. */
     get potIsLow() { return savedCount === 0 && potSompi != null && potSompi < need(Math.max(1, ...earners.map((entry) => entry.count))); },

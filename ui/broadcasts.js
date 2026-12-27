@@ -1040,6 +1040,7 @@ function retentionCutoffMs(channel) {
 // or live block hit: the cache holds every indexed room's history.
 let cacheSaveTimer = 0;
 function saveCache() {
+  deps?.onMessagesChanged?.();
   if (cacheSaveTimer) return;
   cacheSaveTimer = window.setTimeout(() => { cacheSaveTimer = 0; saveCacheNow(); }, 500);
 }
@@ -1582,6 +1583,9 @@ const BACKFILL_RESUME_TRIES = 3;
 // that have any (K a512e744 olderHistoryCursor). Not the oldest row held: a browser that was away for
 // months holds old rows with a gap after them, and paging from here fills it.
 const olderHistoryCursor = new Map();
+/** The block time the open room shows its rows from, below the gap that cursor marks: a message the search found is on this
+ *  device, so the room shows it whatever is still to be filled in above today's (K 03fbc59c foundFloor). */
+let foundFloor = null; // { channel, at }
 /** Rooms paged back to their first message this session. */
 const historyStartReached = new Set();
 const OLDER_PAGES_PER_LOAD = 5;
@@ -2513,6 +2517,7 @@ function retryBroadcastMessage(m) {
 let broadcastReplyTarget = null; // { txId, senderAddress, preview }
 
 function startBroadcastReply(m) {
+  if (m.status) return; // still Sending, or Failed: no transaction to name yet
   cancelBroadcastReply(); // an edit being written ends
   broadcastReplyTarget = {
     txId: m.txId,
@@ -2882,7 +2887,7 @@ async function loadEarlierRoomMessages() {
 }
 function renderRoom() {
   const inRoom = Boolean(activeChannel);
-  if (inRoom && roomWindowChannel !== activeChannel) { roomWindowChannel = activeChannel; roomWindow = ROOM_WINDOW; keepInPlaceAfterOlderLoad = null; lastRenderedNewestKey = null; lastRenderedCount = 0; }
+  if (inRoom && roomWindowChannel !== activeChannel) { roomWindowChannel = activeChannel; roomWindow = ROOM_WINDOW; foundFloor = null; keepInPlaceAfterOlderLoad = null; lastRenderedNewestKey = null; lastRenderedCount = 0; }
   if (roomEl) roomEl.hidden = !inRoom;
   // The room takes the detail pane beside the Chats list (the app decides what that means for
   // the layout).
@@ -2903,7 +2908,8 @@ function renderRoom() {
   const hidden = hiddenIn(activeChannel);
   // Rows from before a gap the indexer hasn't filled yet wait for Load earlier: after a month away they sat
   // right above today's, as if nothing were missing (K 345a03c3, audit 2026-12-03 L14).
-  const edge = olderHistoryCursor.get(activeChannel) ?? null;
+  const gapEnd = olderHistoryCursor.get(activeChannel) ?? null;
+  const edge = gapEnd == null || foundFloor?.channel !== activeChannel ? gapEnd : Math.min(gapEnd, foundFloor.at + 1);
   const visibleRoomMessages = (messageCache[activeChannel] || []).filter((m) =>
     (edge == null || Number(m.blockTime) >= edge - 1 || m.status) && !hidden.has(m.senderAddress) && !isOtherAccountsUnsentRow(m) && !deps.parseReactionEnvelope?.(m.content) && !deps.parseEditEnvelope?.(m.content));
   // A long voice note: one bubble at its first part, the others hidden (KaPost 1b15521).
@@ -4164,10 +4170,15 @@ export function openBroadcastRoomAtMessage(channel, txId) {
   window.setTimeout(() => {
     if (activeChannel !== clean || !roomBodyEl) return;
     const rows = messageCache[clean] || [], index = rows.findIndex((m) => m.txId === txId);
-    if (index >= 0 && rows.length - index + 20 > roomWindow) {
-      try { roomBodyEl.dispatchEvent(new Event("kachat:pin-hold")); } catch { /* no pin */ }
-      roomWindow = rows.length - Math.max(0, index - 20);
-      renderRoom();
+    if (index >= 0) {
+      const top = Math.max(0, index - 20), at = Number(rows[top].blockTime || 0);
+      const behindGap = (olderHistoryCursor.get(clean) ?? 0) > Number(rows[index].blockTime || 0);
+      foundFloor = { channel: clean, at }; // kept: the room's first read may find the gap only after this
+      if (behindGap || rows.length - top > roomWindow) {
+        try { roomBodyEl.dispatchEvent(new Event("kachat:pin-hold")); } catch { /* no pin */ }
+        roomWindow = Math.max(roomWindow, rows.length - top);
+        renderRoom();
+      }
     }
     jumpToBroadcastMessage(txId, { atOnce: true });
   }, 60);

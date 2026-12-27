@@ -1013,6 +1013,20 @@ async function fetchSelfStashTransactionsFromChain({ walletAddress, cursor = 0, 
   return rows;
 }
 
+/** Whether K wrote any note to itself from this address; null when the indexer can't say within 3 seconds (K 03fbc59c
+ *  hasSelfStash). Import asks it to tell an account's address from its others. */
+export async function hasSavedHandshakeNote(owner, { indexerUrl } = {}) {
+  if (!/^https?:\/\//i.test(String(indexerUrl || ""))) return null;
+  const baseUrl = normalizeBaseUrl(indexerUrl);
+  if (shouldSkipIndexer(baseUrl)) return null;
+  const scope = Array.from(new TextEncoder().encode("saved_handshake"), (b) => b.toString(16).padStart(2, "0")).join("");
+  try {
+    const response = await fetch(`${baseUrl}/self-stash/by-owner?${new URLSearchParams({ owner, scope, limit: "1", block_time: "0" })}`, { headers: { Accept: "application/json" }, cache: "no-store", signal: timeoutSignal(3000) });
+    const rows = response.ok ? await response.json() : null;
+    return Array.isArray(rows) ? rows.length > 0 : null;
+  } catch { return null; }
+}
+
 /**
  * Every saved-handshake note this wallet has written, read back from the indexer
  * (`/self-stash/by-owner`, scope `saved_handshake`, paged by block time) and decrypted. This is

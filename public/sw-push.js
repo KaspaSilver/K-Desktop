@@ -463,7 +463,7 @@
       outputs = (Array.isArray(outputs) ? outputs : []).map((o) => ({ address: lower(o && o.address), amount: String((o && o.amount) || "0") }))
         .filter((o) => o.address && /^\d+$/.test(o.amount));
       const big = (v) => { try { return BigInt(v); } catch (e) { return 0n; } };
-      // an invite gone back to the shared pot: nothing to say
+      // an invite of yours gone back to the shared pot: canceled, or nobody opened it (K 03fbc59c)
       const pot = lower(m.invitePot);
       const isInvite = ((m.giftLinks || {})[address]) === "invite";
       // only a link this account gave: another account's registration (an unregister that timed out after a switch) says
@@ -480,7 +480,9 @@
       // open" it (K 5f571d4d, owner 2026-12-25). The network takes a gift back on its own only from its end on; two
       // minutes' room for clocks.
       const returned = !isInvite && (sentBack || cameHome);
-      if (forAnotherAccount || !isOwnLink || otherNetwork(address) || (isInvite && (sentBack || cameHome)) || (!returned && outputs.some((o) => pot && o.address === pot))) out.suppress = true;
+      const paidPot = outputs.some((o) => pot && o.address === pot);
+      const inviteReturned = isInvite && (sentBack || paidPot);
+      if (forAnotherAccount || !isOwnLink || otherNetwork(address) || (isInvite && cameHome && !inviteReturned) || (!isInvite && !returned && paidPot)) out.suppress = true;
       const opener = outputs.filter((o) => o.address !== address).sort((a, b) => (big(b.amount) > big(a.amount) ? 1 : -1))[0];
       const name = opener ? String(((m.names || {})[opener.address]) || BOT_NAMES[opener.address] || "").trim() : "";
       // with no amount known, it says none (audit 2026-12-05-2 L13: never "0 KAS")
@@ -495,6 +497,16 @@
         out.options.tag = `kachat-gift-returned-${lower(p.tx_id) || address}`;
         out.options.data.key = lower(p.tx_id);
         out.options.data.route = { kind: "gifts" };
+        return out;
+      }
+      if (inviteReturned) {
+        // its transaction doesn't say which, so the time does
+        const ends = Number((m.giftExpiries || {})[address]);
+        out.title = Number.isFinite(ends) && ends > 0 && Date.now() >= ends ? "Nobody opened your invite" : "Your invite was canceled";
+        out.options.body = "Its Kaspa went back to the shared pot.";
+        out.options.tag = `kachat-invite-returned-${lower(p.tx_id) || address}`;
+        out.options.data.key = lower(p.tx_id);
+        out.options.data.route = { kind: "invites" };
         return out;
       }
       if (isInvite) {

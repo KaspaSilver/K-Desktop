@@ -34,6 +34,7 @@ const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 export function createBackupReminder(deps, { settleMs = 1200, lookMs = 1000, awayMs = BACKUP_AWAY_MS, now = () => Date.now() } = {}) {
   let run = 0;
   let asking = false;
+  let doing = 0; // its steps are open
   let leftAt = null;
   const isOwed = (account) => Boolean(account) && (deps.isPending(account) || deps.isCheckDue(account));
 
@@ -54,7 +55,10 @@ export function createBackupReminder(deps, { settleMs = 1200, lookMs = 1000, awa
           if (mine !== run || deps.account() !== account) return null;
           // its sheet keeps the starter tips away by itself
           asking = false;
-          if (answer === "now") await (pending ? deps.backUpNow() : deps.checkNow());
+          if (answer === "now") {
+            doing += 1;
+            try { await (pending ? deps.backUpNow() : deps.checkNow()); } finally { doing = Math.max(0, doing - 1); }
+          }
           return answer;
         }
         await pause(lookMs);
@@ -67,12 +71,13 @@ export function createBackupReminder(deps, { settleMs = 1200, lookMs = 1000, awa
     /** Being asked, or about to be. */
     isAsking: () => asking,
     /** Signed out, or another account in: whatever was waiting to be asked was the last one's. */
-    reset() { run += 1; asking = false; },
+    reset() { run += 1; asking = false; doing = 0; },
     left() { leftAt = now(); },
     cameBack() {
       const away = leftAt == null ? 0 : now() - leftAt;
       leftAt = null;
-      return !asking && away >= awayMs ? opened() : Promise.resolve(null);
+      // not with its own steps open: it would ask again the moment they closed (K 03fbc59c)
+      return !asking && !doing && away >= awayMs ? opened() : Promise.resolve(null);
     },
   };
 }

@@ -124,7 +124,7 @@ await test("To: Your Other Addresses, the most first, then a Fresh Address given
   assert.match(app, /<span>Your Other Addresses<\/span>/);
   assert.match(app, /registerActionMenu\("\[data-send-kaspa-own\]"/);
   assert.match(app, /title: "Fresh Address", hint: "Quantum Protected"/);
-  assert.match(app, /if \(saved && loadSpendingBalCache\(\)\[saved\]\?\.used !== true\) return saved;/);
+  assert.match(app, /const used = await freshAddressUsedState\(saved, owner, \{ nodeIsEnough: true \}\);\n\s+if \(engine\.address !== owner \|\| used == null\) return null;\n\s+if \(!used\) return saved;/);
   assert.match(app, /if \(txid\) usedSelfSendAddress\(destination\);/);
   // 5.6 (32): one that may have landed counts as used too, or it was offered again after "Not confirmed"
   assert.match(app, /onFailed\?\.\(error, \{ destination \}\)/);

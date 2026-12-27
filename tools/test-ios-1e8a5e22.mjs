@@ -157,8 +157,8 @@ await test("a link card in a chat shows its choices; Posts' cards open; no Copy 
   const card = fnSource(app, "buildRichLinkCard");
   assert.match(card, /const host = card\.closest\("\.k-link-choices"\);\n\s+if \(typeof host\?\.kLinkChoices !== "function"\) return;/);
   assert.match(app, /closest\?\.\("a\.message-link, a\.message-link-card"\)/);
-  assert.match(app, /offerLinkChoices\(card, \(\) => card, \(\) => startReplyTo\(message\.id\)\);/);
-  assert.match(app, /offerLinkChoices\(card, \(\) => card, \(\) => startGroupReply\(message\)\);/);
+  assert.match(app, /offerLinkChoices\(card, \(\) => card, directReplyAction\(conversationEntry, message\)\);/);
+  assert.match(app, /offerLinkChoices\(card, \(\) => card, groupReplyAction\(message\)\);/);
   assert.match(app, /isNextcloudShareLink\(url\) \? null : \{ label: "Copy Link"/);
   assert.match(fnSource(app, "offerLinkChoices"), /host\.addEventListener\("touchstart", second, \{ once: true, passive: true \}\);/);
 });

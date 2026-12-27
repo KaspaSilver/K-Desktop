@@ -10,7 +10,8 @@
 .replying .group-scroll-bottom { display: none; }
 /* back, the bell and the chess button step aside for the X */
 .replying :is(.conversation-header, .kaposts-thread-header) > :is(.back-button, .conversation-call-button, .kaposts-icon-button) { visibility: hidden; }
-.replying :is(.conversation-header, .kaposts-thread-header) { position: relative; }
+/* a chat's and a group's header float already: only a room's needs a place for the X */
+.replying .kaposts-thread-header { position: relative; }
 .reply-close { display: none; }
 .replying .reply-close { position: absolute; z-index: 3; top: 50%; right: 12px; width: 40px; height: 40px; margin-top: -20px; padding: 0; display: grid; place-items: center; border-radius: 50%; border: 1px solid var(--glass-stroke); background: var(--material); color: var(--text); cursor: pointer; }
 .reply-close svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; }

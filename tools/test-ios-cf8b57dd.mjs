@@ -46,7 +46,7 @@ await test("an invite cancelled or gone back is noted as taken back before it's 
   assert.equal((app.match(/noteTakenBack: noteGiftTakenBack,/g) || []).length, 2, "gifts and invites");
 });
 
-await test("the push: a gift_opened of a transaction this device sent back says nothing, checked first", () => {
+await test("the push: a gift_opened of a transaction this device sent back is never opened, checked first", () => {
   const sandbox = { console, BigInt, Math, JSON, String, Number, Array, Object, RegExp, Set, Map };
   sandbox.self = sandbox;
   vm.runInNewContext(read("public/sw-push.js"), sandbox);
@@ -55,7 +55,7 @@ await test("the push: a gift_opened of a transaction this device sent back says 
   const push = (mirror) => notificationFromPush({ type: "gift_opened", tx_id: "AB12", address: link, taken: "500000000", outputs: [{ address: opener, amount: "500000000" }] }, mirror);
   const base = { account: me, giftLinks: { [link]: "invite" }, names: {} };
   assert.notEqual(push(base).suppress, true, "an opening from someone else still rings");
-  assert.equal(push({ ...base, giftTakenBack: ["ab12"] }).suppress, true, "sent back here: quiet");
+  assert.equal(push({ ...base, giftTakenBack: ["ab12"] }).title, "Your invite was canceled", "sent back here: never opened (said since K 03fbc59c)");
   assert.match(read("public/sw-push.js"), /const returned = !isInvite && \(sentBack \|\| cameHome\);/);
 });
 

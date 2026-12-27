@@ -27,8 +27,8 @@ const gifts = read("ui/gift-manager.js"), push = read("public/sw-push.js"), invi
 await test("a click on a chat's link: its choices, in private, group and public chats", () => {
   assert.match(app, /const host = anchor\.closest\("\.k-link-choices"\);\n      if \(typeof host\?\.kLinkChoices !== "function"\) return;\n      event\.preventDefault\(\);\n      host\.kLinkChoices\(event\);/);
   assert.match(app, /if \(\(anchor\.classList\.contains\("message-link"\) \|\| anchor\.classList\.contains\("message-link-card"\)\) && anchor\.closest\("\.k-link-choices"\)\) return;/, "the in-app router waits for Open Link");
-  assert.match(app, /offerLinkChoices\(bubble, \(\) => bubble, \(\) => startReplyTo\(message\.id\)\);/);
-  assert.match(app, /offerLinkChoices\(bubble, \(\) => bubble, \(\) => startGroupReply\(message\)\);/);
+  assert.match(app, /offerLinkChoices\(bubble, \(\) => bubble, directReplyAction\(conversationEntry, message\)\);/);
+  assert.match(app, /offerLinkChoices\(bubble, \(\) => bubble, groupReplyAction\(message\)\);/);
   assert.match(rooms, /if \(deps\.openLinkActions\?\.\(held\(\), event, linkReply\)\) return;/, "a right-click on a room's link");
   assert.match(rooms, /deps\.offerLinkChoices\?\.\(el, held, linkReply\);/);
   assert.match(app, /const anchor = event\.target\?\.closest\?\.\("a\.message-link, a\.message-link-card"\);/);
@@ -45,7 +45,7 @@ await test("a gift that came home: \"Your gift has returned\", in the bell and a
   assert.match(gifts, /deps\.recordBack\?\.\(\{ id: `gift-back-\$\{address\}`, sompi, at, txId:/);
 });
 
-await test("the push: a gift back on your own address says it has returned; an invite or the pot stays quiet", () => {
+await test("the push: a gift back on your own address says it has returned; an invite says it's back in the pot", () => {
   const sandbox = { console, BigInt, Math, JSON, String, Number, Array, Object, RegExp, Set, Map };
   sandbox.self = sandbox;
   vm.runInNewContext(push, sandbox);
@@ -60,7 +60,8 @@ await test("the push: a gift back on your own address says it has returned; an i
   assert.equal(home.options.data.route.kind, "gifts");
   assert.equal(at(LINK, ME, { taken: undefined }).options.body, "Nobody opened your gift link, so KAS is yours again.", "no amount: never 0");
   assert.equal(at(INVITE, ME).suppress, true);
-  assert.equal(at(INVITE, POT).suppress, true);
+  assert.equal(at(INVITE, POT).title, "Your invite was canceled", "said since K 03fbc59c");
+  assert.equal(at(LINK, POT).suppress, true);
   assert.equal(at(LINK, ME, { address: LINK }).suppress, false);
 });
 

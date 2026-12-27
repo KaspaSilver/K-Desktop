@@ -12,6 +12,7 @@
 
 import { getEndpoint } from "../engine/endpoints.js";
 import { NETWORK_ID, KAS_UNIT, lowercasedKaspaAddress } from "../engine/network.js";
+import { coinAddressFinder } from "../engine/coin-address.js";
 import { sompiFromUserText, kasToSompi, kasTextFromSompi, fiatTextFloorFromSompi, checkedUtxoAnswer } from "../engine/amounts.js";
 import { kachatOwnersOfNames } from "./kachat-names-live.js";
 import { renderAddressDomainsTab } from "./address-domains-tab.js";
@@ -560,8 +561,9 @@ async function fetchBalancesBatch(addresses) {
     { retries: 1, label: "Cold storage balances" }
   );
   const byAddress = new Map(addresses.map((a) => [a, 0]));
+  const addressOf = coinAddressFinder(deps.engine.kaspa, addresses);
   for (const entry of response?.entries || []) {
-    const address = String(entry.address ?? entry.entry?.address ?? "");
+    const address = addressOf(entry);
     if (!byAddress.has(address)) continue;
     byAddress.set(address, byAddress.get(address) + Number(entry.amount ?? entry.entry?.amount ?? 0));
   }
@@ -2272,7 +2274,16 @@ async function sendSetMax({ refill = false } = {}) {
       : maxKasText;
     flow.kasPin = fiatMax ? { shown: flow.amountText, kas: maxKasText } : null;
     flow.maxMode = true;
-  } catch { if (flow.multisig) flow.maxFailed = true; /* leave amount as-is */ }
+  } catch {
+    if (send !== flow) return;
+    // the old amount may be over what's there at the new fee: none, said why, and the next fee or coin change asks again
+    // (K 03fbc59c)
+    flow.maxFailed = true;
+    flow.amountText = "";
+    flow.kasPin = null;
+    flow.maxMode = true;
+    if (flow.step === "review") deps.showToast?.(MAX_FAILED_TEXT, { style: "error" });
+  }
   if (send !== flow) return;
   flow.estimatingMax = false;
   if (flow.maxAgain) {
@@ -2713,12 +2724,13 @@ function updateSendConversionHint() {
   layoutAmountEntry(modalsEl?.querySelector("[data-cold-send-amount]"), modalsEl?.querySelector("[data-cold-send-unit-code]"));
 }
 
+const MAX_FAILED_TEXT = "Couldn't work out the most you can send. Check your connection and try again.";
 /** Under the amount: more than the address holds, else what it holds (iOS footnote). */
 function paintSendAmountNote() {
   const note = modalsEl?.querySelector("[data-cold-send-amount-note]");
   if (!note || !send) return;
   const exceeds = sendExceedsBalance();
-  note.textContent = send.maxFailed ? "Couldn't work out the most you can send. Check your connection and try again." : exceeds
+  note.textContent = send.maxFailed ? MAX_FAILED_TEXT : exceeds
     ? "This is more than the address you're sending from holds."
     : `Available: ${fmtKasBig(send.availableSompi)} ${KAS_UNIT}`;
   note.classList.toggle("error", exceeds || send.maxFailed);

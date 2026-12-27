@@ -42,14 +42,24 @@ test("the worker names who opened it, as K's extension does", () => {
   assert.equal(invite.options.body, "alice joined K with your invite.");
   assert.equal(push(INVITE, [{ address: "kaspa:qqnew", amount: "19990000" }]).options.body, "Someone new is on K because of you.");
 });
-test("a take-back says the gift has returned (K e15d1503); an invite gone back to the pot rings nothing", () => {
+test("a take-back says the gift has returned (K e15d1503); an invite gone back to the pot says so", () => {
   const home = push(LINK, [{ address: ME, amount: "499990000" }]);
   assert.equal(home.suppress, false);
   assert.equal(home.title, "Your gift has returned");
   assert.equal(home.options.body, "Nobody opened your gift link, so 5 KAS is yours again.");
   assert.equal(home.options.tag, "kachat-gift-returned-ab12");
   assert.equal(push(INVITE, [{ address: ME, amount: "19990000" }]).suppress, true, "an invite never comes back to you");
-  assert.equal(push(INVITE, [{ address: POT, amount: "19990000" }]).suppress, true);
+  // back in the shared pot: canceled, or nobody opened it once its end has passed (K 03fbc59c)
+  const canceled = push(INVITE, [{ address: POT, amount: "19990000" }]);
+  assert.equal(canceled.suppress, false);
+  assert.equal(canceled.title, "Your invite was canceled");
+  assert.equal(canceled.options.body, "Its Kaspa went back to the shared pot.");
+  assert.equal(canceled.options.tag, "kachat-invite-returned-ab12");
+  assert.equal(canceled.options.data.route.kind, "invites");
+  const ended = (at) => notificationFromPush({ type: "gift_opened", tx_id: "AB12", address: INVITE, taken: "20000000", outputs: [{ address: POT, amount: "19990000" }] }, { ...mirror, giftExpiries: { [INVITE]: at } }).title;
+  assert.equal(ended(Date.now() - 1000), "Nobody opened your invite");
+  assert.equal(ended(Date.now() + 60_000), "Your invite was canceled");
+  assert.equal(push(LINK, [{ address: POT, amount: "1" }]).suppress, true, "a gift never pays the pot");
   assert.equal(push(LINK, [{ address: FRIEND, amount: "1" }]).suppress, false);
 });
 test("a gift taken back on this device is never announced as opened (K 7aea37ee)", () => {
@@ -72,7 +82,8 @@ test("a gift taken back on this device is never announced as opened (K 7aea37ee)
   assert.equal(taken.title, "Your gift was returned");
   assert.equal(taken.options.body, "5 KAS is yours again.");
   const invite = notificationFromPush({ type: "gift_opened", tx_id: "AB12", address: INVITE, taken: "20000000", outputs: [] }, { ...mirror, giftTakenBack: ["ab12"] });
-  assert.equal(invite.suppress, true, "an invite cancelled here is no news");
+  assert.equal(invite.suppress, false);
+  assert.equal(invite.title, "Your invite was canceled");
 });
 test("the registration carries the waiting links, sorted, at most 100, lower case", () => {
   const many = Array.from({ length: 130 }, (_, i) => `kaspa:PP${String(i).padStart(3, "0")}`);

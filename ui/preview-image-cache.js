@@ -10,14 +10,33 @@
 //     image landed is revoked at once.
 
 export const PREVIEW_IMAGE_CACHE_MAX = 200;
+/** A picture a server refused isn't asked for again for this long, every time its card is drawn (K 03fbc59c). */
+export const PREVIEW_IMAGE_REFUSED_MS = 180_000;
+
+/** Runs at most `most` jobs at once, the rest in the order they came (K 03fbc59c mostAtOnce): a room or feed full of links
+ *  asked for all of them together. */
+export function createTurns(most = 6) {
+  let running = 0;
+  const line = [];
+  return async (job) => {
+    if (running < most) running += 1; else await new Promise((resolve) => line.push(resolve));
+    // the next one waiting takes this one's place
+    try { return await job(); } finally { const next = line.shift(); if (next) next(); else running -= 1; }
+  };
+}
+
+/** A server's answer without the picture, unlike no connection, which asks again at once. */
+export function pictureRefused(message) { return Object.assign(new Error(message), { isRefused: true }); }
 
 export function createBlobUrlCache({
   max = PREVIEW_IMAGE_CACHE_MAX,
   revoke = (url) => URL.revokeObjectURL(url),
   inUse = () => false,
+  now = () => Date.now(),
 } = {}) {
   const urls = new Map();    // key -> blob: url, least recently used first
   const pending = new Map(); // load key -> Promise<url>
+  const refusedAt = new Map(); // load key -> when
 
   function evict() {
     if (urls.size <= max) return;
@@ -60,9 +79,16 @@ export function createBlobUrlCache({
       const hit = cache.get(key);
       if (hit) return Promise.resolve(hit);
       if (pending.has(loadKey)) return pending.get(loadKey);
+      if (refusedAt.has(loadKey)) {
+        if (now() - refusedAt.get(loadKey) < PREVIEW_IMAGE_REFUSED_MS) return Promise.reject(pictureRefused("refused a moment ago"));
+        refusedAt.delete(loadKey);
+      }
       const job = Promise.resolve()
         .then(loader)
-        .then((url) => cache.set(key, url))
+        .then((url) => cache.set(key, url), (error) => {
+          if (error?.isRefused) { if (refusedAt.size > 500) refusedAt.clear(); refusedAt.set(loadKey, now()); }
+          throw error;
+        })
         .finally(() => pending.delete(loadKey));
       pending.set(loadKey, job);
       return job;
