@@ -34,6 +34,6 @@ test("Wallet's sweep shows only new addresses; one you hid stays hidden", () => 
   assert.deepEqual(applySpendingDiscovery({ maxIndex: 5, hidden: [2, 3, 7] }, { lastMatchIndex: 9, matchedIndices: [2, 9] }).hidden, [3, 6, 7, 8], "Discover still shows every match");
   assert.deepEqual(applyQuantumDiscovery({ qMaxIndex: 3, hidden: [1000001, 1000005] }, { matchedIndices: [1000001, 1000005], highestUsed: 5 }, 1000000, { newOnly: true }), { qMaxIndex: 5, hidden: [1000001, 1000004] });
   assert.match(app, /const WALLET_SWEEP_EVERY_MS = 10 \* 60 \* 1000;/);
-  assert.match(app, /await discoverSpendingAddressesFor\(wallet, \{ newOnly: true \}\);/);
+  assert.match(app, /await whileWalletScans\(discoverSpendingAddressesFor\(wallet, \{ newOnly: true \}\)\);/);
 });
 console.log(`wallet regular receive: ${passed} passed`);

@@ -36,7 +36,7 @@ import { createInheritanceVaults, removeInheritanceData } from "./inheritance-va
 import { initInheritanceScreens, inheritanceCovenantRowHtml, inheritanceTestnetOnlyRowHtml, openInheritanceVaults } from "./inheritance-screens.js";
 import "./inheritance-vaults.css";
 import { createTimedVaults, vaultWaitTitle, vaultWaitLength } from "./timed-vaults.js";
-import { openTimedVaultsScreen, timedVaultsCovenantRowHtml, timedVaultsTestnetOnlyRowHtml, holdBannerHtml } from "./timed-vault-screens.js";
+import { openPlanReview, openTimedVaultsScreen, timedVaultsCovenantRowHtml, timedVaultsTestnetOnlyRowHtml, holdBannerHtml } from "./timed-vault-screens.js";
 import { createSlowSends, slowSendAmountOf } from "./slow-sends.js";
 import { openRaiseFee } from "./raise-fee.js";
 import { slowSendWaitingText, slowSendSompi, SLOW_SEND_RAISE_TEXT } from "../engine/slow-sends.js";
@@ -157,6 +157,7 @@ import { initMultisigScreens, closeMultisigScreens, resetMultisig } from "./mult
 import "./gifts.css";
 import "./gift-requests.css";
 import "./side-dock.css";
+import "./other-wallet.css";
 import "./wide-layout.css"; // last: a computer's own page layouts
 import { isOffered } from "./offered.js";
 import { closeStepScreens, updateStepScreens } from "./step-screen.js";
@@ -236,6 +237,8 @@ import * as kachatNamesLive from "./kachat-names-live.js";
 import { RECEIVE_WAITING_KEY, RECEIVE_HANDED_OUT_KEY, FRESH_SLOT_PURPOSE, createFreshSlotHolds, readWaitingSet, writeWaitingSet, reservedReceiveIndices, revealReceivePatch, releaseFundedWaiting, showsFundButton, RECEIVE_SWITCHER, receiveSwitcherPages, receiveQrFitSize, RECEIVE_QR_MAX, FUND_BUTTON_TEXT } from "./receive-waiting.js";
 import { createCoalescedJsonCache, createRecentList } from "./coalesced-json-cache.js";
 import { createBackupReminder } from "./backup-reminder.js";
+import { createOtherWallet, planOtherWalletMove, otherWalletCardHtml, otherWalletImportNoteHtml, hasOtherWalletFunds } from "./other-wallet.js";
+import { otherWalletKeys, findOtherWalletFunds, buildOtherWalletMoves, fundsWithout, movablePlaces } from "../engine/other-wallet.js";
 import { createReceivedBanner, receivedFromPush, receivedChime } from "./received-banner.js";
 import { configureAccountBackup, openAccountBackup, openBackupHygiene, closeAccountBackup } from "./account-backup.js";
 import { ownedNamesStorageKey } from "../engine/kachat-names/owned-names-cache.js";
@@ -14726,7 +14729,17 @@ document.querySelector("[data-wallet-refresh]")?.addEventListener("click", async
   button.classList.remove("spinning");
   button.disabled = false;
   walletRefreshSweep();
+  // every time: it asks for as long as there's any (K 79dc29e8, owner 2026-12-28)
+  if (activeAccountMnemonic()) void whileWalletScans(otherWallet.look({ asks: true }));
 });
+/** "Scanning your addresses…" under the card for as long as any of them runs. */
+let walletScans = 0;
+async function whileWalletScans(task) {
+  const note = document.querySelector("[data-wallet-scan-note]");
+  walletScans += 1;
+  if (note) note.hidden = false;
+  try { return await task; } finally { walletScans -= 1; if (note && !walletScans) note.hidden = true; }
+}
 // Wallet's refresh also sweeps every address for balances (KaChat iOS 5b7c772c, KaPay 3d126db
 // AddressScan): at most once every 10 minutes per account, never while Discover runs, showing only
 // addresses past the revealed range (one you hid stays hidden), then the balances again.
@@ -14787,25 +14800,21 @@ async function walletRefreshSweep() {
   if (!wallet || !activeAccountMnemonic() || spendingDiscovering) return;
   if (Date.now() - (walletSweepAt.get(wallet) || 0) < WALLET_SWEEP_EVERY_MS) return;
   walletSweepAt.set(wallet, Date.now());
-  const note = document.querySelector("[data-wallet-scan-note]");
   spendingDiscovering = true;
-  if (note) note.hidden = false;
   try {
-    await discoverSpendingAddressesFor(wallet, { newOnly: true });
+    await whileWalletScans(discoverSpendingAddressesFor(wallet, { newOnly: true }));
   } catch (error) {
     walletSweepAt.delete(wallet); // a sweep that failed may run on the next refresh
     appendEngineLog(`Wallet address sweep failed: ${userFacingError(error)}`);
   } finally {
     spendingDiscovering = false;
-    if (note) note.hidden = true;
   }
   if (engine.address !== wallet) return;
   try { await Promise.all([refreshBalanceOnly(), refreshSpendingSummary()]); } catch { /* as it was */ }
   // ...and Manage kUSDT's Discover, after the addresses (KaPay 3d126db AddressScan.run): it reads
   // the regular addresses the sweep just revealed.
   if (engine.address !== wallet || !kusdtWallet) return;
-  if (note) note.hidden = false;
-  try { await kusdtWallet.discover(); } catch { /* the card keeps what it had */ } finally { if (note) note.hidden = true; }
+  try { await whileWalletScans(kusdtWallet.discover()); } catch { /* the card keeps what it had */ }
 }
 // Coalesces the bursts own-address activity arrives in (iOS WalletView.scheduleRefresh).
 let walletRefreshTimer = 0;
@@ -14840,6 +14849,79 @@ const backupReminder = createBackupReminder({
   backUpNow: openAccountBackupSteps,
   checkNow: () => openBackupHygiene(),
 });
+// Kaspa another wallet left on these words' other addresses (K 79dc29e8, ui/other-wallet.js): looked for after an import, on
+// every refresh of Wallet and by Discover Addresses, and only moved in by hand.
+/** `account`: a captured account, or the words about to be imported. Null when it couldn't be checked. */
+async function lookForOtherWalletFunds(account, still = () => true) {
+  if (!account?.mnemonic) return null;
+  if (!engine.kaspa) await ensureRuntimes({ quiet: true });
+  const keys = otherWalletKeys(engine.kaspa, account);
+  try {
+    const own = new Set([engine.address, ...loadSavedAccounts().map((entry) => entry?.address)].filter(Boolean).map((address) => String(address).toLowerCase()));
+    return await findOtherWalletFunds(keys, {
+      activity: (addresses) => fetchAddressActivity(addresses, { baseUrl: getEndpoint("kaspaApi") || "https://api.kaspa.org" }),
+      coins: (addresses) => engine.coinsOn(addresses),
+      isKnown: (address) => own.has(String(address).toLowerCase()), still,
+    });
+  } finally { keys.free(); }
+}
+const openAccountAddress = () => (engine.address && !isAppLocked() ? String(engine.address) : "");
+async function findOtherWalletFundsOf(owner) {
+  const account = captureActiveSpendingAccount();
+  if (!account || account.owner !== owner) return null;
+  try { return await lookForOtherWalletFunds(account, () => engine.address === owner); }
+  catch (error) { appendEngineLog(`Looking at another wallet's addresses failed: ${userFacingError(error)}`); return null; }
+}
+const otherWalletKey = (name, owner) => accountScopedKey(`kachat-other-wallet-${name}-v1`, owner);
+const otherWallet = createOtherWallet({
+  account: openAccountAddress,
+  find: findOtherWalletFundsOf,
+  store: {
+    get: (name, owner) => { try { return localStorage.getItem(otherWalletKey(name, owner)); } catch { return null; } },
+    set: (name, owner, text) => { try { localStorage.setItem(otherWalletKey(name, owner), text); } catch { /* looked for again */ } },
+    remove: (name, owner) => { try { localStorage.removeItem(otherWalletKey(name, owner)); } catch { /* as it was */ } },
+  },
+  isHeld: () => isOnboardingRunPending() || Boolean(setupGuideModal && !setupGuideModal.hidden) || backupReminder.isAsking(),
+  screenIsFree: () => document.visibilityState === "visible" && screenIsFreeForTips(),
+  ask: (question) => askInPanel(question),
+  notice: (title, note) => noticeInPanel(title, note),
+  move: () => openOtherWalletMove(),
+  changed: () => renderOtherWalletCard(),
+});
+function renderOtherWalletCard() {
+  const card = document.querySelector("[data-other-wallet-card]");
+  if (!card) return;
+  const found = otherWallet.found();
+  card.hidden = !hasOtherWalletFunds(found);
+  card.innerHTML = otherWalletCardHtml(found);
+}
+document.querySelector("[data-other-wallet-card]")?.addEventListener("click", (event) => { if (event.target.closest("[data-other-wallet-move]")) openOtherWalletMove(); });
+/** The move: its Review, then its transactions, as any vault action's. */
+function openOtherWalletMove() {
+  openPlanReview(timedVaults, timedVaultsScreenDeps(), {
+    make: () => planOtherWalletMove({
+      account: openAccountAddress, find: findOtherWalletFundsOf, note: (funds, owner) => otherWallet.note(funds, owner),
+      coins: (addresses, options) => engine.coinsOn(addresses, options),
+      feeRate: () => timedVaults.networkRate(),
+      freshAddress: () => freshSelfSendAddress(), usedFreshAddress: (address) => usedSelfSendAddress(address),
+      build: ({ places, coins, to, feeRate }) => {
+        const account = captureActiveSpendingAccount();
+        if (!account) return [];
+        const keys = otherWalletKeys(engine.kaspa, account);
+        try {
+          const paying = new Set(coins.map((coin) => coin.address));
+          const signers = Object.fromEntries(places.filter((place) => paying.has(place.address)).map((place) => [place.address, { privateKey: keys.privateKeyHexAt(place.chain, place.index) }]));
+          return buildOtherWalletMoves(engine.kaspa, { coins, to, signers, feeRate });
+        } finally { keys.free(); }
+      },
+      submit: (move) => engine.submitRpcTransaction(move.transaction, { expectedTxId: move.txId, spends: move.spends }),
+      markOwn: (txId) => markOwnTransaction(txId),
+      onSent: () => { ownAddressActivity(); scheduleWalletRefresh(); },
+    }),
+    onDone: () => { if (spendingManageScreen && !spendingManageScreen.hidden) renderSpendingList(); refreshSpendingSummary(); },
+  });
+}
+
 configureAccountBackup({
   status: accountBackupStatus,
   activeAddress: () => String(engine.address || ""),
@@ -15367,6 +15449,7 @@ function openSpendingManageScreen() {
   updateSpendingActionsPill();
   spendingManageScreen.hidden = false;
   showKusdtListedSpendingAddresses();
+  renderOtherWalletCard();
   renderSpendingList();
   // ...and again once kUSDT's list is current, for this account only (KaPay 3d126db
   // showKusdtListedAddresses: refreshIfStale first).
@@ -16774,6 +16857,8 @@ spendingScanBtn?.addEventListener("click", async () => {
   spendingDiscoveryProgress = { checkingIndex: 0, foundCount: 0 };
   updateSpendingActionsPill();
   let summary;
+  // another wallet's addresses of the same words too (K 79dc29e8)
+  const otherLook = otherWallet.look({ asks: false });
   try {
     const matchCount = await discoverSpendingAddressesFor(wallet, {
       onProgress: (progress) => {
@@ -16781,10 +16866,11 @@ spendingScanBtn?.addEventListener("click", async () => {
         renderSpendingDiscoverStatus();
       },
     });
-    summary = spendingDiscoveryIncomplete
+    const lookedAtOthers = await otherLook;
+    summary = spendingDiscoveryIncomplete || !lookedAtOthers
       ? `Couldn't check every address: the network didn't answer. Found ${matchCount} so far. Try again in a moment.`
       : matchCount === 0
-        ? "No addresses with a balance or username found."
+        ? (movablePlaces(otherWallet.found()).length ? "Found Kaspa on another wallet's addresses." : "No addresses with a balance or username found.")
         : `Found ${matchCount} address${matchCount === 1 ? "" : "es"} with a balance or username.`;
   } catch (error) {
     appendEngineLog(`Spending discovery failed: ${error?.message || error}`);
@@ -18291,10 +18377,10 @@ document.querySelector("[data-help-kusdt]")?.addEventListener("click", () => { o
 const APP_VERSION = "5.6.1";
 // The build shown: "5.5.1 (1)". Bumped by one on every push, so About says exactly which build is
 // running; it starts over at 1 with each new version (5.5 ran from 1 to 65).
-const APP_DISPLAY_BUILD = 2;
+const APP_DISPLAY_BUILD = 3;
 // Never shown, never reset: bumped by one on every push too, so an open K compares builds in order
 // (ui/app-update.js reads version.json's build) - a reset count would leave everyone behind.
-const APP_BUILD = 518;
+const APP_BUILD = 519;
 // "5.2.2 (194)", as iOS AppVersion.display writes it.
 const APP_VERSION_LABEL = `${APP_VERSION} (${APP_DISPLAY_BUILD})`;
 // The log across reloads starts with this page load's "Launch K …" line (iOS 8e1c3500).
@@ -34854,12 +34940,25 @@ function setImportAddressSearching(searching) {
 
 function defaultImportChoice() { return { family: "kaspaStandard", index: 0 }; }
 
+// What these words hold on every address another wallet could have used (K 79dc29e8), said under the account being opened:
+// all but that address, whose own balance is above.
+let importOtherFunds = null;
+function renderImportOtherFunds() {
+  const line = document.querySelector("[data-passphrase-other-wallet]");
+  if (!line) return;
+  const opened = [...importFoundAddresses, ...importEveryWalletType].find((entry) => importChoiceKey(entry) === importChoiceKey(importChoice))?.address;
+  line.innerHTML = importOtherFunds ? otherWalletImportNoteHtml(fundsWithout(importOtherFunds, opened)) : "";
+  line.hidden = !line.innerHTML;
+}
+
 function clearImportFoundAddresses(nodes) {
+  importOtherFunds = null;
   importFoundAddresses = [];
   importEveryWalletType = [];
   importShowsEveryWalletType = false;
   importChoice = defaultImportChoice();
   if (nodes?.found) { nodes.found.hidden = true; nodes.found.innerHTML = ""; }
+  renderImportOtherFunds();
 }
 
 function renderImportFoundAddresses(nodes) {
@@ -34894,6 +34993,7 @@ function selectImportFoundAddress(nodes, found) {
   delete nodes.address.dataset.pending;
   renderPassphrasePreviewBalance(nodes, "import", { sompi: BigInt(Math.round(found.sompi || 0)), hasHistory: Boolean(found.hasHistory) });
   renderImportFoundAddresses(nodes);
+  renderImportOtherFunds();
 }
 
 document.querySelector('[data-passphrase-preview="import"]')?.addEventListener("click", (event) => {
@@ -35047,6 +35147,12 @@ function schedulePassphrasePreview(flow) {
           renderPassphrasePreviewBalance(nodes, flow, { sompi: 0n });
           renderImportFoundAddresses(nodes);
         }
+        // Import doesn't wait for this one: it runs again once the account is in, which then offers to move it
+        lookForOtherWalletFunds({ mnemonic: phrase, passphrase, passphraseForm: "nfkd" }, () => token === passphrasePreviewTokens[flow]).then((funds) => {
+          if (token !== passphrasePreviewTokens[flow] || !pendingImport) return;
+          importOtherFunds = funds;
+          renderImportOtherFunds();
+        }, (error) => appendEngineLog(`Import: another wallet's addresses weren't checked: ${userFacingError(error)}`));
         return;
       }
       const byAddress = await spendingBalancesBatchSompi([address]);
@@ -36299,6 +36405,8 @@ async function commitImport(passphrase) {
     // chatting-address switch also goes through importAndEnterAccount) doesn't scan.
     const restoredWallet = imported?.address || engine.address;
     if (restoredWallet) {
+      // and what the wallet the words came from left on addresses K never uses, to offer it (K 79dc29e8)
+      void otherWallet.imported(restoredWallet);
       void discoverSpendingAddressesFor(restoredWallet)
         .then((count) => appendEngineLog(`Restore: Discover Addresses found ${count} address${count === 1 ? "" : "es"} with a balance or username.`))
         .catch((error) => appendEngineLog(`Restore: Discover Addresses failed: ${error?.message || error}`));
@@ -36625,6 +36733,7 @@ async function performLogout({ fromAnotherTab = false } = {}) {
     receivedBanner.clear();
     forgetChatSearch();
     backupReminder.reset();
+    otherWallet.reset();
     // a gift request of this account's still waiting its turn is kept for it: it goes on when it signs in again (K audit
     // 2026-12-06 L8); the links it was about to open go (L23)
     dropPendingLinksOfAccount();
@@ -36729,6 +36838,7 @@ async function deleteCurrentAccount() {
     receivedBanner.clear();
     forgetChatSearch();
     backupReminder.reset();
+    otherWallet.reset();
     // No more closed-app notifications for it; signed with the wallet key while it is still here.
     if (engine.privateKeyHex) webPushSignOut({ privateKeyHex: engine.privateKeyHex, address }).catch(() => {});
     localStorage.setItem(SESSION_LOGGED_OUT_KEY, "true");
@@ -38802,6 +38912,8 @@ queueMicrotask(async () => {
       else void backupReminder.cameBack().catch(() => {});
     });
   }
+  // an import's look at the wallet its words came from that didn't get through (K 79dc29e8)
+  if (accountOpen) void otherWallet.resumeOwedLook();
   // Get a Username, then Find People to Talk To (K 63daa3ed, owner 2026-12-10)
   if (accountOpen) scheduleStarterTips();
 

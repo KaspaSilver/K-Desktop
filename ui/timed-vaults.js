@@ -2562,7 +2562,7 @@ export function createTimedVaults(deps, { storage = globalThis.localStorage, now
     depositAddress, quote, start, sendNow, history: vaultHistory, knownHistory: (vault) => histories.get(vid(vault).raw) || null, addressLines, addressBalances,
     safeHoldings, backupEntries, resetPlaces, checkBackup, scanForPast, restoreFromData, backupNeeds, backupPayers, freshTakeOutAddress, usedTakeOutAddress,
     trustedAddress, trustedCheck, makeRecovery, setSettingUp: (value) => { isSettingUp = Boolean(value); }, setListShown: (value) => { isListShown = Boolean(value); changed(); }, isListShown: () => isListShown,
-    planCreate, planBackup, planRepair, planCancel, planHurry, planBack, planSweep, planEscape, planMoveFromSafe, planDelete, planReset, runPlan,
+    planCreate, planBackup, planRepair, planCancel, planHurry, planBack, planSweep, planEscape, planMoveFromSafe, planDelete, planReset, runPlan, networkRate,
     /** The next moment K could let one through. */
     nextLeavesAt: () => { load(); const next = waiting().find((hold) => holdIsKnown(hold) && holdLetsThroughBySelf(hold)); return next ? holdLeavesAt(next) : null; },
     /** For tests: the chain of a vault. */

@@ -446,7 +446,7 @@ await check("app.js hooks: Delete Account, Address Activity, Manage Addresses §
   assert.match(app, /manageAddressesHideRefusal\(index, kusdtListedSpendingIndices\(\)\)/);
   assert.match(app, /hideAllKeepingListed\(spendingRevealedIndices\(\), kusdtListedSpendingIndices\(\)\)/);
   assert.match(app, /alertDialog\(\{ title: KUSDT_LISTED_ALERT_TITLE, message: KUSDT_LISTED_HIDE_MESSAGE \}\)/);
-  assert.match(app, /showKusdtListedSpendingAddresses\(\);\n  renderSpendingList\(\);/);
+  assert.match(app, /showKusdtListedSpendingAddresses\(\);\n  renderOtherWalletCard\(\);\n  renderSpendingList\(\);/);
   assert.match(app, /notif\.targetKind === "kusdt"/);
   assert.match(app, /notificationsEnabled: \(\) => addressActivityFeatureEnabled\(\)/);
   assert.match(app, /\[data-help-kusdt\]/);

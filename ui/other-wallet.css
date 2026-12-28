@@ -1,0 +1,15 @@
+/* Kaspa another wallet left on these words' other addresses (ui/other-wallet.js, K 79dc29e8 OtherWalletViews): the card under
+   Manage Addresses' Total Balance, and the lines under what an import opens. */
+.other-wallet-card { display: grid; gap: 12px; margin: 0 0 8px; padding: 16px 18px; border-radius: 22px; background: linear-gradient(to bottom right, color-mix(in srgb, var(--kaspa) 32%, transparent), color-mix(in srgb, var(--kaspa) 8%, transparent)); border: .8px solid color-mix(in srgb, var(--kaspa) 35%, transparent); }
+.other-wallet-card[hidden] { display: none; }
+.other-wallet-card h3 { margin: 0; font-size: 17px; font-weight: 600; color: var(--text); }
+.other-wallet-card p { margin: 0; font-size: 15px; line-height: 1.35; color: var(--muted); overflow-wrap: anywhere; }
+.other-wallet-move { width: 100%; padding: 11px 16px; border: 0; border-radius: 999px; background: var(--kaspa); color: #000; font: inherit; font-size: 15px; font-weight: 600; cursor: pointer; }
+.other-wallet-move:hover { filter: brightness(1.06); }
+.other-wallet-move:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+.other-wallet-import { display: grid; gap: 8px; margin: 8px 0 0; }
+.other-wallet-import[hidden] { display: none; }
+.other-wallet-line { display: flex; align-items: flex-start; gap: 8px; margin: 0; font-size: 12px; line-height: 1.35; color: var(--text); }
+.other-wallet-line svg { flex: 0 0 auto; width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.other-wallet-line.accent svg { color: var(--kaspa); }
+.other-wallet-line.warn svg { color: var(--ios-orange); }

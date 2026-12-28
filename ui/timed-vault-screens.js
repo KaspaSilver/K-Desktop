@@ -76,7 +76,7 @@ const ICONS = {
 };
 // K's wallet.pass for an address of yours, arrow.triangle.branch for the temporary address between (audit 2026-12-18)
 // K fills them: lock.shield.fill for the vault, person.badge.shield.checkmark.fill for the Trusted Address, wallet.pass.fill
-const PARTY_ICONS = { vault: ICONS.sweep, lock: ICONS.sweep, wallet: ICONS.walletFill, hourglass: ICONS.hourglass, person: ICONS.person, trusted: ICONS.trustedFill, branch: ICONS.branch, back: ICONS.back };
+const PARTY_ICONS = { vault: ICONS.sweep, lock: ICONS.sweep, wallet: ICONS.walletFill, hourglass: ICONS.hourglass, person: ICONS.person, trusted: ICONS.trustedFill, branch: ICONS.branch, back: ICONS.back, more: ICONS.dots };
 let stylesLoaded = false;
 /** The page's styles, the first time a screen opens (never in node). */
 function ensureStyles() { if (!stylesLoaded) { stylesLoaded = true; import("./timed-vaults.css").catch(() => {}); } }
@@ -239,7 +239,7 @@ function outcomeHtml(plan, run) {
 
 /** One vault action: its Review, then its transactions going out (K VaultActionView). `make()` works the plan out (again after a
  *  failed try); `ready`: one already made. `onChangeFrom`: Change on the From row, until something went. `onDone(plan, allSent)`. */
-function openPlanReview(manager, deps, { make, ready = null, onChangeFrom = null, onBack = null, onDone = () => {}, onClose = () => {} }) {
+export function openPlanReview(manager, deps, { make, ready = null, onChangeFrom = null, onBack = null, onDone = () => {}, onClose = () => {} }) {
   ensureStyles();
   openedStepGroups.clear();
   const backdrop = document.createElement("div");

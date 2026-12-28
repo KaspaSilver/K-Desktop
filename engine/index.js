@@ -5,7 +5,8 @@ import { borshEndpoint, clearNodeRegistry, connectRpc, createStandbyRpc, disconn
 import { keepaliveIntervalMs, keepaliveProbeDue, browserOffline, blockAddedSuspended, BLOCK_ADDED_HIDDEN_GRACE_MS } from "./node-keepalive.js";
 import { QUANTUM_CHANGE_UNAVAILABLE } from "./quantum.js";
 import { generateWallet, generateMnemonicWallet, generateMnemonicPhrase, importMnemonic, importMnemonicWithFamily, deriveIdentityAddressRange, importPrivateKey, deriveSpendingWallet, deriveSpendingAddressRange, spendingDerivationPath, normalizeSourceFamily, sourceFamilyPathDescription, WALLET_SOURCE_FAMILIES } from "./wallet.js";
-import { sendPayloadToSelf, getBalance, sendKaspa, sendMaxKaspa, estimateMaxSend, sweepAllToSelf, estimateOnchainFee, estimateSendFeeDetail, sendPayloadTransaction , estimateOnchainFeeDetail, submitConfirmingAcceptance, excludeJustSpentUtxos, transactionSpends, SEND_OUTCOME_UNKNOWN, planMultiSend, buildMultiSendTx, multiSendLeaving, sanitizeUtxoEntries, excludeCovenantUtxos, excludeReservedUtxos, checkFeeAgainstReview, sendFeeChangedError, noteSubmittedTransaction, submittedTransactionSnapshot, isTransactionKnown, quantumCoinsLeftBehind } from "./transactions.js";
+import { sendPayloadToSelf, getBalance, sendKaspa, sendMaxKaspa, estimateMaxSend, sweepAllToSelf, estimateOnchainFee, estimateSendFeeDetail, sendPayloadTransaction , estimateOnchainFeeDetail, submitConfirmingAcceptance, excludeJustSpentUtxos, transactionSpends, SEND_OUTCOME_UNKNOWN, planMultiSend, buildMultiSendTx, multiSendLeaving, sanitizeUtxoEntries, excludeCovenantUtxos, isCovenantUtxo, excludeReservedUtxos, checkFeeAgainstReview, sendFeeChangedError, noteSubmittedTransaction, submittedTransactionSnapshot, isTransactionKnown, quantumCoinsLeftBehind } from "./transactions.js";
+import { coinAddressFinder } from "./coin-address.js";
 import { buildRaisedSlowSend, slowSendOutputAddress, slowSendFailure } from "./slow-sends.js";
 import { kasToSompi, checkedUtxoAnswer, clampMessageFeeKas } from "./amounts.js";
 import { makeQrPayload, drawKaspaQr } from "./qr.js";
@@ -1423,6 +1424,27 @@ export class KaspaEngine {
       for (const e of response?.entries || []) out.push(plainUtxo(e));
     }
     return includeJustSpent ? out : excludeJustSpentUtxos(out);
+  }
+
+  /** Several addresses' coins as the node lists them, for a build that signs for them itself (engine/other-wallet.js):
+   *  `[{ address, sompi, entry, isCovenant, isCoinbase, blockDaaScore }]`. Throws when no node answers. Coins a send from here
+   *  just spent are left out; `spendable` also leaves out what a scheduled post holds, a covenant's and unripe mined ones. */
+  async coinsOn(addresses, { spendable = false } = {}) {
+    this.requireSdk();
+    await this.connect();
+    const list = [...new Set((addresses || []).map(String).filter(Boolean))];
+    if (!list.length) return [];
+    const response = await this.withRpc(async (rpc) => checkedUtxoAnswer(await rpc.getUtxosByAddresses(list)), { retries: 1, label: "Coins" });
+    const addressOf = coinAddressFinder(this.kaspa, list), asked = new Set(list);
+    let entries = excludeJustSpentUtxos(sanitizeUtxoEntries(response?.entries));
+    if (spendable) entries = excludeReservedUtxos(excludeCovenantUtxos(entries));
+    const coins = entries.map((entry) => {
+      const pick = (key) => entry?.[key] ?? entry?.entry?.[key] ?? entry?.utxoEntry?.[key];
+      return { address: addressOf(entry), sompi: BigInt(pick("amount")), entry, isCovenant: isCovenantUtxo(entry), isCoinbase: Boolean(pick("isCoinbase")), blockDaaScore: BigInt(pick("blockDaaScore") ?? 0) };
+    }).filter((coin) => asked.has(coin.address));
+    if (!spendable || !coins.some((coin) => coin.isCoinbase)) return coins;
+    const score = await this.currentVirtualDaaScore();
+    return coins.filter((coin) => !coin.isCoinbase || (score != null && coin.blockDaaScore + 1000n < score));
   }
 
   /** How many of a quantum-protected address's coins one send from it would leave behind the key it puts on chain. */

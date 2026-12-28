@@ -1816,6 +1816,8 @@
           <p class="passphrase-preview-balance-row"><span>Balance</span> <strong data-passphrase-preview-balance></strong></p>
           <p class="passphrase-preview-verdict" data-passphrase-preview-verdict hidden></p>
           <div class="passphrase-found" data-passphrase-preview-found hidden></div>
+          <!-- What the words hold on the addresses of the wallet they came from (K 79dc29e8, ui/other-wallet.js). -->
+          <div class="other-wallet-import" data-passphrase-other-wallet hidden></div>
           <!-- The funds search failed or ran out of time (KaPay 1652437): Import uses #0, and says so. -->
           <div class="passphrase-search-incomplete" data-passphrase-search-incomplete hidden>
             <p>The search for funds on this account's other addresses didn't finish, so Import uses address #0.</p>
@@ -2408,6 +2410,8 @@
             <span class="spending-total-part"><span>Spending</span><strong data-spending-total-spending>--</strong></span>
           </span>
         </div>
+        <!-- Kaspa another wallet left on these words' other addresses (K 79dc29e8, ui/other-wallet.js). -->
+        <section class="other-wallet-card" data-other-wallet-card aria-label="Kaspa on Other Addresses" hidden></section>
         <!-- While Discover runs: how far it is, under the Total Balance (K discoveryStatus). -->
         <div class="spending-discover-status" data-spending-discover-status hidden>
           <span class="sk-spinner" aria-hidden="true"></span>
