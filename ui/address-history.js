@@ -25,6 +25,18 @@ export const HISTORY_FULL_READ = 200;
 /** How many addresses' lists the memory keeps (K AddressHistoryMemory.limit). */
 export const HISTORY_MEMORY_LIMIT = 12;
 
+/** The Kaspa REST API counts what one internet connection asks (3,000 points that fill back up at about 2 a second, a point an
+ *  address in a big lookup, shared with every other app and phone on it) and says how long to wait once that's used up: until
+ *  when, per server. Giving up after the 8 s above left gifts on "Checking…" (K 9eb1c52b, owner 2026-12-28). */
+const limitedUntil = new Map();
+/** The longest one page waits for that in all, and what a caller with another way to know gives it. */
+export const HISTORY_LONGEST_LIMIT_WAIT_MS = 90_000;
+const HISTORY_SHORT_LIMIT_WAIT_MS = 8_000;
+function noteLimit(response, base, now) {
+  const seconds = Number(String(response?.headers?.get?.("Retry-After") ?? "").trim());
+  if (Number.isFinite(seconds) && seconds > 0) limitedUntil.set(base, now() + Math.min(seconds, 600) * 1000);
+}
+
 const defaultSleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 function timeoutSignal(ms) {
@@ -40,11 +52,12 @@ function timeoutSignal(ms) {
  * complete }`. `complete` is false when a page could not be read after every try (a genuinely
  * incomplete read, not the end of the list): the caller says so rather than present a short list as
  * the whole story; `truncated` is true when it stopped at `maxTransactions` (more may be there). `fetchImpl(url, init)` is
- * the fetch to use; `sleep(ms)` waits between tries.
+ * the fetch to use; `sleep(ms)` waits between tries. When the server says to wait (429 with Retry-After), a page does, up to
+ * 90 s; `waitsForLimit: false` is for a caller with another way to know, which a minute's wait would only hold up.
  */
 export async function fetchAddressHistoryResult(address, {
   baseUrl, pageSize = 50, maxTransactions = 10_000, fetchImpl = globalThis.fetch, sleep = defaultSleep,
-  delaysMs = HISTORY_PAGE_RETRY_DELAYS_MS,
+  delaysMs = HISTORY_PAGE_RETRY_DELAYS_MS, waitsForLimit = true, now = () => Date.now(),
 } = {}) {
   const clean = String(address || "").trim();
   const base = String(baseUrl || "https://api.kaspa.org").replace(/\/+$/, "");
@@ -54,8 +67,17 @@ export async function fetchAddressHistoryResult(address, {
   while (all.length < maxTransactions) {
     const url = `${base}/addresses/${encodeURIComponent(clean)}/full-transactions?limit=${pageSize}&offset=${offset}&resolve_previous_outpoints=light`;
     let page = null;
+    const giveUpAt = now() + (waitsForLimit ? HISTORY_LONGEST_LIMIT_WAIT_MS : HISTORY_SHORT_LIMIT_WAIT_MS);
     for (let attempt = 0; attempt < delaysMs.length; attempt += 1) {
-      if (delaysMs[attempt] > 0) await sleep(delaysMs[attempt]);
+      let pause = delaysMs[attempt];
+      const left = (limitedUntil.get(base) || 0) - now();
+      if (left > 0) {
+        // a little apart, so everything that waited doesn't ask in the same instant
+        const wait = left + 200 + Math.random() * 1300;
+        if (now() + wait > giveUpAt) break;
+        pause = Math.max(pause, wait);
+      }
+      if (pause > 0) await sleep(pause);
       try {
         const response = await fetchImpl(url, {
           headers: { Accept: "application/json" },
@@ -65,6 +87,7 @@ export async function fetchAddressHistoryResult(address, {
         if (!response?.ok) {
           // 4xx other than 429 will not improve by asking again
           const status = Number(response?.status) || 0;
+          if (status === 429) noteLimit(response, base, now);
           if (status === 429 || status >= 500 || status === 0) continue;
           break;
         }

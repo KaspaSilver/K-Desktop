@@ -53,6 +53,7 @@ import { transactionBelongsInHistory } from "../engine/sync.js";
 import { historyKind } from "../engine/explorer.js";
 import { historyIconHtml } from "./explorer.js";
 import { addressHistoryMemory, fetchAddressHistoryResult, loadAddressHistory } from "./address-history.js";
+import { fetchAddressActivity } from "./spending-discovery.js";
 import {
   recipientCardHtml, recipientStatusHtml, amountEntryHtml, layoutAmountEntry, sanitizeAmountText,
   feeControlsHtml, feeSpeedsHtml, resetFeeSection, coinControlSummaryText, refreshRecipientAddressBook, nameNotFoundText,
@@ -3954,13 +3955,6 @@ async function loadDetail({ useCache = true } = {}) {
 /// almost nothing - unlike the gap-limit walk this replaces, where every extra index was another
 /// round trip and the scan therefore had to give up early.
 const DISCOVER_DEPTH = 1000;
-/// Addresses per `POST /addresses/active` request, and how many of those to have in flight.
-///
-/// Measured from the browser against api.kaspa.org: 250 answers in ~350ms and 300 in ~315ms, but
-/// 500 in one body stalls past 25 seconds - so the ceiling is real and it is well under 500.
-/// 250 x 2 in flight sweeps a 1000-address window in about 0.7 seconds, four requests total.
-const ACTIVE_BATCH = 250;
-const ACTIVE_CONCURRENCY = 2;
 /// Username ownership is one registry lookup per address, so it is only probed this far in - and
 /// only for addresses the chain says were actually touched, which is a handful rather than all.
 const NAME_PROBE_DEPTH = 200;
@@ -3970,43 +3964,11 @@ const SWEEP_BATCH = 100;
 const SWEEP_GAP_LIMIT = 60;
 const SWEEP_MAX_INDEX = 5000;
 
-/// Which of these addresses the chain has ever seen, in one request per [ACTIVE_BATCH].
-///
-/// `POST /addresses/active` is the endpoint that makes a fast discover possible: it answers
-/// "has this address ever been used, and when" for a whole list at once. Returns a Map of
-/// address -> lastTxBlockTime (0 when active with no timestamp), or null if the configured REST
-/// server does not serve the route, which is the signal to fall back to the old walk.
-export async function fetchActiveAddresses(addresses) {
-  const base = String(getEndpoint("kaspaApi") || "https://api.kaspa.org").replace(/\/+$/, "");
-  const slices = [];
-  for (let i = 0; i < addresses.length; i += ACTIVE_BATCH) slices.push(addresses.slice(i, i + ACTIVE_BATCH));
-  const active = new Map();
-  let next = 0;
-  let unavailable = false;
-  await Promise.all(Array.from({ length: Math.min(ACTIVE_CONCURRENCY, slices.length) }, async () => {
-    while (next < slices.length && !unavailable) {
-      const slice = slices[next++];
-      let rows;
-      try {
-        const response = await fetch(`${base}/addresses/active`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json", Accept: "application/json" },
-          body: JSON.stringify({ addresses: slice }),
-          cache: "no-store",
-          // A stall here must not hang the whole discover; treat it as "route unavailable" and
-          // let the caller fall back rather than leaving a spinner up indefinitely.
-          signal: AbortSignal.timeout(20000),
-        });
-        if (!response.ok) { unavailable = true; return; }
-        rows = await response.json();
-      } catch { unavailable = true; return; }
-      if (!Array.isArray(rows)) { unavailable = true; return; }
-      for (const row of rows) {
-        if (row?.active) active.set(String(row.address), Number(row.lastTxBlockTime) || 0);
-      }
-    }
-  }));
-  return unavailable ? null : active;
+/// Which of these addresses the chain has ever seen: a Map of address -> lastTxBlockTime (0 when active with no
+/// timestamp), or null when the server doesn't serve `POST /addresses/active` or a request failed, which is the signal
+/// to fall back to the balance sweep. As many at a time as the server's allowance is fine with (K 9eb1c52b).
+export function fetchActiveAddresses(addresses) {
+  return fetchAddressActivity(addresses, { baseUrl: getEndpoint("kaspaApi") || "https://api.kaspa.org" });
 }
 
 /// Finds every address in this account worth showing, and raises maxIndex to cover them.

@@ -105,7 +105,7 @@ test("the app files it in the bell (a day back) and as a banner (3 minutes), nam
   assert.match(announce, /\(amount \? `Someone opened your gift: \$\{amount\}` : "Someone opened your gift\."\)/);
   const name = fnSource("giftOpenerName");
   assert.match(name, /contact\?\.nameIsCustom[\s\S]*addressBookName\(lower\)[\s\S]*verifyKachatLabel\(lower\)/);
-  assert.match(read("ui/gift-manager.js"), /if \(!wentHome && !isOurs && find\(address\)\) \{[\s\S]{0,400}deps\.onOpened\?\.\(\{ kind: "gift"/);
+  assert.match(read("ui/gift-manager.js"), /if \(!wentHome && !isOurs && find\(address\)\) \{[\s\S]{0,800}deps\.onOpened\?\.\(\{ kind: "gift"/);
   assert.match(read("ui/invite-manager.js"), /deps\.onOpened\?\.\(\{ kind: "invite"/);
   // a push while K is open reads what became of them
   // read now and again over the next minutes (K 68c27b0d followOpened)

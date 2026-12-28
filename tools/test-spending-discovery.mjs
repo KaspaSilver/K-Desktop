@@ -108,7 +108,7 @@ assert.deepEqual(
   { maxIndex: 4, hidden: [] },
 );
 
-// --- The bulk activity request: 250 per request, null if any batch fails. ---
+// --- The bulk activity request: 100 per request (K 9eb1c52b), null if any batch fails. ---
 {
   const bodies = [];
   const ok = async (url, init) => {
@@ -120,7 +120,7 @@ assert.deepEqual(
   };
   const list = Array.from({ length: 600 }, (_, i) => addr(i));
   const map = await fetchAddressActivity(list, { baseUrl: "https://api.example/", fetchImpl: ok, timeoutMs: 0 });
-  assert.deepEqual(bodies, [250, 250, 100]);
+  assert.deepEqual(bodies, [100, 100, 100, 100, 100, 100]);
   assert.equal(map.size, 300);
   assert.equal(map.get(addr(0)), 77);
   assert.equal(map.get(addr(2)), 0);

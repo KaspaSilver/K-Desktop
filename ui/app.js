@@ -263,7 +263,8 @@ import { startAppUpdateChecks } from "./app-update.js";
 import { saveFile } from "./save-file.js";
 import { createStoredZip } from "./zip-store.js";
 import { crashCapture } from "./crash-capture.js";
-import { fetchAddressActivity, runSpendingDiscovery, applySpendingDiscovery, applyQuantumDiscovery, captureSpendingAccount, deriveSpendingAddressForAccount, deriveSpendingAddressesForAccount, probeFreshQuantumSlot, chooseReceiveAddress, revealSpendingIndexFor, setPrimarySpendingIndexFor, markQuantumSpentFor } from "./spending-discovery.js";
+import { createAddressActivityMemory } from "./addresses-ever-used.js";
+import { ACTIVITY_BATCH_SIZE, ACTIVITY_CONCURRENCY, fetchAddressActivity, runSpendingDiscovery, applySpendingDiscovery, applyQuantumDiscovery, captureSpendingAccount, deriveSpendingAddressForAccount, deriveSpendingAddressesForAccount, probeFreshQuantumSlot, chooseReceiveAddress, revealSpendingIndexFor, setPrimarySpendingIndexFor, markQuantumSpentFor } from "./spending-discovery.js";
 import { restoreRememberedVaults } from "./vault-remember.js";
 import { configureKeyVault, hasAppPassword as vaultHasAppPassword, isAppLocked, unlockKeyVault, unlockKeyVaultFromSession, lockKeyVault, setAppPassword as vaultSetAppPassword, resetForgottenAppPassword, releaseAppPasswordIfUnused, forgetAccountSecrets, isPasswordStorageKey, isBiometricStorageKey, readAccountRecords, writeAccountRecords, persistedWalletRecordForStorage, readLegacyWalletKey, clearLegacyWalletKey, appPasswordLockoutMessage, MIN_APP_PASSWORD_LENGTH, writeKeyVaultHandoff, keyVaultStorageChanged, onKeyVaultLockedByAnotherTab, VAULT_HANDOFF_TTL_MS, LOCKED_IN_ANOTHER_TAB_MESSAGE, hasBiometricUnlock, biometricUnlockRetiredReason, loadBiometricRecord, removeBiometricUnlock, onKeyVaultStateChanged } from "./key-vault.js";
 import { biometricName, biometricRowLabel, biometricButtonLabel, biometricEnvironmentProblem, canOfferBiometricUnlock, canAutoPromptBiometric, checkBiometricSupport, enrolBiometric, finishBiometricEnrolment, unlockWithBiometric, turnOffBiometricUnlock, BIOMETRIC_UNSUPPORTED_MESSAGE } from "./biometric-unlock.js";
@@ -6179,7 +6180,7 @@ function startGiftRequests() {
     account: () => engine.address || null, scopedKey: (key) => accountScopedKey(key),
     privateKey: ownPrivateKey,
     utxos: inviteCoinsAt, virtualDaa: () => engine.currentVirtualDaaScore(),
-    history: (address, { maxTransactions = 1_000 } = {}) => fetchAddressHistoryResult(address, { baseUrl: getEndpoint("kaspaApi"), maxTransactions }),
+    history: (address, { maxTransactions = 1_000, waitsForLimit = true } = {}) => fetchAddressHistoryResult(address, { baseUrl: getEndpoint("kaspaApi"), maxTransactions, waitsForLimit }),
     submit: (spend, label) => submitContractSpend(engine, spend, { label }), markOwn: (txId) => markOwnTransaction(txId),
     verifiedUsername: async (address) => { try { const label = await verifyKachatLabel(address); return label ? String(label).replace(/^@/, "") : null; } catch { return null; } },
     isBlocked: (address) => isChatBlocked(address),
@@ -14849,6 +14850,16 @@ const backupReminder = createBackupReminder({
   backUpNow: openAccountBackupSteps,
   checkNow: () => openBackupHygiene(),
 });
+/** Which addresses were ever used, asking the Kaspa REST API only about ones it hasn't answered for (K 9eb1c52b): it has an
+ *  allowance, for the whole internet connection. Kept with the account. */
+const everUsedAddresses = createAddressActivityMemory({
+  ask: (addresses) => fetchAddressActivity(addresses, { baseUrl: getEndpoint("kaspaApi") || "https://api.kaspa.org" }),
+  store: {
+    get: (owner) => localStorage.getItem(accountScopedKey("kachat-addresses-asked-v1", owner)),
+    set: (owner, text) => localStorage.setItem(accountScopedKey("kachat-addresses-asked-v1", owner), text),
+  },
+  batchSize: () => ACTIVITY_BATCH_SIZE * ACTIVITY_CONCURRENCY,
+});
 // Kaspa another wallet left on these words' other addresses (K 79dc29e8, ui/other-wallet.js): looked for after an import, on
 // every refresh of Wallet and by Discover Addresses, and only moved in by hand.
 /** `account`: a captured account, or the words about to be imported. Null when it couldn't be checked. */
@@ -14859,7 +14870,8 @@ async function lookForOtherWalletFunds(account, still = () => true) {
   try {
     const own = new Set([engine.address, ...loadSavedAccounts().map((entry) => entry?.address)].filter(Boolean).map((address) => String(address).toLowerCase()));
     return await findOtherWalletFunds(keys, {
-      activity: (addresses) => fetchAddressActivity(addresses, { baseUrl: getEndpoint("kaspaApi") || "https://api.kaspa.org" }),
+      // none yet during an import; the look right after it remembers for the account
+      activity: (addresses) => everUsedAddresses(addresses, account.owner || null),
       coins: (addresses) => engine.coinsOn(addresses),
       isKnown: (address) => own.has(String(address).toLowerCase()), still,
     });
@@ -16805,7 +16817,6 @@ async function discoverSpendingAddressesFor(wallet, { onProgress = null, newOnly
     const byAddress = await spendingBalancesBatchSompi(addresses);
     return new Set([...byAddress].filter(([, sompi]) => Number(sompi) > 0).map(([address]) => address));
   };
-  const activity = (addresses) => fetchAddressActivity(addresses, { baseUrl: getEndpoint("kaspaApi") || "https://api.kaspa.org" });
   // The sweep belongs to the account it started for (iOS e571f45, IOS-107, owner's choice): its
   // address and seed are taken now, and every derivation and write below goes to THAT account even
   // if another one is active by the time an await returns. Results are dropped only if the account
@@ -16815,6 +16826,7 @@ async function discoverSpendingAddressesFor(wallet, { onProgress = null, newOnly
   const account = captureActiveSpendingAccount();
   if (!account || account.owner !== wallet) return 0;
   spendingDiscoveryIncomplete = false;
+  const activity = (addresses) => everUsedAddresses(addresses, account.owner);
   const stillSaved = () => spendingAccountStillSaved(wallet);
   // The legacy chain, then the quantum-safe one (iOS bba1b1e / da2c8e2 discoverQuantumAddresses):
   // QUANTUM_SCAN_FLOOR slots a step while a step shows activity, up to QUANTUM_SCAN_LIMIT. Funded
@@ -18377,10 +18389,10 @@ document.querySelector("[data-help-kusdt]")?.addEventListener("click", () => { o
 const APP_VERSION = "5.6.1";
 // The build shown: "5.5.1 (1)". Bumped by one on every push, so About says exactly which build is
 // running; it starts over at 1 with each new version (5.5 ran from 1 to 65).
-const APP_DISPLAY_BUILD = 3;
+const APP_DISPLAY_BUILD = 4;
 // Never shown, never reset: bumped by one on every push too, so an open K compares builds in order
 // (ui/app-update.js reads version.json's build) - a reset count would leave everyone behind.
-const APP_BUILD = 519;
+const APP_BUILD = 520;
 // "5.2.2 (194)", as iOS AppVersion.display writes it.
 const APP_VERSION_LABEL = `${APP_VERSION} (${APP_DISPLAY_BUILD})`;
 // The log across reloads starts with this page load's "Launch K …" line (iOS 8e1c3500).
@@ -35013,20 +35025,9 @@ document.querySelector('[data-passphrase-preview="import"]')?.addEventListener("
 /** When each address was last used (lower-cased address -> ms; one never used is left out), or null when it isn't known in
  *  time: a request that failed is no evidence of an unused address. */
 async function addressesLastUsed(addresses, { timeoutMs }) {
-  const signal = typeof AbortSignal?.timeout === "function" ? AbortSignal.timeout(timeoutMs) : undefined;
-  const base = String(getEndpoint("kaspaApi") || "").replace(/\/+$/, "");
-  const batches = [];
-  for (let at = 0; at < addresses.length; at += 100) batches.push(addresses.slice(at, at + 100));
-  try {
-    const used = new Map();
-    await Promise.all(batches.map(async (batch) => {
-      const response = await fetch(`${base}/addresses/active`, { method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json" }, body: JSON.stringify({ addresses: batch }), cache: "no-store", signal });
-      const rows = response.ok ? await response.json() : null;
-      if (!Array.isArray(rows)) throw new Error("not answered");
-      for (const row of rows) if (row?.active) used.set(String(row.address || "").toLowerCase(), Number(row.lastTxBlockTime) || 0);
-    }));
-    return used;
-  } catch { return null; }
+  const asked = fetchAddressActivity(addresses, { baseUrl: getEndpoint("kaspaApi") || "https://api.kaspa.org" });
+  const used = await Promise.race([asked, new Promise((resolve) => setTimeout(resolve, timeoutMs, null))]);
+  return used && new Map([...used].map(([address, time]) => [address.toLowerCase(), time]));
 }
 
 /**

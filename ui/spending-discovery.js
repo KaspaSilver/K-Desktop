@@ -12,6 +12,7 @@
 // `gapLimit`), and never past MAX_SPENDING_SCAN_INDEX.
 
 import { verifiedFreshQuantumIndex, isQuantumIndex, chainLocalIndex } from "../engine/quantum.js";
+import { IS_TESTNET } from "../engine/network.js";
 
 /** Swept whatever the gaps. */
 export const SPENDING_DEEP_SCAN_FLOOR = 1000;
@@ -23,10 +24,13 @@ export const SPENDING_SCAN_BATCH_SIZE = 100;
 export const SPENDING_NAME_PROBE_DEPTH = 200;
 /** Past the floor, the fallback sweep stops after this many consecutive misses. */
 export const SPENDING_DISCOVERY_GAP_LIMIT = 60;
-/** iOS AddressActivityService: 250 addresses per request, two requests in flight. */
-export const ACTIVITY_BATCH_SIZE = 250;
-export const ACTIVITY_CONCURRENCY = 2;
-const ACTIVITY_TIMEOUT_MS = 20_000;
+/** iOS AddressActivityService. Mainnet since K 9eb1c52b: 100 addresses at a time, one request after another. The server lets a
+ *  request through on whatever is left of its allowance and then has everything wait until it's made up for, about half a
+ *  second an address, so two of 250 at once could hold up all of K for four minutes. Testnet's answers too slowly for that. */
+export const ACTIVITY_BATCH_SIZE = IS_TESTNET ? 250 : 100;
+export const ACTIVITY_CONCURRENCY = IS_TESTNET ? 2 : 1;
+/** Testnet's server takes 13 to 27 seconds over 100 different addresses, mainnet's about 1 (K, measured 2026-12-17). */
+const ACTIVITY_TIMEOUT_MS = IS_TESTNET ? 45_000 : 20_000;
 
 /// The subset of `addresses` the chain has ever seen, as a Map of address -> last tx block time
 /// (0 when the server gives none). Null when the route is missing or any batch failed: a request
@@ -270,9 +274,14 @@ export function markQuantumSpentFor(address, owner, io, notify = null) {
   return target;
 }
 
+/** An `activity` answer as `{ used, isFromMemory }`, or null. */
+const usedOf = (answer) => (!answer ? null : answer.used ? answer : { used: answer, isFromMemory: false });
+
 /// The walk. Dependencies:
 /// - `derive(start, end)` -> Map(index -> address) for start..<end (async allowed; missing = not derivable)
-/// - `activity(addresses)` -> Map(address -> time) of touched addresses, or null when unavailable
+/// - `activity(addresses)` -> `{ used: Set, isFromMemory }` (ui/addresses-ever-used.js), or a Map/Set of the touched
+///   addresses, or null when unavailable. With `isFromMemory` some "never used" are from an earlier look, so
+///   `fundedAmong` is asked about every address: a node says what landed since (K 9eb1c52b)
 /// - `fundedAmong(addresses)` -> Set of addresses holding a balance; throws when balances are unavailable
 /// - `ownersAmong(addresses)` -> Set of addresses owning a name on any service
 /// - `onProgress({ checkingIndex, foundCount })`, optional
@@ -303,15 +312,23 @@ export async function discoverSpendingMatches({ derive, activity, fundedAmong, o
   }
   report(0, 0);
 
-  let touchedMap = null;
+  let asked = null;
   if (orderedWindow.length) {
-    try { touchedMap = await activity(orderedWindow.map(([, address]) => address)); } catch { touchedMap = null; }
+    try { asked = usedOf(await activity(orderedWindow.map(([, address]) => address))); } catch { asked = null; }
   }
 
-  if (orderedWindow.length && touchedMap) {
-    const touched = orderedWindow.filter(([, address]) => touchedMap.has(address));
+  if (orderedWindow.length && asked) {
+    let touched = orderedWindow.filter(([, address]) => asked.used.has(address));
     let funded = new Set();
-    if (touched.length) {
+    if (asked.isFromMemory) {
+      try {
+        funded = (await fundedAmong(orderedWindow.map(([, address]) => address))) || new Set();
+        touched = orderedWindow.filter(([, address]) => asked.used.has(address) || funded.has(address));
+      } catch {
+        incomplete = true;
+        if (touched.length) lastMatchIndex = Math.max(lastMatchIndex, touched[touched.length - 1][0]);
+      }
+    } else if (touched.length) {
       // A read that failed isn't "none funded" (audit 2026-12-05): the chain's end still goes past every address that saw
       // activity, so none of their Kaspa is left out of the range, and the scan says it couldn't check them all. Which of
       // them to show waits for a read that answers.
@@ -399,8 +416,7 @@ export function applySpendingDiscovery({ maxIndex, hidden }, { lastMatchIndex, m
 // (P2SH) address, so there is no ownership probe. Without the bulk activity route only the first
 // window's balances can be read, and the sweep stops there.
 
-/// The walk: `derive(start, end)` -> Map(public index -> address); `activity(addresses)` -> Map of
-/// touched addresses, or null; `fundedAmong(addresses)` -> Set of funded addresses (throws when
+/// The walk: `derive(start, end)` -> Map(public index -> address); `activity(addresses)` as in discoverSpendingMatches; `fundedAmong(addresses)` -> Set of funded addresses (throws when
 /// balances are unavailable: that window shows nothing). Returns { matchCount, matchedIndices
 /// (public indices), highestUsed (quantum chain index of the deepest slot with activity, -1 for none),
 /// stopped }. `still()`, optional: the same account rule as the legacy walk (iOS e571f45, IOS-107:
@@ -421,17 +437,24 @@ export async function discoverQuantumMatches({ derive, activity, fundedAmong, ba
       if (address) ordered.push([i, address]);
     }
     if (!ordered.length) break;
-    let touchedMap = null;
-    try { touchedMap = await activity(ordered.map(([, address]) => address)); } catch { touchedMap = null; }
-    const touched = touchedMap ? ordered.filter(([, address]) => touchedMap.has(address)) : ordered;
-    if (touchedMap && touched.length) highestUsed = Math.max(highestUsed, touched[touched.length - 1][0] - base);
+    let asked = null;
+    try { asked = usedOf(await activity(ordered.map(([, address]) => address))); } catch { asked = null; }
+    let touched = asked ? ordered.filter(([, address]) => asked.used.has(address)) : ordered;
+    let held = null;
+    if (asked?.isFromMemory) {
+      // "never used" remembered from an earlier look: a node says what has landed since. Unread, the sweep stops here: the
+      // next window can't be told from the chain's end.
+      try { held = (await fundedAmong(ordered.map(([, address]) => address))) || new Set(); } catch { incomplete = true; }
+      if (held) touched = ordered.filter(([, address]) => asked.used.has(address) || held.has(address));
+    }
+    if (asked && touched.length) highestUsed = Math.max(highestUsed, touched[touched.length - 1][0] - base);
     if (touched.length) {
-      let funded = null;
-      try { funded = (await fundedAmong(touched.map(([, address]) => address))) || new Set(); } catch { funded = null; incomplete = true; }
+      let funded = held;
+      if (!asked?.isFromMemory) try { funded = (await fundedAmong(touched.map(([, address]) => address))) || new Set(); } catch { funded = null; incomplete = true; }
       // unreadable: none shown, but the chain's end already goes past every slot that saw activity (above)
       if (funded) for (const [i, address] of touched) if (funded.has(address)) matched.add(i);
     }
-    if (!touchedMap || !touched.length) break;
+    if (!asked || !touched.length || (asked.isFromMemory && !held)) break;
   }
   if (switched()) return stoppedResult();
   if (matched.size) highestUsed = Math.max(highestUsed, Math.max(...matched) - base);

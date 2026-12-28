@@ -167,14 +167,19 @@ export function createGiftManager(deps, { storage = globalThis.localStorage, now
       // two people can open one at the same moment: whose it is, the chain says (K audit 2026-12-04 M7)
       const isOurs = !wentHome && paid(owner);
       if (isOurs !== openedHere.has(address)) setOpenedHere(address, isOurs);
-      const at = Number(spend.block_time) || now();
+      // when the chain took it; a spend not in a block yet reads 0
+      const known = [spend.block_time, spend.accepting_block_time].map(Number).find((time) => time > 1_262_304_000_000);
+      const at = known ?? now();
       // home again: by itself once its time ran out, or taken back by hand before (K 5f571d4d)
       if (wentHome && find(address) && now() - at < DAY) deps.recordBack?.({ id: `gift-back-${address}`, sompi, at, txId: String(spend.transaction_id || "").toLowerCase(), byHand: entry !== "takeBack" });
       // someone else opened one of ours: who, and how much (K d866f750 GiftLinkWatch.announceOpened)
       if (!wentHome && !isOurs && find(address)) {
         const opener = (spend.outputs || []).filter((output) => String(output.script_public_key_address || "").toLowerCase() !== address)
           .sort((a, b) => (big(b.amount) > big(a.amount) ? 1 : -1))[0];
-        deps.onOpened?.({ kind: "gift", txId: String(spend.transaction_id || "").toLowerCase(), opener: String(opener?.script_public_key_address || "").toLowerCase() || null, sompi, at });
+        // accepted, but the server left its time out: not now, or an opening of weeks ago was a new message in Chats (K 9eb1c52b,
+        // owner 2026-12-28); a gift whose time is up was opened by then
+        const openedAt = known ?? (spend.is_accepted === true ? Math.min(now(), Number(gift.expiresAt)) : now());
+        deps.onOpened?.({ kind: "gift", txId: String(spend.transaction_id || "").toLowerCase(), opener: String(opener?.script_public_key_address || "").toLowerCase() || null, sompi, at: openedAt });
       }
       settle(address, { kind: wentHome ? "returned" : "opened", sompi });
     } else {
@@ -352,8 +357,11 @@ export function createGiftManager(deps, { storage = globalThis.localStorage, now
   /** Still on their addresses, waiting to be opened or to come back. */
   const lockedSompi = () => sent().reduce((sum, item) => { const now_ = state(item.address); return isGiftOver(now_) ? sum : sum + (now_.kind === "waiting" ? now_.sompi : item.amountSompi); }, 0n);
 
+  /** One of them hasn't been read yet, so what's still waiting in all isn't known (K 9eb1c52b). */
+  const isChecking = () => sent().some((item) => state(item.address).kind === "unknown");
+
   return {
-    load, run, refresh, open, state, sent, lockedSompi, ownLink, draft,
+    load, run, refresh, open, state, sent, lockedSompi, isChecking, ownLink, draft,
     /** When one given for a moment would end: the first free one at or after it. */
     freeExpiry: (from, { excluding = [] } = {}) => { load(); return freeGiftExpiry(from, [...given.map((item) => item.expiresAt), ...excluding], now()); },
     willSend, didSend, didLose, noteOwn, isExpired, given: (address) => { load(); return find(address); },

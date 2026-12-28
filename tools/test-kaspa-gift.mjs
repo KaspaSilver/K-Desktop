@@ -161,6 +161,36 @@ await test("its Kaspa gone before the history says how: followed once, so the op
   await w.manager.run(); await w.manager.run();
   assert.equal(w.gone, 1, "once per gift");
 });
+await test("no total before every gift is read, and an old opening isn't dated now (K 9eb1c52b)", async () => {
+  const opened = async (row, lateBy = 40 * DAY) => {
+    const w = world(), said = [], draft = w.manager.draft(w.at + DAY);
+    const manager = createGiftManager({
+      account: () => w.account, ownKey: () => pubs[1], root: () => fill(4), privateKey: () => keys[1], scopedKey: (key) => `${w.account}:${key}`,
+      readCoins: async () => w.coins, history: async () => ({ transactions: w.history, complete: w.complete }), submit: async () => {}, sendNote: async () => {},
+      recordBack: () => {}, findAddresses: async () => [], onGone: () => {}, onOpened: (what) => said.push(what),
+    }, { storage: w.storage, now: () => w.at, wait: () => new Promise(() => {}) });
+    manager.willSend(draft, 500_000_000n);
+    manager.didSend(draft, "ab".repeat(32));
+    w.complete = false; // the server is out of its allowance
+    await manager.run();
+    assert.deepEqual([manager.state(draft.address).kind, manager.isChecking()], ["unknown", true], "not known, so no total");
+    w.at = draft.expiresAt + lateBy;
+    w.complete = true;
+    const spend = KaspaGiftLink.own(fill(4), pubs[1], draft.expiresAt).gift.spend("open", { coins: [{ transactionId: "cd".repeat(32), index: 0, amountSompi: 500_000_000n, address: draft.address }], to: addresses[0], key: draft.link.claimKey });
+    w.history = [{ transaction_id: "ee".repeat(32), ...row(draft, w), inputs: [{ previous_outpoint_address: draft.address, previous_outpoint_amount: "500000000", signature_script: hex(spend.scripts[0]) }], outputs: [{ script_public_key_address: addresses[0], amount: "499000000" }] }];
+    await manager.run();
+    assert.deepEqual([manager.state(draft.address).kind, manager.isChecking(), manager.lockedSompi(), said.length], ["opened", false, 0n, 1]);
+    return { at: said[0].at, draft, now: w.at };
+  };
+  const undated = await opened(() => ({ is_accepted: true, block_time: 0 }));
+  assert.equal(undated.at, undated.draft.expiresAt, "by the time it ended, not today");
+  const accepting = await opened((draft) => ({ is_accepted: true, block_time: null, accepting_block_time: draft.expiresAt - 5_000 }));
+  assert.equal(accepting.at, accepting.draft.expiresAt - 5_000);
+  const dated = await opened((draft) => ({ is_accepted: true, block_time: draft.expiresAt - 9_000, accepting_block_time: draft.expiresAt - 5_000 }));
+  assert.equal(dated.at, dated.draft.expiresAt - 9_000);
+  const fresh = await opened(() => ({ is_accepted: true, block_time: 0 }), -3_600_000);
+  assert.equal(fresh.at, fresh.now, "its time isn't up: just now");
+});
 await test("one given for a few minutes comes back with K still open (K ecf192bc wakeForNext)", async () => {
   const realSet = globalThis.setTimeout, realClear = globalThis.clearTimeout, timers = [];
   globalThis.setTimeout = (run, ms) => { timers.push({ run, ms }); return timers.length; };

@@ -148,7 +148,7 @@ export function givenGiftsSectionHtml() {
       <span class="gift-row-copy"><strong>${esc(kas(state.sompi ?? item.amountSompi))}</strong><small>${esc(giftLine(item, state))}</small></span>
       <span class="gift-row-date">${esc(dated(item.createdAt, { month: "short", day: "numeric" }))}</span>${ICONS.chevron}</button>`;
   };
-  return gifts.length ? `<div class="sk-card gift-total"><span>Waiting to Be Opened</span><strong>${esc(kas(manager.lockedSompi()))}</strong></div>${gifts.map(rowHtml).join("")}`
+  return gifts.length ? `<div class="sk-card gift-total"><span>Waiting to Be Opened</span><strong>${manager.isChecking() ? "--" : esc(kas(manager.lockedSompi()))}</strong></div>${gifts.map(rowHtml).join("")}`
     : `<div class="gift-empty">${GIFT_FILLED}<strong>No Gifts Yet</strong><p>Give one with Send. It shows here until it's opened, or yours again.</p></div>`;
 }
 

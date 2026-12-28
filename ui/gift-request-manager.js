@@ -654,7 +654,7 @@ export function createGiftRequestManager(deps, { storage = globalThis.localStora
    *  nothing counts as new, as the owner's K still tags it by its history (K b5b43d9f). */
   async function isUnused(address) {
     try {
-      const history = await deps.history(address, { maxTransactions: 5 });
+      const history = await deps.history(address, { maxTransactions: 5, waitsForLimit: false });
       if (history?.transactions?.length) return false;
       if (history?.complete) return true;
     } catch { /* the node, below */ }

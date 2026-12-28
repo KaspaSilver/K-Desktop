@@ -66,7 +66,8 @@ export function otherWalletKeys(kaspa, { mnemonic, passphrase = "", passphraseFo
 /**
  * Looks along every chain another wallet could have used, each until 30 addresses in a row were never used. "Used" is what the
  * REST history or a node says: the history alone missed coins.
- *   activity(addresses) -> Map (the used ones' addresses are its keys) or null when it couldn't be asked
+ *   activity(addresses) -> `{ used: Set, isFromMemory }` (ui/addresses-ever-used.js), a Map of the used ones, or null when it
+ *   couldn't be asked. `isFromMemory`: some "never used" are from an earlier look, so a node has to say what landed since
  *   coins(addresses) -> [{ address, sompi, isCovenant }], throwing when no node answers
  *   isKnown(address): an account on this device, whose Kaspa is its own
  *   still(): false stops it (another account, a newer search)
@@ -80,8 +81,8 @@ export async function findOtherWalletFunds(keys, { activity, coins, isKnown = ()
       Promise.resolve(activity(addresses)).catch(() => null),
       Promise.resolve(coins(addresses)).catch(() => null),
     ]);
-    if (!history && !held) return null;
-    return new Set([...(history ? [...history.keys()] : []), ...(held || []).map((coin) => coin.address)].map(lower));
+    if (!held && (!history || history.isFromMemory)) return null;
+    return new Set([...(history ? (history.used ?? history).keys() : []), ...(held || []).map((coin) => coin.address)].map(lower));
   };
   const walks = Object.fromEntries(OTHER_WALLET_CHAINS.map((chain) => [chain, { next: 0, lastUsed: -1, isOver: false }]));
   const used = [];
