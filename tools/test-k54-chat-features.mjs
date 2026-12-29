@@ -331,7 +331,7 @@ await test("#33/#34: counts read as whole English, never an \"s\" glued on", () 
 await test("#16: a group draft is filed only under the account it was typed in", () => {
   const close = fnSource(app, "closeGroupChat");
   assert.match(close, /const sameAccount = \(openGroupChat\.draftOwner \?\? engine\.address \?\? ""\) === \(engine\.address \|\| ""\);/);
-  assert.match(close, /if \(keepDraft !== false && sameAccount\) saveDraft/);
+  assert.match(close, /if \(keepDraft !== false && sameAccount\) keepGroupDraft\(\)/);
   assert.match(fnSource(app, "openGroupChat"), /openGroupChat\.draftOwner = engine\.address \|\| "";/);
 });
 

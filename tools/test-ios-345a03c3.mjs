@@ -123,7 +123,7 @@ await test("a group change belongs to the group it was asked in (H1)", () => {
 });
 
 await test("opening a chat keeps what was typed in the group before it; a message being edited is no draft", () => {
-  assert.match(fnSource(app, "setActiveConversationId"), /saveDraft\(`group:\$\{activeGroupId\}`, groupComposerInput\.value\);[\s\S]*cancelGroupVoice\(\);[\s\S]*activeGroupId = null;/);
+  assert.match(fnSource(app, "setActiveConversationId"), /keepGroupDraft\(\);[\s\S]*cancelGroupVoice\(\);[\s\S]*activeGroupId = null;/);
   assert.match(app, /if \(composerMode !== "message" \|\| !activeConversationId \|\| editingMessageId\) return;/);
 });
 

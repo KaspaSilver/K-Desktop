@@ -18,6 +18,13 @@ const A = v.addressA.toLowerCase(), B = v.addressB.toLowerCase();
 const keysA = quantumSafeKeys(h(v.seedA), v.addressA);
 const keysB = quantumSafeKeys(h(v.seedB), v.addressB);
 let passed = 0;
+function makeChatKeyFor(account, peer) {
+  const recordB = parseKeyRecord(encodeKeyRecord(makeKeyRecord(keysB, { kid: 0, createdMs: 1, chattingPrivateKey: h(v.chattingPrivateKeyB) })));
+  const ctx = { keys: keysA, store: new QuantumSafeChatKeyStore({ account }), privateKey: h(v.chattingPrivateKeyA) };
+  const offer = new QuantumSafeSetupOffer({ account, peer, record: recordB, selfKey: keysA.selfKey });
+  const setup = sealQuantumSafe(new TextEncoder().encode("x"), peer, { context: ctx, senderPrivateKey: ctx.privateKey, offer });
+  return offer.chatKeyIn(`kchat:1:comm:abc:${Buffer.from(setup).toString("base64")}`);
+}
 const test = (name, fn) => { fn(); passed += 1; };
 
 test("keys from the words", () => {
@@ -88,6 +95,37 @@ test("the key record", () => {
   const forged = makeKeyRecord(keysB, { kid: 1, createdMs: 1, chattingPrivateKey: h(v.chattingPrivateKeyA) });
   assert.equal(chooseKeyRecord([record, forged], null, A), record, "a change not signed by the pinned key is ignored");
   assert.equal(addressOfKey(schnorr.getPublicKey(h(v.chattingPrivateKeyA)), "kaspa:"), A);
+});
+
+test("somebody else sending copied sealed bytes doesn't get them opened as theirs (K 38e3570e, audit 2026-12-28 M8)", () => {
+  const recordB = parseKeyRecord(encodeKeyRecord(makeKeyRecord(keysB, { kid: 0, createdMs: 1, chattingPrivateKey: h(v.chattingPrivateKeyB) })));
+  const ctxA = { keys: keysA, store: new QuantumSafeChatKeyStore({ account: A }), privateKey: h(v.chattingPrivateKeyA) };
+  const ctxB = { keys: keysB, store: new QuantumSafeChatKeyStore({ account: B }), privateKey: h(v.chattingPrivateKeyB) };
+  const text = new TextEncoder().encode("between us"), stranger = `${A.slice(0, -6)}qqqqqq`;
+  const offer = new QuantumSafeSetupOffer({ account: A, peer: B, record: recordB, selfKey: keysA.selfKey });
+  const setup = sealQuantumSafe(text, B, { context: ctxA, senderPrivateKey: ctxA.privateKey, offer });
+  ctxA.store.add(offer.chatKeyIn(`kchat:1:comm:abc:${Buffer.from(setup).toString("base64")}`));
+  assert.equal(openQuantumSafe(setup, { ...ctxB, counterpart: A.toUpperCase() }).status, "opened");
+  assert.notEqual(openQuantumSafe(setup, { ...ctxB, counterpart: stranger }).status, "opened", "the setup, once its key is known");
+  const message = sealQuantumSafe(text, B, { context: ctxA, senderPrivateKey: ctxA.privateKey });
+  assert.equal(message[3], 2);
+  assert.equal(openQuantumSafe(message, { ...ctxB, counterpart: A }).status, "opened");
+  assert.equal(openQuantumSafe(message, { ...ctxB, counterpart: stranger }).status, "not");
+  assert.equal(openQuantumSafe(message, ctxB).status, "opened", "with nobody named, the key says whose it is");
+  assert.equal(openQuantumSafe(message, { ...ctxA, counterpart: B }).status, "opened", "your own, read back");
+});
+
+test("a damaged list of chat keys is set aside and a new one begun; one that can't be is left as it was", () => {
+  const key = makeChatKeyFor(A, B);
+  for (const canSetAside of [true, false]) {
+    let text = "{\"not\":\"a list\"}", aside = null;
+    const storage = { read: () => text, write: (next) => { text = next; }, setAside: (bad) => { if (!canSetAside) throw new Error("full"); aside = bad; return true; } };
+    const store = new QuantumSafeChatKeyStore({ account: A, storage });
+    store.add(key);
+    assert.equal(store.keysWith(B).length, 1);
+    if (canSetAside) { assert.equal(aside, "{\"not\":\"a list\"}"); assert.equal(new QuantumSafeChatKeyStore({ account: A, storage }).keysWith(B).length, 1, "kept"); }
+    else assert.equal(text, "{\"not\":\"a list\"}");
+  }
 });
 
 test("reader and sealer round trip", () => {

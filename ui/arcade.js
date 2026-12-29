@@ -15,6 +15,7 @@
 
 import "./arcade.css";
 import { cycleButtonHtml, cycleChanged } from "./cycle-button.js";
+import { confirmDialog } from "./dialogs.js";
 import btcCoinUrl from "./assets/coins/coin_btc.png";
 import kaspaLogoUrl from "./assets/kaspa-logo.png";
 import { arcadeIconHtml } from "./arcade-icon.js";
@@ -924,19 +925,27 @@ export function afterArcadeRender(root) {
   }
 }
 
+/** Done: the round closes (K's Done); a stamp already going out goes on. */
+function leaveRound() {
+  stopRound();
+  round = null;
+  sheetOpen = false;
+  screen = "home";
+  resetScroll = true;
+  refreshBoards(true);
+  requestRender();
+}
 /** Every click on an arcade screen. */
 export function arcadeClick(event) {
   const t = event.target;
   if (t.closest("[data-arcade-back]")) {
     if (screen === "play") {
-      // Done: the round closes (K's Done); a stamp already going out goes on.
-      stopRound();
-      round = null;
-      sheetOpen = false;
-      screen = "home";
-      resetScroll = true;
-      refreshBoards(true);
-      requestRender();
+      const asked = round;
+      if (!asked || asked.over || sheetOpen || !(asked.engine.score > 0)) { leaveRound(); return; }
+      // a round under way is asked about first: it ended with no score (K 38e3570e, audit 2026-12-28)
+      pauseArcade();
+      void confirmDialog({ title: "End This Round?", message: "Its score won't be kept.", confirmLabel: "End Round", cancelLabel: "Keep Playing", destructive: true })
+        .then((ends) => { if (ends && round === asked && !asked.over && screen === "play") leaveRound(); });
       return;
     }
     challenge = null;

@@ -5287,7 +5287,10 @@ export function openLiveProfileEditor(owner = "profile") {
 
   /** Once one field's account is found, the empty fields take the same account where its
    *  platform can fill them - one handle sets up the whole profile, and each stays editable. */
+  let hadProfile = false;
   const fillEmpty = (fromKind) => {
+    // a saved profile: what was left out was left out on purpose; it came back as this opened, and Save wrote it (K 38e3570e)
+    if (hadProfile) return;
     const from = fields[fromKind];
     for (const k of SOCIAL_KINDS) {
       if (k === fromKind || !isEmpty(k) || !SocialPlatform.choices(k).includes(from.platform)) continue;
@@ -5350,6 +5353,7 @@ export function openLiveProfileEditor(owner = "profile") {
         }
       }
       if (p && !closed) {
+        hadProfile = SOCIAL_KINDS.some((k) => p[k]);
         for (const k of SOCIAL_KINDS) {
           const s = SocialSource.fromLink(p[k] ?? "", k);
           fields[k].platform = s ? s.platform : SocialPlatform.x;

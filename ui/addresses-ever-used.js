@@ -14,7 +14,16 @@ const keyOf = (address) => String(address).toLowerCase().slice(-16);
  * fetchAddressActivity); `store: { get(owner), set(owner, text) }` is kept per account and goes with it; `batchSize()`: how
  * many one question holds.
  */
-export function createAddressActivityMemory({ ask, store, batchSize = () => 100, now = () => Date.now() }) {
+export function createAddressActivityMemory({ ask, store, batchSize = () => 100, now = () => Date.now(), oneAtATime = () => false }) {
+  // Mainnet's server refuses an address too many at once: two scans side by side (Wallet's and the other wallets') each lost
+  // part of their answer. One part after another, whoever asks (K 38e3570e, audit 2026-12-28 M9). Testnet's is only slow.
+  let lastInLine = Promise.resolve();
+  const askInTurn = (part) => {
+    if (!oneAtATime()) return ask(part);
+    const task = lastInLine.then(() => ask(part));
+    lastInLine = task.then(() => {}, () => {});
+    return task;
+  };
   const remembered = new Map(); // key -> 0 for used, else when it was said to be unused (seconds)
   const loaded = new Set();
   const readSaved = (owner) => {
@@ -51,7 +60,7 @@ export function createAddressActivityMemory({ ask, store, batchSize = () => 100,
     for (let start = 0; start < unasked.length; start += size) {
       const part = unasked.slice(start, start + size);
       let said = null;
-      try { said = await ask(part); } catch { said = null; }
+      try { said = await askInTurn(part); } catch { said = null; }
       if (!said) { isComplete = false; break; }
       const used = new Set([...said.keys()].map(keyOf));
       for (const address of part) remembered.set(keyOf(address), used.has(keyOf(address)) ? 0 : at);

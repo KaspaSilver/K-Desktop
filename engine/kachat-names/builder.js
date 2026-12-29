@@ -41,7 +41,7 @@ import {
 } from "./codec.js";
 import {
   makeTx, makeTxInput, makeTxOutput, makeUtxo, makeUtxoEntry, makeOutpoint, makeCovenantBinding, outpointKey,
-  txId, txSighash, storageMass, computeMass, normalizedTransient, transientMass, massSize,
+  networkFeeWithStorage, txId, txSighash, storageMass, computeMass, normalizedTransient, transientMass, massSize,
   networkFee as massNetworkFee, cloneTx,
 } from "./transaction.js";
 import {
@@ -122,10 +122,11 @@ export function budgetFor(budgets, role) {
 // MARK: - Builder inputs
 
 /** Env with defaults: feerate = minFeerate (100 sompi/gram), budgets = a copy of recommendedBudgets. */
-export function makeEnv({ me, blockDaa, blockTimeMs, wallMs, feerate = minFeerate, budgets = null }) {
+/** `countsStorageMass`: the fee counts storage mass too. Not for a fee somebody typed, which is paid as typed. */
+export function makeEnv({ me, blockDaa, blockTimeMs, wallMs, feerate = minFeerate, budgets = null, countsStorageMass = false }) {
   return {
     me, blockDaa: BigInt(blockDaa), blockTimeMs: BigInt(blockTimeMs), wallMs: BigInt(wallMs),
-    feerate: Number(feerate), budgets: budgets ?? { ...recommendedBudgets },
+    feerate: Number(feerate), budgets: budgets ?? { ...recommendedBudgets }, countsStorageMass,
   };
 }
 
@@ -268,8 +269,10 @@ function maxBig(a, b) { return a > b ? a : b; }
  *  the virtual's median time. */
 export function registerNow(env) {
   const a = BigInt(env.wallMs) - 180_000n;
-  const b = BigInt(env.blockTimeMs) - 1_000n;
-  return a < b ? a : b;
+  const median = BigInt(env.blockTimeMs);
+  const b = median - 1_000n;
+  // never far behind the median: the year paid for starts here, so a clock days slow gave a shorter one (K 38e3570e)
+  return maxBig(a < b ? a : b, median - 600_000n);
 }
 
 /** The lock time of a renewal (ops.rs `renew_lock_time`): the registration-style `now`, but never
@@ -385,9 +388,10 @@ export class Builder {
       const fixedOut = sum(d.outputs, (o) => o.output.value);
       const used = new Set(d.inputs.map((i) => outpointKey(i.utxo.outpoint)));
       const slots = Math.max(0, fee.maxInputs - d.inputs.length);
+      const fund = (countsStorage) => {
       let est = 0n;
-      let last = null;
-      for (let round = 0; round < 5; round++) {
+      const note = [];
+      for (let round = 0; round < (countsStorage ? 8 : 5); round++) {
         const required = fixedOut + d.priceFee + est;
         const need = required > fixedIn ? required - fixedIn : 0n;
         let picked = select(wallet, used, need + targetChange, slots);
@@ -422,21 +426,28 @@ export class Builder {
           if (m != null && BigInt(m) <= MAX_CHANGE_STORAGE_MASS) withChange = true;
         }
         if (withChange) outputs.push(changeOutput);
-        const { tx } = this._assemble(inputs, outputs, d.lockTime, d.payload, env);
-        const feeNow = massNetworkFee(tx, env.feerate);
+        const { tx, entries } = this._assemble(inputs, outputs, d.lockTime, d.payload, env);
+        const bySize = massNetworkFee(tx, env.feerate);
+        const feeNow = countsStorage ? networkFeeWithStorage(tx, entries, env.feerate) : bySize;
         if (feeNow <= est) {
           if (!withChange && change > 0n) {
-            d.notes.push(`no change output: the ${this._kas(change)} left over goes to the miner`);
+            note.push(`no change output: the ${this._kas(change)} left over goes to the miner`);
           }
-          last = { inputs, outputs, change, withChange };
-          break;
+          return { inputs, outputs, change, withChange, est, note };
         }
-        est = feeNow;
+        // a little over: change that shrinks for the fee weighs a little more in storage
+        est = feeNow > bySize ? feeNow + feeNow / 50n : feeNow;
       }
-      if (last == null) throw new Failure(`${d.op}: fee did not converge`);
+      throw new Failure(`${d.op}: fee did not converge`);
+      };
+      // never refused for the storage mass's part: without the Kaspa for it, the fee is as it was before
+      let last = null;
+      if (env.countsStorageMass) { try { last = fund(true); } catch { last = null; } }
+      last ??= fund(false);
+      d.notes.push(...last.note);
       d.inputs = last.inputs;
       d.outputs = last.outputs;
-      networkFee = last.withChange ? est : est + last.change;
+      networkFee = last.withChange ? last.est : last.est + last.change;
     } else if (fee.kind === "fromOutput") {
       const index = fee.index;
       const cap = fee.cap ?? null;
@@ -446,10 +457,16 @@ export class Builder {
       // provisional value (zero would break the KIP-9 storage-mass formula)
       const taken = others + d.priceFee;
       d.outputs[index].output.value = maxBig(totalIn > taken ? totalIn - taken : 0n, 1n);
-      const { tx } = this._assemble(d.inputs, d.outputs.map((o) => ({ ...o, output: { ...o.output } })), d.lockTime, d.payload, env);
-      const f = massNetworkFee(tx, env.feerate);
+      const { tx, entries } = this._assemble(d.inputs, d.outputs.map((o) => ({ ...o, output: { ...o.output } })), d.lockTime, d.payload, env);
+      let f = massNetworkFee(tx, env.feerate);
       if (cap != null && f > cap) {
         throw new Failure(`${d.op}: network fee ${this._kas(f)} exceeds the contract's maxFee ${this._kas(cap)}`);
+      }
+      if (env.countsStorageMass) {
+        // within the contract's cap and what this output may be left with
+        let counted = networkFeeWithStorage(tx, entries, env.feerate);
+        if (cap != null && counted > cap) counted = cap;
+        if (counted > f && totalIn >= taken + counted && totalIn - taken - counted >= floor) f = counted;
       }
       if (!(totalIn >= taken + f)) throw new Failure(`${d.op}: inputs do not cover the outputs and the fee`);
       const v = totalIn - taken - f;

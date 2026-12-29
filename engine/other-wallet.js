@@ -71,21 +71,24 @@ export function otherWalletKeys(kaspa, { mnemonic, passphrase = "", passphraseFo
  *   coins(addresses) -> [{ address, sompi, isCovenant }], throwing when no node answers
  *   isKnown(address): an account on this device, whose Kaspa is its own
  *   still(): false stops it (another account, a newer search)
- * `{ places: [{ chain, index, address, sompi }] }`, or null when it couldn't be checked, which is never "nothing".
+ * `{ places: [{ chain, index, address, sompi }], isPartial, missedECDSA }`, or null when it couldn't be checked, which is never
+ * "nothing". `isPartial`: the server that knows which were used didn't answer, only a node, which can't see one that's empty
+ * now, so there may be more than this. `missedECDSA`: nobody could say about those (K 38e3570e, audit 2026-12-28 M9).
  */
 export async function findOtherWalletFunds(keys, { activity, coins, isKnown = () => false, still = () => true, pause = () => new Promise((resolve) => setTimeout(resolve, 0)) }) {
   const usedOf = async (window) => {
     const addresses = window.map((one) => one.address);
-    if (!addresses.length) return new Set();
+    if (!addresses.length) return { used: new Set(), isWhole: true };
     const [history, held] = await Promise.all([
       Promise.resolve(activity(addresses)).catch(() => null),
       Promise.resolve(coins(addresses)).catch(() => null),
     ]);
     if (!held && (!history || history.isFromMemory)) return null;
-    return new Set([...(history ? (history.used ?? history).keys() : []), ...(held || []).map((coin) => coin.address)].map(lower));
+    return { used: new Set([...(history ? (history.used ?? history).keys() : []), ...(held || []).map((coin) => coin.address)].map(lower)), isWhole: Boolean(history) };
   };
   const walks = Object.fromEntries(OTHER_WALLET_CHAINS.map((chain) => [chain, { next: 0, lastUsed: -1, isOver: false }]));
   const used = [];
+  let isPartial = false, missedECDSA = false;
   for (;;) {
     const window = [];
     for (const chain of OTHER_WALLET_CHAINS) {
@@ -104,23 +107,26 @@ export async function findOtherWalletFunds(keys, { activity, coins, isKnown = ()
     // apart: a server that doesn't know ECDSA addresses mustn't lose the rest
     const [plain, ecdsa] = await Promise.all([usedOf(window.filter((one) => !isEcdsaChain(one.chain))), usedOf(window.filter((one) => isEcdsaChain(one.chain)))]);
     if (!plain || !still()) return null;
+    if (!plain.isWhole || ecdsa?.isWhole === false) isPartial = true;
+    if (!ecdsa) missedECDSA = true;
     if (!ecdsa) for (const chain of OTHER_WALLET_CHAINS) if (isEcdsaChain(chain)) walks[chain].isOver = true;
     for (const one of window) {
-      if (!(isEcdsaChain(one.chain) ? ecdsa : plain)?.has(lower(one.address))) continue;
+      if (!(isEcdsaChain(one.chain) ? ecdsa : plain)?.used.has(lower(one.address))) continue;
       used.push(one);
       // each chain's window is in order: the last one seen is the highest
       walks[one.chain].lastUsed = one.index;
     }
   }
   const others = used.filter((one) => !isKnown(one.address));
-  if (!others.length) return { places: [] };
+  if (!others.length) return isPartial ? null : { places: [], isPartial, missedECDSA };
   let held;
   try { held = await coins(others.map((one) => one.address)); } catch { return null; }
   if (!still()) return null;
   const sums = new Map();
   // a coin a covenant holds (kUSDT, a username) isn't Kaspa to move
   for (const coin of held) if (!coin.isCovenant) sums.set(lower(coin.address), (sums.get(lower(coin.address)) ?? 0n) + BigInt(coin.sompi));
-  return { places: others.map((one) => ({ ...one, sompi: sums.get(lower(one.address)) ?? 0n })).filter((place) => place.sompi > 0n) };
+  const places = others.map((one) => ({ ...one, sompi: sums.get(lower(one.address)) ?? 0n })).filter((place) => place.sompi > 0n);
+  return isPartial && !places.length ? null : { places, isPartial, missedECDSA };
 }
 
 /**

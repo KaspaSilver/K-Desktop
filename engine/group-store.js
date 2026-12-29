@@ -50,6 +50,11 @@ export const GROUP_INVITE_ANSWERS_KEY = "kachat-group-invite-answers-v1";
 // Where members stand on their invite: { [wallet]: { [groupId]: { [address]: "invited" | "joined" |
 // "declined" } } }. A member with no entry has no invite on record: groups from before invites.
 export const GROUP_MEMBER_STATUS_KEY = "kachat-group-member-status-v1";
+/** Groups an admin took this account out of (K 38e3570e): { [wallet]: { [invite key]: the first epoch it isn't in } }. Being
+ *  added again brings a root of that epoch or a later one, which outdates it by itself. */
+export const GROUP_REMOVALS_KEY = "kachat-group-removals-v1";
+/** What the app shows, and what a send there is refused with. */
+export const REMOVED_FROM_GROUP = "You were removed from the group chat";
 /** Which of each group's epochs had their keys sent the quantum-safe way, per account (K QuantumSafeGroupEpochs):
  *  { "<account>": { "<groupId>": [epoch, …] } }. A group is quantum-safe while its current epoch is in here. */
 export const QS_GROUP_EPOCHS_KEY = "kachat-pq-group-epochs-v1";
@@ -266,6 +271,55 @@ export class GroupManager {
     this._seenOpen = null;
     // The Message retention cutoff last applied: { wallet, cutoffMs }.
     this._retentionFloor = null;
+    // Groups a change of members or name is being sent for right now (_changingMembers).
+    this._memberChanges = new Set();
+  }
+
+  // One change of a group's members or name at a time: a rename beside a change still sending keys left some phones with the
+  // old name (K 38e3570e).
+  async _changingMembers(groupId, fn) {
+    if (this._memberChanges.has(groupId)) throw new Error("Another change to this group is still being sent. Try again once it's done.");
+    this._memberChanges.add(groupId);
+    try { return await fn(); }
+    finally { this._memberChanges.delete(groupId); }
+  }
+
+  // --- removed from a group (K 38e3570e) ---
+  _removals() {
+    const mine = loadJsonMap(GROUP_REMOVALS_KEY)[this.walletAddress];
+    return mine && typeof mine === "object" && !Array.isArray(mine) ? mine : {};
+  }
+  /** The admin took this account out: nothing sent there can be read any more. */
+  isRemoved(groupId) {
+    const record = this.getGroup(groupId);
+    if (!record?.adminSigningPub) return false;
+    const epoch = this._removals()[G.groupInviteKey(record.groupId, record.adminSigningPub)];
+    return epoch != null && Number(epoch) > Number(record.currentEpoch || 0);
+  }
+  // Locked by the caller; synchronous. Only from that group's own admin, or the one whose invite waits here.
+  _applyRemoval(payload) {
+    if (String(payload.member || "").toLowerCase() !== String(this.walletAddress || "").toLowerCase() || !G.verifyRemovedPayload(payload)) return null;
+    const groupId = G.canonicalHex(payload.group_id), admin = G.canonicalHex(payload.admin_signing_pub);
+    const key = G.groupInviteKey(groupId, admin);
+    const record = this.getGroup(groupId);
+    const held = record && String(record.adminSigningPub || "").toLowerCase() === admin ? record : null;
+    if (!held && !this._loadInvites().some((invite) => inviteKeyOf(invite) === key)) return null;
+    const mine = this._removals();
+    if (!(payload.epoch > Number(mine[key] || 0))) return null;
+    const all = loadJsonMap(GROUP_REMOVALS_KEY);
+    all[this.walletAddress] = { ...mine, [key]: payload.epoch };
+    if (!saveJsonMap(GROUP_REMOVALS_KEY, all)) throw groupStoreNotSaved();
+    if (!held) return { kind: "invite-withdrawn", groupId };
+    return payload.epoch > Number(held.currentEpoch || 0) ? { kind: "removed", groupId, epoch: payload.epoch } : null;
+  }
+  // Tells a removed member so, sealed as the group they were in was (`quantumSafe`): taking out the one member with no published
+  // key is what turns a group quantum-safe, and a box to them would be refused.
+  async _sendRemoval(record, member, quantumSafe) {
+    const payload = G.buildSignedRemovedPayload({
+      groupId: G.hexToBytes(record.groupId), epoch: record.currentEpoch, member: member.address,
+      adminSigningPub: record.adminSigningPub, adminPrivateKey: this.engine.privateKeyHex,
+    });
+    await this._sendControlToMember(member, JSON.stringify(payload), { quantumSafe });
   }
 
   // --- replay protection (iOS GroupStore.claimMessageId) ---
@@ -691,8 +745,11 @@ export class GroupManager {
   /** Invites waiting for an answer, newest first, leaving out any group this device has since come
    *  to hold (a Nextcloud restore brings joined groups back on its own). */
   pendingGroupInvites() {
+    const removals = this._removals();
     return this._loadInvites()
-      .filter((invite) => invite.rejected !== true && !this.getGroup(invite.groupId))
+      .filter((invite) => invite.rejected !== true && !this.getGroup(invite.groupId)
+        // taken out again before answering (K 38e3570e)
+        && Number(removals[inviteKeyOf(invite)] || 0) <= Number(invite.roots[invite.roots.length - 1].epoch))
       .sort((a, b) => Number(b.invitedAt || 0) - Number(a.invitedAt || 0))
       .map((invite) => {
         const latest = invite.roots[invite.roots.length - 1];
@@ -1186,7 +1243,10 @@ export class GroupManager {
   // screen can show that real work (one transaction per member, twice) is happening.
   // `report(key, phase, error)`: each transaction of the rotation as it goes, keyed by the member
   // it goes to ("#recovery" for the recovery copy), as createGroup's (K bdf29425).
-  async addMember(groupId, address, { onProgress = null, report = null } = {}) {
+  async addMember(groupId, address, options = {}) {
+    return this._changingMembers(groupId, () => this._addMember(groupId, address, options));
+  }
+  async _addMember(groupId, address, { onProgress = null, report = null } = {}) {
     const addr = String(address || "").trim();
     {
       const record = this._requireAdmin(groupId);
@@ -1214,7 +1274,13 @@ export class GroupManager {
     return this._rotateEpoch(record, "add", onProgress, report, { turnedQuantumSafe: quantumSafe && !wasQuantumSafe });
   }
   async removeMember(groupId, address) {
+    return this._changingMembers(groupId, () => this._removeMember(groupId, address));
+  }
+  async _removeMember(groupId, address) {
     const addr = String(address || "").trim();
+    const owner = this.walletAddress;
+    // whoever never joined isn't told they're out: it would ring as an invite (K 38e3570e)
+    const gone = this.inviteStatus(groupId, addr) == null ? this._requireAdmin(groupId).members.find((m) => m.address === addr) : null;
     const wasQuantumSafe = this.isQuantumSafe(groupId);
     const quantumSafe = await this._quantumSafeEpochDecision(this._requireAdmin(groupId).members.map((m) => m.address).filter((a) => a !== addr), { refusing: wasQuantumSafe });
     const record = await this._withGroupLock(() => {
@@ -1226,9 +1292,20 @@ export class GroupManager {
     });
     if (quantumSafe) this._noteQuantumSafeEpoch(groupId, record.currentEpoch);
     this._setMemberStatus(groupId, addr, null);
-    return this._rotateEpoch(record, "remove", null, null, { turnedQuantumSafe: quantumSafe && !wasQuantumSafe });
+    try {
+      return await this._rotateEpoch(record, "remove", null, null, { turnedQuantumSafe: quantumSafe && !wasQuantumSafe });
+    } finally {
+      // Whoever this took out is told, last: the keys of those who stay come first.
+      if (gone && this.walletAddress === owner) {
+        try { await this._sendRemoval(record, gone, wasQuantumSafe); }
+        catch (error) { this.engine.log?.(`Removal notice not sent: ${error?.message || error}`); }
+      }
+    }
   }
   async renameGroup(groupId, name) {
+    return this._changingMembers(groupId, () => this._renameGroup(groupId, name));
+  }
+  async _renameGroup(groupId, name) {
     const record = await this._withGroupLock(() => {
       const fresh = this._requireAdmin(groupId);
       fresh.name = String(name || fresh.name);
@@ -1393,7 +1470,7 @@ export class GroupManager {
     try {
       for (const group of this.listGroups()) {
         if (this.walletAddress !== owner) return upgraded;
-        if (!group.isAdmin || !group.groupSeedHex || this.isQuantumSafe(group.groupId) || busy(group.groupId)) continue;
+        if (!group.isAdmin || !group.groupSeedHex || this.isQuantumSafe(group.groupId) || busy(group.groupId) || this._memberChanges.has(group.groupId)) continue;
         const tried = this._qsUpgradeTriedAt.get(group.groupId);
         if (tried && Date.now() - tried < QS_UPGRADE_RETRY_MS) continue;
         let ready = false;
@@ -1402,10 +1479,14 @@ export class GroupManager {
         this._qsUpgradeTriedAt.set(group.groupId, Date.now());
         try {
           // nor one another of the admin's devices made quantum-safe while the lock was awaited (K audit 2026-12-21 L-Groups)
-          const record = await this._withGroupLock(() => (this.isQuantumSafe(group.groupId) ? null : this._bumpEpoch(this._requireAdmin(group.groupId), { quantumSafe: true })));
-          if (!record) continue;
-          this._noteQuantumSafeEpoch(group.groupId, record.currentEpoch);
-          await this._rotateEpoch(record, "rotate", null, null, { turnedQuantumSafe: true });
+          const didUpgrade = await this._changingMembers(group.groupId, async () => {
+            const record = await this._withGroupLock(() => (this.isQuantumSafe(group.groupId) ? null : this._bumpEpoch(this._requireAdmin(group.groupId), { quantumSafe: true })));
+            if (!record) return false;
+            this._noteQuantumSafeEpoch(group.groupId, record.currentEpoch);
+            await this._rotateEpoch(record, "rotate", null, null, { turnedQuantumSafe: true });
+            return true;
+          });
+          if (!didUpgrade) continue;
           upgraded.push(group.groupId);
           this.engine.log?.(`Group ${group.groupId.slice(0, 12)} is quantum-safe now.`);
         } catch (error) {
@@ -1421,6 +1502,8 @@ export class GroupManager {
     // This store belongs to one account: after a switch the engine holds another account's key,
     // which must never sign this account's message (iOS 83806b3d: group sends tied to their account).
     if (String(this.engine.address || "") !== String(this.walletAddress || "")) throw new Error(SEND_ACCOUNT_CHANGED);
+    // messages, reactions and edits alike: nobody there could read one (K 38e3570e)
+    if (this.isRemoved(groupId)) throw new Error(REMOVED_FROM_GROUP);
     // Reserve the counter BEFORE sending so a retry never reuses a msg_id. Under the group lock,
     // on a fresh read, against the monotonic high-water mark (DSK-053): a scan that wrote back an
     // older copy of the record can no longer hand the same counter out twice. The seal below uses
@@ -1497,6 +1580,7 @@ export class GroupManager {
       const invite = this._loadInvites().find((entry) => inviteKeyOf(entry) === key);
       return invite ? this._joinInvite(invite) : null;
     }
+    if (payload.type === "gctl_removed") return this._withGroupLock(() => this._applyRemoval(payload));
     // gctl_epoch is a heads-up only; the real state change lands on the matching gctl_root.
     if (payload.type === "gctl_epoch") return { kind: "epoch-notice", groupId: payload.group_id, epoch: payload.epoch };
     // A photo's signature covers only the group id and the photo - no epoch or version - so any

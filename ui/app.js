@@ -42,7 +42,7 @@ import { openRaiseFee } from "./raise-fee.js";
 import { slowSendWaitingText, slowSendSompi, SLOW_SEND_RAISE_TEXT } from "../engine/slow-sends.js";
 import { seedQrWords, seedQrWordsFromBytes } from "../engine/seedqr.js";
 import { QUANTUM_INDEX_BASE, QUANTUM_SCAN_FLOOR, QUANTUM_SCAN_LIMIT, QUANTUM_CHANGE_UNAVAILABLE, KIP22_SIGNATURE_SCRIPT_SIZE, isQuantumIndex, chainLocalIndex, addressNumber, spendingIndexTitle, visibilityPagerRange, spendingChainSummaries, spendingStateFromRecord, spendingRecordFromState, revealedSpendingIndices, spendingChangeIndex, freshChangeRequired, quantumSpentFromHistory, quantumRedeemScript, quantumAddressForRedeem } from "../engine/quantum.js";
-import { createGroupManager, setGroupBulkStorage, GROUP_BULK_STORE_KEYS } from "../engine/group-store.js";
+import { createGroupManager, setGroupBulkStorage, GROUP_BULK_STORE_KEYS, REMOVED_FROM_GROUP } from "../engine/group-store.js";
 import { sompiFromUserText, kasTextFromSompi, kasToSompi, fiatTextFloorFromSompi, checkedUtxoAnswer, kasExact8Text } from "../engine/amounts.js";
 import { makePaymentRequest, signPaymentRequest, parsePaymentRequestLink, isPaymentAddress, paymentRequestAmountText, paymentRequestAmountLabel, isAnyAmountRequest, paymentRequestUniversalLink, clampMemoText, memoCharacters, PAYMENT_REQUEST_MEMO_LIMIT } from "../engine/payment-request.js";
 import { onOwnChange, excludeReservedUtxos, excludeJustSpentUtxos, noteSpentOutpoints, excludeCovenantUtxos, totalUtxoSompi, isTransactionKnown, maxSendOutpointKeys, MAX_AMOUNT_CHANGED, MAX_AMOUNT_CHANGED_MESSAGE, MAX_SEND_INPUT_LIMIT, SEND_FEE_CHANGED, SEND_OUTCOME_UNKNOWN, SEND_OUTCOME_UNKNOWN_MESSAGE } from "../engine/transactions.js";
@@ -68,7 +68,7 @@ import { allowsPreviewPage, allowsPreviewImage, socialPreviewBrand, isSameSiteHo
 import { SOCIAL_LOGOS } from "./social-logos.js";
 import { kapostsFiatFieldText, kapostsKasFieldText, kapostsTipFieldAmount, kapostsSwitchTipText, kapostsDefaultTipSompi, KAPOSTS_TIP_MIN_SOMPI } from "./kaposts-format.js";
 import { requesterPubkeyFor, KAPOSTS_PROTOCOL, KACHAT_MARKER as KAPOSTS_MARKER, utf8ToBase64 as kapostsUtf8ToBase64, buildKaPostTipPayload } from "../engine/kaposts.js";
-import { initBroadcasts, refreshBroadcasts, repaintBroadcastIdentities, resetBroadcastsForAccount, stopBroadcastPolling, openBroadcastChannelFromNotification, openBroadcastMessageFromNotification, openBroadcastRoomFromLink, addRoomChoices, joinBroadcastRoom, watchAddRoomChoices, broadcastNotifyingUnreadTotal, broadcastJoinError, joinBroadcastChannelFromSheet, chatListRooms, openBroadcastRoom, openBroadcastRoomAtMessage, searchableRoomMessages, broadcastSenderName, closeBroadcastRoom, markBroadcastRooms, removeBroadcastRooms, setBroadcastRoomNotify, shareBroadcastRoom, fetchRoomBeforePushBanner, checkListedRoomsAgainstIndexer } from "./broadcasts.js";
+import { initBroadcasts, refreshBroadcasts, repaintBroadcastIdentities, resetBroadcastsForAccount, stopBroadcastPolling, openBroadcastChannelFromNotification, openBroadcastMessageFromNotification, openBroadcastRoomFromLink, addRoomChoices, joinBroadcastRoom, watchAddRoomChoices, broadcastNotifyingUnreadTotal, broadcastJoinError, joinBroadcastChannelFromSheet, chatListRooms, openBroadcastRoom, openBroadcastRoomAtMessage, searchableRoomMessages, broadcastSenderName, isBroadcastRoomOnScreen, closeBroadcastRoom, markBroadcastRooms, removeBroadcastRooms, setBroadcastRoomNotify, shareBroadcastRoom, fetchRoomBeforePushBanner, checkListedRoomsAgainstIndexer } from "./broadcasts.js";
 import { initChessTournaments, showChessTournaments, hideChessTournaments, resetChessTournamentsForAccount, chessTournamentsMayLeave, openChessBotChallenge, openArcadeChallenge } from "./chess-tournaments.js";
 import { parseBotChallengeLink, botChallengeFromLaunchSearch } from "../engine/chess-bot-links.js";
 import { parseArcadeChallengeLink, arcadeChallengeFromLaunchSearch } from "../engine/arcade-services.js";
@@ -90,6 +90,7 @@ import { deriveBlindedGroupId as pushBlindedGroupId, bytesToHex as pushBytesToHe
 import { broadcastPushWatch, activeBroadcastChannelName, joinedPublicChatCount } from "./broadcasts.js";
 import { runStarterTips } from "./starter-tips.js";
 // The Chats dock tab's unread count (iOS 64d63846 / eec2e30) and the Select bar's room Mute.
+import { createUnreadReactions, UNREAD_REACTIONS_KEY, chatPlace, groupPlace } from "./unread-reactions.js";
 import { chatListUnreadCount, chatsTabUnreadCount, debouncedCountPublisher, coalescedRunner } from "./chat-unread.js";
 import { setBroadcastRoomsNotify } from "./broadcasts.js";
 import { kaPostsWatchedAuthorAddresses, kaPostsHiddenXOnlyKeys } from "./kaposts.js";
@@ -2411,7 +2412,7 @@ function removeAccountScopedLocalData(address, { spendingAddresses = [], keepCoi
     const groupsAll = JSON.parse(localStorage.getItem("kachat-groups-v1") || "null") || {};
     for (const bucketKey of bucketKeys) for (const groupId of Object.keys(groupsAll?.[bucketKey] || {})) removedGroupIds.add(groupId);
   } catch { /* unreadable: no group ids to clear */ }
-  for (const key of ["kachat-groups-v1", "kachat-group-seen-msgs-v1", GROUP_MSG_KEY, GROUP_REACTIONS_KEY, GROUP_EDITS_KEY, GROUP_UNREAD_KEY, GROUP_HIDDEN_MEMBERS_KEY, GROUP_MUTED_MEMBERS_KEY, "kachat-group-tombstones-v1", "kachat-group-control-cursor-v1", "kachat-group-msg-counter-v1", "kachat-group-invites-v1", "kachat-group-invite-answers-v1", "kachat-group-member-status-v1", SPENDING_STATE_KEY, UTXO_LABELS_KEY, ADDED_BOTS_KEY]) {
+  for (const key of ["kachat-groups-v1", "kachat-group-seen-msgs-v1", GROUP_MSG_KEY, GROUP_REACTIONS_KEY, GROUP_EDITS_KEY, GROUP_UNREAD_KEY, GROUP_HIDDEN_MEMBERS_KEY, GROUP_MUTED_MEMBERS_KEY, "kachat-group-tombstones-v1", "kachat-group-control-cursor-v1", "kachat-group-msg-counter-v1", "kachat-group-invites-v1", "kachat-group-invite-answers-v1", "kachat-group-member-status-v1", "kachat-group-removals-v1", SPENDING_STATE_KEY, UTXO_LABELS_KEY, ADDED_BOTS_KEY]) {
     // Group messages, seen ids, reactions and edits live in the chat storage (IndexedDB), the rest in localStorage.
     const inChatStorage = CHAT_STORAGE_GLOBAL_KEYS.includes(key);
     try {
@@ -4914,16 +4915,37 @@ function startEditMessage(messageId) {
   const conversationEntry = state.conversations.find((entry) => entry.id === activeConversationId);
   const message = conversationEntry?.messages.find((entry) => entry.id === messageId);
   if (!message) return;
+  const input = composer?.elements?.message;
+  // a photo or a token waiting in the composer goes, or Send would take that instead of the edit; one on its way stays, and the
+  // edit waits (K 38e3570e)
+  const staged = stagedKusdtHere();
+  if (pendingPhotoSending) return;
+  if (staged?.sending || staged?.outcomeUnknown) {
+    showCopyToast("A kUSDT send is still waiting in this chat. Send it or wait for it first.", { style: "error" });
+    return;
+  }
+  if (pendingPhotoAttachment) clearPendingPhoto();
+  if (staged) { dropStagedKusdt(staged); syncComposerSlots(); }
+  // what was typed before it stays the chat's draft, back once the edit is cancelled or sent (K 38e3570e: it was lost)
+  if (!editingMessageId && input && composerMode === "message") conversationEntry.draft = input.value.trim() ? input.value : "";
   cancelReply();
   editingMessageId = messageId;
   const current = messageContent(message);
-  const input = composer?.elements?.message;
-  if (input) { input.value = String(parseReplyEnvelope(current)?.text ?? current); autoGrowComposer(); }
+  if (input) { input.value = String(parseReplyEnvelope(current)?.text ?? current); autoGrowComposer(); scheduleFeeEstimate(); }
   if (replyBannerPreview) replyBannerPreview.textContent = replyPreviewTextFor(message);
   const replyBannerTitle = replyBanner?.querySelector("[data-reply-banner-title]");
   if (replyBannerTitle) replyBannerTitle.textContent = "Editing message";
   if (replyBanner) replyBanner.hidden = false;
   input?.focus();
+}
+/** The chat's draft back into its empty field, after an edit. */
+function bringBackDraft(conversationId) {
+  const input = composer?.elements?.message;
+  const draft = state.conversations.find((entry) => entry.id === conversationId)?.draft;
+  if (!input || !draft || activeConversationId !== conversationId || editingMessageId || composerMode !== "message" || chatAudioMode || input.value) return;
+  input.value = draft;
+  autoGrowComposer();
+  scheduleFeeEstimate();
 }
 async function sendEdit(conversationEntry, message, text) {
   const contact = contactForConversation(conversationEntry);
@@ -4967,7 +4989,8 @@ function startReplyTo(messageId) {
   const conversationEntry = state.conversations.find((entry) => entry.id === activeConversationId);
   const message = conversationEntry?.messages.find((entry) => entry.id === messageId);
   if (!message || !directReplyAction(conversationEntry, message)) return;
-  cancelReply(); // an edit being written ends
+  endEditInComposer(); // an edit being written ends
+  cancelReply();
   replyingToMessageId = messageId;
   const bubble = messageArea.querySelector(`[data-message-id="${CSS.escape(messageId)}"]`);
   directReplyMode.open({ row: bubble?.closest(".message-row"), ...replyWhen(message.createdAt) });
@@ -4984,14 +5007,17 @@ function slidableDirectRow(target) {
 
 // The banner's X: cancelling an edit also empties the composer (iOS editBanner: cancelEditing +
 // messageText = ""); cancelling a reply keeps what was typed.
-document.querySelector("[data-cancel-reply]")?.addEventListener("click", () => {
-  const wasEditing = Boolean(editingMessageId);
+document.querySelector("[data-cancel-reply]")?.addEventListener("click", () => { if (!endEditInComposer()) cancelReply(); });
+/** Ends the edit being written: its text goes, what was typed before it comes back. False with none. */
+function endEditInComposer() {
+  if (!editingMessageId) return false;
   cancelReply();
-  if (!wasEditing) return;
   const input = composer?.elements?.message;
   if (input) { input.value = ""; autoGrowComposer(); }
-  if (activeConversationId) clearConversationDraft(activeConversationId);
-});
+  scheduleFeeEstimate();
+  if (activeConversationId) bringBackDraft(activeConversationId);
+  return true;
+}
 
 // The dead space beside the header chip takes you to the start of the conversation (iOS
 // jumpToChatStart). The chip itself still opens Chat Info.
@@ -6810,7 +6836,7 @@ function initInheritance() {
     notify: vaultNotify, toast: (text) => showCopyToast(text), log: appendEngineLog,
     network: IS_TESTNET ? "testnet" : "mainnet",
     history: (address, most) => fetchAddressHistoryResult(address, { baseUrl: getEndpoint("kaspaApi"), maxTransactions: most }),
-    lastActivity: (addresses) => fetchActiveAddresses(addresses),
+    everUsed: (addresses) => everUsedAddresses(addresses, engine.address || null),
     ownAddresses: () => [...spendingRevealedIndices()].map((index) => deriveSpendingAddressAt(index)).filter(Boolean),
     isOwnAddress: (address) => Boolean(ownAddressLabelFor(address)), ownAddressLabel: (address) => ownAddressLabelFor(address),
     markOwn: (txId) => markOwnTransaction(txId), isActive: () => !document.hidden,
@@ -6970,11 +6996,27 @@ let activeGroupId = null;
 // 2026-11-13, 2026-11-29 #6); coming back to Chats or to the window clears it (markOpenChatsRead).
 function chatOnScreen(id) { return Boolean(id) && id === activeConversationId && currentAppTab === "chats" && appIsInFront(); }
 function groupOnScreen(id) { return Boolean(id) && id === activeGroupId && currentAppTab === "chats" && appIsInFront(); }
+/** Reactions to your messages not looked at yet (ui/unread-reactions.js); how many of a chat's or group's count they are. Made
+ *  on first use: a sync can come before this line has run. */
+function unreadReactions() {
+  return unreadReactions.it ||= createUnreadReactions({
+    account: () => engine.address || "",
+    read: (account) => localStorage.getItem(accountScopedKey(UNREAD_REACTIONS_KEY, account)),
+    write: (account, text) => localStorage.setItem(accountScopedKey(UNREAD_REACTIONS_KEY, account), text),
+  });
+}
+/** A chat read: its count, and the reactions in it. */
+function markConversationRead(conversationEntry) {
+  if (!conversationEntry) return;
+  conversationEntry.unreadCount = 0;
+  const address = contactForConversation(conversationEntry)?.address;
+  if (address) unreadReactions().read(chatPlace(address));
+}
 function markOpenChatsRead() {
   if (currentAppTab !== "chats" || !appIsInFront()) return;
   let changed = false;
   const open = activeConversationId ? (state.conversations || []).find((entry) => entry.id === activeConversationId) : null;
-  if (open && Number(open.unreadCount || 0) > 0) { open.unreadCount = 0; changed = true; }
+  if (open && Number(open.unreadCount || 0) > 0) { markConversationRead(open); changed = true; }
   if (activeGroupId && groupUnreadFor(activeGroupId) > 0) { setGroupUnread(activeGroupId, 0); changed = true; }
   if (changed) { schedulePersistState(); try { renderChats(); } catch { /* not started */ } }
 }
@@ -7022,7 +7064,7 @@ function setActiveConversationId(id) {
   if (id && activeGroupId) {
     // what was typed there is kept, and a recording ends, as closing it does
     try {
-      if (groupComposerInput && (openGroupChat.draftOwner ?? engine.address ?? "") === (engine.address || "")) saveDraft(`group:${activeGroupId}`, groupComposerInput.value);
+      keepGroupDraft();
       cancelGroupVoice(); cancelGroupReply(); closeGroupMentions(); clearGroupPendingPhoto();
     } catch { /* group module not ready */ }
     activeGroupId = null;
@@ -7550,7 +7592,41 @@ function saveChatRequestState(s = chatRequestState()) {
     }));
   } catch { /* storage full or blocked: the state still holds for this session */ }
 }
-function isChatBlocked(address) { return Boolean(address) && chatRequestState().blocked.has(String(address).toLowerCase()); }
+/** Blocked, wherever it was done: a rejected request, a post, a room or User Info. One block covers all of it (K 38e3570e, audit
+ *  2026-12-28 M2: someone blocked in Posts could still write and pay). */
+function isChatBlocked(address) {
+  if (!address) return false;
+  const key = String(address).toLowerCase();
+  return chatRequestState().blocked.has(key) || postsBlockedSet().has(key);
+}
+/** Posts' and the rooms' own list, read where it's saved: this is asked before Posts has started too. */
+function postsBlockedSet() {
+  let raw = "";
+  try { raw = localStorage.getItem(accountScopedKey("kachat-kaposts-prefs-v1")) || ""; } catch { raw = ""; }
+  if (postsBlockedSet.raw !== raw) {
+    let list = [];
+    try { list = JSON.parse(raw || "null")?.blocked; } catch { list = []; }
+    postsBlockedSet.raw = raw;
+    postsBlockedSet.set = new Set((Array.isArray(list) ? list : []).map((a) => String(a).toLowerCase()));
+  }
+  return postsBlockedSet.set;
+}
+function blockedAddresses() { return [...new Set([...chatRequestState().blocked, ...postsBlockedSet()])]; }
+/** Undoes a block everywhere: Posts' and the rooms' (which says so back, onUnblocked), and private chats'. */
+function unblockAddress(address) {
+  const key = String(address || "").toLowerCase();
+  const s = chatRequestState();
+  if (s.blocked.delete(key)) saveChatRequestState(s);
+  if (postsBlockedSet().has(key)) kaPostsUnhide(address, "blocked");
+  else blockedAccountsChanged();
+}
+/** Who is blocked changed: their chat leaves or comes back to the list, what K listens and rings for follows. */
+function blockedAccountsChanged() {
+  try { broadcastBlockedAccountsChanged(); } catch { /* rooms not started */ }
+  try { refreshSubscriptionAddresses({ restart: true }); } catch { /* not connected */ }
+  try { scheduleWebPushSync(); } catch { /* push not started */ }
+  try { renderChats(); refreshMessageRequestsSheet(); } catch { /* not drawn yet */ }
+}
 function isPrivateChat(address) { return Boolean(address) && chatRequestState().privateChats.has(String(address).toLowerCase()); }
 
 /** A conversation someone else started that the user hasn't accepted. Writing to them, adding
@@ -7563,7 +7639,7 @@ function isMessageRequest(conversationEntry) {
   if (isKachatBot(contact.address)) return false;
   const key = contact.address.toLowerCase();
   const s = chatRequestState();
-  if (s.accepted.has(key) || s.privateChats.has(key) || s.blocked.has(key)) return false;
+  if (s.accepted.has(key) || s.privateChats.has(key) || isChatBlocked(key)) return false;
   // Someone else started it: found through our inbox, or by their handshake (old clients, Kasia).
   // A contact kept only because you looked at their profile is still a stranger (K 5d9bb760, audit
   // 2026-12-01 M6: SharedContact.accepted): their first message is a request, under Who Can Message.
@@ -7594,7 +7670,7 @@ function grandfatherPreexistingChats() {
     const contact = contactForConversation(entry);
     const key = String(contact?.address || "").toLowerCase();
     if (!key || key === self || preexisting.includes(key)) continue;
-    if (s.accepted.has(key) || s.privateChats.has(key) || s.blocked.has(key)) continue;
+    if (s.accepted.has(key) || s.privateChats.has(key) || isChatBlocked(key)) continue;
     // Only a chat someone else started can ever be a request (or one only looked up, K 5d9bb760 M6).
     if (!contact.inboxDiscovered && !contact.viewedOnly && contact.relationshipState !== "incoming-request") continue;
     let first = Infinity;
@@ -7779,10 +7855,11 @@ function acceptChat(address) {
   // a chat deleted before is fully back (K 03fbc59c); a bot sent everything before now to nobody
   if (loadDeletedContactAddresses().has(address)) reopenDeletedContactAddress(address, { startingNow: isKachatBot(address) });
   const s = chatRequestState();
-  if (s.accepted.has(key) && !s.blocked.has(key)) return;
+  const wasBlocked = isChatBlocked(key);
+  if (s.accepted.has(key) && !wasBlocked) return;
   s.accepted.add(key);
-  s.blocked.delete(key);
   saveChatRequestState(s);
+  if (wasBlocked) unblockAddress(address);
 }
 /** Starting a chat as Private: it never carries the inbox tag, so nothing on chain links the two
  *  people. The other side isn't notified until they start a private chat with this address too. */
@@ -7792,8 +7869,8 @@ function setPrivateChat(address, isPrivate) {
   const s = chatRequestState();
   if (isPrivate) s.privateChats.add(key); else s.privateChats.delete(key);
   s.accepted.add(key);
-  s.blocked.delete(key);
   saveChatRequestState(s);
+  if (isChatBlocked(key)) unblockAddress(address);
 }
 /** Reject: their messages are deleted from this device and the address is blocked - ignored by
  *  discovery, fetching and notifications until the user writes to them. */
@@ -7806,7 +7883,10 @@ function rejectChatRequest(conversationEntry) {
   s.accepted.delete(key);
   s.privateChats.delete(key);
   saveChatRequestState(s);
+  // one block: their posts and room messages go too (K 38e3570e)
+  try { blockKaPostAccount(contact.address); } catch { /* Posts not started */ }
   recordDeletedContactAddresses([contact.address]);
+  unreadReactions().read(chatPlace(contact.address));
   state.conversations = state.conversations.filter((entry) => entry.id !== conversationEntry.id);
   state.contacts = state.contacts.filter((entry) => entry.id !== contact.id);
   if (activeConversationId === conversationEntry.id) setActiveConversationId(null);
@@ -9900,12 +9980,15 @@ function rerunRewoundConversation(conversationEntry) {
 
 // The chats whose leftover sends have been settled this run (ui/leftover-sends.js).
 const leftoverSendsSettled = new Set();
-function settleLeftoverSends(conversationEntry) {
-  if (leftoverSendsSettled.has(conversationEntry.id)) return false;
-  leftoverSendsSettled.add(conversationEntry.id);
+/** `payments`: the chat's payments, once their history was read; its messages otherwise. A payment marked Failed on the messages'
+ *  word alone, with the payment history refused, was invited to be paid again (K 38e3570e, audit 2026-12-28 M1). */
+function settleLeftoverSends(conversationEntry, { payments = false } = {}) {
+  const key = `${payments ? "payments:" : ""}${conversationEntry.id}`;
+  if (leftoverSendsSettled.has(key)) return false;
+  leftoverSendsSettled.add(key);
   let settled = false;
   for (const message of conversationEntry.messages || []) {
-    if (message.direction === "outgoing" && isLeftoverSend(message)) {
+    if (message.direction === "outgoing" && isPaymentLikeMessage(message) === payments && isLeftoverSend(message)) {
       applyMessagePatch(message, { status: MESSAGE_STATUSES.FAILED });
       settled = true;
     }
@@ -10053,7 +10136,8 @@ async function syncOneConversationWork(conversationEntry, { quiet, catchUp, cont
     }
   }
   if (sentAdded && dropFailedTwins(conversationEntry)) sentReplaced = true;
-  const sendsSettled = (sentCopiesRead && !sendsInFlight && settleLeftoverSends(conversationEntry)) || sentReplaced;
+  let sendsSettled = (sentCopiesRead && !sendsInFlight && settleLeftoverSends(conversationEntry)) || sentReplaced;
+  if (contact.address === engine.address && settleLeftoverSends(conversationEntry, { payments: true })) sendsSettled = true;
   // The self-chat does NOT run the incoming-payment sync: payments to your own chatting address
   // are already collected (with a self-send filter) by syncStrangerPaymentsIntoSelfChat. Running
   // it here surfaced every received payment/consolidation as a "Received X KAS" bubble.
@@ -10067,7 +10151,7 @@ async function syncOneConversationWork(conversationEntry, { quiet, catchUp, cont
     const memoTxids = paymentMemoRechecks.size ? (conversationEntry.messages || []).filter((m) => m.txid && paymentMemoRechecks.has(m.txid)).map((m) => m.txid) : [];
     // what you paid them from another device, its row with its memo (K fetchOutgoingPayments); not while a payment of
     // this device's is on its way here, which may be on the page before it has its txid
-    const includeSent = !(conversationEntry.messages || []).some((m) => m.direction === "outgoing" && isPaymentLikeMessage(m) && !m.txid && m.status !== MESSAGE_STATUSES.FAILED);
+    const includeSent = !(conversationEntry.messages || []).some((m) => m.direction === "outgoing" && isPaymentLikeMessage(m) && !m.txid && m.status !== MESSAGE_STATUSES.FAILED && !isLeftoverSend(m));
     try {
       const paymentResult = await engine.syncIncomingPayments({
         conversationId: conversationEntry.id,
@@ -10101,6 +10185,10 @@ async function syncOneConversationWork(conversationEntry, { quiet, catchUp, cont
         if (incoming.nodeOnlyConfirmed && paymentTxidShownInAnyChat(incoming.txid)) continue;
         const message = createMessage({ ...incoming, conversationId: conversationEntry.id, contactId: contact.id });
         applyMessagePatch(message, incoming);
+        // a payment of the last run that went out after all: its copy takes the unfinished row's place
+        const unfinished = message.direction === "outgoing"
+          ? undeliveredRowFor((conversationEntry.messages || []).filter((m) => isPaymentLikeMessage(m) && isLeftoverSend(m)), message) : null;
+        if (unfinished) { conversationEntry.messages = conversationEntry.messages.filter((m) => m !== unfinished); message.id = unfinished.id; sendsSettled = true; }
         if (appendIncomingOrReactionMessage(conversationEntry, message)) {
           added += 1;
           // A live payment sent from their chat notifies like a message: "<who>" / "Sent you 1.5
@@ -10117,6 +10205,7 @@ async function syncOneConversationWork(conversationEntry, { quiet, catchUp, cont
       }
       // read in full: answered, except ones sent from here while the sent side wasn't read (the next sweep's)
       if (paymentMemoRechecks.size) for (const m of conversationEntry.messages || []) if (m.txid && (includeSent || m.direction !== "outgoing")) paymentMemoRechecks.delete(m.txid);
+      if (includeSent && settleLeftoverSends(conversationEntry, { payments: true })) sendsSettled = true;
       if (!includeSent && memoTxids.some((txid) => paymentMemoRechecks.has(txid))) quantumSafeMemoReadsShort.add(account.account);
     } catch (error) {
       // the catch-up isn't done with these memos unread
@@ -10901,10 +10990,14 @@ async function restoreChatsFromPaymentHistory() {
   try {
     const ownWallet = ownWalletAddressSet();
     const own = new Set([...allOwnAddressSet(), ...ownWallet, wallet].map((address) => String(address || "").toLowerCase()));
-    const outgoing = new Map(); // recipient -> [{ txid, sompi, blockTime, bubble }]
-    const chatPayers = new Set();
-    for (let page = 0; page < PAYMENT_HISTORY_MAX_PAGES; page += 1) {
-      const url = `${getEndpoint("kaspaApi")}/addresses/${encodeURIComponent(wallet)}/full-transactions?limit=${PAYMENT_HISTORY_PAGE}&offset=${page * PAYMENT_HISTORY_PAGE}&resolve_previous_outpoints=light`;
+    // One the server cut short goes on from where it stopped: from the first page each time, an account with thousands of
+    // transactions used up its allowance on every try and never got to the end (K 38e3570e, audit 2026-12-28 M1).
+    const read = restoreChatsFromPaymentHistory.read?.wallet === wallet ? restoreChatsFromPaymentHistory.read
+      : (restoreChatsFromPaymentHistory.read = { wallet, offset: 0, seen: new Set(), outgoing: new Map(), chatPayers: new Set() });
+    const { outgoing, chatPayers } = read; // outgoing: recipient -> [{ txid, sompi, blockTime, bubble }]
+    read.offset = Math.max(0, read.offset - 50); // some may have left the list
+    while (read.offset < PAYMENT_HISTORY_PAGE * PAYMENT_HISTORY_MAX_PAGES) {
+      const url = `${getEndpoint("kaspaApi")}/addresses/${encodeURIComponent(wallet)}/full-transactions?limit=${PAYMENT_HISTORY_PAGE}&offset=${read.offset}&resolve_previous_outpoints=light`;
       const response = await fetch(url, { headers: { Accept: "application/json" }, cache: "no-store" });
       if (!response.ok) throw new Error(`history read failed (${response.status})`);
       const txs = await response.json();
@@ -10912,7 +11005,7 @@ async function restoreChatsFromPaymentHistory() {
       if (!Array.isArray(txs)) throw new Error("unexpected history response");
       for (const tx of txs) {
         const txid = String(tx?.transaction_id || tx?.transactionId || "").trim();
-        if (!txid || isSuppressedPaymentTxId(txid) || isKachatContractTransaction(tx, ownWallet)) continue;
+        if (!txid || read.seen.has(txid) || isSuppressedPaymentTxId(txid) || isKachatContractTransaction(tx, ownWallet)) continue;
         const inputs = Array.isArray(tx?.inputs) ? tx.inputs : [];
         if (!inputs.length) continue; // a block reward
         const blockTime = Number(tx?.block_time || tx?.blockTime || 0);
@@ -10933,6 +11026,7 @@ async function restoreChatsFromPaymentHistory() {
             else list.push({ txid, sompi, blockTime, bubble: !protocol || chatPayment, payload: chatPayment ? payload : "" });
             outgoing.set(to, list);
           }
+          read.seen.add(txid);
           continue;
         }
         if (!chatPayment) continue;
@@ -10946,6 +11040,7 @@ async function restoreChatsFromPaymentHistory() {
         const step = strangerPaymentStep(decision, { blockTime });
         if (step.file && step.chatPaymentAllowed && step.sender) chatPayers.add(step.sender);
       }
+      read.offset += txs.length;
       if (txs.length < PAYMENT_HISTORY_PAGE) break;
     }
     let opened = 0;
@@ -10994,6 +11089,7 @@ async function restoreChatsFromPaymentHistory() {
       const chat = openChat(sender, Date.now());
       if (chat) chat.contact.inboxDiscovered = true; // a request until accepted, as a live chat payment
     }
+    restoreChatsFromPaymentHistory.read = null;
     try { localStorage.setItem(accountScopedKey(PAYMENT_HISTORY_RESTORE_KEY), JSON.stringify({ at: Date.now() })); } catch { /* read again next session */ }
     appendEngineLog(`Payment history read back: ${opened} chat${opened === 1 ? "" : "s"} restored, ${bubbles} payment${bubbles === 1 ? "" : "s"} filed.`);
     if (opened || bubbles) {
@@ -11005,8 +11101,9 @@ async function restoreChatsFromPaymentHistory() {
     }
     return opened;
   } catch (error) {
-    restoreChatsFromPaymentHistory.retryAt = Date.now() + 5 * 60_000;
-    appendEngineLog(`Payment history read-back failed (tried again in 5 minutes): ${error.message}`);
+    // once the server's allowance has had time to fill up
+    restoreChatsFromPaymentHistory.retryAt = Date.now() + 10 * 60_000;
+    appendEngineLog(`Payment history read-back failed (goes on in 10 minutes): ${error.message}`);
     return 0;
   } finally {
     restoreChatsFromPaymentHistory.inFlight = false;
@@ -14859,6 +14956,7 @@ const everUsedAddresses = createAddressActivityMemory({
     set: (owner, text) => localStorage.setItem(accountScopedKey("kachat-addresses-asked-v1", owner), text),
   },
   batchSize: () => ACTIVITY_BATCH_SIZE * ACTIVITY_CONCURRENCY,
+  oneAtATime: () => !IS_TESTNET,
 });
 // Kaspa another wallet left on these words' other addresses (K 79dc29e8, ui/other-wallet.js): looked for after an import, on
 // every refresh of Wallet and by Discover Addresses, and only moved in by hand.
@@ -14912,7 +15010,7 @@ document.querySelector("[data-other-wallet-card]")?.addEventListener("click", (e
 function openOtherWalletMove() {
   openPlanReview(timedVaults, timedVaultsScreenDeps(), {
     make: () => planOtherWalletMove({
-      account: openAccountAddress, find: findOtherWalletFundsOf, note: (funds, owner) => otherWallet.note(funds, owner),
+      account: openAccountAddress, find: findOtherWalletFundsOf, note: (funds, owner) => otherWallet.note(funds, owner), found: () => otherWallet.found(),
       coins: (addresses, options) => engine.coinsOn(addresses, options),
       feeRate: () => timedVaults.networkRate(),
       freshAddress: () => freshSelfSendAddress(), usedFreshAddress: (address) => usedSelfSendAddress(address),
@@ -16878,8 +16976,9 @@ spendingScanBtn?.addEventListener("click", async () => {
         renderSpendingDiscoverStatus();
       },
     });
-    const lookedAtOthers = await otherLook;
-    summary = spendingDiscoveryIncomplete || !lookedAtOthers
+    await otherLook;
+    // K's own scan only: the other wallet's look failing isn't the network's word on this one (K 38e3570e)
+    summary = spendingDiscoveryIncomplete
       ? `Couldn't check every address: the network didn't answer. Found ${matchCount} so far. Try again in a moment.`
       : matchCount === 0
         ? (movablePlaces(otherWallet.found()).length ? "Found Kaspa on another wallet's addresses." : "No addresses with a balance or username found.")
@@ -18389,10 +18488,10 @@ document.querySelector("[data-help-kusdt]")?.addEventListener("click", () => { o
 const APP_VERSION = "5.6.1";
 // The build shown: "5.5.1 (1)". Bumped by one on every push, so About says exactly which build is
 // running; it starts over at 1 with each new version (5.5 ran from 1 to 65).
-const APP_DISPLAY_BUILD = 4;
+const APP_DISPLAY_BUILD = 5;
 // Never shown, never reset: bumped by one on every push too, so an open K compares builds in order
 // (ui/app-update.js reads version.json's build) - a reset count would leave everyone behind.
-const APP_BUILD = 520;
+const APP_BUILD = 521;
 // "5.2.2 (194)", as iOS AppVersion.display writes it.
 const APP_VERSION_LABEL = `${APP_VERSION} (${APP_DISPLAY_BUILD})`;
 // The log across reloads starts with this page load's "Launch K …" line (iOS 8e1c3500).
@@ -20588,7 +20687,7 @@ function showSendKaspaStillWaiting(sent) {
     const quote = item ? await slowSends.quote(item) : null;
     if (open()) show(quote?.seconds ?? null, Boolean(quote));
     const now = await slowSends.stillWaiting(txid, open);
-    if (now?.landed && open()) sendKaspaSwipe.setSent({ ...sent, txid: now.landed, explorerUrl: explorerTxUrl(now.landed) });
+    if (now?.landed && open()) sendKaspaSwipe.setSent({ ...sent, amountSompi: slowSends.landedSompi(now.landed) ?? sent?.amountSompi, txid: now.landed, explorerUrl: explorerTxUrl(now.landed) });
   })();
 }
 
@@ -24709,7 +24808,7 @@ function openConversation(conversationId) {
   hydrateConversationMessages(conversationEntry);
   // their quantum-safe key, ahead of the next text, which then carries the setup without waiting on a read (K 4e2f96c6)
   if (contact.address !== engine.address) quantumSafe.prefetch(contact.address);
-  conversationEntry.unreadCount = 0;
+  markConversationRead(conversationEntry);
   // Catches a manually-added contact who's since actually exchanged messages
   // both ways — the no-handshake warning shouldn't keep showing once that's
   // true, even if this is the first time re-opening the conversation since.
@@ -24733,6 +24832,7 @@ function openConversation(conversationId) {
   if (composer?.elements?.message && conversationEntry.draft) {
     composer.elements.message.value = conversationEntry.draft;
     autoGrowComposer();
+    scheduleFeeEstimate();
   }
   // Ready to type on a computer. On a phone the keyboard waits for a tap on the field, as in the
   // iOS app: focusing here raised it over the thread on every open.
@@ -24856,6 +24956,7 @@ function openChatInfoFor(contact, conversationEntry) {
     const value = encryptionRow.querySelector("[data-chat-info-encryption-value]");
     if (value) value.textContent = quantumSafeStatusWith(contact.address).label;
   }
+  paintChatInfoBlock();
   const infoSection = document.querySelector("[data-chat-info-info-section]");
   if (infoSection) infoSection.hidden = isSelf || isBot;
   // a bot's Share, above its address rows (K 63daa3ed ChatInfoView)
@@ -24952,6 +25053,30 @@ function openChatInfoFor(contact, conversationEntry) {
 
   chatInfoOverlay.hidden = false;
 }
+
+/** Block or Unblock on someone's User Info (K 38e3570e): never on your own card or a bot's. */
+function paintChatInfoBlock() {
+  const row = document.querySelector("[data-chat-info-block]");
+  if (!row) return;
+  const address = chatInfoContactAddress;
+  const contact = chatInfoContact();
+  row.hidden = !address || address === engine.address || isKachatBot(address);
+  if (row.hidden) return;
+  row.querySelector("[data-chat-info-block-title]").textContent = isChatBlocked(address) ? "Unblock" : `Block ${contact ? displayNameForAddress(contact) : shortAddress(address)}`;
+}
+document.querySelector("[data-chat-info-block]")?.addEventListener("click", async () => {
+  const address = chatInfoContactAddress;
+  if (!address) return;
+  if (isChatBlocked(address)) { unblockAddress(address); paintChatInfoBlock(); return; }
+  const contact = chatInfoContact();
+  const title = `Block ${contact ? displayNameForAddress(contact) : shortAddress(address)}`;
+  const owner = engine.address;
+  if (!await confirmDialog({ title, message: "Hides their chat, posts and room messages, and stops them interacting with you.", confirmLabel: title, destructive: true })) return;
+  if (engine.address !== owner) return;
+  blockKaPostAccount(address);
+  paintChatInfoBlock();
+  showCopyToast("Blocked. Undo it in Settings > Chats & Posts > Blocked.");
+});
 
 /// Testnet User Info (iOS e52357d, ChatInfoView): the .kachat banner, avatar, bio (click to expand,
 /// right-click to copy) and Linktree link, your .kachat name as your own card's title, and a
@@ -28797,7 +28922,7 @@ document.querySelector("[data-chat-mark-read]")?.addEventListener("click", () =>
   const { written, groups, rooms } = selectedChatEntries();
   for (const g of groups) { markGroupOpened(g.groupId); setGroupUnread(g.groupId, 0); }
   if (rooms.length) { try { markBroadcastRooms(rooms.map((room) => room.name), true); } catch { /* rooms not started */ } }
-  for (const entry of written) entry.unreadCount = 0;
+  for (const entry of written) markConversationRead(entry);
   if (written.length) persistState();
   setChatSelectionMode(false);
 });
@@ -28903,6 +29028,7 @@ function deleteConversationsByIds(ids, { quiet = false } = {}) {
     }
     if (changed) saveChatRequestState(s);
   }
+  for (const contact of state.contacts) if (contactIdsToDelete.has(contact.id)) unreadReactions().read(chatPlace(contact.address));
   state.conversations = state.conversations.filter((entry) => !idsToDelete.has(entry.id));
   state.contacts = state.contacts.filter((contact) => !contactIdsToDelete.has(contact.id));
   messageSearch.it?.forget((hit) => idsToDelete.has(hit.place));
@@ -29018,7 +29144,7 @@ function runBotChoice(bot, choice) {
 async function runChatRowChoice(conversationEntry, choice) {
   const contact = contactForConversation(conversationEntry);
   if (!contact) return;
-  if (choice === "read") { conversationEntry.unreadCount = 0; persistState(); renderChats(); return; }
+  if (choice === "read") { markConversationRead(conversationEntry); persistState(); renderChats(); return; }
   if (choice === "unread") { conversationEntry.unreadCount = Math.max(1, Number(conversationEntry.unreadCount || 0)); persistState(); renderChats(); return; }
   if (choice === "pin") { toggleChatCirclePin(chatCirclePinId(contact.address)); return; }
   if (choice === "silence") {
@@ -31402,6 +31528,7 @@ function stageChatKusdt({ conversationId, contactAddress, owner, prepared }) {
     showCopyToast("A kUSDT send is still waiting in this chat. Send it or wait for it first.", { style: "error" });
     return;
   }
+  if (conversationId === activeConversationId) endEditInComposer();
   stagedKusdts.set(key, { conversationId, contactAddress, owner, prepared, outcomeUnknown: false, needsRebuild: false, sending: false });
   syncComposerSlots();
   composer?.elements?.message?.focus();
@@ -32426,6 +32553,7 @@ function renderPendingPhotoRow() {
 function setPendingPhoto(attachment) {
   // Only when the composer can take one (iOS canAcceptImageAttachment).
   if (!canAcceptChatImageAttachment()) return false;
+  endEditInComposer();
   pendingPhotoAttachment = attachment;
   if (pendingPhotoThumb) pendingPhotoThumb.src = attachment.dataUrl;
   const gifBadge = document.querySelector("[data-pending-photo-gif]");
@@ -33563,6 +33691,19 @@ function appendIncomingSafely(conversationEntry, message) {
     return null;
   }
 }
+/** Someone's reaction counts as unread when it's on a message of yours, once each, taken back with it (K 5455cd09). */
+function countChatReaction(conversationEntry, message, reaction, reactorAddress) {
+  const address = contactForConversation(conversationEntry)?.address;
+  const at = messageEventTime(message);
+  const txId = message.txid || message.id;
+  if (!address || !reactorAddress || reactorAddress === engine.address || !unreadReactions().isNew(txId, at)) return;
+  const target = (conversationEntry.messages || []).findLast((m) => m.txid === reaction.targetTxId || m.id === reaction.targetTxId);
+  if (!target || target.direction === "incoming") return;
+  const change = unreadReactions().note(chatPlace(address), {
+    target: reaction.targetTxId, reactor: reactorAddress, txId, at, added: reaction.action === "add", onScreen: chatOnScreen(conversationEntry.id),
+  });
+  if (change) conversationEntry.unreadCount = Math.max(0, Number(conversationEntry.unreadCount || 0) + change);
+}
 function appendIncomingOrReactionMessage(conversationEntry, message) {
   const edit = parseEditEnvelope(message.text);
   if (edit) {
@@ -33580,6 +33721,7 @@ function appendIncomingOrReactionMessage(conversationEntry, message) {
     const reactorAddress = message.direction === "outgoing" ? (engine.address || "") : (message.sender || "");
     if (reaction.action === "add") applyLocalReaction(conversationEntry, reaction.targetTxId, reactorAddress, reaction.emoji, messageEventTime(message));
     else removeLocalReaction(conversationEntry, reaction.targetTxId, reactorAddress);
+    if (message.direction !== "outgoing") countChatReaction(conversationEntry, message, reaction, reactorAddress);
     // Debounced: a first sync or a rewind can bring hundreds of reactions, and each wrote the
     // whole state synchronously.
     schedulePersistState();
@@ -34748,14 +34890,18 @@ composer.addEventListener("submit", async (event) => {
   input.value = "";
   autoGrowComposer();
   hideFeeEstimateBanner();
-  clearConversationDraft(activeConversationId);
   if (editingMessageId) {
     const conversationEntry = state.conversations.find((entry) => entry.id === activeConversationId);
     const target = conversationEntry?.messages.find((entry) => entry.id === editingMessageId);
     cancelReply();
-    if (conversationEntry && target) { sendEdit(conversationEntry, target, text); return; }
+    if (conversationEntry && target) {
+      // the draft comes back once it has gone, never with the press: a second one would send it (K 38e3570e)
+      sendEdit(conversationEntry, target, text).finally(() => bringBackDraft(conversationEntry.id));
+      return;
+    }
     // The edited message is not in this chat: send the text as a normal message rather than lose it.
   }
+  clearConversationDraft(activeConversationId);
   const feeOverride = composerFeeOverrideKas;
   composerFeeOverrideKas = null;
   queueConversationMessage(activeConversationId, text, { feeOverrideKas: feeOverride, replyTo: takeReply(activeConversationId) });
@@ -35640,6 +35786,10 @@ let starterTipsRan = false;
 /** Nothing over the tabs: no sheet, panel, dialog or guide on show. */
 function screenIsFreeForTips() {
   if (actionMenuIsOpen() || isAppLocked()) return false;
+  // Nor over an open chat of any kind, or while something is being typed (K 38e3570e, owner 2026-12-28): the backup's and the
+  // other wallet's questions wait until it's left, a tip for the next time K opens.
+  if (currentAppTab === "chats" && (activeConversationId || activeGroupId || isBroadcastRoomOnScreen())) return false;
+  if (document.activeElement?.matches?.("input:not([type=checkbox]):not([type=radio]):not([type=button]):not([type=range]), textarea, [contenteditable]:not([contenteditable=false])")) return false;
   const shown = (el) => el.getClientRects().length > 0;
   return ![...document.querySelectorAll('.modal-backdrop, [role="dialog"], .kmkt-backdrop, [data-setup-guide-modal]')].some(shown);
 }
@@ -36983,8 +37133,9 @@ async function runIncomingResync(conversationIds) {
     const all = conversationIds == null;
     const targets = (state.conversations || []).filter((entry) => all ? entry.type !== "group" : conversationIds.includes(entry.id));
     for (const conversationEntry of targets) {
-      conversationEntry.messages = (conversationEntry.messages || []).filter((message) => message.direction !== "incoming");
-      conversationEntry.unreadCount = 0;
+      // Payments stay: their history is read back only so far, and a busy server refuses it (K 38e3570e, audit 2026-12-28 M1)
+      conversationEntry.messages = (conversationEntry.messages || []).filter((message) => message.direction !== "incoming" || isPaymentLikeMessage(message));
+      markConversationRead(conversationEntry);
       // Counted as a rewind: a sweep already fetching this chat keeps cursor 0 and runs again.
       rewindConversationCursor(conversationEntry, 0);
       conversationEntry.sync.lastSyncAt = 0;
@@ -37421,8 +37572,10 @@ function webPushGroupStreams() {
   let allPushed = true;
   const others = (group) => (group.members || []).some((member) => member?.address && member.address !== me);
   for (const group of getGroupManager()?.listGroups?.() || []) {
-    const mode = getGroupNotify(group.groupId);
-    if (mode === "muted") allPushed = false;
+    // taken out by its admin: nothing sent there can be read here (K 38e3570e)
+    const removed = getGroupManager().isRemoved(group.groupId);
+    const mode = removed ? "muted" : getGroupNotify(group.groupId);
+    if (mode === "muted" && !removed) allPushed = false;
     let blindingKey;
     try { blindingKey = pushHexToBytes(group.blindingKeyHex); } catch { if (others(group)) allPushed = false; continue; }
     for (const member of group.members || []) {
@@ -37432,7 +37585,7 @@ function webPushGroupStreams() {
       let id;
       try { id = pushBytesToHex(pushBlindedGroupId(blindingKey, member.xOnlyPubKeyHex)); } catch { allPushed = false; continue; }
       if (mode !== "muted" && !quietMember) ids.push(id);
-      else allPushed = false;
+      else if (!removed) allPushed = false;
       mirror[id] = { g: group.groupId, n: String(group.name || "Group").slice(0, 80), m: member.address.toLowerCase() };
       if (mode !== "all" || quietMember) mirror[id].q = 1;
       try { memberNames[member.address.toLowerCase()] = String(groupNotificationSenderName(member.address) || "").slice(0, 64); } catch { /* the worker shortens the address */ }
@@ -37625,7 +37778,7 @@ function webPushMirror() {
   const addressLabels = {};
   try { for (const [address, kind] of addressActivityWatchedMap()) addressLabels[address.toLowerCase()] = describeActivityAddress(kind, address); } catch { /* no labels */ }
   let blocked = [];
-  try { blocked = [...chatRequestState().blocked]; } catch { blocked = []; }
+  try { blocked = blockedAddresses(); } catch { blocked = []; }
   let kapostsHidden = [];
   try { kapostsHidden = kaPostsHiddenXOnlyKeys(); } catch { kapostsHidden = []; }
   // A KaPost push names its actor by key: the name K shows for a contact (yours, else their
@@ -37992,7 +38145,10 @@ queueMicrotask(async () => {
   try {
     initKaPosts({
       copyText: copyTextToClipboard,
-      onBlockedAccountsChanged: () => { try { broadcastBlockedAccountsChanged(); } catch { /* rooms not started */ } },
+      onBlockedAccountsChanged: () => blockedAccountsChanged(),
+      // one block (K 38e3570e): private chats' blocked are in Settings' list, and its Unblock undoes them
+      chatBlockedAddresses: () => [...chatRequestState().blocked],
+      onUnblocked: (address) => { const s = chatRequestState(); if (s.blocked.delete(String(address).toLowerCase())) saveChatRequestState(s); },
       // A KaChat link from a post opens in the app (iOS 5090ad9); returns whether it was one.
       // `author`: the post's signer, for an arcade challenge card (K 518fdc8c, audit 2026-11-24 #21).
       openKaChatLink: (raw, { author = null } = {}) => { const link = parseKaChatInternalLink(raw) || parseKaChatInternalLink(trimLinkPunctuation(raw)); if (!link) return false; openKaChatInternalLink(author ? { ...link, author } : link); return true; },
@@ -38237,6 +38393,7 @@ queueMicrotask(async () => {
       // Block, and who is blocked: kaposts.js owns the list (KaPosts-iPhone 9e22075).
       blockAccount: blockKaPostAccount,
       blockedAccounts: kaPostsBlockedAddresses,
+      unreadReactions: () => unreadReactions(),
       // Every account saved here: the room cache is shared by all of them, so none of their own
       // messages is taken for one the indexer removed (audit 2026-11-25 #25).
       localAccountAddresses: () => { try { return loadSavedAccounts().map((entry) => entry?.address).filter(Boolean); } catch { return []; } },
@@ -38362,6 +38519,7 @@ queueMicrotask(async () => {
   try { initCovenants(); } catch (error) { appendEngineLog(`Covenants did not start: ${error?.message || error}`); }
   try {
     initColdStorage({
+      everUsed: (addresses) => everUsedAddresses(addresses, engine.address || null),
       engine, escapeHtml, shortAddress, accountScopedKey,
       // a regular address is its own public key
       addressPageOptions: (address, { publicKey }) => addressPageOptions({ address, onPublic: publicKey ? () => showPublicKeySheet(authorKeyFromAddress(address), "This is the public half of this address. It cannot spend anything.") : null }),
@@ -39445,6 +39603,7 @@ async function deleteGroupsWithOwnerNotice(groupIds) {
     }
     if (activeGroupId === id) closeGroupChat();
     try { mgr.deleteGroup(id); } catch { /* already gone */ }
+    unreadReactions().read(groupPlace(id));
     messageSearch.it?.forget((hit) => hit.kind === "groups" && hit.place === id);
     deleted.push(id);
   }
@@ -39607,11 +39766,36 @@ function groupMessageContent(groupId, message) {
   return message.text || "";
 }
 let groupEditTarget = null;
+/** The open group's typed text kept as its draft. Never an edit's: the draft then is what was typed before it, back once the
+ *  edit is cancelled or sent (K 38e3570e: it was lost). */
+function keepGroupDraft() {
+  if (groupDraftTimer) { window.clearTimeout(groupDraftTimer); groupDraftTimer = null; }
+  if (!activeGroupId || !groupComposerInput || groupEditTarget) return;
+  if ((openGroupChat.draftOwner ?? engine.address ?? "") === (engine.address || "")) saveDraft(`group:${activeGroupId}`, groupComposerInput.value);
+}
+function bringBackGroupDraft(groupId) {
+  if (!groupComposerInput || activeGroupId !== groupId || groupEditTarget || groupComposerInput.value || groupVoiceBusy()) return;
+  const draft = readDraft(`group:${groupId}`);
+  if (!draft) return;
+  groupComposerInput.value = draft;
+  autoGrowGroupComposer();
+  scheduleGroupFeeEstimate();
+}
+/** Ends the edit being written: its text goes, what was typed before it comes back. False with none. */
+function endGroupEditInComposer() {
+  if (!groupEditTarget) return false;
+  cancelGroupReply();
+  if (groupComposerInput) { groupComposerInput.value = ""; autoGrowGroupComposer(); }
+  scheduleGroupFeeEstimate();
+  if (activeGroupId) bringBackGroupDraft(activeGroupId);
+  return true;
+}
 function startGroupEdit(message) {
+  keepGroupDraft();
   cancelGroupReply();
   groupEditTarget = message;
   const current = groupMessageContent(activeGroupId, message);
-  if (groupComposerInput) { groupComposerInput.value = decodeGroupMentionsForEditing(String(parseReplyEnvelope(current)?.text ?? current)); autoGrowGroupComposer(); }
+  if (groupComposerInput) { groupComposerInput.value = decodeGroupMentionsForEditing(String(parseReplyEnvelope(current)?.text ?? current)); autoGrowGroupComposer(); scheduleGroupFeeEstimate(); }
   const title = document.querySelector("[data-group-reply-title]");
   if (title) title.textContent = "Editing message";
   if (groupReplyPreview) groupReplyPreview.textContent = decodeGroupMentions(replyPreviewTextFor({ ...message, text: current })) || "Message";
@@ -39643,6 +39827,7 @@ async function sendGroupReaction(groupId, targetMessage, emoji) {
   if (!mgr || !engine.address) return;
   const targetKey = groupMsgKey(targetMessage);
   if (!targetKey) return;
+  if (mgr.isRemoved(groupId)) { showCopyToast(REMOVED_FROM_GROUP); return; }
   const mine = groupReactionsFor(groupId, targetKey, targetMessage.msgIdHex).find((e) => e.reactorAddress === engine.address);
   const action = mine?.emoji === emoji ? "remove" : "add";
   applyGroupReaction(groupId, targetKey, engine.address, action === "remove" ? null : emoji, action);
@@ -39784,6 +39969,7 @@ function setGroupUnread(groupId, count) {
   const wallet = engine.address || "";
   if (!all[wallet]) all[wallet] = {};
   all[wallet][groupId] = Math.max(0, count | 0);
+  if (!all[wallet][groupId]) unreadReactions().read(groupPlace(groupId));
   try { localStorage.setItem(GROUP_UNREAD_KEY, JSON.stringify(all)); } catch {}
   scheduleAppBadgeUpdate();
 }
@@ -40101,11 +40287,7 @@ function openGroupChat(groupId) {
   // text is A's draft, saved before B's is loaded into the same composer (K 46bde0ad, audit
   // 2026-12-01-3 C3: K kept A's screen and saved A's draft as B's; here it was lost). Only into the
   // account it was typed in (K audit 2026-11-24 #16).
-  if (switching && activeGroupId && groupComposerInput) {
-    try {
-      if ((openGroupChat.draftOwner ?? engine.address ?? "") === (engine.address || "")) saveDraft(`group:${activeGroupId}`, groupComposerInput.value);
-    } catch { /* drafts not ready during boot */ }
-  }
+  if (switching) { try { keepGroupDraft(); } catch { /* drafts not ready during boot */ } }
   // A repaint of the open group while another screen is up (a photo change in a sync, a Rename or
   // Remove Member finishing after the person moved on) redraws it in place and leaves that screen
   // in front; the group comes back with Chats (audit 2026-11-13).
@@ -40133,7 +40315,7 @@ function openGroupChat(groupId) {
   if (groupChatSub) { groupChatSub.textContent = ""; groupChatSub.hidden = true; }
   if (groupChatAvatar) groupChatAvatar.innerHTML = groupAvatarHtml(g.photoHex);
   refreshGroupChatBellButton();
-  const amMember = g.members.some((m) => m.address === engine.address);
+  const amMember = !mgr.isRemoved(groupId) && g.members.some((m) => m.address === engine.address);
   if (groupReadonlyNote) groupReadonlyNote.hidden = amMember;
   if (groupComposer) groupComposer.hidden = !amMember;
   renderGroupMessages();
@@ -40149,7 +40331,7 @@ function openGroupChat(groupId) {
   if (switching) try {
     if (groupVoiceBusy() || groupVoiceStartToken) cancelGroupVoice(); // a recording belongs to its group
     cancelGroupReply(); closeGroupMentions(); clearGroupPendingPhoto();
-    if (groupComposerInput) { groupComposerInput.value = readDraft(`group:${groupId}`); autoGrowGroupComposer(); }
+    if (groupComposerInput) { groupComposerInput.value = readDraft(`group:${groupId}`); autoGrowGroupComposer(); scheduleGroupFeeEstimate(); }
     // whose draft it is: leaving after an account switch must not file it under the new account
     // (K audit 2026-11-24 #16)
     openGroupChat.draftOwner = engine.address || "";
@@ -40166,7 +40348,7 @@ function closeGroupChat({ keepDraft = true } = {}) {
   if (wasOpen && groupComposerInput) {
     // Only into the account it was typed in (K audit 2026-11-24 #16).
     const sameAccount = (openGroupChat.draftOwner ?? engine.address ?? "") === (engine.address || "");
-    if (keepDraft !== false && sameAccount) saveDraft(`group:${activeGroupId}`, groupComposerInput.value);
+    if (keepDraft !== false && sameAccount) keepGroupDraft();
     else { groupComposerInput.value = ""; try { autoGrowGroupComposer(); } catch { /* fine */ } }
   }
   if (groupSelectionMode) { groupSelectionMode = false; selectedGroupMessageKeys.clear(); updateGroupSelectionUi(); }
@@ -41906,6 +42088,14 @@ function backToGroupInfo(groupId) {
   openGroupManage(groupId);
   openGroupChat(groupId);
 }
+/** Group Info, if it's this group's and on screen, drawn again as the group is now. */
+function refreshOpenGroupInfo(groupId) {
+  if (!groupManageScreen || groupManageScreen.hidden || activeGroupId !== groupId) return;
+  const membersOpen = Boolean(groupManageBody?.querySelector(".group-members-details")?.open);
+  try { openGroupManage(groupId); } catch { return; }
+  const details = groupManageBody?.querySelector(".group-members-details");
+  if (details) details.open = membersOpen;
+}
 function closeGroupManage() { if (groupManageScreen) groupManageScreen.hidden = true; }
 
 // --- background sync: pull invites + new messages into the store ---
@@ -41952,6 +42142,22 @@ function settleLeftoverGroupSends() {
   renderGroupList();
 }
 
+/** A member's reaction counts as unread when it's on a message of yours, once each, taken back with it (K 5455cd09). */
+function countGroupReaction(decoded, reaction, target) {
+  const me = engine.address || "";
+  if (!me || decoded.senderAddress === me || !target || target.system || (target.senderAddress !== me && target.direction === "incoming")) return;
+  const at = messageEventTime(decoded);
+  if (!unreadReactions().isNew(decoded.txId, at)) return;
+  const change = unreadReactions().note(groupPlace(decoded.groupId), {
+    target: groupMsgKey(target), reactor: decoded.senderAddress, txId: decoded.txId, at, added: reaction.action === "add",
+    // a hidden member's reaction isn't shown, so it isn't unread either
+    onScreen: groupOnScreen(decoded.groupId) || isGroupMemberHidden(decoded.groupId, decoded.senderAddress),
+  });
+  if (!change) return;
+  setGroupUnread(decoded.groupId, groupUnreadFor(decoded.groupId) + change);
+  scheduleRenderChats();
+}
+
 /// Stores what a group sync (or a group's Refresh Messages) brought back: messages, reactions and
 /// edits, then the control events' system lines. Returns how many things changed.
 function applyGroupSyncResult(result, { catchUp = false } = {}) {
@@ -41965,6 +42171,7 @@ function applyGroupSyncResult(result, { catchUp = false } = {}) {
       // Filed under the target row's own key, the one rendering asks for (audit 2026-11-25).
       const reactionTarget = findGroupTargetRow(decoded.groupId, reaction.targetTxId, { epoch: groupRowEpoch(decoded) });
       applyGroupReaction(decoded.groupId, reactionTarget ? groupMsgKey(reactionTarget) : reaction.targetTxId, decoded.senderAddress, reaction.emoji, reaction.action);
+      countGroupReaction(decoded, reaction, reactionTarget);
       if (decoded.groupId === activeGroupId) changed++;
       continue;
     }
@@ -42046,6 +42253,15 @@ function applyGroupSyncResult(result, { catchUp = false } = {}) {
       refreshMessageRequestsSheet();
       continue;
     }
+    // Its admin took this account out (K 38e3570e): the group stays to read, says so where the composer was, sends nothing, and
+    // leaves the push registration. Said once per removal, however late it's read.
+    if (ev.kind === "removed") {
+      appendGroupSystemMessage(ev.groupId, REMOVED_FROM_GROUP, lineAt, `sys:${ev.groupId}:removed:${ev.epoch}`);
+      if (ev.groupId === activeGroupId) { try { openGroupChat(activeGroupId); } catch {} }
+      try { scheduleWebPushSync(); } catch { /* not started yet */ }
+      continue;
+    }
+    if (ev.kind === "invite-withdrawn") { refreshMessageRequestsSheet(); continue; }
     // Someone answering their invite updates the member list; news while it's recent, and never
     // about you.
     if (ev.kind === "member-status") {
@@ -42054,8 +42270,13 @@ function applyGroupSyncResult(result, { catchUp = false } = {}) {
         const who = ev.address;
         appendGroupSystemMessage(ev.groupId, ev.status === "joined" ? `${who} joined the group` : `${who} declined the invite`, lineAt, `sys:${ev.groupId}:status:${String(ev.txId || "").slice(0, 12)}`);
       }
-      if (groupManageScreen && !groupManageScreen.hidden && activeGroupId === ev.groupId) { try { openGroupManage(activeGroupId); } catch {} }
+      refreshOpenGroupInfo(ev.groupId);
       continue;
+    }
+    // members, name or keys changed: Group Info and the header say so at once, and someone added back can write again (K 38e3570e)
+    if (ev.kind === "root-updated") {
+      if (ev.groupId === activeGroupId && (ev.renamedTo || (groupReadonlyNote && !groupReadonlyNote.hidden))) { try { openGroupChat(activeGroupId); } catch {} }
+      refreshOpenGroupInfo(ev.groupId);
     }
     // A group photo the admin changed — system line + refresh the open header/list.
     if (ev.kind === "photo-updated") {
@@ -42667,7 +42888,8 @@ function autoGrowGroupComposer() {
 
 function startGroupReply(message) {
   if (!groupReplyAction(message)) return;
-  cancelGroupReply(); // an edit being written ends
+  endGroupEditInComposer(); // an edit being written ends
+  cancelGroupReply();
   groupReplyTarget = message;
   const row = groupMessageArea?.querySelector(`[data-group-msg-key="${CSS.escape(groupMsgKey(message))}"]`);
   groupReplyMode.open({ row, ...replyWhen(message.createdAt) });
@@ -42986,12 +43208,14 @@ groupComposer?.addEventListener("submit", async (event) => {
   const encoded = encodeGroupMentions(raw);
   if (groupEditTarget) {
     const target = groupEditTarget;
+    const groupId = activeGroupId;
     groupComposerInput.value = "";
-    saveDraft(`group:${activeGroupId}`, "");
     autoGrowGroupComposer();
     cancelGroupReply();
     closeGroupMentions();
-    sendGroupEdit(activeGroupId, target, encoded);
+    hideGroupFeePill();
+    // the draft comes back once it has gone, never with the press: a second one would send it (K 38e3570e)
+    sendGroupEdit(groupId, target, encoded).finally(() => bringBackGroupDraft(groupId));
     return;
   }
   let wire = encoded;
@@ -43041,11 +43265,13 @@ groupComposerInput?.addEventListener("input", () => { autoGrowGroupComposer(); s
 let groupDraftTimer = null;
 function scheduleGroupDraftSave() {
   if (groupDraftTimer) window.clearTimeout(groupDraftTimer);
+  groupDraftTimer = null;
+  if (groupEditTarget) return;
   const groupId = activeGroupId;
   const owner = engine.address || "";
   groupDraftTimer = window.setTimeout(() => {
     groupDraftTimer = null;
-    if (!groupId || groupId !== activeGroupId || !groupComposerInput || (engine.address || "") !== owner) return;
+    if (!groupId || groupId !== activeGroupId || !groupComposerInput || groupEditTarget || (engine.address || "") !== owner) return;
     if ((openGroupChat.draftOwner ?? owner) !== owner) return;
     saveDraft(`group:${groupId}`, groupComposerInput.value);
   }, 800);
@@ -43071,14 +43297,7 @@ groupComposerInput?.addEventListener("paste", async (event) => {
   }
 });
 // Cancelling an edit empties the composer too (iOS group editBanner); a reply keeps the text.
-groupCancelReplyBtn?.addEventListener("click", () => {
-  const wasEditing = Boolean(groupEditTarget);
-  cancelGroupReply();
-  if (!wasEditing || !groupComposerInput) return;
-  groupComposerInput.value = "";
-  if (activeGroupId) saveDraft(`group:${activeGroupId}`, "");
-  autoGrowGroupComposer();
-});
+groupCancelReplyBtn?.addEventListener("click", () => { if (!endGroupEditInComposer()) cancelGroupReply(); });
 
 const groupCameraInput = document.querySelector("[data-group-camera-input]");
 // iOS GroupChatDetailView.startMedia: the camera, the library or a recording, on chain. Photos
@@ -43780,7 +43999,7 @@ groupManageBody?.addEventListener("click", async (event) => {
       const rec = mgr.getGroup(gid);
       const afterN = Math.max(0, groupOtherMemberCount(rec) - 1);          // remaining others after removal
       const hasPhoto = Boolean(rec?.photoHex);
-      if (!await confirmDialog({ title: "Remove member", message: `Remove ${groupInfoMemberName(removeAddr)} from the group chat? A fresh group key is issued to everyone who stays.${await groupOpFeeHint(gid, { controlTx: 2 * afterN + 1, photoTx: hasPhoto ? afterN : 0 })}`, confirmLabel: "Yes", destructive: true })) return;
+      if (!await confirmDialog({ title: "Remove member", message: `Remove ${groupInfoMemberName(removeAddr)} from the group chat? A fresh group key is issued to everyone who stays.${await groupOpFeeHint(gid, { controlTx: 2 * afterN + 2, photoTx: hasPhoto ? afterN : 0 })}`, confirmLabel: "Yes", destructive: true })) return;
       setStatus("Removing member…");
       // iOS reports a failed removal in the same "Resend Invites" alert as a failed resend.
       try { await mgr.removeMember(gid, removeAddr); }

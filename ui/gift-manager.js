@@ -169,17 +169,17 @@ export function createGiftManager(deps, { storage = globalThis.localStorage, now
       if (isOurs !== openedHere.has(address)) setOpenedHere(address, isOurs);
       // when the chain took it; a spend not in a block yet reads 0
       const known = [spend.block_time, spend.accepting_block_time].map(Number).find((time) => time > 1_262_304_000_000);
-      const at = known ?? now();
+      // accepted, but the server left its time out: not now, or one of weeks ago was a new message in Chats and a new row in the
+      // bell (K 9eb1c52b, owner 2026-12-28; a gift come home too, K 38e3570e); a gift whose time is up was opened by then. One just
+      // sent from here is now.
+      const at = known ?? (spend.is_accepted === true && !recentlySent(address) ? Math.min(now(), Number(gift.expiresAt)) : now());
       // home again: by itself once its time ran out, or taken back by hand before (K 5f571d4d)
       if (wentHome && find(address) && now() - at < DAY) deps.recordBack?.({ id: `gift-back-${address}`, sompi, at, txId: String(spend.transaction_id || "").toLowerCase(), byHand: entry !== "takeBack" });
       // someone else opened one of ours: who, and how much (K d866f750 GiftLinkWatch.announceOpened)
       if (!wentHome && !isOurs && find(address)) {
         const opener = (spend.outputs || []).filter((output) => String(output.script_public_key_address || "").toLowerCase() !== address)
           .sort((a, b) => (big(b.amount) > big(a.amount) ? 1 : -1))[0];
-        // accepted, but the server left its time out: not now, or an opening of weeks ago was a new message in Chats (K 9eb1c52b,
-        // owner 2026-12-28); a gift whose time is up was opened by then
-        const openedAt = known ?? (spend.is_accepted === true ? Math.min(now(), Number(gift.expiresAt)) : now());
-        deps.onOpened?.({ kind: "gift", txId: String(spend.transaction_id || "").toLowerCase(), opener: String(opener?.script_public_key_address || "").toLowerCase() || null, sompi, at: openedAt });
+        deps.onOpened?.({ kind: "gift", txId: String(spend.transaction_id || "").toLowerCase(), opener: String(opener?.script_public_key_address || "").toLowerCase() || null, sompi, at });
       }
       settle(address, { kind: wentHome ? "returned" : "opened", sompi });
     } else {

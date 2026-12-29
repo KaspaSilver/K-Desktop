@@ -767,10 +767,12 @@ function saveEditor() {
   if (!editorState || !editorCanSave()) return;
   try {
     const p = editorState.pendingPhoto;
+    // Add Contact with an address already saved: its note stays unless one was typed (K 38e3570e)
+    const kept = editorState.address == null && !String(editorState.note || "").trim() ? addressBookEntry(editorEffectiveAddress())?.note || "" : editorState.note;
     const saved = saveAddressBookEntry({
       address: editorEffectiveAddress(),
       name: editorState.name,
-      note: editorState.note,
+      note: kept,
       photo: typeof p === "string" ? p : (p === null ? null : undefined),
     });
     // One name per person (iOS 2831fab): a chat with them goes by the same one - so clearing it

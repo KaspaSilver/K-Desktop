@@ -230,7 +230,7 @@ await test("group photo: a pick that finishes compressing after a group switch i
 function groupOpenCtx() {
   const input = { value: "" };
   const ctx = sandbox([extractFunction(app, "openGroupChat")], {
-    getGroupManager: () => ({ getGroup: (id) => ({ groupId: id, name: id, photoHex: "", members: [{ address: "kaspa:me" }] }) }),
+    getGroupManager: () => ({ isRemoved: () => false, getGroup: (id) => ({ groupId: id, name: id, photoHex: "", members: [{ address: "kaspa:me" }] }) }),
     activeGroupId: null,
     publicRoomOpen: false,
     groupFeeOverrideKas: null,

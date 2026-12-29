@@ -519,6 +519,26 @@ function runPeriodRules(v, m, r) {
     const tx0 = plan0.unsignedTx;
     r.eq(T.networkFee(tx0, NaN), T.networkFee(tx0, C.minFeerate), "networkFee at NaN pays the floor");
     r.eq(T.networkFee(tx0, 1e300), T.networkFee(tx0, C.maxFeerate), "networkFee at 1e300 pays the ceiling");
+    // storage mass (K 38e3570e, audit 2026-12-28 M5): counted on a busy network, never at the least rate nor when not asked for
+    const envAt = (feerate, countsStorageMass) => B.makeEnv({ me: hx(st0.env.me), blockDaa: u64(st0.env.blockDaa), blockTimeMs: u64(st0.env.blockTimeMs), wallMs: u64(st0.env.wallMs), feerate, countsStorageMass });
+    const commitAt = (feerate, counts, coins = st0.wallet.map(utxo)) => build(new B.Builder(m), "commit", envAt(feerate, counts), coins, st0.args, st0.records);
+    r.eq(commitAt(C.minFeerate, true).networkFee, plan0.networkFee, "a quiet network: the fee is as before");
+    const plain = commitAt(500, false), counted = commitAt(500, true);
+    const needs = T.networkFeeWithStorage(counted.unsignedTx, counted.entries, 500);
+    r.check(counted.networkFee > plain.networkFee, `a busy one: ${counted.networkFee} over ${plain.networkFee}`);
+    r.check(counted.networkFee >= needs && counted.networkFee <= needs + needs / 20n, `it pays for what it weighs: ${counted.networkFee} for ${needs}`);
+    r.eq(T.networkFeeWithStorage(counted.unsignedTx, counted.entries, 1e6) <= (T.networkFee(counted.unsignedTx, 1e6) > T.maxStorageFee ? T.networkFee(counted.unsignedTx, 1e6) : T.maxStorageFee), true, "storage alone never brings it over 0.5 KAS");
+    // coins that pay the plain fee but not the counted one: sent as before, never refused
+    const coin = utxo(st0.wallet[0]);
+    const tight = T.makeUtxo(coin.outpoint, { ...coin.entry, amount: plain.outputs.reduce((all, o) => all + (o.label === "change" ? 0n : o.output.value), 0n) + plain.priceFee + plain.networkFee + 1_000n });
+    let paid = null; try { paid = commitAt(500, true, [tight]); } catch (e) { r.check(false, `a tight wallet was refused: ${e.message}`); }
+    if (paid) r.check(paid.networkFee <= plain.networkFee + 1_000n, "a wallet without the Kaspa for it pays the fee as it was");
+    // the year paid for starts near the network's time, whatever this device's clock says
+    const median = 1_000_000_000_000n;
+    const nowAt = (wallMs) => B.registerNow({ wallMs, blockTimeMs: median });
+    r.eq(nowAt(median + 132_000n), median - 48_000n, "registerNow: three minutes behind the clock");
+    r.eq(nowAt(median + 9_000_000n), median - 1_000n, "registerNow: never past the median time");
+    r.eq(nowAt(median - 5n * 86_400_000n), median - 600_000n, "registerNow: a clock days slow is ten minutes behind at most");
   }
   const y = p.periodMs;
   // testnet-10: the day clock; mainnet: the year clock (90-day grace, 30-day window; iOS ef6b21e)

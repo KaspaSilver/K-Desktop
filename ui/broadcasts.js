@@ -7,6 +7,7 @@
 // cross-platform JSON payload as 1:1, sent as normal broadcast messages), and voice notes
 // on chain.
 
+import { roomPlace } from "./unread-reactions.js";
 import { expectSend, landed } from "./send-flight.js";
 import { giftLinkPreview, hasGiftLink } from "../engine/kaspa-gift.js";
 import { growField } from "./grow-field.js";
@@ -207,6 +208,7 @@ function unreadFor(channel) {
     if (note) { seenNotes.add(note); if (seenNotes.size === before) continue; }
     count += 1;
   }
+  count += deps.unreadReactions?.().count(roomPlace(channel), hidden) || 0; // on messages of yours (K 5455cd09)
   if (count === 0 && markedUnread[channel]) return 1;
   return count;
 }
@@ -225,6 +227,7 @@ function markChannelRead(channel) {
   readMarkerByChannel[channel] = newest ? Math.max(newest, Number(readMarkerByChannel[channel]) || 0) : Math.max(Date.now(), Number(readMarkerByChannel[channel]) || 0);
   delete markedUnread[channel];
   delete lateUnread[channel];
+  deps.unreadReactions?.().read(roomPlace(channel));
   saveRead();
   if (before > 0) deps.onUnreadChanged?.();
 }
@@ -649,6 +652,7 @@ function forgetRoom(name) {
     delete reactionsCache[name];
     saveReactions();
   }
+  deps.unreadReactions?.().read(roomPlace(name));
   appliedRowsByChannel.delete(name); // rejoining must apply its reactions and edits again
   // rejoining counts from then, not every message since this account last read it (audit 2026-11-27)
   if (readMarkerByChannel[name] != null || markedUnread[name] || lateUnread[name]) {
@@ -919,6 +923,8 @@ export function broadcastPushWatch() {
   return { channels, hidden };
 }
 /** The room on screen, if any (the push worker keeps quiet for it while the app is in front). */
+/** A room someone is reading. */
+export function isBroadcastRoomOnScreen() { return Boolean(activeChannel) && tabVisible && roomOnScreen; }
 export function activeBroadcastChannelName() { return activeChannel || null; }
 
 function saveListen() {
@@ -1305,6 +1311,19 @@ function withKnownSenderVerdicts(rows, channel = "", stored = null) {
  *  indexer's word: deletes among them are applied straight away only from the app-wide indexer;
  *  from a room's own (Room Info) indexer they are proved against the chain first (proveRoomDeletes,
  *  audit 2026-11-25 #22), since the delete record is shared by every account here. */
+/** Someone's reaction in a room counts as unread when it's on a message of yours, in a closed room's fetched page as in the live
+ *  one (K 5455cd09; 38e3570e M6). True when the room's count moved. */
+function countRoomReaction(channel, row, reaction, blockTime, senderOf) {
+  const me = String(deps.engine.address || "");
+  const reactor = String(row.senderAddress || "");
+  const unread = deps.unreadReactions?.();
+  if (!unread || !me || !reactor || reactor === me || isServiceBroadcastChannel(channel)) return false;
+  if (!unread.isNew(row.txId, blockTime) || senderOf(reaction.targetTxId) !== me) return false;
+  return unread.note(roomPlace(channel), {
+    target: reaction.targetTxId, reactor, txId: row.txId, at: blockTime, added: reaction.action !== "remove",
+    onScreen: channel === activeChannel && tabVisible && roomOnScreen && !document.hidden,
+  }) !== 0;
+}
 /** Edits whose message hasn't come yet, per room (K editsWaitingForTarget). */
 const editsWaitingForTarget = new Map();
 function mergeMessages(channel, rows, { live = false } = {}) {
@@ -1319,6 +1338,7 @@ function mergeMessages(channel, rows, { live = false } = {}) {
   let added = 0;
   let removed = 0;
   let reactionsChanged = false;
+  let unreadMoved = false;
   const freshIncoming = [];
   // Oldest first, so an edit in this page can see the message it targets; the indexer pages
   // newest-first. The sender of a target is looked up in what is stored or in this page.
@@ -1358,6 +1378,7 @@ function mergeMessages(channel, rows, { live = false } = {}) {
     const reaction = deps.parseReactionEnvelope?.(row.content);
     if (reaction) {
       if (recordReaction(channel, row.txId, reaction, row.senderAddress || "", blockTime)) reactionsChanged = true;
+      if (countRoomReaction(channel, row, reaction, blockTime, senderOf)) unreadMoved = true;
       applied.add(row.txId);
       continue;
     }
@@ -1412,7 +1433,8 @@ function mergeMessages(channel, rows, { live = false } = {}) {
     saveRead();
   }
   if (added > 0 || removed > 0) saveCache();
-  if (added > 0 || removed > 0) {
+  if (unreadMoved) deps.onUnreadChanged?.();
+  if (added > 0 || removed > 0 || unreadMoved) {
     if (channel === activeChannel && tabVisible && roomOnScreen && !document.hidden) markChannelRead(channel);
     if (!listRenderSuppressed) { try { renderChannelList(); } catch { /* list not mounted */ } }
   }
@@ -2466,7 +2488,7 @@ function openBroadcastSenderMenu(address, x, y, message = null) {
   if (!mine) {
     options.push({ id: "hide", title: "Hide User", subtitle: "Stop seeing their messages in this room. Undo it in Room Info.", destructive: true });
     if (message) options.push({ id: "report", title: "Report", subtitle: "Report abusive or objectionable content. Opens an email with this message attached.", destructive: true });
-    options.push({ id: "block", title: `Block ${senderName(address)}`, subtitle: "Hides their posts and room messages, and stops them interacting with you.", destructive: true });
+    options.push({ id: "block", title: `Block ${senderName(address)}`, subtitle: "Hides their chat, posts and room messages, and stops them interacting with you.", destructive: true });
   }
   chooseDialog({ title: senderName(address), message: address, options }).then((choice) => {
     if (choice === "profile") deps.openUserInfo?.(address);
@@ -2518,7 +2540,8 @@ let broadcastReplyTarget = null; // { txId, senderAddress, preview }
 
 function startBroadcastReply(m) {
   if (m.status) return; // still Sending, or Failed: no transaction to name yet
-  cancelBroadcastReply(); // an edit being written ends
+  endRoomEditInComposer(); // an edit being written ends
+  cancelBroadcastReply();
   broadcastReplyTarget = {
     txId: m.txId,
     senderAddress: m.senderAddress,
@@ -2545,14 +2568,31 @@ function cancelBroadcastReply() {
 /** The banner's X: a reply is dropped; an edit is dropped with the text it put in the composer
  *  (iOS editBanner's cancel empties the composer). */
 function cancelBroadcastComposeBanner() {
-  const wasEditing = Boolean(broadcastEditTarget);
+  if (!endRoomEditInComposer()) cancelBroadcastReply();
+}
+/** Ends the edit being written: its text goes, what was typed before it comes back. False with none. */
+function endRoomEditInComposer() {
+  if (!broadcastEditTarget) return false;
   cancelBroadcastReply();
-  if (wasEditing && composerInput) {
-    composerInput.value = "";
-    if (activeChannel) deps.saveDraft?.(`room:${activeChannel}`, "");
-    syncComposerButtons();
-    hideFeePill();
-  }
+  if (composerInput) composerInput.value = "";
+  syncComposerButtons();
+  hideFeePill();
+  if (activeChannel) bringBackRoomDraft(activeChannel);
+  return true;
+}
+/** The room's typed text kept as its draft. Never an edit's: the draft then is what was typed before it, back once the edit is
+ *  cancelled or sent (K 38e3570e: it was lost). */
+function keepRoomDraft() {
+  if (roomDraftTimer) { clearTimeout(roomDraftTimer); roomDraftTimer = null; }
+  if (activeChannel && composerInput && !broadcastEditTarget) deps.saveDraft?.(`room:${activeChannel}`, composerInput.value);
+}
+function bringBackRoomDraft(channel) {
+  if (!composerInput || activeChannel !== channel || broadcastEditTarget || composerInput.value) return;
+  const draft = deps.readDraft?.(`room:${channel}`) || "";
+  if (!draft) return;
+  composerInput.value = draft;
+  syncComposerButtons();
+  scheduleBroadcastFeeEstimate();
 }
 
 let broadcastEditTarget = null; // the row being edited
@@ -2565,10 +2605,11 @@ function retryFailedRoomEdit(channel, targetTxId) {
   if (text != null) sendBroadcastEdit(channel, targetTxId, text);
 }
 function startBroadcastEdit(m) {
+  keepRoomDraft();
   cancelBroadcastReply();
   broadcastEditTarget = m;
   const current = effectiveContent(activeChannel, m);
-  if (composerInput) { composerInput.value = String(deps.parseReplyEnvelope?.(current)?.text ?? current); syncComposerButtons(); }
+  if (composerInput) { composerInput.value = String(deps.parseReplyEnvelope?.(current)?.text ?? current); syncComposerButtons(); scheduleBroadcastFeeEstimate(); }
   const banner = document.querySelector("[data-broadcast-reply-banner]");
   const title = document.querySelector("[data-broadcast-reply-title]");
   const preview = document.querySelector("[data-broadcast-reply-preview]");
@@ -3369,11 +3410,13 @@ function cancelVoiceRecordingIfActive() {
 let roomDraftTimer = null;
 function scheduleRoomDraftSave() {
   if (roomDraftTimer) clearTimeout(roomDraftTimer);
+  roomDraftTimer = null;
+  if (broadcastEditTarget) return;
   const channel = activeChannel;
   const owner = String(deps.engine?.address || "");
   roomDraftTimer = setTimeout(() => {
     roomDraftTimer = null;
-    if (!channel || channel !== activeChannel || !composerInput || String(deps.engine?.address || "") !== owner) return;
+    if (!channel || channel !== activeChannel || !composerInput || broadcastEditTarget || String(deps.engine?.address || "") !== owner) return;
     deps.saveDraft?.(`room:${channel}`, composerInput.value);
   }, 800);
 }
@@ -3382,7 +3425,7 @@ function openRoom(channel) {
     // Room A open and room B asked for in place (its row, a link, a notification): A's typed text
     // is A's draft, saved before B's is loaded into the same composer (as groups, K 46bde0ad audit
     // 2026-12-01-3 C3: it was lost).
-    if (activeChannel && composerInput) deps.saveDraft?.(`room:${activeChannel}`, composerInput.value);
+    keepRoomDraft();
     releaseTypingFocus();
     // its first read removes a missing message on one miss (K d089011f)
     firstMissRemovesChannels.add(normalizeBroadcastChannel(channel));
@@ -3406,6 +3449,7 @@ function openRoom(channel) {
   // What was typed here last time comes back (iOS 360e5d2).
   if (composerInput) composerInput.value = deps.readDraft?.(`room:${activeChannel}`) || "";
   syncComposerButtons();
+  if (composerInput?.value) scheduleBroadcastFeeEstimate();
   // Only the rooms the indexer tracks have history behind them, so only they backfill and poll.
   // Any other room is asked once, quietly: rows back mean the indexer tracks it after all (one
   // the operator added), and it turns into a tracked room at once (iOS 21c480d).
@@ -3462,9 +3506,9 @@ function handleTrackedRoomsAnswer(answer) {
 function closeRoom() {
   releaseTypingFocus();
   cancelVoiceRecordingIfActive();
+  keepRoomDraft();
   cancelBroadcastReply();
   roomMentionList?.close();
-  if (activeChannel && composerInput) deps.saveDraft?.(`room:${activeChannel}`, composerInput.value);
   activeChannel = null;
   stopPolling();
   syncScanWanted();
@@ -3554,11 +3598,13 @@ async function sendCurrentMessage() {
   if (!text) return;
   if (broadcastEditTarget) {
     const target = broadcastEditTarget;
+    const channel = activeChannel;
     composerInput.value = "";
     syncComposerButtons();
-    deps.saveDraft?.(`room:${activeChannel}`, "");
     cancelBroadcastReply();
-    sendBroadcastEdit(activeChannel, target.txId, text);
+    hideFeePill();
+    // the draft comes back once it has gone, never with the press: a second one would send it (K 38e3570e)
+    sendBroadcastEdit(channel, target.txId, text).finally(() => bringBackRoomDraft(channel));
     return;
   }
   sendInFlight = true;
@@ -4159,7 +4205,14 @@ export function openBroadcastMessageFromNotification(channel, txId) {
   openBroadcastChannelFromNotification(channel);
   const clean = replacementBroadcastChannel(channel);
   if (!txId || !clean || activeChannel !== clean) return;
-  window.setTimeout(() => { if (activeChannel === clean) jumpToBroadcastMessage(txId, { quiet: true }); }, 300);
+  // one further back than the rows drawn, or not here yet: gone to once it's in (K 38e3570e: it stayed at the bottom)
+  const until = Date.now() + 4_000;
+  const look = () => {
+    if (activeChannel !== clean) return;
+    if ((messageCache[clean] || []).some((m) => m.txId === txId)) openBroadcastRoomAtMessage(clean, txId);
+    else if (Date.now() < until) window.setTimeout(look, 250);
+  };
+  window.setTimeout(look, 300);
 }
 
 /** A message search found (K 0cfb9cd4): the room opens at it, its rows drawn far enough back to hold it. */

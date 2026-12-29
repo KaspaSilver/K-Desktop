@@ -112,9 +112,14 @@ export function createSlowSends({ engine, storage = globalThis.localStorage, now
     try { return await engine.slowSendLook(item, { now: now() }); } catch { return "unknown"; }
   }
 
+  /** The try that landed and what it paid, by the payment's id, while K runs: Sent says that one's (K 38e3570e). */
+  const landedNow = new Map();
+  const landedTry = (id) => landedNow.get(lower(id)) || null;
+  const landedSompi = (txid) => [...landedNow.values()].find((one) => one.txid === lower(txid))?.sompi ?? null;
   function done(id, landed) {
     const item = waiting.find((entry) => entry.id === id);
     if (!item) return;
+    landedNow.set(id, { txid: lower(landed), sompi: slowSendAmountOf(item, landed) });
     const shown = slowSendShownId(item);
     if (shown !== landed) call("follow", item, shown, landed);
     unknownSince.delete(id);
@@ -299,7 +304,7 @@ export function createSlowSends({ engine, storage = globalThis.localStorage, now
     return txid;
   }
 
-  return { watch, keepAmount, forget, pending, peek, list, landing, stillWaiting, hold, leave, run, reset, quote, raise, look };
+  return { watch, keepAmount, forget, pending, peek, list, landing, stillWaiting, hold, leave, run, reset, quote, raise, look, landedTry, landedSompi };
 }
 
 /** The amount a try paid (less when the fee came out of it). */

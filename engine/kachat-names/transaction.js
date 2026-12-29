@@ -15,7 +15,7 @@
 //                   subnetworkId: Uint8Array(20), gas: bigint, payload: Uint8Array, storageMass: bigint }
 
 import {
-  Failure, le16, le32, le64, concat, hex, bytesEqual, blake2bKeyed, blake3Keyed, sighashAll, safeFeerate,
+  Failure, le16, le32, le64, concat, hex, bytesEqual, blake2bKeyed, blake3Keyed, sighashAll, safeFeerate, minFeerate,
 } from "./codec.js";
 
 const U64_MAX = 0xffff_ffff_ffff_ffffn;
@@ -284,4 +284,18 @@ export function networkFee(tx, feerate) {
   const fee = Math.ceil(Number(feeMass) * safeFeerate(feerate));
   if (!Number.isFinite(fee) || fee < 0 || fee >= 9.0e18) return 9_000_000_000_000_000_000n;
   return BigInt(fee);
+}
+
+/** The most storage mass alone can bring a fee to: 0.5 KAS. */
+export const maxStorageFee = 50_000_000n;
+/** The same, for a node that ranks by the larger of all the masses (rusty-kaspa `calculated_feerate`): a claim's 0.2 KAS commit
+ *  weighs about 50,000 grams, not 2,000, and waited on a busy network at any speed. On a quiet one, at the least rate, nothing
+ *  competes and the fee is as before (K 38e3570e, audit 2026-12-28 M5). */
+export function networkFeeWithStorage(tx, entries, feerate) {
+  const base = networkFee(tx, feerate), rate = safeFeerate(feerate);
+  const storage = rate > minFeerate * 1.001 ? storageMass(tx, entries) : null;
+  if (storage == null) return base;
+  const fee = Math.ceil(Number(storage) * rate);
+  const counted = fee < Number(maxStorageFee) ? BigInt(fee) : maxStorageFee;
+  return counted > base ? counted : base;
 }

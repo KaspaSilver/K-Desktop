@@ -179,8 +179,9 @@ export function openRaiseFee({ slowSends, id, kaspa, kasUnit = "KAS", partyHtml,
       await finish(txid, name, sompi);
     } catch (error) {
       if (error?.slowSend === "landed") {
-        const landed = slowSendShownId(first);
-        swipe.setSent({ txid: landed, amountSompi: slowSendSompi(first), recipient: name, explorerUrl: explorerUrl(landed) });
+        // the try that got there, and what that one paid
+        const known = slowSends.landedTry?.(first.id), landed = known?.txid || slowSendShownId(first);
+        swipe.setSent({ txid: landed, amountSompi: known?.sompi ?? slowSendSompi(first), recipient: name, explorerUrl: explorerUrl(landed) });
       } else {
         errorText = String(error?.message || error || "").trim() || "Send failed.";
         item = slowSends.pending(first.id) || item;
@@ -206,12 +207,12 @@ export function openRaiseFee({ slowSends, id, kaspa, kasUnit = "KAS", partyHtml,
       const open = () => !closed && round === waitingRound && Boolean(swipe.waiting);
       void (async () => {
         const later = await slowSends.stillWaiting(txid, open);
-        if (later?.landed && open()) swipe.setSent({ txid: later.landed, amountSompi: sompi, recipient: name, explorerUrl: explorerUrl(later.landed) });
+        if (later?.landed && open()) swipe.setSent({ txid: later.landed, amountSompi: slowSends.landedSompi?.(later.landed) ?? sompi, recipient: name, explorerUrl: explorerUrl(later.landed) });
       })();
       return;
     }
     const final = now?.landed || txid;
-    swipe.setSent({ txid: final, amountSompi: sompi, recipient: name, explorerUrl: explorerUrl(final) });
+    swipe.setSent({ txid: final, amountSompi: slowSends.landedSompi?.(final) ?? sompi, recipient: name, explorerUrl: explorerUrl(final) });
   }
 
   function close() {

@@ -76,7 +76,7 @@ test("Gift Kaspa's Max leaves no pinned Max in force", () => {
 });
 
 test("Discover Addresses says when it couldn't read every balance", () => {
-  assert.match(app, /summary = spendingDiscoveryIncomplete \|\| !lookedAtOthers\s*\? `Couldn't check every address/);
+  assert.match(app, /summary = spendingDiscoveryIncomplete\s*\? `Couldn't check every address/);
 });
 
 test("invites in another tab are read back", () => {

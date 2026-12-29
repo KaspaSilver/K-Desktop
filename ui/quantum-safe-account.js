@@ -19,6 +19,8 @@ import {
 import { QuantumSafeDirectory, QuantumSafeSetupWatch, recordIsOurs } from "../engine/quantum-safe-directory.js";
 
 export const QS_CHAT_KEYS_KEY = "kachat-pq-chat-keys-v1";
+/** A list of them that couldn't be read, kept beside the account's own. */
+const QS_CHAT_KEYS_ASIDE_KEY = "kachat-pq-chat-keys-unreadable-v1";
 export const QS_LEDGER_KEY = "kachat-pq-ledger-v1";
 export const QS_PUBLISHED_KEY = "kachat-pq-key-published-v1";
 /** "1" once this account's history has been read again from QS_BEGAN_MS by a build that can open quantum-safe messages. */
@@ -64,12 +66,16 @@ export function createQuantumSafeAccounts({ storage, scopedKey, account, seed, l
         read: () => {
           const raw = storage.getItem(keysKey);
           if (raw == null) return null;
-          // sealed with the key from the words; one that doesn't open is left as it is (never written over)
-          const bytes = hexToBytes(raw);
-          if (!bytes) throw new Error("unreadable");
-          return dec.decode(openSelf(bytes, storeKey));
+          // sealed with the key from the words; one that doesn't open is damaged, and set aside as it is
+          try { return dec.decode(openSelf(hexToBytes(raw), storeKey)); } catch { return ""; }
         },
         write: (text) => storage.setItem(keysKey, bytesToHex(sealSelf(enc.encode(text), storeKey))),
+        setAside: () => {
+          storage.setItem(scopedKey(QS_CHAT_KEYS_ASIDE_KEY, address), storage.getItem(keysKey) || "");
+          for (const base of [QS_CAUGHT_UP_KEY, QS_REWOUND_KEY]) storage.removeItem(scopedKey(base, address));
+          log("Quantum-safe: the saved chat keys aren't a list: set aside, reading the chats again for theirs.");
+          return true;
+        },
       },
     });
     store.onLearned((info) => { for (const listener of learnedListeners) { try { listener(info); } catch { /* its own */ } } });
@@ -248,7 +254,7 @@ export function createQuantumSafeAccounts({ storage, scopedKey, account, seed, l
 
   /** Delete Account: this account's chat keys, ledger, flags, followed setups and others' keys it pinned go. */
   function forget(address) {
-    for (const base of [QS_CHAT_KEYS_KEY, QS_LEDGER_KEY, QS_PUBLISHED_KEY, QS_CAUGHT_UP_KEY, QS_WAITING_KEY, QS_REWOUND_KEY]) storage.removeItem(scopedKey(base, address));
+    for (const base of [QS_CHAT_KEYS_KEY, QS_CHAT_KEYS_ASIDE_KEY, QS_LEDGER_KEY, QS_PUBLISHED_KEY, QS_CAUGHT_UP_KEY, QS_WAITING_KEY, QS_REWOUND_KEY]) storage.removeItem(scopedKey(base, address));
     storage.removeItem(`kachat-pq-setups-sent-v1:${String(address || "").toLowerCase()}`);
     directory.forget(address);
     if (cached?.account === String(address || "").toLowerCase()) cached = null;

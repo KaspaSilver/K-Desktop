@@ -24,7 +24,7 @@
 //     network: "testnet" | "mainnet",
 //     // optional:
 //     history: (address, most) => ({ transactions, complete }),   // REST history (app's fetchAddressHistoryResult)
-//     lastActivity: (addresses) => Map | null,                    // the ones ever used (app's fetchActiveAddresses)
+//     everUsed: (addresses) => { used: Set } | null,             // the ones ever used, remembered (ui/addresses-ever-used.js)
 //     ownAddresses: async () => [address],     // every address something could be left on: spending, Cold Storage, multisig
 //     isOwnAddress: (address) => boolean,      // one of this account's hot addresses (never a Trusted Address)
 //     ownAddressLabel: (address) => string | null,
@@ -610,8 +610,9 @@ export function createInheritanceVaults(deps, { storage = globalThis.localStorag
     if (knownOnly) return complete;
     let asked = [];
     const rest = [...dayOf.keys()].filter((at) => !first.includes(at));
-    const active = rest.length ? await Promise.resolve(deps.lastActivity?.(rest)).catch(() => null) : new Map();
-    if (active) asked = [...active].sort((a, b) => Number(b[1]) - Number(a[1])).map(([at]) => lower(at)); else complete = false;
+    // remembered between looks: a long limit is thousands of addresses, each counted by the server (K 38e3570e, audit 2026-12-28)
+    const active = rest.length ? await Promise.resolve(deps.everUsed?.(rest)).catch(() => null) : { used: [] };
+    if (active) asked = [...active.used].map(lower).sort((a, b) => (dayOf.get(b) ?? 0) - (dayOf.get(a) ?? 0)); else complete = false;
     if (asked.length > 100) { asked = asked.slice(0, 100); complete = false; }
     const others = await readMoves(asked, id, dayOf);
     if (!still(owner)) return false;

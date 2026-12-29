@@ -2501,6 +2501,8 @@ const IMPORT_PAGE_SIZE = 200;
 async function fetchTransactionsResumable(address, onProgress) {
   const base = String(getEndpoint("kaspaApi") || "https://api.kaspa.org").replace(/\/+$/, "");
   const all = [];
+  // a new transaction landing between two pages moves the last one onto the next: it went in twice (K 38e3570e)
+  const seen = new Set();
   let offset = 0;
 
   while (all.length < IMPORT_MAX_TRANSACTIONS) {
@@ -2524,7 +2526,12 @@ async function fetchTransactionsResumable(address, onProgress) {
     if (!page.length) break;
     // a block reward the chain never accepted paid nothing: not a ledger row (the page's full
     // count still decides whether there is another page) - iOS d194a38
-    all.push(...page.filter(transactionBelongsInHistory));
+    all.push(...page.filter((tx) => {
+      const id = String(tx?.transaction_id || "").toLowerCase();
+      if (!transactionBelongsInHistory(tx) || (id && seen.has(id))) return false;
+      seen.add(id);
+      return true;
+    }));
     onProgress(`Fetching transactions… (${all.length})`);
     if (page.length < IMPORT_PAGE_SIZE) break;
     offset += IMPORT_PAGE_SIZE;

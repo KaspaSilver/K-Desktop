@@ -171,7 +171,7 @@ await test("#4 pushCoversGroups counts only the members webPushGroupStreams regi
     const { engine, getGroupManager, getGroupNotify, isGroupMemberMuted, isGroupMemberHidden, pushHexToBytes, pushBytesToHex, pushBlindedGroupId, groupNotificationSenderName } = ctx;
     return (${src})();`)({
     engine: { address: "me" },
-    getGroupManager: () => ({ listGroups: () => groups }),
+    getGroupManager: () => ({ listGroups: () => groups, isRemoved: () => false }),
     getGroupNotify: (id) => notify[id] || "all",
     isGroupMemberMuted: (g, a) => muted.has(`${g}|${a}`),
     isGroupMemberHidden: () => false,

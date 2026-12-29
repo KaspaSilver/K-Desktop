@@ -1197,8 +1197,18 @@ function pinOpenedPost(post) {
 /** A reload's fresh copies bring their counts (likes, reposts, tips, and yours) into the pinned ones, which keep their
  *  replies: the open thread kept the counts from when it opened (audit 2026-12-07 M12). */
 function refreshPinnedPosts(list) {
-  if (!openedPosts.size) return;
+  if (!openedPosts.size && !localPosts.length) return;
+  // a post made since K opened keeps its own card: its likes, reposts, tips and replies stood still until the page was
+  // reloaded (K 38e3570e, audit 2026-12-28 M13)
+  const own = new Map(localPosts.filter((post) => post.remoteId).map((post) => [post.remoteId, post]));
   for (const fresh of list || []) {
+    const mine = own.get(fresh?.remoteId);
+    if (mine && mine !== fresh) {
+      for (const key of ["tips", "remoteReplyCount"]) mine[key] = fresh[key] ?? mine[key];
+      if (fresh.poll) mine.poll = fresh.poll;
+      // one just tapped here isn't in the reload yet
+      for (const [count, byMe] of [["likes", "likedByMe"], ["dislikes", "dislikedByMe"], ["reposts", "repostedByMe"]]) if (count === "reposts" ? !mine[byMe] || fresh[count] >= mine[count] : Boolean(mine[byMe]) === Boolean(fresh[byMe])) mine[count] = fresh[count];
+    }
     const pinned = openedPosts.get(fresh?.id);
     if (!pinned || pinned === fresh) continue;
     for (const [key, value] of Object.entries(fresh)) if (key !== "comments" && value !== undefined) pinned[key] = value;
@@ -2973,6 +2983,16 @@ function commentsExcludingThread(post) {
   });
 }
 
+/** Half-typed replies by post, and the post the reply box is under: what was typed under one never goes to the next (K 38e3570e). */
+const unsentReplies = new Map();
+let replyBoxPostId = null;
+function syncReplyBoxPost(post) {
+  if (!replyInput || !post || post.id === replyBoxPostId) return;
+  replyBoxPostId = post.id;
+  replyInput.value = unsentReplies.get(post.id) || "";
+  updateMeter(replyInput, replyMeter);
+  autoGrowReply();
+}
 function renderThread() {
   syncReplyBarGate();
   // Closed posts are ranked afresh next time, with the likes as they are then.
@@ -2986,6 +3006,7 @@ function renderThread() {
   if (!post) clearPagerSentinel("thread");
   const replyBar = replyInput?.closest(".kaposts-reply-bar");
   if (replyBar) replyBar.hidden = !post;
+  syncReplyBoxPost(post);
   if (missing && threadRootEl) {
     threadRootEl.innerHTML = `
       <div class="no-results-card kaposts-empty kaposts-thread-missing">
@@ -4354,7 +4375,7 @@ function submitQuickComposer() {
 // quote, an edit, a thread - or a reopened draft, whose composer iOS opens without them - nor to
 // the quick composer over a game, which posts one post at once.
 function composerExtrasAllowed() {
-  return !composerQuoteTarget && !composerReplyTarget && !composerEditTarget && !editingDraftId
+  return !composerQuoteTarget && !composerReplyTarget && !composerEditTarget && (!editingDraftId || draftIsPoll)
     && !composerScheduledEdit && composerThreadSegments.length === 0 && !quickCompose;
 }
 
@@ -4571,6 +4592,9 @@ function scheduleDelete(post) {
     deletesInFlight.add(post.remoteId);
     try {
       await submitKaPostDelete({ engine: deps.engine, postId: post.remoteId });
+      // its post counts one reply less, when the count had this one in it (K 38e3570e)
+      const parent = post.parentRemoteId ? allPostLists().find((one) => one?.remoteId === post.parentRemoteId) : null;
+      if (parent) mutatePost(parent.id, (p) => { if (p.remoteReplyCount >= Math.max((p.comments || []).length, 1)) p.remoteReplyCount -= 1; });
       removePostEverywhere(post);
     } catch (error) {
       // It may have landed: the card stays dimmed, with no second Delete on offer (iOS ee5ec98).
@@ -5355,13 +5379,18 @@ function renderPanel() {
 
 /** Settings > Chats & Posts > Muted and Blocked (K db9dc228 KaPostsModerationList; they were in Posts' menu):
  *  how many, and the accounts with their way back, sorted as iOS lists them. */
+/** The blocked, and the rejected and blocked of private chats: one list (K 38e3570e, audit 2026-12-28 M2). */
+function blockedEverywhere() {
+  const here = new Set(prefs.blocked.map((a) => String(a).toLowerCase()));
+  return [...prefs.blocked, ...(deps.chatBlockedAddresses?.() || []).filter((a) => !here.has(a))];
+}
 export function kaPostsModerationCounts() {
-  return { muted: deps ? prefs.muted.length : 0, blocked: deps ? prefs.blocked.length : 0 };
+  return { muted: deps ? prefs.muted.length : 0, blocked: deps ? blockedEverywhere().length : 0 };
 }
 export function kaPostsModerationListHtml(kind) {
   if (!deps) return "";
   const muted = kind === "muted";
-  const addresses = [...(muted ? prefs.muted : prefs.blocked)].sort();
+  const addresses = [...(muted ? prefs.muted : blockedEverywhere())].sort();
   if (!addresses.length) {
     return panelEmptyHtml(muted ? "speakerSlash" : "handRaised", muted ? "No muted accounts" : "No blocked accounts", muted
       ? "Accounts you mute disappear from your feeds but can still interact with you."
@@ -5378,8 +5407,9 @@ export function kaPostsModerationListHtml(kind) {
 export function kaPostsUnhide(address, kind) {
   if (!deps || !address) return;
   if (kind === "muted") prefs.muted = prefs.muted.filter((a) => a !== address);
-  else prefs.blocked = prefs.blocked.filter((a) => a !== address);
+  else prefs.blocked = prefs.blocked.filter((a) => String(a).toLowerCase() !== String(address).toLowerCase());
   savePrefs();
+  if (kind !== "muted") deps.onUnblocked?.(address);
   renderAll();
   if (kind !== "muted") deps.onBlockedAccountsChanged?.();
   deps.onPushPreferencesChanged?.(); // their pushes ring again
@@ -6854,7 +6884,7 @@ function openMorePopover(anchor, post) {
     // cannot be taken down, so Mute and Block under it are the remedies that act at once.
     options.push({ id: "report", title: "Report", subtitle: "Report abusive or objectionable content. Opens an email with this post attached.", destructive: true });
     options.push({ id: "mute", title: `Mute ${name}`, subtitle: "Hides their posts everywhere. They can still interact with you." });
-    options.push({ id: "block", title: `Block ${name}`, subtitle: "Hides their posts and room messages, and stops them interacting with you.", destructive: true });
+    options.push({ id: "block", title: `Block ${name}`, subtitle: "Hides their chat, posts and room messages, and stops them interacting with you.", destructive: true });
   }
   if (!options.length) return;
   if (typeof deps.chooseDialog !== "function") {
@@ -6947,6 +6977,8 @@ let kapostDrafts = [];
 /// The draft currently open in the composer, so saving again updates it rather than piling up a
 /// second copy of the same unfinished post.
 let editingDraftId = null;
+/// It came back as a poll, so Poll and Schedule are there (K 38e3570e).
+let draftIsPoll = false;
 /// A reopened draft whose source hasn't loaded: { quotedRemoteId, replyRemoteId, failed }. Post stays
 /// off and saving again keeps these ids (iOS ee5ec98 keptQuotedRemoteId).
 let composerKeptSource = null;
@@ -6998,6 +7030,8 @@ function saveDraftFromComposer() {
     // Separate from quotedRemoteId rather than one id plus a kind, so drafts saved before replies
     // had a composer still reopen as the quotes they were.
     ...draftSourceIds({ quoteTarget: composerQuoteTarget, replyTarget: composerReplyTarget, kept: composerKeptSource }),
+    // a poll's options and how long its voting stays open: only its question was kept (K 38e3570e)
+    ...(composerPoll ? { pollOptions: [...composerPoll.options], pollLengthMs: composerPoll.lengthMs } : {}),
     savedAt: Date.now(),
   };
   kapostDrafts = [draft, ...kapostDrafts.filter((entry) => entry.id !== draft.id)];
@@ -7027,12 +7061,17 @@ async function openDraft(id) {
   if (draft.replyRemoteId && loaded) openComposer(null, { replyTarget: loaded });
   else openComposer(loaded);
   editingDraftId = draft.id;
+  draftIsPoll = Boolean(draft.pollOptions?.length) && !sourceId;
   const kept = sourceId && !loaded ? { quotedRemoteId: draft.quotedRemoteId || null, replyRemoteId: draft.replyRemoteId || null, failed: false } : null;
   composerKeptSource = kept;
   composerThreadSegments = [...(draft.threadSegments || [])];
   composerInput.value = draft.text || "";
+  // a poll's draft comes back as a poll
+  if (draftIsPoll) {
+    composerPoll = { options: [...draft.pollOptions.slice(0, 4), "", ""].slice(0, Math.max(2, Math.min(4, draft.pollOptions.length))), lengthMs: Number(draft.pollLengthMs) || 86400000 };
+  }
   composerInput.dispatchEvent(new Event("input", { bubbles: true }));
-  // A reopened draft's composer has no Poll or Schedule (iOS draftComposer passes neither).
+  // A reopened draft's composer has no Poll or Schedule (iOS draftComposer), but a poll's own.
   renderComposerExtras();
   focusComposerAtEnd();
   if (!kept) return;
@@ -7320,7 +7359,11 @@ async function sendDueScheduledNow() {
     stillOurs: () => generation === scheduledGeneration,
     submit: (entry) => submitScheduledLocally({ engine: deps.engine, serialized: entry.serialized, safeJson: entry.safeJson || null }),
     handToIndexer: (entry) => scheduleOnServer({ engine: deps.engine, txId: entry.id, notBeforeMs: entry.notBefore, restJson: entry.restJson, postsOn: scheduledPostsGoOut() }),
-    isOnChain: async (entry) => Boolean(await fetchChainPost(entry.id)),
+    // null while nobody can say
+    isOnChain: async (entry) => {
+      const out = await scheduledPostHasGoneOut({ engine: deps.engine, entry, address: deps.engine.address });
+      return out === true || Boolean(await fetchChainPost(entry.id).catch(() => null)) ? true : out;
+    },
     onChange: saveScheduled,
     log: (line) => deps.appendEngineLog?.(line),
   });
@@ -8364,6 +8407,9 @@ export function resetKaPostsForAccount() {
   kapostDetecting.clear();
   myContentPosts = [];
   threadStack = [];
+  unsentReplies.clear();
+  replyBoxPostId = null;
+  if (replyInput) replyInput.value = "";
   leftFeed = { top: 0, thread: [] };
   activePanel = null;
   // The kept profile and Notifications pages were the old account's.
@@ -8755,6 +8801,8 @@ export function initKaPosts(dependencies) {
   document.querySelector("[data-kaposts-composer-cancel]")?.addEventListener("click", () => { closeComposer(); });
   document.querySelector("[data-kaposts-thread-back]")?.addEventListener("click", () => {
     threadStack.pop();
+    // out of the thread: the box starts empty next time
+    if (!threadStack.length) { unsentReplies.clear(); replyBoxPostId = null; }
     // Leaving the thread retires any unspent reply-landing scroll target.
     pendingThreadScrollRemoteId = null;
     threadHighlightRemoteId = null;
@@ -8945,6 +8993,9 @@ export function initKaPosts(dependencies) {
 
   // The reply box pinned under the open thread (iOS postDetailSheet). Replying to a specific
   // reply still opens the composer - see the data-kaposts-reply-to handler.
+  replyInput?.addEventListener("input", () => {
+    if (replyBoxPostId) { if (replyInput.value) unsentReplies.set(replyBoxPostId, replyInput.value); else unsentReplies.delete(replyBoxPostId); }
+  });
   replyInput?.addEventListener("input", () => { updateMeter(replyInput, replyMeter); autoGrowReply(); });
   // The zero-balance gate: a reply costs KAS, so with a confirmed 0 balance the bar greys and
   // a click on it presents the funding card instead of the keyboard. Reading is untouched.
@@ -8967,6 +9018,7 @@ export function initKaPosts(dependencies) {
     // The words stay in the box until the post has landed (see submitReply).
     if (!kapostsCanReplyTo(target)) { deps.showToast?.(KAPOSTS_REPLY_NOT_ON_NETWORK); return; }
     replyInput.value = "";
+    unsentReplies.delete(target.id);
     updateMeter(replyInput, replyMeter);
     autoGrowReply(); // a sent reply leaves the box grown to its old size otherwise
     submitReply(target, text);

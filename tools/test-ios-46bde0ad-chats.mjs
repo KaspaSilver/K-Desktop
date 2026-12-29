@@ -283,13 +283,14 @@ await test("W4: an account no longer saved gets nothing; an unreadable feed and 
 
 await test("C3: group A -> B in place saves A's typed draft (same account only) before B's loads", () => {
   const open = between(app, "function openGroupChat(groupId) {", "function closeGroupChat(");
-  const save = open.indexOf("saveDraft(`group:${activeGroupId}`, groupComposerInput.value)");
+  const save = open.indexOf("keepGroupDraft()");
   const load = open.indexOf("readDraft(`group:${groupId}`)");
   const assign = open.indexOf("activeGroupId = groupId;");
   assert.ok(save > 0 && save < assign && assign < load, "saved under A before activeGroupId becomes B");
-  assert.match(open, /if \(switching && activeGroupId && groupComposerInput\) \{\n\s*try \{\n\s*if \(\(openGroupChat\.draftOwner \?\? engine\.address \?\? ""\) === \(engine\.address \|\| ""\)\) saveDraft/);
+  assert.match(open, /if \(switching\) \{ try \{ keepGroupDraft\(\); \}/);
+  assert.match(between(app, "function keepGroupDraft() {", "function bringBackGroupDraft("), /if \(\(openGroupChat\.draftOwner \?\? engine\.address \?\? ""\) === \(engine\.address \|\| ""\)\) saveDraft\(`group:\$\{activeGroupId\}`, groupComposerInput\.value\)/);
   const room = between(rooms, "function openRoom(channel) {", "function closeRoom() {");
-  const roomSave = room.indexOf("deps.saveDraft?.(`room:${activeChannel}`, composerInput.value)");
+  const roomSave = room.indexOf("keepRoomDraft();");
   assert.ok(roomSave > 0 && roomSave < room.indexOf("activeChannel = normalizeBroadcastChannel(channel);"), "room A's draft too");
 });
 

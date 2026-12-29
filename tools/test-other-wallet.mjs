@@ -73,7 +73,7 @@ test("a server that says every address is used still ends", async () => {
   const net = network([]);
   net.activity = async (addresses) => new Map(addresses.map((a) => [a, 1]));
   const few = { addressAt: (chain, index) => `${chain}:${index}` };
-  assert.deepEqual(await E.findOtherWalletFunds(few, net), { places: [] });
+  assert.deepEqual(await E.findOtherWalletFunds(few, net), { places: [], isPartial: false, missedECDSA: false });
 });
 
 test("no answer is never 'nothing'", async () => {

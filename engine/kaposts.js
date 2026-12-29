@@ -1493,8 +1493,11 @@ export async function submitDueScheduledPosts({ readEntries, inFlight, editing =
           // Refused because it is already on chain - the indexer sent it after all and its answer
           // never arrived - is a post that went out (KaPost 369794e), not "Failed to post".
           let onChain = false;
-          try { onChain = Boolean(await isOnChain?.(entry)); } catch { onChain = false; }
+          try { onChain = (await isOnChain?.(entry)) ?? (isOnChain ? null : false); } catch { onChain = false; }
           if (!stillOurs()) return changed;
+          // Just sent, it's in a mempool or a coin of its is gone before the chain can show it, and it was marked Failed: not known
+          // yet, so it's looked at again, for an hour (K 38e3570e, audit 2026-12-28).
+          if (onChain == null && now - entry.notBefore < 3_600_000) { log(`Scheduled post not known yet: ${message}`); continue; }
           if (onChain) {
             entry.status = "submitted";
             entry.submittedAt = Date.now();

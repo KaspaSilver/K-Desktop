@@ -38,7 +38,8 @@ test("a mention row opens the room at the message, or the group", () => {
   assert.match(open, /openGroupChat\(place\.slice\("group:"\.length\)\)/);
   const jump = rooms.slice(rooms.indexOf("export function openBroadcastMessageFromNotification("), rooms.indexOf("export function initBroadcasts("));
   assert.match(jump, /openBroadcastChannelFromNotification\(channel\);/);
-  assert.match(jump, /jumpToBroadcastMessage\(txId, \{ quiet: true \}\)/, "not loaded: the room opens as usual, no toast");
+  // not loaded: the room opens as usual, then goes to it once it's in (K 38e3570e)
+  assert.match(jump, /some\(\(m\) => m\.txId === txId\)\) openBroadcastRoomAtMessage\(clean, txId\);\s*else if \(Date\.now\(\) < until\)/);
   assert.match(rooms, /if \(!row\) \{ if \(!quiet\) deps\.showToast\?\.\("Original message not available\."\); return; \}/);
 });
 

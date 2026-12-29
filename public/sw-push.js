@@ -176,6 +176,10 @@
     if (parsed) return parsed.type === "edit" && Boolean(parsed.targetTxId);
     return raw.replace(/ /g, "").includes('"type":"edit"'); // a cut-off envelope still says what it is
   }
+  function isReaction(text) {
+    const raw = String(text || "").trim();
+    return raw[0] === "{" && raw.replace(/ /g, "").includes('"type":"reaction"');
+  }
   // A delete for everyone (K e4062188 isDeleteEnvelope): it takes an earlier message away.
   function isRoomDelete(text) {
     const raw = String(text || "").trim();
@@ -374,7 +378,8 @@
       out.options.data.route = { kind: "room", channel };
       // A bell-on room's message counts on the icon, from the same count as a chat's (K 4b8e78b3):
       // the app counts those rooms, so it can take the number back down once the room is read.
-      if (!out.suppress && Array.isArray(m.rooms) && m.rooms.includes(channel)) out.badge = "increment";
+      // A reaction counts only on a message of yours, which the worker can't tell: K counts it when it opens (K 5455cd09).
+      if (!out.suppress && Array.isArray(m.rooms) && m.rooms.includes(channel) && !isReaction(p.body)) out.badge = "increment";
       return out;
     }
 

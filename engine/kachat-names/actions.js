@@ -77,7 +77,7 @@ import { secp256k1 } from "@noble/curves/secp256k1.js";
 
 import { getEndpoint } from "../endpoints.js";
 import { ADDRESS_HRP, KAS_UNIT, isNetworkAddress } from "../network.js";
-import { enqueueSend, excludeReservedUtxos, sendMaxKaspa } from "../transactions.js";
+import { enqueueSend, excludeReservedUtxos, sendMaxKaspa, SEND_OUTCOME_UNKNOWN } from "../transactions.js";
 import {
   Failure, minFeerate, maxFeerate, safeFeerate, minChange, commitValue, hex, unhex, unhex32, bytesEqual, concat, utf8, normalize, validate,
   gapState, nameState, offerState,
@@ -216,6 +216,8 @@ export const daaPerSecond = 10n;
  *  floor is exactly what a busy network drops (testnet-10 asked 115-894 sompi/gram on 2026-10-07).
  *  Still a tiny fee on these small transactions. Swift `unknownFeerate` (iOS b219bb0). */
 export const unknownFeerate = minFeerate * 10;
+/** A fee somebody typed is paid as typed: it doesn't count storage mass on top. */
+const isTypedFee = (fee) => { const choice = normalizeFeeChoice(fee); return Boolean(choice) && choice.kind !== "tier"; };
 /** The most a transaction sent without a sheet pays per gram (the claim driver, returning expired
  *  offers, declining, withdrawing, freeing an expired name): 20x the floor, above the busiest rate
  *  seen, and a few hundredths of a KAS on these transactions. Swift `backgroundMaxFeerate`
@@ -550,6 +552,8 @@ export class KachatNamesActions {
     this._pending = [];
     /** the virtual DAA score (BigInt) the driver last saw, or null */
     this.virtualDaa = null;
+    /** The last rate worked out came from an estimate, not from `unknownFeerate`. */
+    this._knowsFeerate = true;
     this._pendingWallet = null;
     this._driver = null;
     this._listeners = new Set();
@@ -1005,7 +1009,8 @@ export class KachatNamesActions {
    *  7e2b6cd, IOS-061); `unknownFeerate` when no estimate can be read (iOS b219bb0). */
   async feerate() {
     const e = await this.refreshFeeEstimate();
-    if (!e || !(e.priority > 0)) return unknownFeerate;
+    this._knowsFeerate = Boolean(e && e.priority > 0);
+    if (!this._knowsFeerate) return unknownFeerate;
     return Math.min(safeFeerate(e.priority), backgroundMaxFeerate);
   }
 
@@ -1014,6 +1019,7 @@ export class KachatNamesActions {
    *  estimate can be read. */
   async feerateForTier(tier) {
     const e = await this.refreshFeeEstimate();
+    this._knowsFeerate = Boolean(e);
     const base = e ? Math.max(minFeerate, e.normal) : unknownFeerate;
     return safeFeerate(base * feeTierMultipliers[parseFeeTier(tier) ?? FeeTier.normal]);
   }
@@ -1036,10 +1042,12 @@ export class KachatNamesActions {
   }
 
   /** Builder, environment and the wallet's funding UTXOs for one transaction, at `rate` (sompi per
-   *  gram; default: the priority rate, `feerate()`). */
-  async _context(s, rate = null, { includingHeld = false } = {}) {
+   *  gram; default: the priority rate, `feerate()`). The fee counts storage mass, but never on a fee somebody typed nor at a
+   *  guessed rate, where it came to 0.5 KAS (K 38e3570e, audit 2026-12-28 M5). */
+  async _context(s, rate = null, { includingHeld = false, typedFee = false } = {}) {
     const builder = await this.service.builder();
-    const env = await this.service.environment({ privateKey: s.privateKey, feerate: rate ?? await this.feerate() });
+    const feerate = rate ?? await this.feerate();
+    const env = await this.service.environment({ privateKey: s.privateKey, feerate, countsStorageMass: !typedFee && this._knowsFeerate });
     this._setVirtualDaa(env.blockDaa);
     const utxos = await this._walletUtxos(s.address, { includingHeld });
     const funding = fundingUtxos(utxos, { me: s.me, virtualDaaScore: env.blockDaa });
@@ -1104,12 +1112,12 @@ export class KachatNamesActions {
    *  is sent by `perform`, after the slide and the device lock. */
   async planWithRate(op, { fee = null } = {}) {
     const s = this.signerFor(op);
-    const rate = await this._feerateFor(fee, op, s);
+    const rate = await this._feerateFor(fee, op, s), typedFee = isTypedFee(fee);
     try {
-      return { plan: (await this._build(op, s, rate)).plan, feerate: rate, combinesCoins: false };
+      return { plan: (await this._build(op, s, rate, { typedFee })).plan, feerate: rate, combinesCoins: false };
     } catch (error) {
       if (!isTooManyCoins(error)) throw error;
-      return { plan: (await this._build(op, s, rate, { previewCombined: true })).plan, feerate: rate, combinesCoins: true };
+      return { plan: (await this._build(op, s, rate, { previewCombined: true, typedFee })).plan, feerate: rate, combinesCoins: true };
     }
   }
 
@@ -1158,9 +1166,9 @@ export class KachatNamesActions {
     return txId;
   }
 
-  async _build(op, s, rate = null, { previewCombined = false } = {}) {
+  async _build(op, s, rate = null, { previewCombined = false, typedFee = false } = {}) {
     const m = await this.registry.prepare();
-    const { builder: b, env, wallet: live } = await this._context(s, rate);
+    const { builder: b, env, wallet: live } = await this._context(s, rate, { typedFee });
     const wallet = previewCombined ? combinedPreviewWallet(live) : live;
     let plan;
     switch (op.kind) {
@@ -1276,15 +1284,16 @@ export class KachatNamesActions {
     const cap = maxPrice == null ? null : BigInt(maxPrice);
     const feeCap = maxNetworkFee == null ? null : BigInt(maxNetworkFee);
     const rate = exactFeerate != null ? safeFeerate(exactFeerate) : await this._feerateFor(fee, op, s);
+    const typedFee = isTypedFee(fee);
     let sent;
     try {
-      sent = await enqueueSend(s.address, () => this._submit(op, s, cap, rate, feeCap));
+      sent = await enqueueSend(s.address, () => this._submit(op, s, cap, rate, feeCap, typedFee));
     } catch (error) {
       if (!isTooManyCoins(error)) throw error;
       // the KAS is there, in too many small coins: combined into one (outside the send queue,
       // which the combine uses itself), then built again (iOS f1c16ec)
       await this.combineCoins(s);
-      sent = await enqueueSend(s.address, () => this._submit(op, s, cap, rate, feeCap));
+      sent = await enqueueSend(s.address, () => this._submit(op, s, cap, rate, feeCap, typedFee));
     }
     const { plan, txId } = sent;
     // An offer you withdrew or refunded yourself isn't news; the ones this app returns on its own
@@ -1313,8 +1322,8 @@ export class KachatNamesActions {
   /** Builds, signs and submits `op` -> `{ plan, txId }`, rebuilt against live UTXOs at `rate`. It
    *  never pays more than `maxPrice`, the price the person confirmed, nor a network fee above
    *  `maxNetworkFee` (plus a few percent), the one they saw. */
-  async _submit(op, s, maxPrice = null, rate = null, maxNetworkFee = null) {
-    const { plan, env } = await this._build(op, s, rate);
+  async _submit(op, s, maxPrice = null, rate = null, maxNetworkFee = null, typedFee = false) {
+    const { plan, env } = await this._build(op, s, rate, { typedFee });
     if (maxPrice != null && BigInt(plan.priceFee ?? 0n) > maxPrice) throw ActionError.priceChanged(plan.priceFee);
     // A few percent of slack: the same rate on a rebuild with other inputs can weigh a little more.
     if (maxNetworkFee != null && BigInt(plan.networkFee ?? 0n) > maxNetworkFee + maxNetworkFee / 20n + 1_000n) {
@@ -1754,18 +1763,24 @@ export class KachatNamesActions {
     const salt = unhex32(stored.salt);
     const txId = await enqueueSend(s.address, async () => {
       const b = await this.service.builder();
-      const env = await this.service.environment({ privateKey: s.privateKey, feerate: await this.feerate() });
+      const feerate = await this.feerate();
+      const env = await this.service.environment({ privateKey: s.privateKey, feerate, countsStorageMass: this._knowsFeerate });
       // whichever send of the commit landed; with none found, the node's own answer (KaPay 5848fb0)
       const found = await this._findCommit(stored);
       const commitUtxo = found.kind === "live"
         ? found.utxo
         : await this.service.liveUtxo({ script: unhex(stored.commitScript), outpoint: commitOutpoint(stored) });
       const plan = b.cancelCommit({ env, commit: { name: stored.name, owner: s.me, salt, value: commitUtxo.entry.amount, utxo: commitUtxo } });
-      const sent = await this.service.signAndSubmit(plan, { privateKey: s.privateKey, env });
-      return { sent, commitTxId: hex(commitUtxo.outpoint.txid) };
+      const commitTxId = hex(commitUtxo.outpoint.txid);
+      try { return { sent: await this.service.signAndSubmit(plan, { privateKey: s.privateKey, env }), commitTxId }; } catch (error) {
+        // it may have landed: followed as sent, or its card stayed for good with nothing left to cancel (K 38e3570e)
+        if (error?.code !== SEND_OUTCOME_UNKNOWN) throw error;
+        return { sent: hex(plan.txid), commitTxId, error };
+      }
     });
     this._set(this._find(stored.id) ?? stored, (q) => { q.commitTxId = txId.commitTxId; q.cancelTxId = txId.sent; q.stage = Stage.cancelling; });
     this._startDriver();
+    if (txId.error) throw txId.error;
     return txId.sent;
   }
 
@@ -1962,6 +1977,9 @@ export class KachatNamesActions {
         } else if (sinceUpdate > 120_000 && (await this._commitSpent(p)) === true) {
           // a node that couldn't be asked says nothing: only a commit seen gone is cancelled
           this._finishCancelled(p);
+        } else if (sinceUpdate > 120_000 && await this._liveCommit(p) && !(await this._inMempool(p.cancelTxId))) {
+          // it never landed and the commit is still there: Cancel Commit is offered again
+          this._set(p, (q) => { q.stage = Stage.failed; q.cancelTxId = null; });
         }
         return;
       }

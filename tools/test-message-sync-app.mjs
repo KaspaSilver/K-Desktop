@@ -111,7 +111,7 @@ test("the sync's cursor write keeps a rewind made during the run", () => {
   // Every rewind goes through the counted helper: activation, reply gaps and Re-sync.
   assert.match(between("function noteConversationActivated(", "/// Conversations with a sync already in flight."), /rewindConversationCursor\(conversationEntry, 0\);/);
   assert.match(between("function scheduleReplyGapRefetch(", "// XP-003 (iOS hybrid mode"), /rewindConversationCursor\(conversationEntry, rewindTo\);/);
-  assert.match(app, /conversationEntry\.unreadCount = 0;\s*\/\/[^\n]*\n\s*rewindConversationCursor\(conversationEntry, 0\);/);
+  assert.match(app, /markConversationRead\(conversationEntry\);\s*\/\/[^\n]*\n\s*rewindConversationCursor\(conversationEntry, 0\);/);
   assert.doesNotMatch(app, /sync = \{ \.\.\.\(conversationEntry\.sync \|\| \{\}\), cursor: (0|rewindTo)[ ,}]/, "no uncounted rewind left");
 });
 

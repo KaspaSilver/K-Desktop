@@ -4001,8 +4001,9 @@ async function discoverAddresses(account, onProgress = null) {
   if (activeAccountId !== account.id) return 0;
   report(0, 0);
 
-  let active;
-  try { active = await fetchActiveAddresses(addresses); }
+  // remembered as Wallet's scan is, or two looks used up the server's allowance (K 38e3570e, audit 2026-12-28 M12)
+  let active = null, isFromMemory = false;
+  try { const said = await deps.everUsed(addresses); active = said?.used || null; isFromMemory = Boolean(said?.isFromMemory); }
   catch { active = null; }
   if (activeAccountId !== account.id) return 0;
 
@@ -4010,16 +4011,23 @@ async function discoverAddresses(account, onProgress = null) {
   const matchedIndices = new Set();
 
   if (active) {
+    // "never used" remembered from an earlier look: a node says what has landed since
+    const landed = new Map();
+    if (isFromMemory) {
+      try { for (const coin of await deps.engine.coinsOn(addresses)) landed.set(coin.address, (landed.get(coin.address) || 0) + Number(coin.sompi)); }
+      catch { coldDiscoveryBalancesUnavailable = true; }
+      if (activeAccountId !== account.id) return 0;
+    }
     const touched = addresses
       .map((address, index) => ({ address, index }))
-      .filter(({ address }) => active.has(address));
+      .filter(({ address }) => active.has(address) || landed.has(address));
 
     // Balances for the touched addresses only - one batched call over a handful rather than over
     // the whole window. A balance that cannot be read is not evidence of an empty one.
     let funded = new Set();
-    if (touched.length) {
+    if (touched.length && !coldDiscoveryBalancesUnavailable) {
       try {
-        const balances = await fetchBalancesBatch(touched.map((t) => t.address));
+        const balances = isFromMemory ? new Map(touched.map((t) => [t.address, landed.get(t.address) || 0])) : await fetchBalancesBatch(touched.map((t) => t.address));
         for (const [address, sompi] of balances) {
           balanceCache.set(address, sompi);
           if (sompi > 0) funded.add(address);

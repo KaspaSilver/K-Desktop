@@ -2,7 +2,7 @@
 // OtherWalletViews.swift; engine/other-wallet.js looks for it): the line on the import screen, the card in Manage Addresses,
 // the question after an import and on every refresh of Wallet while there's any, and the move's Review. It's only ever moved
 // by hand. The app hands in what it knows; only the HTML pieces know of a page, so node tests drive the rest.
-import { OTHER_WALLET_CHAINS, isChangeChain, movablePlaces, ecdsaPlaces, sumPlaces } from "../engine/other-wallet.js";
+import { OTHER_WALLET_CHAINS, isChangeChain, isEcdsaChain, movablePlaces, ecdsaPlaces, sumPlaces } from "../engine/other-wallet.js";
 import { vaultAmount } from "./timed-vaults.js";
 import { SEND_OUTCOME_UNKNOWN } from "../engine/transactions.js";
 
@@ -71,7 +71,13 @@ export function createOtherWallet(deps, { lookMs = 1000, wait = (ms) => new Prom
   }
   function note(funds, owner) {
     if (sync() !== owner) return;
-    found = funds.places.length ? funds : null;
+    let places = funds.places;
+    if (funds.isPartial || funds.missedECDSA) {
+      // only part of the answer: what an earlier look found stays (K 38e3570e, audit 2026-12-28 M9)
+      const seen = new Set(places.map((place) => place.address));
+      places = [...places, ...(found?.places || []).filter((place) => !seen.has(place.address) && (funds.isPartial || isEcdsaChain(place.chain)))];
+    }
+    found = places.length ? { places } : null;
     if (found) deps.store.set("found", owner, textOf(found)); else { deps.store.remove("found", owner); wanted = false; }
     deps.changed?.();
   }
@@ -81,7 +87,7 @@ export function createOtherWallet(deps, { lookMs = 1000, wait = (ms) => new Prom
     const owner = sync();
     if (!owner) return false;
     if (running?.owner !== owner) {
-      const task = Promise.resolve().then(() => deps.find(owner)).then((funds) => { if (!funds || sync() !== owner) return false; note(funds, owner); return true; }, () => false);
+      const task = Promise.resolve().then(() => deps.find(owner)).then((funds) => { if (!funds || sync() !== owner) return null; note(funds, owner); return funds; }, () => null);
       const mine = { owner, task };
       running = mine;
       task.finally(() => { if (running === mine) running = null; });
@@ -89,7 +95,8 @@ export function createOtherWallet(deps, { lookMs = 1000, wait = (ms) => new Prom
     const went = await running.task;
     if (!went || sync() !== owner) return false;
     if (asks) {
-      deps.store.remove("owed", owner);
+      // part of an answer is still owed the rest
+      if (!went.isPartial) deps.store.remove("owed", owner);
       if (hasOtherWalletFunds(found)) { wanted = true; void question(); }
     }
     return true;
@@ -205,7 +212,9 @@ export async function planOtherWalletMove(deps) {
     afterFirst: () => deps.usedFreshAddress(home),
     onEnd(allSent) {
       if (deps.account() !== owner) return null;
-      if (allSent) deps.note({ places: ecdsaPlaces(found) }, owner);
+      // what was found before and isn't in this move stays on the card
+      const moving = new Set(addresses);
+      if (allSent) deps.note({ places: (deps.found?.() || found).places.filter((place) => !moving.has(place.address)) }, owner);
       deps.onSent();
       return "It shows in Manage Addresses once it lands.";
     },

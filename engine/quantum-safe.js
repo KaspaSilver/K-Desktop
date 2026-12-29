@@ -313,8 +313,14 @@ export class QuantumSafeChatKeyStore {
     if (text == null) return;
     let list = null;
     try { list = JSON.parse(text); } catch { list = null; }
-    // a saved value that isn't a list is never written over (K's saved-lists rule): new keys stay in memory
-    if (!Array.isArray(list)) { this.unreadable = true; return; }
+    // a damaged list is set aside, and every chat read again for its key, as after an import: left as it was, those chats read as
+    // having none for good (K 38e3570e). One that can't be set aside is never written over: new keys stay in memory
+    if (!Array.isArray(list)) {
+      let isAside = false;
+      try { isAside = this.storage?.setAside?.(text) === true; } catch { isAside = false; }
+      if (isAside) this.save(); else this.unreadable = true;
+      return;
+    }
     for (const item of list) {
       const chatKey = chatKeyFromJson(item?.chatKey);
       if (chatKey) this.entries.set(bytesToHex(chatKey.convId), { chatKey, learnedAtMs: Number(item.learnedAtMs) || 0 });
@@ -361,6 +367,9 @@ export class QuantumSafeChatKeyStore {
 
 /** Opens quantum-safe sealed bytes. `context`: { keys, privateKey (Uint8Array), store, counterpart? }.
  *  Returns { status: "not" | "opened" | "waiting", plaintext?, chatKey? }. */
+// The chat key is this chat's: sealed bytes copied off the chain and sent again by somebody else opened as theirs (K 38e3570e,
+// audit 2026-12-28 M8). With no other side known, the key alone says whose it is.
+const isFromCounterpart = (counterpart, chatKey, account) => !counterpart || peerOf(chatKey, account) === String(counterpart).toLowerCase();
 export function openQuantumSafe(sealed, context) {
   const kind = quantumSafeKind(sealed);
   if (kind == null || !context?.keys) return { status: "not" };
@@ -372,6 +381,7 @@ export function openQuantumSafe(sealed, context) {
       if (!convId) return { status: "not" };
       const chatKey = store?.key(convId);
       if (!chatKey) { store?.noteWaiting(convId); return { status: "waiting" }; }
+      if (!isFromCounterpart(context.counterpart, chatKey, account)) return { status: "not" };
       // from the other side, or one of this account's own sends read back
       for (const sender of [peerOf(chatKey, account), account]) {
         try { return { status: "opened", plaintext: openMessage(sealed, chatKey, sender), chatKey }; } catch { /* the other direction */ }
@@ -383,7 +393,7 @@ export function openQuantumSafe(sealed, context) {
       if (!setup) return { status: "not" };
       // already learned (an earlier read, the other device's copy): no X-Wing needed
       const known = store?.key(setup.convId);
-      if (known) { try { return { status: "opened", plaintext: openSetupBody(setup, known), chatKey: known }; } catch { /* below */ } }
+      if (known && isFromCounterpart(context.counterpart, known, account)) { try { return { status: "opened", plaintext: openSetupBody(setup, known), chatKey: known }; } catch { /* below */ } }
       const counterpart = String(context.counterpart || "").toLowerCase();
       if (!counterpart || counterpart === account) return { status: "not" };
       // sent to this account: X-Wing with its key `kid`, and today's ECDH with the sender's chatting key

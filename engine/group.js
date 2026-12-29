@@ -283,6 +283,36 @@ export function parseMemberStatus(text) {
   } catch { return null; }
 }
 
+// --- gctl_removed: the admin took you out (K 38e3570e, MESSAGING.md "Removed from a group") ---
+// Sent to whoever a removal took out, who otherwise heard nothing: their K kept the group and sent messages nobody could read.
+// `epoch` is the first one they aren't in: a later root (added again) outdates it. Older clients ignore it.
+// v || "gctl_removed" || group_id || epoch_le || member (UTF-8, lowercase)
+export function buildRemovedSigningPayload({ v = 1, groupId, epoch, member }) {
+  return concatBytes(new Uint8Array([v]), utf8Bytes("gctl_removed"), asBytes(groupId), leBytes8(epoch), utf8Bytes(String(member || "").toLowerCase()));
+}
+
+export function buildSignedRemovedPayload({ groupId, epoch, member, adminSigningPub, adminPrivateKey }) {
+  const sig = signBytes(buildRemovedSigningPayload({ v: 1, groupId, epoch, member }), adminPrivateKey);
+  return {
+    type: "gctl_removed",
+    v: 1,
+    group_id: bytesToHex(asBytes(groupId)),
+    epoch: Number(epoch),
+    member: String(member || "").toLowerCase(),
+    admin_signing_pub: bytesToHex(asBytes(adminSigningPub)),
+    sig: bytesToHex(sig),
+  };
+}
+
+/** The signature only: the CALLER must also check the admin is the held group's (or the waiting invite's). */
+export function verifyRemovedPayload(payload) {
+  try {
+    if (!Number.isSafeInteger(payload.epoch) || payload.epoch < 0 || asBytes(payload.group_id).length !== 32) return false;
+    const signingPayload = buildRemovedSigningPayload({ v: payload.v ?? 1, groupId: payload.group_id, epoch: payload.epoch, member: payload.member });
+    return verifyBytes(payload.sig, signingPayload, payload.admin_signing_pub);
+  } catch { return false; }
+}
+
 // --- gctl_photo: admin-set group photo, distributed to every member ----------
 // A separate signed control type (like gctl_tombstone) so it never touches the
 // gctl_root signature — older clients simply ignore an unknown control type.

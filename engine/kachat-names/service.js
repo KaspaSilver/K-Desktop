@@ -432,7 +432,7 @@ export class KachatNamesService {
   /** Where the next transaction is judged: the virtual's DAA score and past median time from a
    *  node on the app's network (`networkName`), the wall clock, the signer's key. `feerate` in
    *  sompi/gram (min 100). */
-  async environment({ privateKey, feerate = minFeerate }) {
+  async environment({ privateKey, feerate = minFeerate, countsStorageMass = false }) {
     this.requireLaunched();
     const dag = await this.engine.currentDagPoint();
     const network = String(dag.networkId ?? "");
@@ -442,7 +442,7 @@ export class KachatNamesService {
       blockDaa: dag.virtualDaaScore,
       blockTimeMs: dag.pastMedianTime,
       wallMs: BigInt(Date.now()),
-      feerate: Math.max(Number(feerate), minFeerate),
+      feerate: Math.max(Number(feerate), minFeerate), countsStorageMass,
       // the v5 gap is bigger and costs more script units per spend (iOS 6f18475)
       budgets: { ...recommendedBudgetsFor(await this.loadManifest().then((m) => m.registryVersion, () => 4)) },
     });
