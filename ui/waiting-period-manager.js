@@ -368,7 +368,8 @@ export function createWaitingPeriodManager(deps, { storage = globalThis.localSto
     for (const tx of history.transactions) {
       if (tx.is_accepted === false) continue;
       const txId = lower(tx.transaction_id);
-      for (const output of tx.outputs || []) if (lower(output.script_public_key_address) === address) received.add(`${txId}:${Number(output.index) || 0}`);
+      // one with no number can't be named (K 3404f8b7)
+      for (const output of tx.outputs || []) if (output.index != null && lower(output.script_public_key_address) === address) received.add(`${txId}:${Number(output.index) || 0}`);
       const used = (tx.inputs || []).filter((input) => lower(input.previous_outpoint_address) === address);
       if (!used.length) continue;
       for (const input of used) if (input.previous_outpoint_hash != null) spent.add(`${lower(input.previous_outpoint_hash)}:${Number(input.previous_outpoint_index) || 0}`);

@@ -53,6 +53,17 @@ export function kusdtStorageKeys(account) {
   };
 }
 
+/** Any kUSDT history or coin this device has kept for the account, signed in or not (K 3404f8b7 TokenWallet.hasEverHeld). */
+export function hasEverHeldKusdt(storage, account) {
+  const keys = kusdtStorageKeys(account);
+  return [keys.activity, keys.seen].some((key) => {
+    try {
+      const kept = JSON.parse(storage?.getItem?.(key) || "null");
+      return Boolean(kept) && typeof kept === "object" && Object.keys(kept).length > 0;
+    } catch { return false; }
+  });
+}
+
 /** Removes every kUSDT record of `account` from `storage` (iOS `TokenWallet.forgetLocalData`):
  *  Delete Account and the other removals. */
 export function forgetAccount(storage, account) {

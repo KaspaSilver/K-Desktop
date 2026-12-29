@@ -43,7 +43,7 @@ import { slowSendWaitingText, slowSendSompi, SLOW_SEND_RAISE_TEXT } from "../eng
 import { seedQrWords, seedQrWordsFromBytes } from "../engine/seedqr.js";
 import { QUANTUM_INDEX_BASE, QUANTUM_SCAN_FLOOR, QUANTUM_SCAN_LIMIT, QUANTUM_CHANGE_UNAVAILABLE, KIP22_SIGNATURE_SCRIPT_SIZE, isQuantumIndex, chainLocalIndex, addressNumber, spendingIndexTitle, visibilityPagerRange, spendingChainSummaries, spendingStateFromRecord, spendingRecordFromState, revealedSpendingIndices, spendingChangeIndex, freshChangeRequired, quantumSpentFromHistory, quantumRedeemScript, quantumAddressForRedeem } from "../engine/quantum.js";
 import { createGroupManager, setGroupBulkStorage, GROUP_BULK_STORE_KEYS, REMOVED_FROM_GROUP } from "../engine/group-store.js";
-import { sompiFromUserText, kasTextFromSompi, kasToSompi, fiatTextFloorFromSompi, checkedUtxoAnswer, kasExact8Text } from "../engine/amounts.js";
+import { sompiFromUserText, kasTextFromSompi, kasToSompi, fiatTextFloorFromSompi, checkedUtxoAnswer, kasExact8Text, MAX_SUPPLY_SOMPI } from "../engine/amounts.js";
 import { makePaymentRequest, signPaymentRequest, parsePaymentRequestLink, isPaymentAddress, paymentRequestAmountText, paymentRequestAmountLabel, isAnyAmountRequest, paymentRequestUniversalLink, clampMemoText, memoCharacters, PAYMENT_REQUEST_MEMO_LIMIT } from "../engine/payment-request.js";
 import { onOwnChange, excludeReservedUtxos, excludeJustSpentUtxos, noteSpentOutpoints, excludeCovenantUtxos, totalUtxoSompi, isTransactionKnown, maxSendOutpointKeys, MAX_AMOUNT_CHANGED, MAX_AMOUNT_CHANGED_MESSAGE, MAX_SEND_INPUT_LIMIT, SEND_FEE_CHANGED, SEND_OUTCOME_UNKNOWN, SEND_OUTCOME_UNKNOWN_MESSAGE } from "../engine/transactions.js";
 import { isLeftoverSend, undeliveredRowFor, withoutFailedTwins, settleLeftoverGroupRows } from "./leftover-sends.js";
@@ -64,7 +64,7 @@ import { isAnimatedGif, prepareGifForTiers, GifNotAnimatedError } from "./gif.js
 import { setGuardedImageSrc, planForDataUrl } from "./image-guard.js";
 import { initKaPosts, refreshKaPostsFeed, resetKaPostsForAccount, openKaPostFromNotification, stopKaPostsPolling, peekKaPostLinkPreview, resolveKaPostLinkPreview, canOfferTextTranslation, textTranslationState, translatedTextFor, showOriginalText, showTranslatedText, readerLanguageName, translateText, onTranslationChange, showKaPostsActionToast } from "./kaposts.js";
 import { coinAddressFinder } from "../engine/coin-address.js";
-import { allowsPreviewPage, allowsPreviewImage, socialPreviewBrand, isSameSiteHost, isXLink, xLinkParts, xPostPreview } from "../engine/link-preview-policy.js";
+import { allowsPreviewPage, allowsPreviewImage, socialPreviewBrand, isSameSiteHost, isXLink, xLinkParts, xPostPreview, decodeEntities } from "../engine/link-preview-policy.js";
 import { SOCIAL_LOGOS } from "./social-logos.js";
 import { kapostsFiatFieldText, kapostsKasFieldText, kapostsTipFieldAmount, kapostsSwitchTipText, kapostsDefaultTipSompi, KAPOSTS_TIP_MIN_SOMPI } from "./kaposts-format.js";
 import { requesterPubkeyFor, KAPOSTS_PROTOCOL, KACHAT_MARKER as KAPOSTS_MARKER, utf8ToBase64 as kapostsUtf8ToBase64, buildKaPostTipPayload } from "../engine/kaposts.js";
@@ -273,7 +273,8 @@ import { sameAccountAddress as sameStoredAccountAddress } from "../engine/networ
 import { openEmojiReactionPicker, openComposerEmojiPopover, closeComposerEmojiPopover, recordEmojiRecent } from "./emoji.js";
 // kUSDT (KaPay iOS 3d126db): the state (ui/kusdt-wallet.js) and its screens (ui/kusdt-screens.js).
 import { NETWORK_ID } from "../engine/network.js";
-import { forgetAccount as forgetKusdtStorage, activityId as kusdtActivityId } from "../engine/kusdt-store.js";
+import { forgetAccount as forgetKusdtStorage, activityId as kusdtActivityId, hasEverHeldKusdt } from "../engine/kusdt-store.js";
+import { soundKindOfDataUrl, opusSeconds, shownSeconds, MAX_SHOWN_SECONDS, MAX_DECODED_SECONDS } from "../engine/received-audio.js";
 import { createKusdtWallet, freshRegularIndex, firstVerifiedFreshIndex, FRESH_SLOT_UNCHECKED_MESSAGE, FRESH_SLOT_ALL_USED_MESSAGE, holdingIdFor as kusdtHoldingIdFor, manageAddressesHideRefusal, reshowListedHidden, hideAllKeepingListed, KUSDT_LISTED_HIDE_MESSAGE, KUSDT_LISTED_ALERT_TITLE, kasAmountText as kusdtKasAmountText } from "./kusdt-wallet.js";
 import { startInlineRename, inlineRenameActive } from "./inline-rename.js";
 import { addressHistoryMemory, fetchAddressHistoryResult, loadAddressHistory } from "./address-history.js";
@@ -2084,7 +2085,8 @@ function deleteAccountWarningHtml({ notBackedUp, canBackUpHere, withBalance = fa
     ${withBalance ? `<span class="delete-account-balance" data-delete-account-balance>
       <span class="delete-account-balance-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="13" rx="2.5"/><path d="M3 10h18M16 14.5h2"/></svg></span>
       <span class="delete-account-balance-copy"><span>Total Balance</span><strong data-delete-account-balance-value><span class="delete-account-balance-spinner" aria-label="Checking"></span></strong></span>
-    </span>` : ""}
+    </span>
+    <span class="delete-account-warning-strong" data-delete-account-dollars hidden></span>` : ""}
   </span>`;
 }
 
@@ -2142,8 +2144,20 @@ async function readDeleteAccountTotal(accountAddress) {
   try { return await within(fromNode(), 20_000); } catch { /* the REST API next */ }
   try { return await within(fromRest(), Math.max(1_000, 35_000 - (Date.now() - started))); } catch { return null; }
 }
+/** kUSDT isn't in the total: how much, when it's the open account and known, else that it isn't counted, when the account has
+ *  ever had some here (K 3404f8b7 dollarsNote, audit 2026-12-29). "" for none. */
+function deleteAccountDollarsNote(accountAddress) {
+  try {
+    const units = kusdtWallet && sameStoredAccountAddress(accountAddress, engine.address) ? kusdtWallet.balance() : null;
+    if (units != null) return units > 0n ? `Not counted here: ${formatKusdt(units)}.` : "";
+    const encodings = [String(accountAddress || ""), reencodeAddress(String(accountAddress || ""), "kaspa"), reencodeAddress(String(accountAddress || ""), "kaspatest")];
+    return encodings.some((address) => address && hasEverHeldKusdt(localStorage, address)) ? "kUSDT isn't counted here." : "";
+  } catch { return ""; }
+}
 /** Fills the open warning's Total Balance card once the read answers (the warning may have closed meanwhile). */
 function paintDeleteAccountTotal(accountAddress) {
+  const dollars = document.querySelector("[data-delete-account-dollars]"), note = deleteAccountDollarsNote(accountAddress);
+  if (dollars) { dollars.textContent = note; dollars.hidden = !note; }
   readDeleteAccountTotal(accountAddress).then((sompi) => {
     const card = document.querySelector("[data-delete-account-balance]");
     const value = card?.querySelector("[data-delete-account-balance-value]");
@@ -3784,6 +3798,8 @@ function openCreatePaymentRequest() {
   let freshAddress = null;
   // The next brand-new address, shown before it's reserved: the slot after the last revealed one.
   let nextFreshAddress = null;
+  // it couldn't be checked: said, with Try Again, never a spinner for good (K 3404f8b7, audit 2026-12-29 M6)
+  let freshAddressFailed = false;
   let chosenAddress = null;
   let unit = "kas";
   let price = null;
@@ -3819,7 +3835,9 @@ function openCreatePaymentRequest() {
       host.hidden = !fresh;
       host.innerHTML = !fresh ? "" : shown
         ? addressResolutionCardHtml(shown, { domain: "Fresh Address", onLoaded: (loaded) => { if (loaded === shown && sheet.isConnected) renderAddress(); } })
-        : '<div class="payment-request-loading"><span class="sk-spinner" aria-hidden="true"></span></div>';
+        : freshAddressFailed
+          ? `<div class="payment-request-failed"><p>Couldn't prepare the next address. Try again.</p><button class="secondary-button" type="button" data-payreq-fresh-retry>Try Again</button></div>`
+          : '<div class="payment-request-loading"><span class="sk-spinner" aria-hidden="true"></span></div>';
     }
     const text = fresh ? (shown ? "A brand-new address of yours that has never been used or handed out." : "") : "Pick which of your addresses gets paid.";
     if (note) { note.textContent = text; note.hidden = !text; }
@@ -3907,6 +3925,7 @@ function openCreatePaymentRequest() {
   };
 
   sheet.addEventListener("click", (event) => {
+    if (event.target.closest("[data-payreq-fresh-retry]")) { void findFreshAddress(); return; }
     const kind = event.target.closest("[data-payreq-kind]")?.dataset.payreqKind;
     if (kind && !working && (kind === "any") !== anyAmount) {
       anyAmount = kind === "any";
@@ -4000,21 +4019,22 @@ function openCreatePaymentRequest() {
   // Checked on chain (iOS 2343e84 verifiedFreshQuantumIndex, IOS-101), so the preview never shows a
   // slot already used. Slot and address from the same account (iOS fb2323e verifiedFreshQuantumSlot,
   // IOS-109): the probe's writes go to the account the sheet opened on, even after a switch.
-  if (activeAccountMnemonic()) {
-    (async () => {
-      try { await ensureRuntimes({ quiet: true }); } catch { /* the address stays loading */ }
-      const wallet = engine.address;
-      let slot;
-      try { slot = await verifiedFreshQuantumSlot(); } catch { return; } // the address stays loading
-      // Display only: a sheet still up after a switch shows nothing of the account it opened on
-      // (iOS has no such sheet left - the switch rebuilds the screens).
-      if (engine.address !== wallet) return;
-      const next = slot?.address;
-      if (!next || !sheet.isConnected) return;
-      nextFreshAddress = next;
-      if (destination === "fresh" && !freshAddress) renderAddress();
-    })();
+  const wallet = engine.address;
+  async function findFreshAddress() {
+    if (freshAddressFailed) { freshAddressFailed = false; renderAddress(); }
+    let slot = null;
+    if (activeAccountMnemonic()) {
+      try { await ensureRuntimes({ quiet: true }); } catch { /* checked just below */ }
+      try { slot = await verifiedFreshQuantumSlot(); } catch { slot = null; }
+    }
+    // Display only: a sheet still up after a switch shows nothing of the account it opened on
+    // (iOS has no such sheet left - the switch rebuilds the screens).
+    if (engine.address !== wallet || !sheet.isConnected) return;
+    nextFreshAddress = slot?.address || null;
+    freshAddressFailed = !nextFreshAddress;
+    if (destination === "fresh" && !freshAddress) renderAddress();
   }
+  void findFreshAddress();
 }
 
 /** One of your own requests, clicked in a chat (iOS OwnPaymentRequestView, 1fe8388): what it asks
@@ -4186,7 +4206,9 @@ function metaContent(html, prop) {
 async function fetchOpenGraph(url, { policy = false } = {}) {
   const html = await proxiedFetchHtml(url, { policy });
   if (!html) return null;
-  const decode = (s) => String(s || "").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#0?39;|&#x27;/gi, "'");
+  // every numeric one too (K 3404f8b7: a title read "Don&#8217;t"); a meta tag's own were read once already by the parser, and
+  // many sites write theirs twice
+  const decode = (s) => decodeEntities(String(s || ""));
   const title = decode(metaContent(html, "og:title") || metaContent(html, "twitter:title") || (html.match(/<title[^>]*>([^<]{1,300})<\/title>/i)?.[1] || "").trim());
   const description = decode(metaContent(html, "og:description") || metaContent(html, "twitter:description") || metaContent(html, "description"));
   let image = metaContent(html, "og:image") || metaContent(html, "og:image:url") || metaContent(html, "twitter:image");
@@ -4211,14 +4233,13 @@ function instagramFallback(url, scraped) {
   let parts = [];
   try { parts = new URL(url).pathname.split("/").filter(Boolean); } catch { /* fine */ }
   const first = String(parts[0] || "").toLowerCase();
-  let title, description;
-  if (first === "p") { title = "Instagram post"; description = "Open in Instagram to see the post."; }
-  else if (first === "reel" || first === "reels") { title = "Instagram reel"; description = "Open in Instagram to watch the reel."; }
-  else if (first === "stories") { title = "Instagram story"; description = "Open in Instagram to see the story."; }
-  else if (first && !["explore", "accounts", "direct"].includes(first)) { title = `@${parts[0]} on Instagram`; description = "Open in Instagram to see the profile."; }
-  else { title = "Instagram"; description = "Open in Instagram."; }
+  let title = "Instagram";
+  if (first === "p") title = "Instagram post";
+  else if (first === "reel" || first === "reels") title = "Instagram reel";
+  else if (first === "stories") title = "Instagram story";
+  else if (first && !["explore", "accounts", "direct"].includes(first)) title = `@${parts[0]} on Instagram`;
   const scrapedTitle = scraped?.title && scraped.title !== "Instagram" ? scraped.title : "";
-  return { title: scrapedTitle || title, description: scraped?.description || description, image: "", site: "Instagram" };
+  return { title: scrapedTitle || title, description: scraped?.description || "Open in Instagram.", image: "", site: "Instagram" };
 }
 
 // YouTube: use the oEmbed JSON API for the real video title (matches iOS). oEmbed needs no
@@ -4646,8 +4667,28 @@ function placeholderWaveform() {
 function decodeWaveform(src) {
   return voiceWaveformCache.load(voiceInfoKey(src), () => decodeWaveformNow(src));
 }
+/** How long the browser says a sound is, from its header alone; null when it can't say within 5 s. */
+function soundLength(src) {
+  return new Promise((resolve) => {
+    const probe = document.createElement("audio");
+    const done = (value) => { window.clearTimeout(timer); probe.onloadedmetadata = null; probe.onerror = null; probe.removeAttribute("src"); resolve(value); };
+    const timer = window.setTimeout(() => done(null), 5_000);
+    probe.preload = "metadata";
+    probe.onloadedmetadata = () => done(probe.duration);
+    probe.onerror = () => done(null);
+    probe.src = src;
+  });
+}
 async function decodeWaveformNow(src) {
   try {
+    if (/^data:/i.test(String(src))) {
+      // up to a length; past it, and for FLAC, the bars stay plain
+      const kind = soundKindOfDataUrl(src);
+      if (!kind || kind === "flac") return null;
+      const seconds = kind === "webm" || kind === "ogg"
+        ? opusSeconds(new Uint8Array(await (await localUrlBlob(src)).arrayBuffer())) : await soundLength(src);
+      if (!(seconds > 0 && seconds <= MAX_DECODED_SECONDS)) return null;
+    }
     // A note's data: address (or a joined note's blob:) read in place: the CSP lets fetch() reach
     // only https:, so fetching it was refused for every note and the bars stayed the placeholder
     // (owner, 2026-11-26).
@@ -4684,18 +4725,20 @@ function buildVoicePlayer(src, { outgoing = false, durationHint = null, chatStyl
     <span class="voice-player-body"><span class="voice-waveform"></span><small class="voice-player-time">--:--</small></span>`;
   const audio = document.createElement("audio");
   audio.preload = "metadata";
-  audio.src = src;
+  // a sound someone sent goes to the player only once its own bytes say what it is (K 3404f8b7 ReceivedAudioCheck)
+  const playable = !/^data:/i.test(String(src)) || soundKindOfDataUrl(src) != null;
+  if (playable) audio.src = src;
   wrap.append(audio);
   const wave = wrap.querySelector(".voice-waveform");
   const time = wrap.querySelector(".voice-player-time");
   const toggle = wrap.querySelector(".voice-player-toggle");
-  let known = Number(durationHint) > 0 ? Number(durationHint) : null;
+  let known = playable ? shownSeconds(durationHint) : null;
   const drawBars = (samples) => {
     wave.innerHTML = samples.map((v) => `<i style="height:${Math.round(Math.max(4, v * 24))}px"></i>`).join("");
   };
   drawBars(placeholderWaveform());
   const fmt = (secs) => `${Math.floor(secs / 60)}:${String(Math.floor(secs % 60)).padStart(2, "0")}`;
-  const total = () => (Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : known);
+  const total = () => shownSeconds(audio.duration) ?? known;
   const paint = () => {
     const dur = total();
     const bars = wave.children;
@@ -4707,9 +4750,9 @@ function buildVoicePlayer(src, { outgoing = false, durationHint = null, chatStyl
     wrap.classList.toggle("playing", !audio.paused && !audio.ended);
     toggle.setAttribute("aria-label", audio.paused ? "Play" : "Pause");
   };
-  decodeWaveform(src).then((decoded) => {
+  if (playable) decodeWaveform(src).then((decoded) => {
     if (!decoded) return;
-    if (!known && Number.isFinite(decoded.duration) && decoded.duration > 0) known = decoded.duration;
+    if (!known) known = shownSeconds(decoded.duration);
     drawBars(decoded.samples);
     paint();
   });
@@ -4725,6 +4768,7 @@ function buildVoicePlayer(src, { outgoing = false, durationHint = null, chatStyl
     // One voice at a time, like iOS: starting this one stops any other, a composer's preview
     // included; while a voice message is being recorded nothing plays (K 961fc05a
     // VoicePlaybackCoordinator).
+    if (!playable) { if (!chatStyle) time.textContent = "Unavailable"; return; }
     if (audio.paused) {
       if (!voicePlayback.willStart(audio, () => audio.pause())) return;
       audio.play().catch((error) => {
@@ -13773,6 +13817,7 @@ function handlePaymentNotice(conversationEntry, message, notice) {
   const paidAddress = outgoing ? contact.address : walletAddress;
   const valid = validPaymentNotice(notice, paidAddress);
   if (!valid) {
+    dropImpossiblePayments(conversationEntry);
     if (notice) appendEngineLog(`Dropped payment_notice ${String(notice.txId || "").slice(0, 12)} - not a payment to the chatting address`);
     return null;
   }
@@ -13801,6 +13846,17 @@ function handlePaymentNotice(conversationEntry, message, notice) {
 
 /** Received notices whose chain check is running, by txid (one check per payment). */
 const paymentNoticesChecking = new Set();
+
+/** An unverified payment no payment can be, filed by an earlier build: its bubble goes (K 3404f8b7). */
+function dropImpossiblePayments(conversationEntry) {
+  const impossible = (entry) => entry.direction === "incoming" && entry.messageType === "payment" && isPaymentNeedingAttention(entry)
+    && Number(entry.paymentAmountKas) > Number(MAX_SUPPLY_SOMPI / 100_000_000n);
+  if (!(conversationEntry?.messages || []).some(impossible)) return;
+  conversationEntry.messages = conversationEntry.messages.filter((entry) => !impossible(entry));
+  schedulePersistState();
+  if (activeConversationId === conversationEntry.id) renderMessages(conversationEntry);
+  renderChats();
+}
 
 /// The guards every notice passes again right before it files (state may change while a check
 /// runs): not deleted from this chat, not a contract transaction, and a placement of "file" or
@@ -18488,10 +18544,10 @@ document.querySelector("[data-help-kusdt]")?.addEventListener("click", () => { o
 const APP_VERSION = "5.6.1";
 // The build shown: "5.5.1 (1)". Bumped by one on every push, so About says exactly which build is
 // running; it starts over at 1 with each new version (5.5 ran from 1 to 65).
-const APP_DISPLAY_BUILD = 5;
+const APP_DISPLAY_BUILD = 6;
 // Never shown, never reset: bumped by one on every push too, so an open K compares builds in order
 // (ui/app-update.js reads version.json's build) - a reset count would leave everyone behind.
-const APP_BUILD = 521;
+const APP_BUILD = 522;
 // "5.2.2 (194)", as iOS AppVersion.display writes it.
 const APP_VERSION_LABEL = `${APP_VERSION} (${APP_DISPLAY_BUILD})`;
 // The log across reloads starts with this page load's "Launch K …" line (iOS 8e1c3500).
@@ -24806,6 +24862,7 @@ function openConversation(conversationId) {
 
   showInChatList(isKachatBot(contact.address) ? "bots" : "chats");
   hydrateConversationMessages(conversationEntry);
+  dropImpossiblePayments(conversationEntry);
   // their quantum-safe key, ahead of the next text, which then carries the setup without waiting on a read (K 4e2f96c6)
   if (contact.address !== engine.address) quantumSafe.prefetch(contact.address);
   markConversationRead(conversationEntry);
@@ -33074,7 +33131,7 @@ function chatVoiceState() {
 }
 /** iOS formatDuration: "00:07". */
 function formatAudioDuration(seconds) {
-  if (!Number.isFinite(Number(seconds))) return "--:--";
+  if (!Number.isFinite(Number(seconds)) || Number(seconds) >= MAX_SHOWN_SECONDS) return "--:--";
   const total = Math.max(0, Math.round(Number(seconds)));
   return `${String(Math.floor(total / 60)).padStart(2, "0")}:${String(total % 60).padStart(2, "0")}`;
 }

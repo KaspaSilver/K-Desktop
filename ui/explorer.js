@@ -33,9 +33,10 @@ import {
   hashrateText, difficultyText, rewardText, compactUsd, compactKas, kasAmount, usdText, daysUntil, percentText,
   amountLine, perspectiveAmount, PERIODS, periodTitle, blockRewardSeries, marketCapSeries, hashrateRequests,
   hashratePoints, pricePoints, priceDays, METRICS, metricPeriods, metricFormat, metricAxisLabel, chartSummary,
-  chartChange, nearestPoint, KASPALYTICS_FEES, kaspalyticsPoints, feeSeries, K_ACTIVITY_PERIODS,
+  chartChange, nearestPoint, KASPALYTICS_FEES, KASPALYTICS_COUNTS, kaspalyticsPoints, feeSeries, K_ACTIVITY_PERIODS,
   activityFromStats, activityFromRich, RICH_PERIOD_NAMES, K_PERIOD_TEXT, HASHRATE_UNITS, dailyKasEstimate,
-  typedNumber, groupTyped, keyExposure, keyExposureTag, explorerUsdPrice, usdWorth, payloadText, topAddressesFrom, fullDate,
+  typedNumber, groupTyped, transactionsEver, networkMonths, hourlyTransactions, kaspalyticsDays, networkWindow,
+  keyExposure, keyExposureTag, explorerUsdPrice, usdWorth, payloadText, topAddressesFrom, fullDate,
 } from "../engine/explorer.js";
 
 const API_TIMEOUT_MS = 15_000;
@@ -545,6 +546,10 @@ const kStats = {
   dailyFees: [],
   lastDayAverageFee: null,
   kaspalyticsAt: 0,
+  /** Every transaction on Kaspa, not only K's (K 3404f8b7): period -> networkWindow(). */
+  network: {},
+  networkAt: 0,
+  networkDays: null, // { at, counts }: Kaspalytics' full days, asked for once an hour
 };
 
 function indexerBase() {
@@ -570,9 +575,30 @@ async function fetchJson(url, maxBytes = 2 * 1024 * 1024) {
 async function refreshKStats({ force = false } = {}) {
   if (!force && Date.now() - kStats.fetchedAt < 60_000) return;
   kStats.fetchedAt = Date.now();
+  const everyone = loadNetworkActivity().catch(() => { /* asked again next time */ });
   if (NETWORK_ID === "mainnet" && Date.now() - kStats.kaspalyticsAt > 3_600_000) await loadKaspalytics();
   const base = indexerBase();
   try { if (base) await loadActivity(base); } finally { kStats.attempted = true; }
+  await everyone;
+}
+
+/** At most every ten minutes, Kaspalytics' days every hour; what can't be read now keeps its last numbers. */
+async function loadNetworkActivity() {
+  if (Date.now() - kStats.networkAt < 600_000) return;
+  const ever = apiGet("/transactions/count/").then(transactionsEver).catch(() => null);
+  const hourly = Promise.all(networkMonths().map((month) => apiGet(`/transactions/count/${month}`))).then((months) => hourlyTransactions(months)).catch(() => null);
+  if (NETWORK_ID === "mainnet" && Date.now() - (kStats.networkDays?.at || 0) > 3_600_000) {
+    const counts = kaspalyticsDays(await kaspalyticsJson(KASPALYTICS_COUNTS));
+    kStats.networkDays = counts ? { at: Date.now(), counts } : null;
+  }
+  const total = await ever, hours = await hourly;
+  if (total != null) kStats.network.allTime = { period: "allTime", total, change: null, bars: null, source: "kaspaStream" };
+  const day = hours && networkWindow("day", hours, { length: 24, bars: 24, source: "kaspaStream" });
+  if (day) kStats.network.day = day;
+  const week = (kStats.networkDays && networkWindow("week", kStats.networkDays.counts, { length: 7, bars: 7, source: "kaspalytics" }))
+    || (hours && networkWindow("week", hours, { length: 7 * 24, bars: 7, source: "kaspaStream" }));
+  if (week) kStats.network.week = week;
+  if (total != null && hours) kStats.networkAt = Date.now();
 }
 
 /** Kaspalytics sends no CORS headers: read through the site's own relay where there is one. */
@@ -626,6 +652,7 @@ async function loadActivity(base) {
 const home = {
   page: "blocks",
   kPeriod: "day",
+  networkPeriod: "day",
   query: "",
   focused: false,
   searching: false,
@@ -664,7 +691,10 @@ function homeSkeletonHtml() {
       </div>
       <div class="kx-tiles" data-kx-tiles></div>
       <div data-kx-supply></div>
-      <div data-kx-kactivity></div>
+      <div class="kx-activity">
+        <div data-kx-kactivity></div>
+        <div data-kx-nactivity></div>
+      </div>
       <div data-kx-pagebar></div>
       <div data-kx-list></div>
       <p class="kx-credit">Live blocks from K's node · data from kaspa.stream</p>
@@ -688,6 +718,7 @@ function paintHome() {
   setHtml(homeEl.querySelector("[data-kx-tiles]"), tilesHtml(stats));
   setHtml(homeEl.querySelector("[data-kx-supply]"), supplyHtml(stats));
   setHtml(homeEl.querySelector("[data-kx-kactivity]"), kActivityCardHtml());
+  setHtml(homeEl.querySelector("[data-kx-nactivity]"), networkActivityCardHtml());
   setHtml(homeEl.querySelector("[data-kx-pagebar]"), cycleBarHtml({ name: "kx-home-page", options: HOME_PAGES, value: home.page }));
   setHtml(homeEl.querySelector("[data-kx-list]"), latestListHtml());
   homeEl.querySelector("[data-kx-live]")?.classList.toggle("kx-redacted", !stats);
@@ -756,6 +787,47 @@ function kindBadgeHtml(kind, size = 36) {
   return `<span class="kx-kind" style="--kx-size:${size}px">${ICONS[kindOf(kind).icon] || ICONS.cube}</span>`;
 }
 
+/** A window's transactions, and how they compare with the window before. A null total reads "–". */
+function activityTotalHtml({ total, meaning, period, change }) {
+  const comparison = K_PERIOD_TEXT[period]?.comparison;
+  const against = change != null && comparison
+    ? `<span class="kx-kact-change"><span class="kx-change">${change >= 0 ? ICONS.up : ICONS.down}${esc(percentText(change))}</span><span class="kx-muted kx-small">${esc(comparison)}</span></span>`
+    : "";
+  return `
+      <div class="kx-kact-totals">
+        <span class="kx-kact-total"><strong class="kx-num">${total == null ? "–" : grouped(total)}</strong><span class="kx-muted kx-small">${esc(meaning)}</span></span>
+        ${against}
+      </div>`;
+}
+
+/** Its bars. `end`: what the last one is, when it isn't the period's own (full days end yesterday). */
+function activityBarsHtml(bars, period, end = null) {
+  if (!Array.isArray(bars) || !bars.length) return "";
+  const text = K_PERIOD_TEXT[period] || K_PERIOD_TEXT.day, peak = Math.max(1, ...bars);
+  return `
+      <div class="kx-kact-bars${bars.length > 24 ? " dense" : ""}" role="img" aria-label="${esc(text.meaning)}">
+        ${bars.map((count, i) => `<span style="height:${Math.max(3, Math.round(44 * count / peak))}px"${i === bars.length - 1 ? ' class="now"' : ""}></span>`).join("")}
+      </div>
+      <div class="kx-kact-ends kx-muted"><span>${esc(text.start)}</span><span>${esc(end || text.end)}</span></div>`;
+}
+
+/** Network Activity (K 3404f8b7 ExplorerNetworkActivityCard, owner 2026-12-29), under K Activity: every transaction on Kaspa,
+ *  whoever made it, each once, block rewards left out. It says whose numbers they are. */
+function networkActivityCardHtml() {
+  const period = home.networkPeriod, activity = kStats.network[period] || null, fullDays = activity?.source === "kaspalytics";
+  return `
+    <div class="kx-card kx-kact">
+      <div class="kx-kact-head">
+        ${kaspaLogoImg(22)}
+        <strong>Network Activity</strong>
+        ${cycleButtonHtml({ name: "kx-nperiod", options: K_ACTIVITY_PERIODS.map((p) => [p, periodTitle(p)]), value: period, hint: "Switches the time period" })}
+      </div>
+      ${activityTotalHtml({ total: activity?.total ?? null, meaning: "unique transactions", period, change: activity?.change ?? null })}
+      ${activityBarsHtml(activity?.bars, period, fullDays ? "yesterday" : null)}
+      <p class="kx-muted kx-kact-source">${fullDays ? "Full days, block rewards left out. Data: Kaspalytics" : "Block rewards left out. Data: kaspa.stream"}</p>
+    </div>`;
+}
+
 /** K Activity (K ExplorerKActivityCard): what K's protocols put on chain in the window the cycle
  *  button picks, against the window before, a bar per hour / day / month, and each kind's count.
  *  Only what the indexer serves; nothing while it serves nothing. */
@@ -774,18 +846,6 @@ function kActivityCardHtml() {
     return `<div class="kx-card kx-kact">${head}
       <p class="kx-muted kx-small">${kStats.attempted ? "K's indexer isn't serving these numbers right now." : "Loading K's numbers…"}</p></div>`;
   }
-  const text = K_PERIOD_TEXT[activity.period] || K_PERIOD_TEXT.day;
-  const change = activity.change != null && text.comparison
-    ? `<span class="kx-kact-change"><span class="kx-change">${activity.change >= 0 ? ICONS.up : ICONS.down}${esc(percentText(activity.change))}</span><span class="kx-muted kx-small">${esc(text.comparison)}</span></span>`
-    : "";
-  const bars = Array.isArray(activity.bars) && activity.bars.length ? (() => {
-    const peak = Math.max(1, ...activity.bars);
-    return `
-      <div class="kx-kact-bars${activity.bars.length > 24 ? " dense" : ""}" role="img" aria-label="${esc(text.meaning)}">
-        ${activity.bars.map((count, i) => `<span style="height:${Math.max(3, Math.round(44 * count / peak))}px"${i === activity.bars.length - 1 ? ' class="now"' : ""}></span>`).join("")}
-      </div>
-      <div class="kx-kact-ends kx-muted"><span>${esc(text.start)}</span><span>${esc(text.end)}</span></div>`;
-  })() : "";
   const top = Math.max(1, activity.ranked[0]?.count || 1);
   const kinds = activity.ranked.map(({ kind, count }) => `
     <div class="kx-kact-kind">
@@ -798,11 +858,8 @@ function kActivityCardHtml() {
   return `
     <div class="kx-card kx-kact">
       ${head}
-      <div class="kx-kact-totals">
-        <span class="kx-kact-total"><strong class="kx-num">${grouped(activity.total)}</strong><span class="kx-muted kx-small">transactions</span></span>
-        ${change}
-      </div>
-      ${bars}
+      ${activityTotalHtml({ total: activity.total, meaning: "transactions", period: activity.period, change: activity.change })}
+      ${activityBarsHtml(activity.bars, activity.period)}
       <div class="kx-divider"></div>
       <div class="kx-kact-kinds">${kinds}</div>
     </div>`;
@@ -1765,6 +1822,7 @@ function onClick(event) {
     switch (cycle.dataset.cycle) {
       case "kx-home-page": home.page = next; paintHome(); return;
       case "kx-kperiod": home.kPeriod = next; paintHome(); return;
+      case "kx-nperiod": home.networkPeriod = next; paintHome(); return;
       case "kx-block-page": if (entry) { entry.page = next; renderPage(); } return;
       case "kx-address-page": if (entry) { entry.page = next; renderPage(); } return;
       case "kx-chart-period": if (entry) { entry.period = next; entry.selected = null; loadChart(entry); } return;

@@ -9,6 +9,8 @@ import { readFileSync } from "node:fs";
 import { accountGuard } from "../ui/account-guard.js";
 import { withoutFailedTwins } from "../ui/leftover-sends.js";
 import { voiceInfoKey, createVoiceInfoCache } from "../ui/voice-info-cache.js";
+import { soundKindOfDataUrl, opusSeconds, MAX_DECODED_SECONDS } from "../engine/received-audio.js";
+import { buildWebM, makeOpusHead } from "../engine/webm-opus.js";
 
 const app = readFileSync(new URL("../ui/app.js", import.meta.url), "utf8");
 const between = (start, end) => {
@@ -225,22 +227,34 @@ function waveformHarness(decodeFails) {
     fetch: async () => { throw new Error("a note's data: address is never fetched (the CSP refuses it)"); },
     window: { AudioContext: FakeAudioContext },
     voiceWaveformCache: createVoiceInfoCache(),
-    voiceInfoKey,
+    voiceInfoKey, soundKindOfDataUrl, opusSeconds, MAX_DECODED_SECONDS,
     VOICE_WAVEFORM_BARS: 40,
   }, "{ decodeWaveform }");
   return { decodeWaveform, contexts };
 }
 
+/** A real recording: `count` Opus packets of 60 ms (only its own bytes say it is one, and how long). */
+const recording = (count) => `data:audio/ogg;base64,${Buffer.from(buildWebM({
+  packets: Array.from({ length: count }, () => Uint8Array.from([0x58, 1, 2, 3])), opusHead: makeOpusHead(), durationSeconds: 2,
+})).toString("base64")}`;
+
+test("only a sound within the length limit reaches the decoder", async () => {
+  const { decodeWaveform, contexts } = waveformHarness(false);
+  assert.equal(await decodeWaveform(`data:audio/webm;base64,${Buffer.from("caff".padEnd(80, "x")).toString("base64")}`), null);
+  assert.equal(await decodeWaveform(recording(MAX_DECODED_SECONDS / 0.06 + 1)), null);
+  assert.equal(contexts.length, 0);
+});
+
 test("a voice note that can't be decoded closes its audio context", async () => {
   const { decodeWaveform, contexts } = waveformHarness(true);
-  assert.equal(await decodeWaveform("data:audio/ogg;base64,AAAA"), null);
+  assert.equal(await decodeWaveform(recording(20)), null);
   assert.equal(contexts.length, 1);
   assert.equal(contexts[0].closed, true, "no running context left behind per failed render");
 });
 
 test("a decodable voice note still gets its waveform, and its context closed", async () => {
   const { decodeWaveform, contexts } = waveformHarness(false);
-  const decoded = await decodeWaveform("data:audio/mp4;base64,AAAA");
+  const decoded = await decodeWaveform(recording(30));
   assert.equal(decoded.samples.length, 40);
   assert.equal(decoded.duration, 2);
   assert.equal(contexts[0].closed, true);

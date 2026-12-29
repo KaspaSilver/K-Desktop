@@ -174,8 +174,10 @@ export function xLinkParts(url) {
   const asked = new URLSearchParams({ url: `https://x.com/${handle || "i"}/status/${id}`, omit_script: "1", dnt: "true" });
   return { handle, postId: id, oembedUrl: `https://publish.x.com/oembed?${asked}`, pictureUrl: `https://jf.x.com/images/post/${id}.png`, named };
 }
-const HTML_ENTITIES = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: "\u00a0", mdash: "\u2014", ndash: "\u2013", hellip: "\u2026" };
-function decodeEntities(text) {
+const HTML_ENTITIES = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: "\u00a0", mdash: "\u2014", ndash: "\u2013", hellip: "\u2026",
+  lsquo: "\u2018", rsquo: "\u2019", ldquo: "\u201c", rdquo: "\u201d" };
+/** The named ones above and every numeric one, in one pass, so nothing is read twice. */
+export function decodeEntities(text) {
   return String(text).replace(/&(?:#(\d{1,7})|#x([0-9a-f]{1,6})|([a-z]{2,8}));/gi, (whole, dec, hex, name) => {
     if (name) return HTML_ENTITIES[name.toLowerCase()] ?? whole;
     const code = dec ? Number(dec) : parseInt(hex, 16);

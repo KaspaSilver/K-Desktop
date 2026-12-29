@@ -31,7 +31,7 @@ import "./kachat-market.css";
 import { KAS_UNIT, IS_TESTNET } from "../engine/network.js";
 import { kachatNames, kachatNamesLaunched, kachatNamesUiEnabled } from "./kachat-names-runtime.js";
 import {
-  initKachatLive, liveEnabled, liveHubIsLive, liveHubShow, liveHubHide, liveHubRefresh, liveHubClick,
+  initKachatLive, liveEnabled, liveHubIsLive, liveHubConnecting, liveHubUnreachable, liveNotReadyText, liveHubShow, liveHubHide, liveHubRefresh, liveHubClick,
   liveHeroStatusHtml, liveRefreshButtonHtml, liveSearchInput, liveSearchResultHtml,
   livePageHtml, liveHubSectionsHtml, createNameDetail, openLiveProfileEditor, renderKachatLiveDomainsTab,
   kachatNameTileHtml, kachatNameGridHtml, liveClaimsButtonHtml, openClaimsList,
@@ -262,7 +262,7 @@ function searchResultHtml() {
     <div class="kmkt-search-result">
       <div class="kmkt-search-result-copy">
         <strong>${esc(typed)}</strong>
-        <small>Registration isn't open yet.</small>
+        <small>${esc(liveNotReadyText())}</small>
       </div>
       <button class="primary-button kmkt-small-button" type="button" disabled>Claim</button>
     </div>`;
@@ -341,6 +341,8 @@ function activityPageHtml() {
 }
 
 function pageHtml() {
+  // on its way, or unreachable (its screen says why): never the placeholders (K 3404f8b7, audit 2026-12-29 M2)
+  if (liveHubConnecting() || liveHubUnreachable()) return liveHubConnecting() ? liveHubSectionsHtml() : liveHeroStatusHtml("");
   // Live, or not launched here (mainnet): the same pages - empty on mainnet (iOS 7227d69).
   if (liveHubIsLive() || !kachatNamesLaunched()) return livePageHtml(state.page);
   if (state.page === "available") return availablePageHtml();
@@ -690,9 +692,9 @@ function openHowItWorksSheet() {
       <div class="kmkt-sheet-body kmkt-form">
         ${formSection(rows, {
           // per network since the mainnet launch (iOS ef6b21e)
-          footer: liveHubIsLive() && !IS_TESTNET
+          footer: (liveHubIsLive() || liveHubConnecting() || liveHubUnreachable()) && !IS_TESTNET
             ? "Live on Mainnet: names, prices and payments here are real KAS."
-            : liveHubIsLive()
+            : liveHubIsLive() || liveHubConnecting() || liveHubUnreachable()
               ? "Live on Testnet: names, prices and payments here use TKAS on testnet-10. Mainnet names are live on Mainnet."
               : "Nothing here is live yet.",
         })}
@@ -789,6 +791,8 @@ function onLiveChanged(kind) {
   set("[data-kmkt-header-actions]", actions);
   set("[data-kmkt-stats-slot]", statsButtonHtml());
   set("[data-kmkt-hero-status]", liveHeroStatusHtml(comingSoonPill()));
+  // tried again: its page says so too
+  if (kind === "refresh" && !liveHubIsLive()) set("[data-kmkt-page-body]", pageHtml());
   if (kind !== "refresh") {
     set("[data-kmkt-search-result]", searchResultHtml());
     set("[data-kmkt-page-body]", pageHtml());

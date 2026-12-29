@@ -578,6 +578,12 @@ const registrationUi = new Map();
 /** The hub is live: testnet with the manifest verified. */
 export function liveHubIsLive() { return liveEnabled() && hub.ready === true; }
 
+/** Names are launched here and the registry is on its way: a spinner, never "Coming soon" (K 3404f8b7, audit 2026-12-29 M2).
+ *  Before the app has put the registry together counts too. */
+export function liveHubConnecting() { return liveEnabled() ? hub.ready == null : kachatNamesLaunched(); }
+/** ...or it couldn't be reached: the hero says why, with Try Again. */
+export function liveHubUnreachable() { return liveEnabled() && hub.ready === false && !hub.upgrading; }
+
 /** The pages have loaded - always so where the registry isn't launched (mainnet: the same pages,
  *  empty, under "Coming soon"; iOS 7227d69). */
 function hubLoaded() { return hub.loaded || !kachatNames(); }
@@ -636,7 +642,10 @@ function hubStart() {
       hubChanged("ready");
       return;
     }
-    if (before !== true) hubChanged("ready");
+    if (before !== true) {
+      hubChanged("ready");
+      if (hub.search.kind === "failed") hubLookup(hub.search.name);
+    }
     try { rt.actions.resume(); } catch { /* no wallet yet */ }
     // Coming back to the screen with its pages loaded (same revision, same wallet): only a stale
     // registry is refreshed, and a refresh that moves the revision reloads through the onChange
@@ -657,12 +666,16 @@ function hubStart() {
 /** The refresh control (iOS pull to refresh). */
 export async function liveHubRefresh() {
   const rt = kachatNames();
-  if (!rt || !liveHubIsLive() || hub.refreshing) return;
+  if (!rt || hub.refreshing || !(liveHubIsLive() || liveHubUnreachable())) return;
   hub.refreshing = true;
   hubChanged("refresh");
   try {
-    await rt.registry.refresh();
-    await hubReload();
+    // unreachable at first: it's tried again
+    if (!liveHubIsLive()) await hubStart();
+    else {
+      await rt.registry.refresh();
+      await hubReload();
+    }
   } finally {
     hub.refreshing = false;
     hubChanged("refresh");
@@ -720,6 +733,8 @@ async function hubReloadOnce() {
   hub.loadedRevision = loadingRevision;
   hub.loadedFor = loadingFor;
   hubChanged("data");
+  // a search that couldn't be answered is asked again with what was just read
+  if (!hub.loadError && hub.search.kind === "failed") hubLookup(hub.search.name);
 }
 
 /** The search field changed (the lookup waits for typing to pause). */
@@ -762,8 +777,8 @@ async function hubLookup(text) {
 function settingUpPill() { return `<span class="kl-setting-up-pill">${LI.hammer}<span>Setting up</span></span>`; }
 
 /** The hero's status line: the Testnet badge when live; "Setting up" while the registry is being
- *  upgraded (an earlier registry's manifest, iOS d2e0673 / e1e3455); else Coming soon (and why it
- *  isn't live). */
+ *  upgraded (an earlier registry's manifest, iOS d2e0673 / e1e3455); why it can't be reached, with
+ *  Try Again; Coming soon only where names aren't launched (K 3404f8b7). */
 export function liveHeroStatusHtml(comingSoonHtml) {
   if (liveHubIsLive()) return testnetBadge();
   if (liveEnabled() && hub.upgrading) {
@@ -771,14 +786,23 @@ export function liveHeroStatusHtml(comingSoonHtml) {
       <span class="kl-hero-badges">${testnetBadge()}${settingUpPill()}</span>
       <p class="kl-setup-error">${esc(registryUpgradingMessage)}</p>`;
   }
-  const error = liveEnabled() && hub.ready === false && hub.setupError
-    ? `<p class="kl-setup-error">${esc(hub.setupError)}</p>` : "";
-  return comingSoonHtml + error;
+  if (liveHubConnecting()) return testnetBadge();
+  if (!liveHubUnreachable()) return comingSoonHtml;
+  return `
+    ${testnetBadge()}
+    ${hub.setupError ? `<p class="kl-setup-error">${esc(hub.setupError)}</p>` : ""}
+    <button class="secondary-button kmkt-small-button" type="button" data-kmkt-refresh ${hub.refreshing ? "disabled" : ""}>${hub.refreshing ? "Checking…" : "Try Again"}</button>`;
 }
 
-/** The refresh control next to How it works (live only). */
+/** What a typed name says while the hub isn't live. */
+export function liveNotReadyText() {
+  if (liveHubConnecting()) return "Checking…";
+  return (liveHubUnreachable() && hub.setupError) || "Registration isn't open yet.";
+}
+
+/** The refresh control next to How it works: once it's up, and to try again when it couldn't be reached. */
 export function liveRefreshButtonHtml() {
-  if (!liveHubIsLive()) return "";
+  if (!liveHubIsLive() && !liveHubUnreachable()) return "";
   return `<button class="kaposts-icon-button kl-refresh ${hub.refreshing ? "spinning" : ""}" type="button" data-kmkt-refresh
     aria-label="Refresh" title="Refresh" ${hub.refreshing ? "disabled" : ""}>${LI.refresh}</button>`;
 }
@@ -1325,6 +1349,7 @@ function carouselHtml(tilesHtml) {
  *  each with See All for the full page. Live only (the screen shows the hero and search alone where
  *  the registry isn't open). */
 export function liveHubSectionsHtml() {
+  if (liveHubConnecting()) return `<div class="kl-hub-loading">${spinner()}</div>`;
   if (!liveHubIsLive()) return "";
   const parts = [];
   const open = kachatNames()?.actions.openRegistrations ?? [];

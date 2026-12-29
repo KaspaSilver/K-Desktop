@@ -19,7 +19,7 @@
 
 import { GIFT_NOTE_TYPE, parseGiftNote } from "./kaspa-gift.js";
 import { parseTokenPaymentNoticeText, TOKEN_PAYMENT_NOTICE_TYPE } from "./token-payment-notice.js";
-import { checkedSompiSum } from "./amounts.js";
+import { checkedSompiSum, MAX_SUPPLY_SOMPI } from "./amounts.js";
 import { parseExactJson, jsonU64 } from "./kusdt.js";
 
 /** The longest note a notice carries or shows (iOS PaymentNoticeContent.maxMemoLength). */
@@ -102,7 +102,7 @@ export function parsePaymentNotice(text) {
 
 /**
  * A notice the app may file (iOS handlePaymentNotice's guards), normalized - or null to drop it:
- * the txId is 64 hex characters, the amount above zero, and the address it names is `paidAddress`
+ * the txId is 64 hex characters, the amount above zero and within the supply, and the address it names is `paidAddress`
  * (the receiving side's chatting address: ours for a notice we received, the contact's for our own
  * notice read back). Returns { txId (lowercase), amountSompi (BigInt), address, memo (clamped), replaces (a txid, or null) }.
  */
@@ -112,7 +112,8 @@ export function validPaymentNotice(notice, paidAddress) {
   if (!/^[0-9a-f]{64}$/.test(txId)) return null;
   let amountSompi;
   try { amountSompi = BigInt(notice.amountSompi); } catch { return null; }
-  if (amountSompi <= 0n) return null;
+  // within the supply (K 3404f8b7)
+  if (amountSompi <= 0n || amountSompi > MAX_SUPPLY_SOMPI) return null;
   const address = String(notice.address || "").trim();
   if (!address || !paidAddress || address.toLowerCase() !== String(paidAddress).trim().toLowerCase()) return null;
   const replaces = String(notice.replaces || "").trim().toLowerCase();

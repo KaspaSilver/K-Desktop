@@ -397,11 +397,16 @@ export function createInviteManager(deps, { storage = globalThis.localStorage, n
     // one whose answer was lost counts too, when this browser opened it: not one opened elsewhere and looked at here (K f5def5c8 L3)
     if (isOurs && tried.has(address) && !deps.mark()) deps.setMark({ link: address, opener: owner.toLowerCase(), at: now(), isSure: true });
     const landed = (spend.outputs || []).reduce((total, output) => total + big(output.amount), 0n);
-    if (!wentBack && !isOurs && made.some((entry) => entry.address === address)) {
+    const item = made.find((entry) => entry.address === address);
+    if (!wentBack && !isOurs && item) {
+      // no time yet is now, but not for an old one found already opened (signed in again), which rang as news (K 3404f8b7,
+      // audit 2026-12-29)
+      const createdAt = Number(item.createdAt) || 0, isOld = known.kind === "unknown" && createdAt > 0 && createdAt < now() - 3 * 86_400_000;
+      const at = Number(spend.block_time) || (isOld ? createdAt : now());
       // who joined with it (K d866f750 GiftLinkWatch.announceOpened): the largest output not going back to the link
       const opener = (spend.outputs || []).filter((output) => String(output.script_public_key_address || "").toLowerCase() !== address)
         .sort((a, b) => (big(b.amount) > big(a.amount) ? 1 : -1))[0];
-      deps.onOpened?.({ kind: "invite", txId: String(spend.transaction_id || "").toLowerCase(), opener: String(opener?.script_public_key_address || "").toLowerCase() || null, sompi: landed, at: Number(spend.block_time) || now() });
+      deps.onOpened?.({ kind: "invite", txId: String(spend.transaction_id || "").toLowerCase(), opener: String(opener?.script_public_key_address || "").toLowerCase() || null, sompi: landed, at });
     }
     settle(address, { kind: wentBack ? "returned" : "opened", sompi: landed });
     changed();

@@ -14,9 +14,9 @@ const ungroupedAmountText = (edited, previous) => ungroupedWith(edited, previous
 
 // The send screens' amount (Send Kaspa, a spending address's Send, the chat's Send KAS, Cold
 // Storage, tips, Request Payment), the .kachat offer and list price, and a portfolio entry's
-// amount and price. The portfolio converter keeps its own formatting, as on iOS.
+// amount, price and fee. The portfolio converter keeps its own formatting, as on iOS.
 const SELECTOR = ".sk-amount-input, .kl-amount-input, .kmkt-amount-input, "
-  + "[data-portfolio-editor-amount], [data-portfolio-editor-price], "
+  + "[data-portfolio-editor-amount], [data-portfolio-editor-price], [data-portfolio-editor-fee], "
   // Add to Portfolio from a transaction (iOS AddToPortfolioSheet, $amountText.groupedAmount).
   + "[data-cold-pf-amount], [data-cold-pf-price]";
 

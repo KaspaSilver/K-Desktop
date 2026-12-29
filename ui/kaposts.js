@@ -3067,7 +3067,7 @@ function renderThread() {
           const nestedHtml = !expanded ? "" : `
             <div class="kaposts-inline-replies" data-kaposts-inline-replies="${deps.escapeHtml(String(comment.id))}">
               ${nested.length
-                ? nested.map((reply) => `<div class="kaposts-thread-reply">${postCellHtml(reply, { inThread: true, replyInline: true })}</div>`).join("")
+                ? nested.map((reply) => `<div class="kaposts-thread-reply">${postCellHtml(reply, { inThread: true, replyInline: true, truncates: true })}</div>`).join("")
                 : inlinePager?.loading
                   ? `<p class="kaposts-inline-note with-spinner"><span class="kaposts-pager-spinner" aria-hidden="true"></span><span>Loading replies...</span></p>`
                   : inlinePager?.error
@@ -3076,7 +3076,7 @@ function renderThread() {
             </div>`;
           return `
           <div class="kaposts-thread-reply">
-            ${postCellHtml(comment, { inThread: true, replyInline: true })}
+            ${postCellHtml(comment, { inThread: true, replyInline: true, truncates: true })}
             ${hasReplies ? `<button class="kaposts-show-more" type="button" data-kaposts-expand-replies="${deps.escapeHtml(String(comment.id))}">${expanded ? "Hide replies" : `View ${Math.max(comment.remoteReplyCount || 0, nested.length)} ${Math.max(comment.remoteReplyCount || 0, nested.length) === 1 ? "reply" : "replies"}`}</button>` : ""}
             ${nestedHtml}
           </div>`;
@@ -5313,9 +5313,10 @@ function renderPanel() {
           : rows.map((row) => {
               const isMe = row.address === deps.engine.address;
               const isFollowing = prefs.following.includes(row.address);
-              // Unfollow in the Following list; Follow Back (or Unfollow) in the Followers list.
+              // Unfollow in the Following list; Follow Back (or Unfollow) in your own
+              // Followers list (K 3404f8b7: somebody else's followers don't follow you).
               // Rows stay in place after a toggle so it's reversible.
-              const label = isFollowing ? "Unfollow" : (panel.mode === "followers" ? "Follow Back" : "Follow");
+              const label = isFollowing ? "Unfollow" : (panel.mode === "followers" && panel.address === deps.engine.address ? "Follow Back" : "Follow");
               // The row itself does nothing (iOS entryRow has no tap); only its button acts.
               return `
               <div class="kaposts-notification-row">

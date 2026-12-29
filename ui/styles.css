@@ -11029,6 +11029,8 @@ button.kl-tile:focus-visible, .kl-tile-open:focus-visible { outline: 2px solid v
 .payment-request-modal { max-width: 440px; }
 .payment-request-modal .sk-screen { margin-top: 4px; }
 .payment-request-loading { display: grid; place-items: center; padding: 18px 0; }
+.payment-request-failed { display: grid; justify-items: center; gap: 12px; padding: 18px 0; text-align: center; }
+.payment-request-failed p { margin: 0; color: var(--muted); font-size: 14px; }
 .payment-request-memo-field { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
 .payment-request-memo-field textarea { width: 100%; resize: vertical; min-height: 52px; }
 .payment-request-memo-count { font-size: 11px; color: var(--muted); }

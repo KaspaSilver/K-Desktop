@@ -80,6 +80,9 @@
 .kx-live.kx-redacted .kx-live-daa, .kx-live.kx-redacted .kx-live-bps { opacity: .5; }
 
 /* Tiles */
+/* K Activity, and Network Activity under it (K 3404f8b7) */
+.kx-activity { display: flex; flex-direction: column; gap: 16px; }
+.kx-kact-source { margin: 0; font-size: 12px; line-height: 16px; }
 .kx-tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; flex-shrink: 0; }
 .kx-tile {
   display: flex; flex-direction: column; align-items: stretch; gap: 6px; min-height: 74px; min-width: 0; padding: 12px;

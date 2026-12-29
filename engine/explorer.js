@@ -972,6 +972,9 @@ export function nearestPoint(points, date, { bars = false } = {}) {
 /** Kaspalytics' undocumented chart API: daily since 2023-10, all of Kaspa, mainnet only. */
 export const KASPALYTICS_FEES = "https://www.kaspalytics.com/api/charts/transactions/accepted/fees";
 
+/** Its transactions per full day: "Standard" leaves out block rewards ("Coinbase"). */
+export const KASPALYTICS_COUNTS = "https://www.kaspalytics.com/api/charts/transactions/accepted/count";
+
 /** One dataset of a Kaspalytics chart answer as points, oldest first. */
 export function kaspalyticsPoints(answer, label) {
   const labels = Array.isArray(answer?.labels) ? answer.labels : [];
@@ -1081,6 +1084,68 @@ export const K_PERIOD_TEXT = Object.freeze({
   month: { comparison: "vs the 30 days before", start: "30 days ago", end: "today", meaning: "Transactions per day" },
   allTime: { comparison: null, start: "Launch", end: "today", meaning: "Transactions per month" },
 });
+
+// MARK: - Network Activity (K 3404f8b7 ExplorerNetworkActivity, owner 2026-12-29): everything put on chain by anyone, not only K.
+// Each transaction counted once, block rewards left out. 24 Hours and All Time are kaspa.stream's, 7 Days is Kaspalytics' (full
+// days), kaspa.stream's when it doesn't answer and on testnet.
+
+const HOUR_MS = 3_600_000, DAY_MS = 24 * HOUR_MS;
+/** Two weeks of hours: a week, and the one before it. */
+export const NETWORK_HOURS = 14 * 24;
+const countOf = (value) => (typeof value === "number" && Number.isFinite(value) && value >= 0 && value < 1e15 ? Math.floor(value) : null);
+
+/** `/transactions/count/`: every transaction since Kaspa's launch, or null. */
+export function transactionsEver(answer) { return countOf(answer?.regular); }
+
+/** The months ("2026-12", UTC) `/transactions/count/<month>` is asked for to have two weeks of hours. */
+export function networkMonths(now = Date.now()) {
+  // a few hours more than needed: the newest hour served may be a couple behind
+  const month = (at) => new Date(at).toISOString().slice(0, 7);
+  return [...new Set([month(now - (NETWORK_HOURS + 6) * HOUR_MS), month(now)])];
+}
+
+/** The network's transactions per hour, oldest first, up to the newest hour served. Null unless every hour is there, so a missing
+ *  month never reads as a quiet one. */
+export function hourlyTransactions(months, now = Date.now()) {
+  const byHour = new Map();
+  for (const month of months || []) {
+    for (const hour of Array.isArray(month) ? month : []) {
+      const count = countOf(hour?.regular), at = Number(hour?.timestamp);
+      if (count != null && Number.isFinite(at)) byHour.set(at, count);
+    }
+  }
+  let newest = -Infinity;
+  for (const at of byHour.keys()) if (at > newest) newest = at;
+  if (!(now - newest < 6 * HOUR_MS)) return null;
+  const out = [];
+  for (let back = NETWORK_HOURS - 1; back >= 0; back -= 1) {
+    const count = byHour.get(newest - back * HOUR_MS);
+    if (count == null) return null;
+    out.push(count);
+  }
+  return out;
+}
+
+/** The last two weeks' transactions per full day (UTC) from Kaspalytics, oldest first; null unless every day is there. */
+export function kaspalyticsDays(answer, now = Date.now()) {
+  const today = Math.floor(now / DAY_MS) * DAY_MS;
+  const days = kaspalyticsPoints(answer, "Standard").filter((p) => countOf(p.value) != null && p.date < today).slice(-14);
+  if (days.length !== 14 || days[13].date - days[0].date !== 13 * DAY_MS || today - days[13].date > 2 * DAY_MS) return null;
+  return days.map((p) => countOf(p.value));
+}
+
+/** The last `length` of `counts` (an hour or a day each, oldest first) against the `length` before them, in `bars` bars.
+ *  `{ period, total, change|null, bars, source }`; null when there aren't that many. */
+export function networkWindow(period, counts, { length, bars, source }) {
+  if (!Array.isArray(counts) || counts.length < length) return null;
+  const sum = (some) => some.reduce((a, b) => a + b, 0);
+  const last = counts.slice(-length), before = counts.slice(0, -length).slice(-length), step = length / bars, total = sum(last);
+  const previous = before.length === length ? sum(before) : 0;
+  return {
+    period, total, source, change: previous > 0 ? (total - previous) / previous * 100 : null,
+    bars: Array.from({ length: bars }, (_, i) => sum(last.slice(i * step, (i + 1) * step))),
+  };
+}
 
 // MARK: - Mining Estimate (K ExplorerMiningEstimate, moved from Portfolio)
 
