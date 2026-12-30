@@ -67,5 +67,27 @@ test("Receive's Back is at the left of its title", () => {
   assert.match(read("ui/styles.css"), /\.chatting-address-header:has\(\[data-chatting-address-title\]:not\(\[hidden\]\)\) > \[data-close-chatting-address\] \{ margin-right: auto; \}/);
 });
 
+// Owner, 2026-12-29: New Post opens with a full page to write on, and "Show N new posts" was squashed flat.
+test("New Post opens tall on a computer, and the window never outgrows the screen", () => {
+  const from860 = css.slice(css.indexOf("@media (min-width: 860px) {"), css.indexOf("@media (min-width: 860px) and"));
+  assert.ok(from860.includes(".kaposts-composer-input"), "from 860px up, not only on the widest windows");
+  assert.match(css, /\.kaposts-composer \{ max-height: calc\(100dvh - 44px\); overflow-y: auto; \}/);
+  assert.match(css, /\.kaposts-composer > \* \{ flex: none; \}/);
+  assert.match(css, /\.kaposts-composer > \.kaposts-composer-input \{ flex: 0 1 auto; height: 486px; \}/);
+  assert.match(read("ui/styles.css"), /\.kaposts-composer-input \{\s*min-height: 140px;/);
+});
+
+test("the names an @ offers open by the line being typed in a tall field, and above it when there is no room below", () => {
+  const mentions = read("ui/username-mentions.js");
+  assert.match(mentions, /rect\.height > 200 \? caretLine\(textarea, rect\) : rect/);
+  assert.match(mentions, /below \+ height > window\.innerHeight - 8 && line\.top - 4 - height >= 8 \? line\.top - 4 - height : below/);
+});
+
+test("Show N new posts keeps its own height inside its zero-height holder", () => {
+  const holder = /\.kaposts-new-pill-holder \{([^}]*)\}/.exec(read("ui/styles.css"))[1];
+  assert.match(holder, /height: 0;/);
+  assert.match(holder, /align-items: flex-start;/);
+});
+
 console.log(`${passed} passed, ${failed} failed`);
 if (failed) process.exit(1);

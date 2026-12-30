@@ -98,6 +98,12 @@
   html[dir="rtl"] body .kaposts-screen .kaposts-cell { background-position: left 16px bottom; }
   html body .kaposts-screen .kaposts-to-top-holder { right: var(--page-edge); bottom: 24px; }
 
+  /* New Post: a full page to write on (owner, 2026-12-29), not a few lines to drag open. The window never outgrows the
+     screen: on a short one, or with a poll or a quoted post under it, the writing area is what gives way. */
+  html body .kaposts-composer { max-height: calc(100dvh - 44px); overflow-y: auto; }
+  html body .kaposts-composer > * { flex: none; }
+  html body .kaposts-composer > .kaposts-composer-input { flex: 0 1 auto; height: 486px; }
+
   /* ---- Settings: the list, and the page beside it --------------------------------------------------------------------------- */
   html body.settings-tab [data-account-overlay] .account-overlay-card { width: 100%; }
   html[data-theme="light"] body.settings-tab .account-overlay[data-account-overlay] { background: var(--bg-grouped); }

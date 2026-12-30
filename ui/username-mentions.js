@@ -253,6 +253,25 @@ export function groupSystemLineDisplay(stored, nameOf) {
 
 const ROW_LIMIT_VISIBLE = 5;
 
+/** Where the caret's line is on the screen (`{ top, bottom }`), kept inside the field: a textarea doesn't say, so its
+ *  text is laid out once in a hidden copy with the same type and width. */
+function caretLine(textarea, rect) {
+  const style = getComputedStyle(textarea);
+  const copy = document.createElement("div");
+  for (const name of ["font", "letterSpacing", "wordSpacing", "lineHeight", "tabSize", "textIndent", "paddingTop", "paddingRight", "paddingBottom", "paddingLeft"]) copy.style[name] = style[name];
+  Object.assign(copy.style, { position: "fixed", top: "0", left: "0", visibility: "hidden", boxSizing: "border-box", width: `${textarea.clientWidth}px`, whiteSpace: "pre-wrap", overflowWrap: "break-word" });
+  copy.textContent = textarea.value.slice(0, textarea.selectionStart ?? textarea.value.length);
+  const mark = document.createElement("span");
+  mark.textContent = "\u200b";
+  copy.appendChild(mark);
+  document.body.appendChild(copy);
+  const at = mark.getBoundingClientRect(), from = copy.getBoundingClientRect().top;
+  copy.remove();
+  const inside = (y) => Math.min(Math.max(y, rect.top), rect.bottom);
+  const start = rect.top + textarea.clientTop - textarea.scrollTop - from;
+  return { top: inside(start + at.top), bottom: inside(start + at.bottom) };
+}
+
 /**
  * Wires an @ suggestion list to a composer `textarea`. While an @token is being typed, the list
  * shows who `source(query, lookedUp)` gives (`[{ address, name }]`); picking one writes
@@ -291,8 +310,14 @@ export function attachMentionSuggestions(textarea, { source, lookup = null, subs
   const place = () => {
     if (container || !list) return;
     const rect = textarea.getBoundingClientRect();
+    // Under a small field; in a tall one (New Post on a computer) under the line being typed. With no room
+    // below, it goes above.
+    const line = rect.height > 200 ? caretLine(textarea, rect) : rect;
+    const height = list.offsetHeight;
+    const below = line.bottom + 4;
+    const top = below + height > window.innerHeight - 8 && line.top - 4 - height >= 8 ? line.top - 4 - height : below;
     list.style.left = `${rect.left + window.scrollX}px`;
-    list.style.top = `${rect.bottom + window.scrollY + 4}px`;
+    list.style.top = `${top + window.scrollY}px`;
     list.style.width = `${Math.min(Math.max(rect.width, 220), 320)}px`;
   };
   function close() {

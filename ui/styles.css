@@ -8261,7 +8261,7 @@ html.standalone .ios-install-hint { display: none; }
 .kaposts-poll-bar .kaposts-poll-check { width: 13px; height: 13px; margin-left: 4px; vertical-align: -2px; fill: currentColor; stroke: none; color: var(--kaspa-ink); }
 /* "Show N new posts" floats over the feed and stays put while it scrolls (iOS overlay(alignment:
    .top)): a zero-height sticky holder, so the pill never pushes the posts down. */
-.kaposts-new-pill-holder { position: sticky; top: 8px; z-index: 6; height: 0; margin-bottom: -10px; display: flex; justify-content: center; overflow: visible; pointer-events: none; }
+.kaposts-new-pill-holder { position: sticky; top: 8px; z-index: 6; height: 0; margin-bottom: -10px; display: flex; justify-content: center; align-items: flex-start; overflow: visible; pointer-events: none; }
 .kaposts-new-pill-holder .kaposts-new-pill { margin: 0; pointer-events: auto; }
 /* Back to Top (K 5d731967): a 40px round glass button. On a computer it floats at the feed's bottom
    right (a zero-height sticky holder at the end of the scroller); on a narrow window it sits centred
