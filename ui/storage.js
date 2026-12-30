@@ -220,6 +220,8 @@ export function chatStorageSetSync(key, value) {
     localStorage.setItem(key, value);
     return;
   }
+  // The same value again (a save on leaving, with nothing new) is on disk, or still queued: a failed write stays queued.
+  if (cache.get(key) === value) return;
   cache.set(key, value);
   queueWrite(key, value);
 }

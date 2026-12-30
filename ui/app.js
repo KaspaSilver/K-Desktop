@@ -369,7 +369,29 @@ const STORAGE_KEY = "kachat-shell-step25-state";
 const MESSAGE_HISTORY_KEY = "kachat-shell-message-history-v1";
 const STATE_BACKUP_KEY = "kachat-shell-state-backup-v1";
 const STATE_BACKUP_MIN_INTERVAL_MS = 60_000;
-let lastStateBackupWriteAt = 0;
+// 0 = write them with the next save (a deletion does that). The first ones wait 20 s, out of the launch's way.
+let lastStateBackupWriteAt = Date.now() - STATE_BACKUP_MIN_INTERVAL_MS + 20_000;
+// Saving the chats writes several MB on an account with photos: a hitch in what is being typed, clicked or scrolled. What
+// can wait (a draft, a read mark, the recovery copies) waits for a second without input (owner, 2026-12-29).
+const QUIET_MS = 1000;
+let lastUserInputAt = 0;
+for (const type of ["keydown", "pointerdown", "wheel", "touchmove"]) {
+  window.addEventListener(type, () => { lastUserInputAt = Date.now(); }, { capture: true, passive: true });
+}
+function userIsQuiet() { return document.hidden || Date.now() - lastUserInputAt >= QUIET_MS; }
+/** The recovery copies' turn: a quiet moment, or now when a deletion asked (0) or they are three minutes old. */
+function recoveryCopiesMayGo(now) {
+  return !lastStateBackupWriteAt || userIsQuiet() || now - lastStateBackupWriteAt >= 3 * STATE_BACKUP_MIN_INTERVAL_MS;
+}
+// A save that waits (schedulePersistState): its timer, since when, and whose chats it is for.
+let persistStateTimer = null;
+let persistStateAskedAt = 0;
+let persistStateKey = "";
+function dropWaitingSave() {
+  if (persistStateTimer) window.clearTimeout(persistStateTimer);
+  persistStateTimer = null;
+  persistStateAskedAt = 0;
+}
 // The emergency localStorage copies a failed IndexedDB save wrote (handleChatStorageFlushError),
 // removed once a later save lands (dropChatStorageFallbackCopies).
 let chatStorageFallbackKeys = new Set();
@@ -744,6 +766,9 @@ const DELETED_CONTACTS_KEY = "kachat-deleted-contacts-v1";
 // hiddenPaymentTxIds, 32fdaa4). Declared up here for the same reason as the key above.
 const SUPPRESSED_PAYMENT_TXIDS_KEY = "kachat-suppressed-payment-txids-v1";
 let state = loadStoredState();
+// What the last full build was made of, until an account opens: the launch builds the open account's chats, then opens the
+// account, and nothing it read has changed in between (builtStateStands).
+let builtState = null;
 
 function subscriptionContactAddresses() {
   return [...new Set((state.contacts || [])
@@ -7484,7 +7509,7 @@ function preScopeWalletData() {
   if (!address || engine.address) return false;
   engine.address = address; // the key follows once the SDK is up (restorePersistedTestingWallet)
   preScopedAddress = address;
-  activateWalletDataScope(address);
+  activateWalletDataScope(address, { atLaunch: true });
   restoreLastBalance();
   return true;
 }
@@ -7935,6 +7960,7 @@ function rejectChatRequest(conversationEntry) {
   state.contacts = state.contacts.filter((entry) => entry.id !== contact.id);
   if (activeConversationId === conversationEntry.id) setActiveConversationId(null);
   refreshSubscriptionAddresses({ restart: true });
+  lastStateBackupWriteAt = 0; // out of the recovery copies with the same save
   persistState();
   renderChats();
   renderMessageRequestsSheet();
@@ -8601,8 +8627,24 @@ function loadStoredMessageHistory() {
   }
 }
 
-function mergeStoredMessageHistory(targetState) {
-  const history = loadStoredMessageHistory();
+/** The two recovery copies of the active account's messages, by chat id: the message history and the state backup.
+ *  Several MB each on an account with photos, so a load reads them once for all its chats (they used to be parsed again
+ *  for every chat: 60 chats read everything 120 times before the first screen). */
+function storedMessageCopies() {
+  let backup = {};
+  try {
+    const parsed = JSON.parse(chatStorageGetSync(accountScopedKey(STATE_BACKUP_KEY)) || "null");
+    if (Array.isArray(parsed?.conversations)) {
+      // the first one with an id counts, as find() read it
+      for (const entry of parsed.conversations) { const id = String(entry?.id); if (!Object.hasOwn(backup, id)) backup[id] = entry?.messages; }
+    }
+  } catch {
+    backup = {}; // a malformed backup: current/history state is what there is
+  }
+  return { history: loadStoredMessageHistory(), backup };
+}
+
+function mergeStoredMessageHistory(targetState, history = loadStoredMessageHistory()) {
   for (const conversationEntry of targetState.conversations || []) {
     const stored = Array.isArray(history[conversationEntry.id]) ? history[conversationEntry.id] : [];
     const current = Array.isArray(conversationEntry.messages) ? conversationEntry.messages : [];
@@ -8621,7 +8663,7 @@ function mergeStoredMessageHistory(targetState) {
 state = buildFullyRestoredState();
 
 
-function hydrateConversationMessages(conversationEntry) {
+function hydrateConversationMessages(conversationEntry, copies = null) {
   if (!conversationEntry) return conversationEntry;
   // Hydration merges the persisted history/backup into the live entry — needed ONCE per
   // conversation per session, not on every render. renderMessages re-runs constantly
@@ -8636,17 +8678,10 @@ function hydrateConversationMessages(conversationEntry) {
   const current = Array.isArray(conversationEntry.messages) ? conversationEntry.messages : [];
   candidates.push(...current);
 
-  const history = loadStoredMessageHistory();
-  if (Array.isArray(history[conversationEntry.id])) candidates.push(...history[conversationEntry.id]);
-
-  try {
-    const backup = JSON.parse(chatStorageGetSync(accountScopedKey(STATE_BACKUP_KEY)) || "null");
-    const backupConversation = Array.isArray(backup?.conversations)
-      ? backup.conversations.find((entry) => String(entry?.id) === String(conversationEntry.id))
-      : null;
-    if (Array.isArray(backupConversation?.messages)) candidates.push(...backupConversation.messages);
-  } catch {
-    // Ignore a malformed backup and continue with current/history state.
+  const { history, backup } = copies || storedMessageCopies();
+  for (const copy of [history, backup]) {
+    const stored = Object.hasOwn(copy, conversationEntry.id) ? copy[conversationEntry.id] : null;
+    if (Array.isArray(stored)) for (const message of stored) candidates.push(message);
   }
 
   const hidden = new Set((conversationEntry.hiddenMessageKeys || []).map(String));
@@ -8831,7 +8866,8 @@ function isContactDeletedAsOf(address, txId, blockTime) {
 }
 
 function buildFullyRestoredState() {
-  const restored = mergeStoredMessageHistory(loadStoredState());
+  const copies = storedMessageCopies();
+  const restored = mergeStoredMessageHistory(loadStoredState(), copies.history);
   // Deletion tombstones win over restored state: a chat deleted on this device must
   // not resurrect from a snapshot restore or a merged backup.
   const tombstones = loadDeletedContactAddresses();
@@ -8842,9 +8878,23 @@ function buildFullyRestoredState() {
     restored.conversations = (restored.conversations || []).filter((entry) => !deletedContactIds.has(entry.contactId));
   }
   for (const conversationEntry of restored.conversations || []) {
-    hydrateConversationMessages(conversationEntry);
+    hydrateConversationMessages(conversationEntry, copies);
   }
+  builtState = { state: restored, sources: chatStateSources() };
   return restored;
+}
+
+/** The stored values one account's chats are built from, its key first. */
+function chatStateSources(address) {
+  const key = accountScopedKey(STORAGE_KEY, address);
+  return [key, ...[key, accountScopedKey(MESSAGE_HISTORY_KEY, address), accountScopedKey(STATE_BACKUP_KEY, address)].map((name) => chatStorageGetSync(name))];
+}
+/** Whether `state` is still the build of `address`'s chats made a moment ago, from the same stored values. An empty one is
+ *  always built again. */
+function builtStateStands(address) {
+  if (!builtState || builtState.state !== state || !state.conversations.length) return false;
+  const now = chatStateSources(address);
+  return builtState.sources.every((value, index) => value === now[index]);
 }
 
 function reloadStateFromBrowserStorage() {
@@ -8868,6 +8918,7 @@ function persistStateWrites({ includeBackup = true } = {}) {
   // mode they write synchronously and can throw QuotaExceededError, which
   // persistState() below still handles.
   messageSearch.it?.changed();
+  dropWaitingSave(); // this one carries it
   const serialized = JSON.stringify(state);
   chatStorageSetSync(accountScopedKey(STORAGE_KEY), serialized);
   // STATE_BACKUP_KEY holds a byte-identical copy of STORAGE_KEY, purely as a corruption-
@@ -8876,7 +8927,7 @@ function persistStateWrites({ includeBackup = true } = {}) {
   // backup is exactly as useful for recovery, and the main store is always current.
   if (includeBackup) {
     const now = Date.now();
-    if (now - lastStateBackupWriteAt >= STATE_BACKUP_MIN_INTERVAL_MS) {
+    if (recoveryCopiesMayGo(now) && now - lastStateBackupWriteAt >= STATE_BACKUP_MIN_INTERVAL_MS) {
       chatStorageSetSync(accountScopedKey(STATE_BACKUP_KEY), serialized);
       // The message history is a second recovery copy of the same messages (STORAGE_KEY already
       // holds them all), unioned in on load like the backup, with deletions kept out by
@@ -9020,7 +9071,8 @@ function forgetChatSearch() {
   messageSearch().close();
   searchInput.dispatchEvent(new Event("input"));
 }
-function activateWalletDataScope(address, { migrateLegacy = true } = {}) {
+function activateWalletDataScope(address, { migrateLegacy = true, atLaunch = false } = {}) {
+  try { saveWaitingState(); } catch (error) { appendEngineLog(`Saving the chats before an account change failed: ${error?.message || error}`); }
   try { closeKeySheets(); } catch { /* not yet initialized */ }
   // Creating or importing an account while signed in keeps this page alive, so the chat, group or
   // room open in the old account would stay open in the new one. Every account starts on its own
@@ -9090,7 +9142,8 @@ function activateWalletDataScope(address, { migrateLegacy = true } = {}) {
   // next sweep as a silent, already-read backfill rather than a burst of new messages.
   pendingInitialCatchUp = true;
   liveSinceMs = chainNow();
-  state = buildFullyRestoredState();
+  if (!(atLaunch && builtStateStands(clean))) state = buildFullyRestoredState();
+  builtState = null; // it holds the stored text: let go of it
   // Your own chat is there from the moment the account is created, imported or opened (iOS
   // ensureSelfConversation), already first in the list.
   if (engine.address === clean) { try { ensureSelfChatForSync(); } catch { /* fine */ } }
@@ -9280,6 +9333,7 @@ function deleteSelectedMessages() {
   const last = lastMessageFor(conversationEntry);
   conversationEntry.lastActivityAt = last?.createdAt || conversationEntry.createdAt;
   conversationEntry.updatedAt = Date.now();
+  lastStateBackupWriteAt = 0; // deleted is deleted: out of the recovery copies with the same save
   persistState();
   closeDeleteSelectedConfirmation();
   exitMessageSelection();
@@ -9597,8 +9651,18 @@ function updateGlobalHealthIndicator() {
   const dot = connectionDotFor(computeConnectionHealth());
   connectionDotState = dot.state;
   connectionDotLabel = dot.label;
-  paintConnectionDots();
-  try { renderSettingsHeader(); } catch { /* the Settings bar isn't wired yet during early init */ }
+  scheduleHealthPaint();
+}
+// Connecting calls the above dozens of times in a row; the page is searched and painted once for them all, before the next
+// frame.
+let healthPaintQueued = false;
+function scheduleHealthPaint() {
+  if (healthPaintQueued) return;
+  healthPaintQueued = true;
+  requestAnimationFrame(() => {
+    healthPaintQueued = false;
+    try { renderSettingsHeader(); } catch { /* the Settings bar isn't wired yet during early init */ }
+  });
 }
 
 function setStatus(text) {
@@ -17178,7 +17242,7 @@ function setActiveAppTab(tab, { fromEntryPoint = false } = {}) {
     if (active) button.setAttribute("aria-current", "page");
     else button.removeAttribute("aria-current");
   });
-  { const dockEl = document.querySelector(".sidebar-tabbar"); if (dockEl) placeDockPill(dockEl); }
+  settleDock();
 
   // the clock for forgetting More's section (K b49a021d HubRouter.rememberFor)
   if (tab === "hub") hubLeftAt = null;
@@ -17199,7 +17263,6 @@ function setActiveAppTab(tab, { fromEntryPoint = false } = {}) {
   document.body.classList.toggle("chats-tab", isChats);
   // The wide layout lines the toolbar up with the open screen's column (ui/styles.css).
   document.body.dataset.appTab = screenTab;
-  publishDockHeight();
   appTabScreens.forEach((screen) => {
     // Profile shows KaPost's screen with your profile as its page (KaChat iOS 148a5331).
     const shown = screenTab === "profile" ? "kaposts" : screenTab;
@@ -17480,11 +17543,26 @@ function hubVisibleTabs() {
 /// list has to end precisely where the section starts - a row half-hidden behind it is the thing
 /// this arrangement exists to avoid. The height is not a constant worth hardcoding: it moves with
 /// how many tabs are in the dock, with the label text, and with the safe-area inset.
+let publishedDockHeight = 0;
 function publishDockHeight() {
   const tabbar = document.querySelector(".sidebar-tabbar");
   if (!tabbar) return;
   const height = Math.round(tabbar.getBoundingClientRect().height);
-  if (height > 0) document.documentElement.style.setProperty("--dock-h", `${height}px`);
+  // set only when it changed: on the page itself, it makes the browser work every style out again
+  if (height > 0 && height !== publishedDockHeight) document.documentElement.style.setProperty("--dock-h", `${publishedDockHeight = height}px`);
+}
+/** The dock after a tab change: its pill and its height, measured once, when the whole screen has changed and before it is
+ *  drawn. Measured in the middle of the change, the browser laid the page out again for each. */
+let dockSettleQueued = false;
+function settleDock() {
+  if (dockSettleQueued) return;
+  dockSettleQueued = true;
+  requestAnimationFrame(() => {
+    dockSettleQueued = false;
+    const dockEl = document.querySelector(".sidebar-tabbar");
+    if (dockEl) placeDockPill(dockEl);
+    publishDockHeight();
+  });
 }
 
 window.addEventListener("resize", publishDockHeight);
@@ -18544,10 +18622,10 @@ document.querySelector("[data-help-kusdt]")?.addEventListener("click", () => { o
 const APP_VERSION = "5.6.1";
 // The build shown: "5.5.1 (1)". Bumped by one on every push, so About says exactly which build is
 // running; it starts over at 1 with each new version (5.5 ran from 1 to 65).
-const APP_DISPLAY_BUILD = 7;
+const APP_DISPLAY_BUILD = 8;
 // Never shown, never reset: bumped by one on every push too, so an open K compares builds in order
 // (ui/app-update.js reads version.json's build) - a reset count would leave everyone behind.
-const APP_BUILD = 523;
+const APP_BUILD = 524;
 // "5.2.2 (194)", as iOS AppVersion.display writes it.
 const APP_VERSION_LABEL = `${APP_VERSION} (${APP_DISPLAY_BUILD})`;
 // The log across reloads starts with this page load's "Launch K …" line (iOS 8e1c3500).
@@ -24865,12 +24943,14 @@ function openConversation(conversationId) {
   dropImpossiblePayments(conversationEntry);
   // their quantum-safe key, ahead of the next text, which then carries the setup without waiting on a read (K 4e2f96c6)
   if (contact.address !== engine.address) quantumSafe.prefetch(contact.address);
+  const wasUnread = Number(conversationEntry.unreadCount || 0) > 0;
   markConversationRead(conversationEntry);
   // Catches a manually-added contact who's since actually exchanged messages
   // both ways — the no-handshake warning shouldn't keep showing once that's
   // true, even if this is the first time re-opening the conversation since.
-  promoteRelationshipFromIncomingEvidence(contact, conversationEntry, { persist: false });
-  schedulePersistState(); // only the unread count changed; do not hold up the chat opening
+  const promoted = promoteRelationshipFromIncomingEvidence(contact, conversationEntry, { persist: false });
+  // Nothing to save for a chat that was read already: a save writes every chat again.
+  if (wasUnread || promoted) schedulePersistState();
 
   // Keep the sidebar list in sync (the active row, its cleared unread badge) now that it stays
   // visible beside the open conversation at wide widths. The row is already drawn, so only
@@ -29091,6 +29171,7 @@ function deleteConversationsByIds(ids, { quiet = false } = {}) {
   messageSearch.it?.forget((hit) => idsToDelete.has(hit.place));
   if (activeConversationId && idsToDelete.has(activeConversationId)) setActiveConversationId(null);
   refreshSubscriptionAddresses({ restart: true });
+  lastStateBackupWriteAt = 0; // out of the recovery copies with the same save
   persistState();
   renderChats();
   if (!quiet) showCopyToast(countedText(idsToDelete.size, "Chat deleted.", "{n} chats deleted."));
@@ -35027,10 +35108,31 @@ function saveDraft(key, text) {
   if (String(text || "").trim()) drafts[key] = text; else delete drafts[key];
   try { localStorage.setItem(accountScopedKey(DRAFTS_KEY), JSON.stringify(drafts)); } catch { /* fine */ }
 }
-let persistStateTimer = null;
+const PERSIST_WAIT_MAX_MS = 6000;
+/** A save soon: 800 ms after the last ask, then at the first quiet moment, 6 s at the most. Leaving or hiding the page saves
+ *  at once (beforeunload, visibilitychange). */
 function schedulePersistState() {
+  persistStateAskedAt ||= Date.now();
+  persistStateKey = accountScopedKey(STORAGE_KEY);
+  armPersistState(800);
+}
+/** The account is changing in place: the save still waiting is written now, under the account it was for. Not when that
+ *  account's chats are gone from here (Delete Account): writing them would bring them back. */
+function saveWaitingState() {
+  if (!persistStateTimer) return;
+  dropWaitingSave();
+  if (stateWritesPausedForOtherTab || chatStorageGetSync(persistStateKey) === null) return;
+  chatStorageSetSync(persistStateKey, JSON.stringify(state));
+}
+function armPersistState(delayMs) {
   if (persistStateTimer) window.clearTimeout(persistStateTimer);
-  persistStateTimer = window.setTimeout(() => { persistStateTimer = null; persistState(); }, 800);
+  persistStateTimer = window.setTimeout(() => {
+    persistStateTimer = null;
+    if (!userIsQuiet() && Date.now() - persistStateAskedAt < PERSIST_WAIT_MAX_MS) { armPersistState(250); return; }
+    persistStateAskedAt = 0;
+    // another account's by now: its save went when it was left (saveWaitingState)
+    if (persistStateKey === accountScopedKey(STORAGE_KEY)) persistState();
+  }, Math.max(0, Math.min(delayMs, persistStateAskedAt + PERSIST_WAIT_MAX_MS - Date.now())));
 }
 
 
@@ -39133,7 +39235,9 @@ queueMicrotask(async () => {
   // Get a Username, then Find People to Talk To (K 63daa3ed, owner 2026-12-10)
   if (accountOpen) scheduleStarterTips();
 
-  reloadStateFromBrowserStorage();
+  // An open account's chats are in memory since preScopeWalletData, and may hold what isn't saved yet: reading them all
+  // from storage again dropped that, and froze the page just after it showed (owner, 2026-12-29).
+  if (!engine.address) reloadStateFromBrowserStorage();
   reconcileEstablishedRelationships();
   if (activeConversationId) {
     const active = state.conversations.find((entry) => entry.id === activeConversationId);
