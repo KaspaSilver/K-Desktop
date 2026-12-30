@@ -8345,6 +8345,7 @@ function waitForAccountKeyThenLoad() {
 }
 export function refreshKaPostsFeed() {
   if (!deps) { feedRefreshWanted = true; return; }
+  syncComposeButton(); // the account before this one may have had no Posts (wallet only)
   if (!kapostsUnavailableHere() && !accountKeyReady()) {
     feedRefreshWanted = true;
     waitForAccountKeyThenLoad();
@@ -8733,6 +8734,8 @@ export function initKaPosts(dependencies) {
     }
   }
   popoverEl = document.querySelector("[data-kaposts-popover]");
+  // K opened on Posts: the button was hidden before the feed was known here, and nothing showed it again (owner, 2026-12-30)
+  syncComposeButton();
 
   loadPrefs();
   loadDrafts();
