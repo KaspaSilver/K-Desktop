@@ -61,7 +61,7 @@ await test("resolution asks the registry once and gives one answer, no Other dom
   const results = await NS.resolveEverywhere("Alice.kachat", { resolveKachat: async (name) => { asked.push(name); return owner; }, resolveKas: async () => { throw new Error("never asked"); } });
   assert.deepEqual(asked, ["alice"]);
   assert.equal(results.length, 1);
-  assert.deepEqual(results[0], { tld: "kachat", name: "alice.kachat", address: owner, state: "resolved" });
+  assert.deepEqual(results[0], { tld: "kachat", name: "alice", address: owner, state: "resolved" });
   assert.equal(NS.primary(results)?.address, owner);
   assert.deepEqual(await NS.resolveEverywhere("", { resolveKachat: async () => owner }), []);
   assert.deepEqual(await NS.resolveEverywhere("no spaces allowed", { resolveKachat: async () => owner }), []);
@@ -72,7 +72,7 @@ await test("not found reads \"No username found\"; a failed lookup says it could
   assert.equal(NS.primary(none), null);
   assert.equal(NS.notFoundMessage("ghost", none), "No username found");
   const down = await NS.resolveEverywhere("ghost", { resolveKachat: async () => { throw new Error("down"); } });
-  assert.equal(NS.notFoundMessage("ghost", down), "Couldn't look up ghost.kachat right now. Try again in a moment.");
+  assert.equal(NS.notFoundMessage("ghost", down), "Couldn't look up ghost right now. Try again in a moment.");
 });
 
 await test("the engine resolves and finds owners through the .kachat hooks only", async () => {
@@ -80,7 +80,7 @@ await test("the engine resolves and finds owners through the .kachat hooks only"
   engine.setKachatNameHooks({ resolve: async () => owner, ownsAny: async (a) => a === owner, held: async (a) => (a === owner ? ["alice"] : []) });
   const { results, resolution } = await engine.lookUpName("alice");
   assert.equal(results.length, 1);
-  assert.deepEqual({ ownerAddress: resolution.ownerAddress, domain: resolution.domain, tld: resolution.tld }, { ownerAddress: owner, domain: "alice.kachat", tld: "kachat" });
+  assert.deepEqual({ ownerAddress: resolution.ownerAddress, domain: resolution.domain, tld: resolution.tld }, { ownerAddress: owner, domain: "alice", tld: "kachat" });
   assert.deepEqual([...await engine.addressesOwningAnyName([owner, recipient])], [owner]);
   assert.equal(await engine.ownsAnyName(recipient), false);
   assert.deepEqual([...(await engine.kachatNamesFor([owner, recipient])).keys()], [owner]);

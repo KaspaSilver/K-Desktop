@@ -251,7 +251,7 @@ import * as Chess from "../engine/chess.js";
 // icon in the notification and on the KAS mark).
 import kaspaLogoUrl from "./assets/kaspa-logo.png";
 import { confirmText, confirmDialog, chooseDialog, alertDialog, promptDialog, PROMPT_EXTRA, infoSheet, userFacingError, ACTION_TILE_ICONS, DIALOG_PANEL_ICONS } from "./dialogs.js";
-import { MENTIONS_ENABLED, attachMentionSuggestions, groupMentionCandidates as usernameGroupMentionCandidates, encodeGroupMentionText, mentionName, groupSystemLineDisplay } from "./username-mentions.js";
+import { MENTIONS_ENABLED, dropMentionEndings, attachMentionSuggestions, groupMentionCandidates as usernameGroupMentionCandidates, encodeGroupMentionText, mentionName, groupSystemLineDisplay } from "./username-mentions.js";
 import { groupActionProgressSheet, groupCreateProgress, groupAddProgress, groupKeyDetail, GROUP_STEP } from "./group-action-sheets.js";
 import { onContextGesture, pressOn, attachDoubleTap, onMessageClick, isTouchDevice, releaseTypingFocus } from "./touch.js";
 import { attachRowSwipes, chatRowSwipeActions } from "./row-swipe.js";
@@ -7333,7 +7333,7 @@ function revertDomainContactNames() {
   if (changed) { schedulePersistState(); try { renderChats(); } catch { /* not ready */ } }
 }
 
-/** A name a service resolved, as it is shown: a .kachat name follows Show .kachat Endings. */
+/** A name a service resolved, as it is shown: a .kachat name is always bare. */
 function resolvedNameShown(name, tld = null) {
   const text = String(name || "");
   return tld === "kachat" || /\.kachat$/i.test(text) ? kachatNameDisplay(text) : text;
@@ -18622,10 +18622,10 @@ document.querySelector("[data-help-kusdt]")?.addEventListener("click", () => { o
 const APP_VERSION = "5.6.1";
 // The build shown: "5.5.1 (1)". Bumped by one on every push, so About says exactly which build is
 // running; it starts over at 1 with each new version (5.5 ran from 1 to 65).
-const APP_DISPLAY_BUILD = 9;
+const APP_DISPLAY_BUILD = 10;
 // Never shown, never reset: bumped by one on every push too, so an open K compares builds in order
 // (ui/app-update.js reads version.json's build) - a reset count would leave everyone behind.
-const APP_BUILD = 525;
+const APP_BUILD = 526;
 // "5.2.2 (194)", as iOS AppVersion.display writes it.
 const APP_VERSION_LABEL = `${APP_VERSION} (${APP_DISPLAY_BUILD})`;
 // The log across reloads starts with this page load's "Launch K …" line (iOS 8e1c3500).
@@ -28279,7 +28279,7 @@ contactForm.addEventListener("submit", async (event) => {
     } else if (engine.looksLikeName(rawAddress) && !/^kaspa(test)?:/i.test(rawAddress)) {
       setCreateChatError("Looking up username…");
       const resolution = await engine.resolveName(rawAddress);
-      if (!resolution) throw new Error(`No username found for ${rawAddress}. Check the name and try again.`);
+      if (!resolution) throw new Error(`No username found for ${resolvedNameShown(rawAddress)}. Check the name and try again.`);
       address = validateContactAddress(resolution.ownerAddress);
       setCreateChatError("");
     } else {
@@ -39936,7 +39936,7 @@ function keepGroupDraft() {
 }
 function bringBackGroupDraft(groupId) {
   if (!groupComposerInput || activeGroupId !== groupId || groupEditTarget || groupComposerInput.value || groupVoiceBusy()) return;
-  const draft = readDraft(`group:${groupId}`);
+  const draft = dropMentionEndings(readDraft(`group:${groupId}`));
   if (!draft) return;
   groupComposerInput.value = draft;
   autoGrowGroupComposer();
@@ -40492,7 +40492,7 @@ function openGroupChat(groupId) {
   if (switching) try {
     if (groupVoiceBusy() || groupVoiceStartToken) cancelGroupVoice(); // a recording belongs to its group
     cancelGroupReply(); closeGroupMentions(); clearGroupPendingPhoto();
-    if (groupComposerInput) { groupComposerInput.value = readDraft(`group:${groupId}`); autoGrowGroupComposer(); scheduleGroupFeeEstimate(); }
+    if (groupComposerInput) { groupComposerInput.value = dropMentionEndings(readDraft(`group:${groupId}`)); autoGrowGroupComposer(); scheduleGroupFeeEstimate(); }
     // whose draft it is: leaving after an account switch must not file it under the new account
     // (K audit 2026-11-24 #16)
     openGroupChat.draftOwner = engine.address || "";
@@ -43074,7 +43074,7 @@ function mentionContactAddresses() {
 }
 function closeGroupMentions() { groupMentionList?.close(); }
 // @mentions by .kachat username (K bdf29425): typing "@" suggests the members with a username,
-// a picked one writes "@name.kachat", and the text goes out with "@<their address>" (the group wire
+// a picked one writes "@name", and the text goes out with "@<their address>" (the group wire
 // format, encodeGroupMentions) and reads as their name. "Only Notify if I'm Mentioned" applies.
 const GROUP_MENTIONS_ENABLED = MENTIONS_ENABLED;
 const groupMentionList = GROUP_MENTIONS_ENABLED && groupComposerInput && groupMentionSuggestions
@@ -43106,11 +43106,11 @@ function encodeGroupMentions(text) {
   return encodeGroupMentionText(out, members);
 }
 /** Group text back into the composer for an edit: a mention of someone with a username as
- *  "@name.kachat" (so it encodes again on send), anyone else as their name. */
+ *  "@name" (so it encodes again on send), anyone else as their name. */
 function decodeGroupMentionsForEditing(text) {
   return String(text || "").replace(CHAT_MENTION_TOKEN_RE, (_, address) => {
     const name = mentionUsernameOf(address);
-    return name ? `@${name}.kachat` : `@${mentionDisplayLabel(address)}`;
+    return name ? `@${name}` : `@${mentionDisplayLabel(address)}`;
   });
 }
 

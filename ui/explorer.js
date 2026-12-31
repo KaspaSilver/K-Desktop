@@ -1042,7 +1042,7 @@ async function lookUpTyped(text, token) {
   } else {
     let resolved = null;
     try { resolved = await deps.resolveName?.(text); } catch { resolved = null; }
-    match = resolved?.address ? { type: "username", name: resolved.name || text, address: resolved.address } : { type: "noUsername", name: text };
+    match = resolved?.address ? { type: "username", name: resolved.name || text, address: resolved.address } : { type: "noUsername", name: text.replace(/\.kachat$/i, "") };
   }
   if (!current()) return;
   home.typed = match;

@@ -85,7 +85,7 @@ export function wantedReminders(names, params, { dayString = defaultDayString, w
   for (const n of names) {
     if (!n?.name || n.expiresAt == null) continue;
     const expiresAt = BigInt(n.expiresAt);
-    const display = `${n.name}.kachat`;
+    const display = n.name; // bare, as every name is shown
     const base = `${prefix}${n.name}-${expiresAt}-`;
     const graceEndsAt = expiresAt + grace;
     const renewBy = `Renew it before ${dayString(Number(graceEndsAt))} or anyone can claim it.`;

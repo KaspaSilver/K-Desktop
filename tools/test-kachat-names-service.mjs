@@ -797,7 +797,7 @@ async function main() {
     r.eq(performed.map((o) => `${o.kind}:${o.name?.name}`).join(","), `reclaim:${c0.name}`, "claim: the driver sends the reclaim of the expired record itself");
     r.eq(cr.reclaimTxId, reclaimTx, "claim: the record keeps the reclaim txid");
     r.eq(`${cr.reclaimLo}-${cr.reclaimHi}`, `${C.hex(g0.lo)}-${C.hex(g0.hi)}`, "claim: the record keeps the gap the reclaim reopens (iOS beb9c45)");
-    r.eq(cr.lastError, `Freeing ${c0.name}.kachat for you...`, "claim: the card says the name is being freed");
+    r.eq(cr.lastError, `Freeing ${c0.name} for you...`, "claim: the card says the name is being freed");
     r.eq(cr.stage, A.Stage.waiting, "claim: still waiting (registers once the freed gap is on a node)");
     r.eq(claimSubmits, 0, "claim: nothing registered before the old record is gone");
     r.eq(A.freedGap(cr)?.outpoint.index, 0, "freedGap: the reclaim's output 0");
@@ -889,7 +889,7 @@ async function main() {
       let twiceCommits = 0;
       twice.service.signAndSubmit = async () => { twiceCommits += 1; return "ee".repeat(32); };
       await r.throws(() => twice.startRegistration({ name: c0.name, years: 1, maxPrice: price }),
-        (e) => e.code === "notRegisterable" && e.message === `You're already claiming ${c0.name}.kachat.`, "startRegistration: a second claim of the same name is refused");
+        (e) => e.code === "notRegisterable" && e.message === `You're already claiming ${c0.name}.`, "startRegistration: a second claim of the same name is refused");
       r.eq(twiceCommits, 0, "startRegistration: no commit for the refused second claim");
       r.check(A.claimInFlight({ stage: A.Stage.registering }) && !A.claimInFlight({ stage: A.Stage.cancelling }) && !A.claimInFlight({ stage: A.Stage.failed }),
         "claimInFlight: only a claim that may still register");
@@ -1025,7 +1025,7 @@ async function main() {
 
     const activeStarter = regAt(async (name) => ({ kind: "registered", name, info: new RS.NameInfo({ ...lapsedInfo, outpoint: lapsedInfo.outpoint, expiresAt: BigInt(Date.now()) - 1_000n }) }));
     await r.throws(() => activeStarter.startRegistration({ name: c0.name, years: 1, maxPrice: price }),
-      (e) => e.code === "notRegisterable" && e.message === `${c0.name}.kachat is already registered.`, "startRegistration: a name in grace is still its owner's");
+      (e) => e.code === "notRegisterable" && e.message === `${c0.name} is already registered.`, "startRegistration: a name in grace is still its owner's");
     await r.throws(() => regAt().startRegistration({ name: "pricecap", years: 1 }), (e) => /maxPrice/.test(e.message), "IOS-054: startRegistration needs the confirmed price");
 
     // MARK: a commit a busy network dropped is sent again (iOS b219bb0)
@@ -1400,9 +1400,9 @@ async function main() {
       "reminders: the other network's ids differ");
     r.eq(wanted[0].at, E - 30 * day, "reminders: renewal opens at expiresAt - renewWindowMs");
     r.eq(kind(wanted, "3days").at, E - 3 * day, "reminders: 3 days before expiry (K 5d9bb760 M9)");
-    r.eq(kind(wanted, "3days").title, "alice.kachat expires in 3 days", "reminders: 3-day title");
+    r.eq(kind(wanted, "3days").title, "alice expires in 3 days", "reminders: 3-day title");
     r.eq(kind(wanted, "1day").at, E - day, "reminders: 1 day before expiry (K 5d9bb760 M9)");
-    r.eq(kind(wanted, "1day").title, "alice.kachat expires tomorrow", "reminders: 1-day title");
+    r.eq(kind(wanted, "1day").title, "alice expires tomorrow", "reminders: 1-day title");
     r.eq(kind(wanted, "1day").body, `Renewal is open: renew it before D${E} to keep it.`, "reminders: 1-day body");
     r.eq(kind(wanted, "grace").at, E, "reminders: expired at expiresAt");
     r.eq(kind(wanted, "lastcall").at, E + 7 * day - day, "reminders: a day before grace ends");
@@ -1414,9 +1414,9 @@ async function main() {
     const twoDayWindow = R.wantedReminders([nm(E)], { graceMs: BigInt(7 * day), renewWindowMs: BigInt(2 * day) }, ctx);
     r.eq(twoDayWindow.map((w) => w.id.split("-").pop()).join(","), "renew,1day,grace,lastcall",
       "reminders: 3 days clamped to renewal opening is skipped, 1 day kept");
-    r.eq(wanted[0].title, "Renew alice.kachat", "reminders: renewal title");
+    r.eq(wanted[0].title, "Renew alice", "reminders: renewal title");
     r.eq(wanted[0].body, `Renewal is open: renew it before D${E} to keep it.`, "reminders: renewal body");
-    r.eq(kind(wanted, "grace").title, "alice.kachat has expired", "reminders: expired title");
+    r.eq(kind(wanted, "grace").title, "alice has expired", "reminders: expired title");
     r.eq(kind(wanted, "lastcall").body, `Renew it before D${E + 7 * day} or anyone can claim it.`, "reminders: grace body");
     // a check before renewal opens arms all three; nothing fires
     let st = R.stepReminders({}, wanted, E - 40 * day);

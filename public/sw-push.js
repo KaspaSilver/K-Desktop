@@ -226,6 +226,14 @@
     if (compact.includes('"type":"edit"')) return "Edited a message";
     return (looseJsonString("text", text) || "New message").slice(0, 240);
   }
+  /** Names without their ".kachat" ending, which K never shows ("New offer on alice"). With `lead` "@", only the ending of an
+   *  @mention, in text someone wrote. A web address (desktop.kachat.app) is left alone. */
+  function withoutEndings(text, lead) {
+    const names = lead === "@"
+      ? /(^|[\s(\[{<"'])(@[A-Za-z0-9-]{1,32})\.kachat(?!\.?[A-Za-z0-9-])/gi
+      : /(^|[^A-Za-z0-9.-])([A-Za-z0-9-]{1,32})\.kachat(?!\.?[A-Za-z0-9-])/gi;
+    return String(text || "").replace(names, "$1$2");
+  }
   function joined(a, b, sep) { return a && b ? `${a}${sep}${b}` : (a || b || ""); }
 
   // A reply or quote push opens the reply or quote itself, the same target the in-app bell uses
@@ -373,7 +381,7 @@
       // a gift's (or an invite's) link is never shown: its secret opens it (K f5def5c8)
       const preview = roomPreviewText(p.body);
       const carriesGift = /\/gift\/open#/i.test(String(p.body || "")) || /\/gift\/open#/i.test(String(preview || ""));
-      out.options.body = joined(String(p.subtitle || "").trim(), carriesGift ? "🎁 Sent you a Kaspa gift" : preview, ": ");
+      out.options.body = joined(String(p.subtitle || "").trim(), carriesGift ? "🎁 Sent you a Kaspa gift" : withoutEndings(preview, "@"), ": ");
       out.options.tag = `kachat-broadcast-${p.tx_id || channel}`;
       out.options.data.route = { kind: "room", channel };
       // A bell-on room's message counts on the icon, from the same count as a chat's (K 4b8e78b3):
@@ -420,7 +428,7 @@
         }
       }
       out.title = "Posts";
-      out.options.body = joined(actorName || String(p.subtitle || "").trim(), tidy(p.body, ""), " ") || "New activity";
+      out.options.body = joined(actorName || withoutEndings(String(p.subtitle || "").trim()), withoutEndings(tidy(p.body, ""), "@"), " ") || "New activity";
       out.options.tag = `kachat-kaposts-${p.tx_id || p.post_id || "activity"}`;
       const target = kapostsPushTarget(p);
       out.options.data.route = target ? { kind: "kapost", txId: target } : { kind: "tab", tab: "kaposts" };
@@ -429,8 +437,8 @@
 
     if (type === "name_event") {
       if (forAnotherAccount) out.suppress = true;
-      out.title = String(p.title || "").trim() || ".kachat";
-      out.options.body = String(p.body || "").trim();
+      out.title = withoutEndings(String(p.title || "").trim()) || "Usernames";
+      out.options.body = withoutEndings(String(p.body || "").trim());
       out.options.tag = `kachat-name-${String(p.dedup || p.tx_id || p.name || "event").slice(0, 64)}`;
       out.options.data.route = { kind: "tab", tab: "kachat-names", name: String(p.name || "") };
       return out;

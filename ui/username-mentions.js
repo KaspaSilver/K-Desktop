@@ -3,14 +3,15 @@
 // One set of rules for all three:
 // - group chats keep their wire format: the mention goes out as `@<address>` (the encode below),
 //   so it survives a rename, and shows as the member's current name;
-// - rooms and KaPost are public text: the mention is the plain `@name.kachat` as typed (KaPost also
-//   signs the mentioned keys);
+// - rooms and KaPost are public text: the mention is the plain `@name` (KaPost also signs the
+//   mentioned keys);
 // - a token is only a mention when it is a valid username (`a-z 0-9 -`, 1-32, no hyphen at either
 //   end, an optional `.kachat` ending), after the start of the text, a space or an opening bracket
 //   or quote; `@word` that can't be a username stays text.
 //
-// What a suggestion inserts keeps the `.kachat` ending (Show .kachat Endings is display only: a
-// mention and anything sent keep it). The lists show names as the app shows them.
+// What a suggestion inserts is bare, "@alice", as K's does (owner, 2026-12-31: the ending is never on
+// the screen, the text being written included). Text written with the ending, by an older build or by
+// hand, still reads as the same mention, and `dropMentionEndings` takes it off wherever it is shown.
 //
 // The first half is pure (tools/test-k-mentions.mjs); `attachMentionSuggestions` is the DOM list
 // above or under a composer, and touches the document only when called.
@@ -46,8 +47,24 @@ export function mentionName(label) {
   return bare && isValid(bare) ? bare : null;
 }
 
-/** What a picked suggestion writes: "@alice.kachat " (the ending kept, as anything sent keeps it). */
-export function mentionInsertText(name) { return `@${normalize(name)}.kachat `; }
+/** What a picked suggestion writes: "@alice ", never the ending (owner, 2026-12-31). */
+export function mentionInsertText(name) { return `@${normalize(name)} `; }
+
+/** `text` with each "@alice.kachat" as "@alice", for plain text on the screen (a preview, a row, a
+ *  notification) and for saved text going back into a composer. Everything else is left alone, a web
+ *  address that happens to follow an "@" included. */
+export function dropMentionEndings(text) {
+  const value = String(text ?? "");
+  if (!/\.kachat/i.test(value)) return value;
+  let out = "";
+  let last = 0;
+  for (const { start, end } of mentionTokens(value)) {
+    if (value.slice(end - 7, end).toLowerCase() !== ".kachat" || /^\.[A-Za-z0-9]/.test(value.slice(end, end + 2))) continue;
+    out += value.slice(last, end - 7);
+    last = end;
+  }
+  return out + value.slice(last);
+}
 
 /** Whether public text @'s `myName` (a bare username) by its username. */
 export function textMentionsName(text, myName) {
@@ -104,7 +121,7 @@ export function mentionTokenAtCaret(text, selectionStart, selectionEnd = selecti
 
 /**
  * Writes the picked `name` over the @token at the caret (K 9e6d97bf KaPostsMentionToken.complete):
- * "@name.kachat ", with no doubled space when whitespace already follows (the caret then goes past
+ * "@name ", with no doubled space when whitespace already follows (the caret then goes past
  * it, as K's does). -> `{ text, caret }`, the caret just after the name, or null when the caret
  * isn't in a token (the text is left alone).
  */
@@ -275,7 +292,7 @@ function caretLine(textarea, rect) {
 /**
  * Wires an @ suggestion list to a composer `textarea`. While an @token is being typed, the list
  * shows who `source(query, lookedUp)` gives (`[{ address, name }]`); picking one writes
- * "@name.kachat ". Two or more letters are also looked up as a name (`lookup(query)` ->
+ * "@name ". Two or more letters are also looked up as a name (`lookup(query)` ->
  * `{ address, name }` | null, 350 ms after the last key), for anyone with a username who is in no
  * list. Five rows show before the list scrolls. `subscribe(fn)` re-asks the source when names
  * arrive (the names registry), so people appear as their usernames do.

@@ -72,9 +72,10 @@ await test("tokens: @name or @name.kachat after a start, space or opening bracke
   assert.equal(M.typedMentionQuery("x@al"), null);
   assert.equal(M.typedMentionQuery("hey @al b"), null);
   assert.equal(M.typedMentionQuery("no mention"), null);
-  // a pick writes the name with its ending (anything sent keeps it), replacing the typed token
-  assert.equal(M.mentionInsertText("alice"), "@alice.kachat ");
-  assert.equal(M.replaceTypedMention("hey @al", M.mentionInsertText("alice")), "hey @alice.kachat ");
+  // a pick writes the bare name (owner, 2026-12-31), replacing the typed token
+  assert.equal(M.mentionInsertText("alice"), "@alice ");
+  assert.equal(M.mentionInsertText("Alice.kachat"), "@alice ");
+  assert.equal(M.replaceTypedMention("hey @al", M.mentionInsertText("alice")), "hey @alice ");
 });
 
 await test("group wire format: @name in, @<address> on the wire, the name shown", () => {

@@ -3,6 +3,7 @@
 // Usernames screen's header reads "Usernames" and its empty states show the "@" symbol.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { dropMentionEndings } from "../ui/username-mentions.js";
 import { removeRetiredFeatureData, RETIRED_KACHAT_ENDINGS_KEY, RETIRED_FEATURES_DONE_KEY } from "../ui/retired-features.js";
 
 const read = (...parts) => readFileSync(new URL(`../${parts.join("/")}`, import.meta.url), "utf8");
@@ -71,6 +72,28 @@ test("the marketplace and its bell news show the bare name (K KachatNameLabel.di
   assert.doesNotMatch(notifier, /\}\.kachat`/);
   assert.match(notifier, /`New offer on \$\{kachatNameDisplay\(o\.name\)\}`/);
   assert.doesNotMatch(market, /\$\{esc\(typed\)\}\.kachat/);
+});
+
+test("no ending in the text being written, nor anywhere saved text is shown (owner, 2026-12-31)", () => {
+  assert.equal(dropMentionEndings("We used @kdigitalfreedom.kachat"), "We used @kdigitalfreedom");
+  assert.equal(dropMentionEndings("(@Bob.KACHAT), @al.kachat! @al.kachat"), "(@Bob), @al! @al");
+  for (const same of ["", "@alice", "x@alice.kachat", "https://desktop.kachat.app", "@desktop.kachat.app", "alice.kachat", "@-no.kachat"]) assert.equal(dropMentionEndings(same), same);
+  assert.equal(dropMentionEndings(null), "");
+  // what is put back in a composer: a post or message being edited, a draft, a scheduled post
+  assert.match(kaposts, /composerInput\.value = editTarget \? dropMentionEndings\(editTarget\.text\) : "";/);
+  assert.match(kaposts, /next === dropMentionEndings\(post\.text\)\) return;/, "opening and saving an old post unchanged sends no edit");
+  assert.match(kaposts, /composerInput\.value = dropMentionEndings\(draft\.text \|\| ""\);/);
+  assert.match(kaposts, /composerInput\.value = dropMentionEndings\(entry\.text \|\| ""\);/);
+  assert.match(rooms, /composerInput\.value = dropMentionEndings\(deps\.parseReplyEnvelope/);
+  assert.match(app, /return name \? `@\$\{name\}` : `@\$\{mentionDisplayLabel\(address\)\}`;/);
+  // rows and previews
+  assert.match(rooms, /return dropMentionEndings\(content\);/);
+  for (const shown of [/dropMentionEndings\(item\.snippet\)/, /dropMentionEndings\(item\.body\)/, /plain">\$\{deps\.escapeHtml\(dropMentionEndings\(post\.text\)\)/, /kaPostLinkSnippet\(dropMentionEndings\(post\.text\)\)/, /draft-preview">\$\{deps\.escapeHtml\(dropMentionEndings\(entry\.text\)\)/]) assert.match(kaposts, shown);
+});
+
+test("the engine's names and messages are bare at the source", () => {
+  for (const file of ["registry-state.js", "actions.js", "reminders.js"]) assert.doesNotMatch(read("engine", "kachat-names", file), /name\}\.kachat/, file);
+  assert.doesNotMatch(read("engine", "name-services.js") + read("engine", "index.js"), /\}\.kachat`/);
 });
 
 console.log(`.kachat endings gone: ${passed} passed`);

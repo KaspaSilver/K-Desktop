@@ -63,7 +63,7 @@ assert.equal(ownedNamesStorageKey(` ${testnetAddress.toUpperCase()} `), ownedNam
   assert.equal(hex(back.names[0].key), hex(active.key));
   assert.equal(hex(back.names[0].outpoint.txid), hex(active.outpoint.txid));
   assert.equal(back.names[0].outpoint.index, 1);
-  assert.equal(back.names[0].display, "alice.kachat");
+  assert.equal(back.names[0].display, "alice");
   assert.equal(back.names[0].isListed, true);
   assert.ok(back.offers[0] instanceof OfferInfo);
   assert.equal(back.offers[0].amount, 9_007_199_254_740_993n);

@@ -2504,7 +2504,7 @@ export class KaspaEngine {
     for (const address of [...new Set((addresses || []).filter(Boolean))]) {
       try {
         const held = await this.kachatHooks.held(address);
-        if (held?.length) result.set(address, held.map((name) => ({ name, display: `${name}.kachat`, tld: "kachat" })));
+        if (held?.length) result.set(address, held.map((name) => ({ name, display: name, tld: "kachat" })));
       } catch { /* unreadable: not counted */ }
     }
     return result;

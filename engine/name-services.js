@@ -92,7 +92,7 @@ export function looksLikeName(input) {
 /**
  * @typedef {Object} NameResolution
  * @property {"kachat"} tld
- * @property {string} name   The canonical name with its ending, e.g. "bob.kachat".
+ * @property {string} name   The canonical name as it is shown: bare, "bob".
  * @property {string|null} address Where it points; null when not registered, or the lookup failed.
  * @property {"resolved"|"notRegistered"|"failed"|"notLive"} state
  *   resolved      - address is set.
@@ -155,7 +155,7 @@ function entry(canonical, address, failed) {
     else failed = true;
   }
   const state = failed ? "failed" : checked != null ? "resolved" : "notRegistered";
-  return { tld: "kachat", name: `${canonical}.kachat`, address: failed ? null : checked, state };
+  return { tld: "kachat", name: canonical, address: failed ? null : checked, state };
 }
 
 // Where the registry isn't live the name is reported as notLive under its canonical name. Where it
@@ -165,7 +165,7 @@ async function resolveKachatEntry(label, resolveKachat) {
   const canonical = kachatNormalize(label);
   if (!kachatIsValid(canonical)) return null;
   if (!NAME_SERVICES.kachat.isLive) {
-    return { tld: "kachat", name: `${canonical}.kachat`, address: null, state: "notLive" };
+    return { tld: "kachat", name: canonical, address: null, state: "notLive" };
   }
   if (typeof resolveKachat !== "function") return null;
   try {

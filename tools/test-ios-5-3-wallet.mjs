@@ -156,7 +156,7 @@ await test("a name's address must be valid on this network; else the lookup fail
 });
 await test("a lookup that couldn't run says so, not 'not found'", async () => {
   const results = await NS.resolveEverywhere("alice", { resolveKachat: async () => { throw new Error("down"); } });
-  assert.equal(NS.notFoundMessage("alice", results), "Couldn't look up alice.kachat right now. Try again in a moment.");
+  assert.equal(NS.notFoundMessage("alice", results), "Couldn't look up alice right now. Try again in a moment.");
   const none = await NS.resolveEverywhere("alice", { resolveKachat: async () => null });
   assert.equal(NS.notFoundMessage("alice", none), "No username found");
 });

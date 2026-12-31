@@ -345,7 +345,9 @@ test("public room, KaPosts, .kachat names, Address Activity: wording, tags and r
   assert.deepEqual(opens({ kaposts_kind: "reply", tx_id: "not-a-txid" }), { kind: "kapost", txId: postTx }); // iOS isTxId
   assert.deepEqual(plain(notificationFromPush({ type: "kaposts", kaposts_kind: "reply", tx_id: "short" }, mirror)).options.data.route, { kind: "tab", tab: "kaposts" });
   const name = plain(notificationFromPush({ type: "name_event", title: "New offer on alice.kachat", body: "12 KAS offered for it.", name: "alice", dedup: "offer:alice:1" }, mirror));
-  assert.equal(name.title, "New offer on alice.kachat");
+  assert.equal(name.title, "New offer on alice", "a name never shows its ending");
+  const mentioned = plain(notificationFromPush({ type: "broadcast", channel: "kaspa", mention: true, body: "gm @alice.kachat, see desktop.kachat.app" }, mirror));
+  assert.match(mentioned.options.body, /gm @alice, see desktop\.kachat\.app$/, "a mention neither; a web address stays whole");
   assert.equal(name.options.tag, "kachat-name-offer:alice:1");
   assert.deepEqual(name.options.data.route, { kind: "tab", tab: "kachat-names", name: "alice" });
   const funds = plain(notificationFromPush({ type: "address_activity", address: "kaspa:qspend", amount_kas: "12.5", tx_id: "f1" }, mirror));

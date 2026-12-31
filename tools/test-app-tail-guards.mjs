@@ -244,6 +244,7 @@ function groupOpenCtx() {
     groupDraftMentions: new Map(),
     groupComposerInput: input,
     readDraft: (key) => `draft for ${key}`,
+    dropMentionEndings: (text) => text,
     isTouchDevice: () => true,
   });
   return { ctx, input };

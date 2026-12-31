@@ -82,7 +82,8 @@ export class NameInfo {
     this.updatedAt = big(updatedAt);
   }
   get id() { return this.name; }
-  get display() { return `${this.name}.kachat`; }
+  /** As it is shown: bare, never "alice.kachat" (K KachatNameLabel.display). */
+  get display() { return this.name; }
   get isListed() { return this.price > 0n; }
   /** The name's on-chain state fields (codec NameFields), when the period start is known; else null. */
   get fields() {

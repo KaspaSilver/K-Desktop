@@ -1673,7 +1673,7 @@ export class KachatNamesActions {
     // One claim per name at a time: a second one's commit could only be cancelled, after it has
     // cost a fee (audit 2026-11-25 #17).
     if (this._pending.some((q) => q.name === name && claimInFlight(q))) {
-      throw ActionError.notRegisterable(`You're already claiming ${name}.kachat.`);
+      throw ActionError.notRegisterable(`You're already claiming ${name}.`);
     }
     await this.registry.refresh();
     // Expired past grace: free to claim. The commit and the reclaim that frees the old record both
@@ -1741,7 +1741,7 @@ export class KachatNamesActions {
       const found = await this.registry.lookup(name);
       if (found.kind === "registered") {
         if (found.info.status(this.registry.graceMs, BigInt(nowMs())) === Status.lapsed) return found.info;
-        throw ActionError.notRegisterable(`${name}.kachat is already registered.`);
+        throw ActionError.notRegisterable(`${name} is already registered.`);
       }
       // the gap must still be live: spent means someone registered into it since
       if (found.gap) {
@@ -2172,7 +2172,7 @@ export class KachatNamesActions {
               // spent. When the register is known to have spent another one, this live commit is a second send of it:
               // its coins go back first, and the salt stays until they have (audit 2026-12-05).
               if (await this._spentAnotherCommit(tx, commit)) {
-                this._set(p, (q) => { q.lastError = `${p.name}.kachat is yours. Returning a second commit's coins...`; });
+                this._set(p, (q) => { q.lastError = `${p.name} is yours. Returning a second commit's coins...`; });
                 await this.cancel(p);
                 return;
               }
@@ -2180,7 +2180,7 @@ export class KachatNamesActions {
               return;
             }
           }
-          this._set(p, (q) => { q.lastError = `You already hold ${p.name}.kachat. Returning this claim's coins...`; });
+          this._set(p, (q) => { q.lastError = `You already hold ${p.name}. Returning this claim's coins...`; });
           await this.cancel(p);
           return;
         }
@@ -2246,7 +2246,7 @@ export class KachatNamesActions {
       q.reclaimTxId = txId;
       q.reclaimLo = hex(gaps.below.lo);
       q.reclaimHi = hex(gaps.above.hi);
-      q.lastError = `Freeing ${p.name}.kachat for you...`;
+      q.lastError = `Freeing ${p.name} for you...`;
     });
   }
 

@@ -165,7 +165,7 @@ import { postReportBody, sendContentReport, withBlockedAccount } from "./kapost-
 // Who a poster is: their .kachat name, avatar, banner and bio (iOS 3d6fb7c, KachatLive.identityName /
 // profileBanner / profileBio). Profiles are on every network (mainnet: profile-only identities).
 import { kachatCachedDisplayLabel, kachatCachedAvatarUrl, kachatCachedProfilePieces, kachatRetryImage, onKachatIdentityChange, kachatProfileOpened, kachatCachedIdentity, kachatNameDisplay } from "./kachat-names-live.js";
-import { MENTIONS_ENABLED, mentionTokens, attachMentionSuggestions, kaPostMentionCandidates, noteKaPostPoster, recentKaPostPosters, resetKaPostPosters } from "./username-mentions.js";
+import { MENTIONS_ENABLED, dropMentionEndings, mentionTokens, attachMentionSuggestions, kaPostMentionCandidates, noteKaPostPoster, recentKaPostPosters, resetKaPostPosters } from "./username-mentions.js";
 import { kachatNamesUiEnabled } from "./kachat-names-runtime.js";
 // Imported, not a string path: Vite only rewrites and emits assets it can SEE, and a path inside
 // a template literal is invisible to it - which left this 404ing on the built site.
@@ -4152,7 +4152,7 @@ function openComposer(quoteTarget = null, { replyTarget = null, editTarget = nul
   composerQuoteTarget = replyTarget ? null : quoteTarget;
   if (composerInput) composerInput.placeholder = replyTarget ? "Post your reply" : quoteTarget ? "Add a comment" : "What's happening on Kaspa?";
   // Edit mode opens on the post's current text (no threading, no draft prompt on close).
-  composerInput.value = editTarget ? editTarget.text : "";
+  composerInput.value = editTarget ? dropMentionEndings(editTarget.text) : "";
   composerSubmit.disabled = !editTarget;
   composerMeter.hidden = true;
   composerThreadSegments = [];
@@ -4546,7 +4546,8 @@ async function closeComposer({ keepDraft = null } = {}) {
 // the old text. The green check counts from the edit landing.
 function scheduleEdit(post, text) {
   const next = String(text || "").trim();
-  if (!post.remoteId || !next || next === post.text) return;
+  // an old mention opens in the editor without its ending: that alone is no change to send
+  if (!post.remoteId || !next || next === post.text || next === dropMentionEndings(post.text)) return;
   // A second edit while the first is still in its undo window replaces it (KaPost 369794e): the
   // held one is undone first - back to the text before both, which never left - so the new edit
   // starts from there and its own Undo goes back to it. Cancelling it after showing the new text
@@ -4857,7 +4858,7 @@ function walletNotificationRowHtml(item) {
               <span class="kaposts-notification-avatar">${icon}</span>
               <div class="kaposts-notification-main">
                 <span><strong>${deps.escapeHtml(item.title || "")}</strong></span>
-                ${item.body ? `<span class="kaposts-notification-snippet">${deps.escapeHtml(item.body)}</span>` : ""}
+                ${item.body ? `<span class="kaposts-notification-snippet">${deps.escapeHtml(dropMentionEndings(item.body))}</span>` : ""}
                 <span class="kaposts-cell-time">${deps.escapeHtml(formatRelativeTime(item.timestamp))}</span>
               </div>
               <svg class="kaposts-search-chevron kaposts-notification-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="${PANEL_ICONS.chevron}"/></svg>
@@ -5213,7 +5214,7 @@ function renderPanel() {
               </span>
               <div class="kaposts-notification-main">
                 <span><strong>${deps.escapeHtml(posterName(item.actorAddress))}</strong> ${deps.escapeHtml(item.action)}</span>
-                ${item.snippet ? `<span class="kaposts-notification-snippet">${deps.escapeHtml(item.snippet)}</span>` : ""}
+                ${item.snippet ? `<span class="kaposts-notification-snippet">${deps.escapeHtml(dropMentionEndings(item.snippet))}</span>` : ""}
                 <span class="kaposts-cell-time">${item.timestamp ? deps.escapeHtml(formatRelativeTime(item.timestamp)) : ""}</span>
               </div>
               <svg class="kaposts-search-chevron kaposts-notification-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="${PANEL_ICONS.chevron}"/></svg>
@@ -5614,7 +5615,7 @@ function renderSearchResults(panel) {
           <span class="kaposts-search-row-main">
             <strong>${deps.escapeHtml(posterName(post.posterAddress))}</strong>
             ${/* iOS: the post's plain text in three lines, then how long ago, spelled out */ ""}
-            <span class="kaposts-search-snippet plain">${deps.escapeHtml(post.text)}</span>
+            <span class="kaposts-search-snippet plain">${deps.escapeHtml(dropMentionEndings(post.text))}</span>
             <small>${deps.escapeHtml(kapostsLongRelativeTime(post.timestamp))}</small>
           </span>
         </button>`)
@@ -6214,7 +6215,7 @@ function kaPostLinkPreviewEntry(post) {
   if (!post) return null;
   return {
     authorAddress: post.posterAddress,
-    snippet: kaPostLinkSnippet(post.text),
+    snippet: kaPostLinkSnippet(dropMentionEndings(post.text)),
     action: post.parentRemoteId ? "reply" : post.quoted ? "quote" : "post",
   };
 }
@@ -7010,7 +7011,7 @@ function saveDrafts() {
 /// One line for the list: the first segment with anything in it.
 function draftPreview(draft) {
   const segments = [draft?.text || "", ...(draft?.threadSegments || [])];
-  return (segments.find((segment) => segment.trim()) || "").trim();
+  return dropMentionEndings(segments.find((segment) => segment.trim()) || "").trim();
 }
 
 /// Everything this draft would post, for the "3 posts" count on its row.
@@ -7065,8 +7066,8 @@ async function openDraft(id) {
   draftIsPoll = Boolean(draft.pollOptions?.length) && !sourceId;
   const kept = sourceId && !loaded ? { quotedRemoteId: draft.quotedRemoteId || null, replyRemoteId: draft.replyRemoteId || null, failed: false } : null;
   composerKeptSource = kept;
-  composerThreadSegments = [...(draft.threadSegments || [])];
-  composerInput.value = draft.text || "";
+  composerThreadSegments = (draft.threadSegments || []).map(dropMentionEndings);
+  composerInput.value = dropMentionEndings(draft.text || "");
   // a poll's draft comes back as a poll
   if (draftIsPoll) {
     composerPoll = { options: [...draft.pollOptions.slice(0, 4), "", ""].slice(0, Math.max(2, Math.min(4, draft.pollOptions.length))), lengthMs: Number(draft.pollLengthMs) || 86400000 };
@@ -7495,8 +7496,8 @@ function openScheduledEdit(id) {
   const entry = scheduledPosts.find((e) => e.id === id);
   if (!entry || !canEditScheduledEntry(entry, { editing: scheduledEditing })) return;
   openComposer();
-  composerScheduledEdit = { id: entry.id, text: entry.text, notBefore: entry.notBefore };
-  composerInput.value = entry.text || "";
+  composerScheduledEdit = { id: entry.id, text: dropMentionEndings(entry.text), notBefore: entry.notBefore };
+  composerInput.value = dropMentionEndings(entry.text || "");
   composerScheduleAt = entry.notBefore;
   composerInput.dispatchEvent(new Event("input", { bubbles: true }));
   renderComposerExtras();
@@ -7683,7 +7684,7 @@ function scheduledPanelHtml() {
       ? `<span class="kaposts-scheduled-saving" role="status" aria-label="Saving"></span>`
       : editable ? `<svg class="kaposts-scheduled-pencil" viewBox="0 0 24 24" aria-hidden="true"><path d="${SCHEDULED_PENCIL_PATH}"/></svg>` : "";
     const body = `
-          <span class="kaposts-draft-preview">${deps.escapeHtml(entry.text)}</span>
+          <span class="kaposts-draft-preview">${deps.escapeHtml(dropMentionEndings(entry.text))}</span>
           <span class="kaposts-draft-meta kaposts-scheduled-line"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${PANEL_ICONS[icon]}"/></svg>${deps.escapeHtml(meta)}${mark}</span>
           ${(entry.status === "failed" || entry.status === "cancelled") && entry.error ? `<span class="kaposts-scheduled-error">${deps.escapeHtml(entry.error)}</span>` : ""}`;
     const open = editable

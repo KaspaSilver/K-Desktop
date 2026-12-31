@@ -65,7 +65,7 @@ import { groupParts, isLaterPart, VOICE_PATHS, voicePartSizes } from "../engine/
 import * as VoiceNotes from "./voice-notes.js";
 import { BELL_FILL_SVG, bellSlashSvg } from "./bar-glyphs.js";
 import { attachReplySlide, createReplyMode } from "./reply-mode.js";
-import { MENTIONS_ENABLED, mentionTokens, textMentionsName, roomMentionCandidates, attachMentionSuggestions } from "./username-mentions.js";
+import { MENTIONS_ENABLED, dropMentionEndings, mentionTokens, textMentionsName, roomMentionCandidates, attachMentionSuggestions } from "./username-mentions.js";
 import { primary as primaryName } from "../engine/name-services.js";
 
 // Public chain data caches are global but per network: a testnet room is not the mainnet room.
@@ -1957,13 +1957,13 @@ async function sendRoomRow(channel, pendingId, text, { showBubble = true, feeKas
  *  shown as unverified. */
 function replyQuoteDisplay(channel, reply) {
   const original = reply?.replyToId ? (messageCache[channel] || []).find((row) => row.txId === reply.replyToId) : null;
-  if (!original) return { sender: null, preview: stripBidiControls(giftLinkPreview(reply?.replyToPreview) || String(reply?.replyToPreview || "")) };
+  if (!original) return { sender: null, preview: stripBidiControls(giftLinkPreview(reply?.replyToPreview) || dropMentionEndings(reply?.replyToPreview)) };
   const preview = humanizeBroadcastContent(effectiveContent(channel, original)).replace(/\s+/g, " ").trim().slice(0, 200);
   return { sender: stripBidiControls(senderName(original.senderAddress)), preview: stripBidiControls(preview) };
 }
 
 // ---- @mentions by .kachat username (K bdf29425, 157790b0) ---------------------------------------
-// Room text is public: a mention is the plain `@name.kachat` (or `@name`) as typed. Bubbles style
+// Room text is public: a mention is the plain `@name` (an older one may say `@name.kachat`). Bubbles style
 // and link each one (a click opens the profile) and outline a message that @'s you; typing "@"
 // suggests everyone who has written in the room, then your contacts, plus a looked-up name - only
 // people with a username.
@@ -2588,7 +2588,7 @@ function keepRoomDraft() {
 }
 function bringBackRoomDraft(channel) {
   if (!composerInput || activeChannel !== channel || broadcastEditTarget || composerInput.value) return;
-  const draft = deps.readDraft?.(`room:${channel}`) || "";
+  const draft = dropMentionEndings(deps.readDraft?.(`room:${channel}`));
   if (!draft) return;
   composerInput.value = draft;
   syncComposerButtons();
@@ -2609,7 +2609,7 @@ function startBroadcastEdit(m) {
   cancelBroadcastReply();
   broadcastEditTarget = m;
   const current = effectiveContent(activeChannel, m);
-  if (composerInput) { composerInput.value = String(deps.parseReplyEnvelope?.(current)?.text ?? current); syncComposerButtons(); scheduleBroadcastFeeEstimate(); }
+  if (composerInput) { composerInput.value = dropMentionEndings(deps.parseReplyEnvelope?.(current)?.text ?? current); syncComposerButtons(); scheduleBroadcastFeeEstimate(); }
   const banner = document.querySelector("[data-broadcast-reply-banner]");
   const title = document.querySelector("[data-broadcast-reply-title]");
   const preview = document.querySelector("[data-broadcast-reply-preview]");
@@ -2803,10 +2803,10 @@ function humanizeBroadcastContent(content) {
   // a gift link's text is what opens it: never in a row, a quote or a notification (K 7d1617b9)
   const gift = giftLinkPreview(reply ? reply.text : content);
   if (gift) return gift;
-  if (reply) return reply.text || "Reply";
+  if (reply) return dropMentionEndings(reply.text) || "Reply";
   if (deps.parseImageEnvelope?.(content)) return "📷 Photo";
   if (deps.parseAudioEnvelope?.(content)) return "🎤 Audio message";
-  return String(content || "");
+  return dropMentionEndings(content);
 }
 
 function appendReactionUi(el, m, bubbleEl = null) {
@@ -3447,7 +3447,7 @@ function openRoom(channel) {
   renderChannelList();
   renderRoom();
   // What was typed here last time comes back (iOS 360e5d2).
-  if (composerInput) composerInput.value = deps.readDraft?.(`room:${activeChannel}`) || "";
+  if (composerInput) composerInput.value = dropMentionEndings(deps.readDraft?.(`room:${activeChannel}`));
   syncComposerButtons();
   if (composerInput?.value) scheduleBroadcastFeeEstimate();
   // Only the rooms the indexer tracks have history behind them, so only they backfill and poll.

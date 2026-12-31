@@ -41,22 +41,22 @@ test("no token: a highlighted range, an email, a caret outside any @word", () =>
 
 test("a pick replaces the token at the caret and puts the caret after the name", () => {
   let [text, caret] = at("gm @al| and more");
-  assert.deepEqual(completeMentionAtCaret(text, caret, caret, "alice"), { text: "gm @alice.kachat and more", caret: 17 });
+  assert.deepEqual(completeMentionAtCaret(text, caret, caret, "alice"), { text: "gm @alice and more", caret: 10 });
   // at the end: a trailing space, caret after it
   [text, caret] = at("gm @al|");
-  assert.deepEqual(completeMentionAtCaret(text, caret, caret, "alice"), { text: "gm @alice.kachat ", caret: 17 });
-  // mid-word: the rest of the word goes, no "@alice.kachat ce"
+  assert.deepEqual(completeMentionAtCaret(text, caret, caret, "alice"), { text: "gm @alice ", caret: 10 });
+  // mid-word: the rest of the word goes, no "@alicia ce"
   [text, caret] = at("hi @ali|ce there");
-  assert.deepEqual(completeMentionAtCaret(text, caret, caret, "alicia"), { text: "hi @alicia.kachat there", caret: 18 });
+  assert.deepEqual(completeMentionAtCaret(text, caret, caret, "alicia"), { text: "hi @alicia there", caret: 11 });
   // an existing mention swapped for another
   [text, caret] = at("hi @al|ice.kachat there");
-  assert.deepEqual(completeMentionAtCaret(text, caret, caret, "albert"), { text: "hi @albert.kachat there", caret: 18 });
+  assert.deepEqual(completeMentionAtCaret(text, caret, caret, "albert"), { text: "hi @albert there", caret: 11 });
   // followed by punctuation: no space, the caret right after the name (K 61527107)
   [text, caret] = at("hi @al|, there");
-  assert.deepEqual(completeMentionAtCaret(text, caret, caret, "alice"), { text: "hi @alice.kachat, there", caret: 16 });
+  assert.deepEqual(completeMentionAtCaret(text, caret, caret, "alice"), { text: "hi @alice, there", caret: 9 });
   // at the end of a line: the caret stays on that line (K 61527107)
   [text, caret] = at("hi @al|\nnext");
-  assert.deepEqual(completeMentionAtCaret(text, caret, caret, "alice"), { text: "hi @alice.kachat\nnext", caret: 16 });
+  assert.deepEqual(completeMentionAtCaret(text, caret, caret, "alice"), { text: "hi @alice\nnext", caret: 9 });
   // nothing at the caret: left alone
   assert.equal(completeMentionAtCaret("hi there", 2, 2, "alice"), null);
   assert.equal(completeMentionAtCaret("hi @al", 3, 6, "alice"), null);
@@ -77,7 +77,7 @@ test("an edit, a reopened draft and an undone post open with the caret at the en
   assert.match(helper, /const end = composerInput\.value\.length;\n\s*try \{ composerInput\.setSelectionRange\(end, end\); \}/);
   assert.match(helper, /toEnd\(\);\n\s*composerInput\.focus\(\);\n\s*toEnd\(\);/);
   const open = kaposts.slice(kaposts.indexOf("function openComposer("), kaposts.indexOf("function focusComposerAtEnd() {"));
-  assert.match(open, /composerInput\.value = editTarget \? editTarget\.text : "";/);
+  assert.match(open, /composerInput\.value = editTarget \? dropMentionEndings\(editTarget\.text\) : "";/);
   assert.match(open, /renderComposerHubCard\(\);\n\s*renderComposerRoomCard\(\);\n\s*renderComposerKCard\(\);\n\s*focusComposerAtEnd\(\);\n\}/);
   assert.match(kaposts, /renderComposerExtras\(\);\n\s*focusComposerAtEnd\(\);\n\s*if \(!kept\) return;/);
   // and Edit Scheduled Post, which opens on the post's text (K 5d9bb760 openScheduledEdit)

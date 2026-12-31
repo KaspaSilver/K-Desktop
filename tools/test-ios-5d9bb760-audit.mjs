@@ -141,9 +141,9 @@ await test("M9: 3 days and 1 day before expiry, never before renewal opens", () 
   const three = list.find((r) => r.id.endsWith("-3days"));
   const one = list.find((r) => r.id.endsWith("-1day"));
   assert.equal(three.at, E - 3 * day);
-  assert.equal(three.title, "alice.kachat expires in 3 days");
+  assert.equal(three.title, "alice expires in 3 days");
   assert.equal(one.at, E - day);
-  assert.equal(one.title, "alice.kachat expires tomorrow");
+  assert.equal(one.title, "alice expires tomorrow");
   assert.equal(one.body, `Renewal is open: renew it before D${E} to keep it.`);
   // push covers the chatting address's names: the indexer sends these itself
   assert.equal(kinds(wantedReminders([name], mainnet, { ...ctx, pushCovered: () => true })), "graceweek,lastcall");
