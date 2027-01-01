@@ -80,10 +80,11 @@ test("the chat list sorts on each chat's newest message found once, and skips a 
   assert.equal((sorted.match(/conversationRecency\(/g) || []).length, 1);
   assert.doesNotMatch(sorted, /\.sort\([^)]*conversationRecency/);
   const render = fnSource("renderChats");
-  assert.match(render, /if \(listHtml !== lastChatListHtml\) \{\n\s*chatList\.innerHTML = listHtml;/);
-  // code that edits the rows in place forgets the last drawing
-  assert.match(fnSource("markChatRowOpened"), /lastChatListHtml = null;/);
-  assert.match(fnSource("updateActiveRowHighlight"), /lastChatListHtml = null;/);
+  // row by row since 2027-01-01 (ui/row-list.js, test-row-list.mjs)
+  assert.match(render, /if \(chatRows\.draw\(parts\)\) chatRowSwipes\?\.refresh\(\);/);
+  // code that edits the rows in place has them drawn again
+  assert.match(fnSource("markChatRowOpened"), /chatRows\?\.touched\(row\);/);
+  assert.match(fnSource("updateActiveRowHighlight"), /chatRows\?\.touched\(row\);/);
   assert.match(fnSource("groupPhotoDataUrl"), /renderMemo\("groupPhoto"/);
 });
 

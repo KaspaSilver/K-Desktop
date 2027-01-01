@@ -704,7 +704,7 @@ body.chats-tab .app-sidebar { padding-top: var(--topbar-h); }
 }
 /* Contacts at Chats' top left (K a512e744), an accent toolbar icon like Select across the bar. Chats
    only, and not while picking. */
-body:not(.chats-tab) .topbar-search, body:has(.app-sidebar.selecting-chats) .topbar-search { display: none; }
+body:not(.chats-tab) .topbar-search, body.selecting-chats .topbar-search { display: none; }
 .topbar-search {
   width: 34px; height: 34px; padding: 0; flex: 0 0 auto;
   display: grid; place-items: center;
@@ -4397,7 +4397,7 @@ body.session-logged-out [data-account-rename-modal] {
 }
 
 /* Bottom action bar shown while selecting chats. */
-.app-sidebar:has(.chat-selection-bar:not([hidden])) .new-chat-fab { display: none; }
+.app-sidebar.selecting-chats .new-chat-fab { display: none; }
 .chat-selection-bar {
   display: flex;
   gap: 8px;
@@ -8314,7 +8314,7 @@ html.standalone .ios-install-hint { display: none; }
 
   /* The chats toolbar: the balance stops floating over Select All. */
   .toolbar-balance { position: static; transform: none; flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; justify-content: center; }
-  body:has(.app-sidebar.selecting-chats) .toolbar-balance { display: none; }
+  body.selecting-chats .toolbar-balance { display: none; }
 
   /* Post actions wrap instead of squashing seven buttons and their counts into 250px. */
   .kaposts-actions { flex-wrap: wrap; row-gap: 4px; column-gap: 2px; max-width: none; justify-content: flex-start; }
@@ -10833,7 +10833,7 @@ button.kl-tile:focus-visible, .kl-tile-open:focus-visible { outline: 2px solid v
 .ab-screen.ab-selecting .ab-fab { display: none; }
 .ab-delete-words { display: none; }
 @media (max-width: 620px) { .ab-screen.ab-selecting h1 { font-size: 26px; } .ab-screen.ab-selecting .ab-select-button { padding: 0 6px; } }
-body:has(.ab-screen.ab-selecting:not([hidden])) .topbar-back { display: none; }
+body.ab-selecting-rows[data-app-tab="address-book"] .topbar-back { display: none; }
 .ab-row-copy { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
 .ab-row-copy strong { font-size: 16px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ab-row-copy small { color: var(--muted); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -11898,7 +11898,7 @@ body:has(.ab-screen.ab-selecting:not([hidden])) .topbar-back { display: none; }
 }
 @media (max-width: 859px) {
   /* The chatting balance (iOS 6e938ff: no Buy From pill) keeps clear of the trailing capsule. */
-  body:has([data-app-tab-screen="kachat-names"]:not([hidden]) [data-kmkt-header-actions]) [data-toolbar-balance] { padding-right: 80px; }
+  body[data-app-tab="kachat-names"] [data-toolbar-balance] { padding-right: 80px; }
 }
 /* iOS PublicChatMessageRow: the name above the bubble (caption, semibold, accent; "You" on your
    own), a reply's quote as its own small box, then the bubble holding just the text, then the

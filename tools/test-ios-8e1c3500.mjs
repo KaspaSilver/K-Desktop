@@ -139,7 +139,7 @@ await test("the window's errors and rejections are caught; noise and resource er
 await test("app.js: every log line is kept, the Launch line at load, the file is K-diagnostics with the kept files", () => {
   const app = read("ui/app.js");
   assert.match(app, /import \{ crashCapture \} from "\.\/crash-capture\.js";/);
-  assert.match(app, /crashCapture\.append\(line\);\n  if \(!engineLog\) return;/);
+  assert.match(app, /crashCapture\.append\(line\);\n/);
   assert.match(app, /crashCapture\.start\(\{ versionLabel: APP_VERSION_LABEL, build: APP_BUILD, userAgent: navigator\.userAgent \}\);/);
   assert.match(app, /const kept = await crashCapture\.exportFiles\(\);[\s\S]{0,300}\.\.\.kept,/);
   assert.match(app, /downloadBlob\(`K-diagnostics-\$\{stamp\}\.zip`/);

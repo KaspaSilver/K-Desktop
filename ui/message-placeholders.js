@@ -52,11 +52,18 @@ export function isHiddenPlaceholderMessage(message) {
 /** The newest message the chat list may preview: the maximum `createdAt`, first among equals,
  *  skipping hidden placeholders (iOS Conversation.newestRealMessage). */
 export function newestVisibleMessage(messages) {
-  let newest = null;
-  for (const message of Array.isArray(messages) ? messages : []) {
-    if (!message || isHiddenPlaceholderMessage(message)) continue;
-    if (newest && Number(message.createdAt || 0) <= Number(newest.createdAt || 0)) continue;
+  // From the end, where the newest nearly always is, and by time before text: every redraw of the chat list asks this of
+  // every chat, and reading the text of every message in them froze a scroll.
+  const list = Array.isArray(messages) ? messages : [];
+  let newest = null, newestAt = 0;
+  for (let i = list.length - 1; i >= 0; i -= 1) {
+    const message = list[i];
+    if (!message) continue;
+    const at = Number(message.createdAt || 0);
+    if (newest && !(at >= newestAt)) continue;
+    if (isHiddenPlaceholderMessage(message)) continue;
     newest = message;
+    newestAt = at;
   }
   return newest;
 }

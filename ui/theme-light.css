@@ -80,12 +80,9 @@
 :root[data-theme="light"] .app-sidebar { background: var(--bg-plain); }
 :root[data-theme="light"] .account-overlay-card { background: var(--bg-grouped); }
 /* Plain screens (iOS systemBackground) are white; grouped ones stay #F2F2F7. */
-:root[data-theme="light"] body:has([data-app-tab-screen="cold-storage"]:not([hidden])),
-:root[data-theme="light"] body:has([data-app-tab-screen="hub"]:not([hidden])),
-:root[data-theme="light"] body:has([data-app-tab-screen="apps"]:not([hidden])),
-:root[data-theme="light"] body:has([data-app-tab-screen="wallet"]:not([hidden])),
-:root[data-theme="light"] body:has([data-app-tab-screen="swaps"]:not([hidden])),
-:root[data-theme="light"] body:has(.kaposts-screen:not([hidden])) { background: var(--bg-plain); }
+/* By the tab on the body, never body:has(...): a rule that looks inside the whole page is looked at again, and the whole
+   page styled again, for every change anywhere in it (the chat list lagged, 2027-01-01). */
+:root[data-theme="light"] body:is([data-app-tab="cold-storage"], [data-app-tab="hub"], [data-app-tab="apps"], [data-app-tab="wallet"], [data-app-tab="swaps"], [data-app-tab="kaposts"], [data-app-tab="profile"]) { background: var(--bg-plain); }
 
 /* The sign-in screen has a light version too (K 63daa3ed OnboardingView.pageBackground): its own tokens, which
    styles.css sets dark for it, set light here. */

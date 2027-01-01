@@ -21,6 +21,7 @@ import { isRecentForBanner, bellTimestamp, noteChainTime, chainNow, KUSDT_RING_W
 import { loadRemovedWalletIds, saveRemovedWalletIds, loadMentionsClearedThrough, saveMentionsClearedThrough, isMentionBeforeClear } from "./bell-removed.js";
 import { walletRowsToClear } from "./bell-removed.js";
 import { ownHistoryAmount } from "../engine/history-amounts.js";
+import { createRowList } from "./row-list.js";
 import { isHiddenPlaceholder, isHiddenPlaceholderMessage, newestVisibleMessage, upgradesPlaceholder, isCallSignal } from "./message-placeholders.js";
 import { accountGuard, accountScopedValue, accountStillSaved } from "./account-guard.js";
 import { NETWORK, IS_TESTNET, TESTNET_ONLY, ADDRESS_PREFIX, KAS_UNIT, kasLabel, preferredNetwork, setPreferredNetwork, isNetworkAddress, isOnActiveNetwork, toActiveNetworkAddress, canonicalAccountAddress, reencodeAddress } from "../engine/network.js";
@@ -5236,9 +5237,9 @@ const emptyState = document.querySelector("[data-empty-state]");
 const chatList = document.querySelector("[data-chat-list]");
 // Set once the rows' swipes are wired, further down; renderChats can run before that.
 let chatRowSwipes = null;
-// The chat list's last drawn HTML: a redraw that would draw the same thing leaves the rows (and an
-// image's decode, a row slid open) alone. Anything that edits the rows in place clears it.
-let lastChatListHtml = null;
+// The chat list's rows as last drawn (ui/row-list.js): a redraw touches only the ones that changed. Anything that edits a row
+// in place tells it (touched).
+let chatRows = null;
 const chatSelectToggle = document.querySelector("[data-chat-select-toggle]");
 const chatSelectAll = document.querySelector("[data-chat-select-all]");
 const chatSelectionBar = document.querySelector("[data-chat-selection-bar]");
@@ -7175,9 +7176,11 @@ function updateDetailActiveClass() {
 // full list re-render. Needed because openConversation() renders the list before the active
 // id is set, so the highlight would otherwise never land on the clicked row.
 function updateActiveRowHighlight() {
-  lastChatListHtml = null;
   document.querySelectorAll("[data-conversation-id]").forEach((row) => {
-    row.classList.toggle("active", Boolean(activeConversationId) && row.dataset.conversationId === activeConversationId);
+    const active = Boolean(activeConversationId) && row.dataset.conversationId === activeConversationId;
+    if (row.classList.contains("active") === active) return;
+    row.classList.toggle("active", active);
+    chatRows?.touched(row);
   });
   document.querySelectorAll("[data-group-open]").forEach((row) => {
     row.classList.toggle("active", Boolean(activeGroupId) && row.dataset.groupOpen === activeGroupId);
@@ -9621,16 +9624,22 @@ function appendEngineLog(message) {
   const line = shortenLogTxIds(shortenLogAddresses(typeof message === "string" ? message : JSON.stringify(message, null, 2)));
   // Also kept across reloads for Diagnostics' file (iOS 8e1c3500 CrashCapture).
   crashCapture.append(line);
-  if (!engineLog) return;
-  // Capped to the newest 400 lines (what the diagnostics export keeps): unbounded, every append
-  // copied the whole log and a long-running session grew without limit.
-  const previous = engineLog.textContent;
-  let cut = -1;
-  for (let i = 0, n = 0; i < previous.length; i += 1) {
-    if (previous.charCodeAt(i) === 10 && ++n === 399) { cut = i; break; }
-  }
-  engineLog.textContent = `${line}\n${cut >= 0 ? previous.slice(0, cut) : previous}`.trim();
+  // The newest 400 lines (what the diagnostics export keeps), newest first. On the page only while the log is open on
+  // screen: written for every line of a sync, each one had the browser look the whole page over, in the middle of a scroll.
+  const lines = engineLogLines();
+  lines.unshift(line);
+  if (lines.length > 400) lines.length = 400;
+  if (engineLog?.closest("details")?.open) paintEngineLogSoon();
 }
+// (On the function: the first lines are logged before a const down here would exist.)
+function engineLogLines() { return engineLogLines.list || (engineLogLines.list = []); }
+function engineLogText() { return engineLogLines().join("\n").trim(); }
+function paintEngineLogSoon() {
+  if (paintEngineLogSoon.queued) return;
+  paintEngineLogSoon.queued = true;
+  requestAnimationFrame(() => { paintEngineLogSoon.queued = false; setText(engineLog, engineLogText()); });
+}
+engineLog?.closest("details")?.addEventListener("toggle", (event) => { if (event.target.open) paintEngineLogSoon(); });
 
 // A Kaspa address selected by hand and copied (Cmd/Ctrl+C, the context menu) goes to the clipboard
 // as the bare address: the selection often carries the spaces or line breaks around it - or inside
@@ -9707,19 +9716,16 @@ function connectionDotFor({ stateName, connecting }) {
 }
 
 function paintConnectionDots() {
-  document.querySelectorAll("[data-settings-health-led], [data-dock-connection-dot]").forEach((el) => {
-    el.classList.remove("ready", "busy", "error");
-    el.classList.add(connectionDotState);
-  });
+  document.querySelectorAll("[data-settings-health-led], [data-dock-connection-dot]").forEach((el) => setStateClass(el, connectionDotState));
   const settingsButton = document.querySelector("[data-settings-health-button]");
   if (settingsButton) {
-    settingsButton.setAttribute("aria-label", `${connectionDotLabel}. Open Connection Status`);
-    settingsButton.title = connectionDotLabel;
+    setAttr(settingsButton, "aria-label", `${connectionDotLabel}. Open Connection Status`);
+    setAttr(settingsButton, "title", connectionDotLabel);
   }
   // The dock's Settings item says the state too (the dot itself is drawn, not read).
   // (Profile's gear too, a phone's way in: K 1de489f0)
-  document.querySelectorAll("[data-dock-connection-label]").forEach((el) => { el.textContent = connectionDotLabel; });
-  document.querySelectorAll('.sidebar-tab[data-app-tab="settings"], [data-profile-settings]').forEach((el) => el.setAttribute("aria-label", `Settings, ${connectionDotLabel}`));
+  document.querySelectorAll("[data-dock-connection-label]").forEach((el) => setText(el, connectionDotLabel));
+  document.querySelectorAll('.sidebar-tab[data-app-tab="settings"], [data-profile-settings]').forEach((el) => setAttr(el, "aria-label", `Settings, ${connectionDotLabel}`));
 }
 
 function updateGlobalHealthIndicator() {
@@ -9747,20 +9753,24 @@ function setStatus(text) {
   if (connectionOverlay && !connectionOverlay.hidden) renderConnectionStatus();
 }
 
+// The connection's words and dots are set many times a second while K syncs, nearly always to what they say already. Writing
+// the same thing again is a change to the browser all the same, and it styles the page again for it.
+function setText(el, text) { if (el && el.textContent !== String(text)) el.textContent = text; }
+function setAttr(el, name, value) { if (el && el.getAttribute(name) !== String(value)) el.setAttribute(name, value); }
+function setStateClass(el, stateName) {
+  if (!el) return;
+  for (const name of ["ready", "busy", "error"]) if (el.classList.contains(name) !== (name === stateName)) el.classList.toggle(name, name === stateName);
+}
+
 function setService(indicator, label, stateName, text) {
-  if (indicator) {
-    indicator.classList.remove("ready", "busy", "error");
-    if (stateName) indicator.classList.add(stateName);
-  }
-  if (label) label.textContent = text;
+  setStateClass(indicator, stateName);
+  setText(label, text);
   updateGlobalHealthIndicator();
 }
 
 function setArchitectureBadge(element, stateName, text) {
-  if (!element) return;
-  element.classList.remove("ready", "busy", "error");
-  if (stateName) element.classList.add(stateName);
-  element.textContent = text;
+  setStateClass(element, stateName);
+  setText(element, text);
 }
 
 function updateArchitectureDetails() {
@@ -9774,7 +9784,7 @@ function updateArchitectureDetails() {
   const lastGoodRecord = (registry.endpoints || []).find((entry) => entry.endpoint === registry.lastGoodEndpoint);
 
   if (nodePoolStatus) {
-    nodePoolStatus.textContent = networkReady
+    setText(nodePoolStatus, networkReady
       ? standbyReady
         ? `Primary + warm standby · ${activeEndpoint || "mainnet RPC"}`
         : `Primary active · standby ${connection.standby || "unavailable"}`
@@ -9782,10 +9792,10 @@ function updateArchitectureDetails() {
         ? `Failover ${connection.failover}`
         : getEndpointOverride("trustedNode").trim()
           ? (currentSavedNodeMode() === "official" ? "Kasia public node · no fallback" : "Your own node · no fallback")
-          : "Automatic public-node scan";
+          : "Automatic public-node scan");
   }
   if (standbyStatus) {
-    standbyStatus.textContent = standbyReady
+    setText(standbyStatus, standbyReady
       ? `Ready · ${standbyEndpoint}`
       : connection.standby === "connecting"
         ? "Connecting alternate synced RPC…"
@@ -9793,29 +9803,29 @@ function updateArchitectureDetails() {
           ? `Unavailable · ${connection.lastError || "connection failed"}`
           : networkReady
             ? "No independent standby available yet"
-            : "Waiting for primary RPC";
+            : "Waiting for primary RPC");
   }
   if (lastGoodNodeStatus) {
-    lastGoodNodeStatus.textContent = registry.lastGoodEndpoint
+    setText(lastGoodNodeStatus, registry.lastGoodEndpoint
       ? `${registry.lastGoodEndpoint}${lastGoodRecord?.averageLatencyMs ? ` · ${lastGoodRecord.averageLatencyMs} ms avg` : ""}`
-      : "None recorded yet";
+      : "None recorded yet");
   }
   if (nodePoolHistoryStatus) {
-    nodePoolHistoryStatus.textContent = registry.endpointCount
+    setText(nodePoolHistoryStatus, registry.endpointCount
       ? `${registry.endpointCount} observed · ${registry.totalSuccesses} successes · ${registry.totalFailures} failures · ${registry.successfulFailovers || 0}/${(registry.successfulFailovers || 0) + (registry.failedFailovers || 0)} failovers`
-      : "No connection attempts recorded";
+      : "No connection attempts recorded");
   }
   const subscription = engine.subscriptionSnapshot?.() || { status: "idle" };
-  if (syncServiceStatus) syncServiceStatus.textContent = subscription.status === "ready"
+  if (syncServiceStatus) setText(syncServiceStatus, subscription.status === "ready"
     ? `Live wallet + ${Number(subscription.contactCount || 0)} contact subscription${Number(subscription.contactCount || 0) === 1 ? "" : "s"} · 5-second indexer fallback${subscription.lastEventType ? ` · last ${subscription.lastEventType}` : ""}`
     : subscription.status === "connecting"
       ? "Connecting live wallet UTXO subscription…"
       : subscription.status === "error"
         ? `Subscription error · ${subscription.lastError || "retrying on reconnect"}`
-        : cipherReady ? "Waiting for wallet and primary RPC" : "Waiting for Kasia cipher";
-  if (storageStatus) storageStatus.textContent = engine.address
+        : cipherReady ? "Waiting for wallet and primary RPC" : "Waiting for Kasia cipher");
+  if (storageStatus) setText(storageStatus, engine.address
     ? "Wallet, contacts, messages, node history and failover records persisted locally"
-    : "Contacts, messages and node history persisted · wallet not loaded";
+    : "Contacts, messages and node history persisted · wallet not loaded");
 }
 
 function updateServiceSummary() {
@@ -11641,7 +11651,7 @@ function settingsBalanceExact() {
 }
 function renderSettingsHeader() {
   const value = document.querySelector("[data-settings-balance-value]");
-  if (value) value.textContent = `${settingsBalanceExact() ?? "--"} ${KAS_UNIT}`;
+  setText(value, `${settingsBalanceExact() ?? "--"} ${KAS_UNIT}`);
   // The connection dot at the top of Settings (K ConnectionStatusIndicator).
   paintConnectionDots();
 }
@@ -18780,10 +18790,10 @@ document.querySelector("[data-help-kusdt]")?.addEventListener("click", () => { o
 const APP_VERSION = "5.7";
 // The build shown: "5.5.1 (1)". Bumped by one on every push, so About says exactly which build is
 // running; it starts over at 1 with each new version (5.5 ran from 1 to 65).
-const APP_DISPLAY_BUILD = 2;
+const APP_DISPLAY_BUILD = 3;
 // Never shown, never reset: bumped by one on every push too, so an open K compares builds in order
 // (ui/app-update.js reads version.json's build) - a reset count would leave everyone behind.
-const APP_BUILD = 528;
+const APP_BUILD = 529;
 // "5.2.2 (194)", as iOS AppVersion.display writes it.
 const APP_VERSION_LABEL = `${APP_VERSION} (${APP_DISPLAY_BUILD})`;
 // The log across reloads starts with this page load's "Launch K …" line (iOS 8e1c3500).
@@ -23917,7 +23927,6 @@ function setChatListFilter(filter) {
   // the rooms' rows checked against the indexer, so a deleted message leaves a preview too (K d089011f)
   if (chatListShows("rooms")) { try { checkListedRoomsAgainstIndexer(); } catch { /* rooms not started */ } }
   if (chatSelectionModeActive) setChatSelectionMode(false);
-  lastChatListHtml = null;
   if (searchInput?.value.trim()) messageSearch().search(searchInput.value, { again: true });
   renderChats();
   restartFade(document.querySelector("[data-app-sidebar] .sidebar-scroll"));
@@ -23976,7 +23985,7 @@ function groupRowHtml(g, { selecting = false, selected = false, active = false }
 // --- The messages a search finds (K 0cfb9cd4, owner 2026-12-25; ui/message-search.js) ---------------------------------
 // (A function, not a const: the boot-time renderChats reaches here before a const would exist.)
 function messageSearch() {
-  return messageSearch.it || (messageSearch.it = createMessageSearch({ readAll: searchableMessages, shows: chatListShows, onChange: () => { lastChatListHtml = null; renderChats(); } }));
+  return messageSearch.it || (messageSearch.it = createMessageSearch({ readAll: searchableMessages, shows: chatListShows, onChange: () => renderChats() }));
 }
 function wordsOf(content) {
   return searchableWords(content, { unwrapReply: (text) => parseReplyEnvelope(text)?.text ?? text, isHidden: isHiddenPlaceholder, linkPreview: giftLinkPreview });
@@ -24130,10 +24139,10 @@ function renderChats() {
     emptyBotsState.querySelector("[data-empty-bots-text]").textContent = KACHAT_BOTS.some((bot) => isOnActiveNetwork(bot.address))
       ? "Add one to get price alerts, follow a wallet or mining address, or ask about Kaspa." : "Bots run on mainnet only.";
   }
+  // only the rows that changed are drawn again (ui/row-list.js)
+  chatRows ||= createRowList(chatList);
   if (noRows) {
-    lastChatListHtml = null;
-    chatList.innerHTML = searching ? hitsHtml || '<p class="chat-search-none">No Results</p>' : requestsRowHtml;
-    chatRowSwipes?.refresh();
+    if (chatRows.draw([{ key: "requests", html: requestsRowHtml }, { key: "hits", html: searching ? hitsHtml || '<p class="chat-search-none">No Results</p>' : "" }])) chatRowSwipes?.refresh();
     return;
   }
 
@@ -24141,34 +24150,34 @@ function renderChats() {
   // chat, "Your Address", which always sits first, right under Message Requests (the owner's call,
   // 2026-11-12; K 5d533a44 too), but not in search results, which go by date.
   const rows = [
-    ...visibleConversations.map((conversationEntry, order) => ({ pinned: !searching && isSelfConversation(conversationEntry), at: conversationRecency(conversationEntry), order, html: () => conversationRowHtml(conversationEntry, {
+    ...visibleConversations.map((conversationEntry, order) => ({ key: `c:${conversationEntry.id}`, pinned: !searching && isSelfConversation(conversationEntry), at: conversationRecency(conversationEntry), order, html: () => conversationRowHtml(conversationEntry, {
       selecting: chatSelectionModeActive,
       selected: selectedChatConversationIds.has(conversationEntry.id),
       active: conversationEntry.id === activeConversationId,
     }) })),
-    ...visibleGroups.map((g, order) => ({ at: groupLastActivityAt(g), order, html: () => groupRowHtml(g, {
+    ...visibleGroups.map((g, order) => ({ key: `g:${g.groupId}`, at: groupLastActivityAt(g), order, html: () => groupRowHtml(g, {
       selecting: chatSelectionModeActive,
       selected: selectedGroupIds.has(g.groupId),
       active: g.groupId === activeGroupId,
     }) })),
     // A room nobody has written in keeps its place (a language room its place in the list, any other
     // its join time: ui/broadcasts.js roomActivityAt).
-    ...visibleRooms.map((room, order) => ({ at: Number(room.lastAt) || -1, order, html: () => roomRowHtml(room, {
+    ...visibleRooms.map((room, order) => ({ key: `r:${room.name}`, at: Number(room.lastAt) || -1, order, html: () => roomRowHtml(room, {
       selecting: chatSelectionModeActive,
       selected: selectedRoomNames.has(room.name),
     }) })),
     // a bot nothing was said to yet: by when it was added
-    ...bots.map((entry, order) => ({ at: entry.at || -2, order, html: () => botRowHtml(entry) })),
+    ...bots.map((entry, order) => ({ key: `b:${entry.bot.address}`, at: entry.at || -2, order, html: () => botRowHtml(entry) })),
   ].sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)) || b.at - a.at || a.order - b.order);
   // iOS: "{n} chat(s)" under the list, wherever the chats show.
   const countLineHtml = !(showsChats || showsGroups) || searching ? "" : `<p class="chat-list-count">${countedText(rows.length, "1 chat", "{n} chats")}</p>`;
   const headingHtml = searching && !chatSelectionModeActive ? `<h2 class="chat-search-heading">${escapeHtml(chatListFilter === "all" ? "Chats" : chatListFilterOptions().find((option) => option.id === chatListFilter)?.title || "Chats")}</h2>` : "";
-  const listHtml = requestsRowHtml + headingHtml + rows.map((row) => row.html()).join("") + countLineHtml + hitsHtml;
-  if (listHtml !== lastChatListHtml) {
-    chatList.innerHTML = listHtml;
-    lastChatListHtml = listHtml;
-    chatRowSwipes?.refresh();
-  }
+  const parts = [
+    { key: "requests", html: requestsRowHtml }, { key: "heading", html: headingHtml },
+    ...rows.map((row) => ({ key: row.key, html: row.html() })),
+    { key: "count", html: countLineHtml }, { key: "hits", html: hitsHtml },
+  ];
+  if (chatRows.draw(parts)) chatRowSwipes?.refresh();
 }
 
 // The state of an outgoing message, said in words next to its glyph: "Sending", "Sent",
@@ -25081,8 +25090,8 @@ function markChatRowOpened(conversationId) {
   if (chatSelectionModeActive) return false;
   const row = chatList?.querySelector(`[data-conversation-id="${CSS.escape(conversationId)}"]`);
   if (!row) return false;
-  lastChatListHtml = null;
-  chatList.querySelectorAll(".chat-row.active").forEach((el) => { if (el !== row) el.classList.remove("active"); });
+  chatList.querySelectorAll(".chat-row.active").forEach((el) => { if (el !== row) { el.classList.remove("active"); chatRows?.touched(el); } });
+  chatRows?.touched(row);
   row.classList.add("active");
   row.classList.remove("unread");
   row.querySelectorAll(".chat-row-unread, .unread-badge, [data-unread-badge]").forEach((el) => el.remove());
@@ -28751,6 +28760,7 @@ function setChatSelectionMode(active) {
   if (chatSelectToggle) chatSelectToggle.textContent = active ? "Cancel" : "Select";
   if (chatSelectAll) chatSelectAll.hidden = !active;
   if (appSidebar) appSidebar.classList.toggle("selecting-chats", active);
+  document.body.classList.toggle("selecting-chats", active);
   updateChatSelectionBar();
   renderChats();
 }
@@ -37419,7 +37429,7 @@ async function exportDiagnosticsFile() {
     const conversations = state.conversations || [];
     let incoming = 0, outgoing = 0;
     for (const entry of conversations) for (const m of entry.messages || []) { if (m.direction === "incoming") incoming += 1; else outgoing += 1; }
-    const logLines = String(engineLog?.textContent || "").split("\n").filter(Boolean).slice(0, 400);
+    const logLines = engineLogText().split("\n").filter(Boolean).slice(0, 400);
     const archive = {
       exportedAt: new Date().toISOString(),
       app: { name: "K", version: APP_VERSION_LABEL, userAgent: navigator.userAgent, language: navigator.language, online: navigator.onLine },

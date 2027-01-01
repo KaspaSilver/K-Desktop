@@ -57,7 +57,7 @@ test("the foot holds you, Settings and Log Out, with the account's name and the 
   const nav = html.slice(html.indexOf('<nav class="sidebar-tabbar" id="side-dock"'), html.indexOf("</nav>", html.indexOf('id="side-dock"')));
   const foot = nav.slice(nav.indexOf("data-dock-foot"));
   assert.ok(foot.indexOf('data-app-tab="profile"') < foot.indexOf('data-app-tab="settings"') && foot.indexOf('data-app-tab="settings"') < foot.indexOf("data-dock-logout"));
-  assert.match(app, /querySelectorAll\("\[data-dock-connection-label\]"\)\.forEach\(\(el\) => \{ el\.textContent = connectionDotLabel; \}\)/);
+  assert.match(app, /querySelectorAll\("\[data-dock-connection-label\]"\)\.forEach\(\(el\) => setText\(el, connectionDotLabel\)\)/);
   // the name a screen goes by is never the account's
   assert.match(app, /:not\(\.sidebar-tab-badge\):not\(\.sidebar-tab-extra\)/);
   assert.match(app, /if \(label\.textContent !== name\) label\.textContent = name;/);

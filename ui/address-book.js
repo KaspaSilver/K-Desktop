@@ -231,6 +231,7 @@ function render() {
   screenEl.classList.toggle("ab-list-mode", !detailAddress);
   if (detailAddress) picked = null;
   screenEl.classList.toggle("ab-selecting", Boolean(picked));
+  document.body.classList.toggle("ab-selecting-rows", Boolean(picked));
   screenEl.innerHTML = detailAddress ? detailHtml(detailAddress) : listHtml();
   (screenEl.querySelector("[data-ab-scroll]") || screenEl).scrollTop = scrollTop;
   if (focusSearch) {

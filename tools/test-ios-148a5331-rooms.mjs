@@ -35,7 +35,7 @@ test("a saved spot or link for Public Chats opens Chats", () => {
 // Since K db9dc228 the rooms are rows of the one Chats list again (tools/test-public-chats-page.mjs).
 test("rooms are rows of the list, by latest activity", () => {
   assert.match(app, /function visibleChatRooms\(\) \{\n  if \(!chatListShows\("rooms"\)\) return \[\];/);
-  assert.match(app, /visibleRooms\.map\(\(room, order\) => \(\{ at: Number\(room\.lastAt\) \|\| -1, order,/);
+  assert.match(app, /visibleRooms\.map\(\(room, order\) => \(\{ key: `r:\$\{room\.name\}`, at: Number\(room\.lastAt\) \|\| -1, order,/);
 });
 
 test("a chat, a group and a room share Chats' pane", () => {

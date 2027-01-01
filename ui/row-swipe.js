@@ -296,8 +296,7 @@ export function attachRowSwipes(listEl, { rowAttr, actionsFor, iconFor, onAction
   return {
     /** The list's rows were just redrawn: put back the row that was out of place. */
     refresh() {
-      layer = null;
-      layerSide = null;
+      removeLayer();
       if (!shown) return;
       if (!enabled() || !rowEl(shown.id)) { reset(); return; }
       const actions = actionsFor(shown.id);
