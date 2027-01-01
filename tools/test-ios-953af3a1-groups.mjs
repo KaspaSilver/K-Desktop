@@ -278,9 +278,9 @@ await test("M5: a wallet-only account sends its scheduled posts, never purges th
     const calls = [];
     const storage = memory();
     storage.setItem("scheduled", JSON.stringify(entries));
-    const deps = { walletOnly: () => walletOnly, accountScopedKey: () => "scheduled", engine: { address: "kaspa:me" } };
+    const deps = { noPostsHere: () => walletOnly, accountScopedKey: () => "scheduled", engine: { address: "kaspa:me" } };
     const body = `let scheduledGeneration = 0, scheduledPosts = []; const SCHEDULED_KEY = "k";
-      ${grab("loadScheduled")} ${grab("walletOnlyAccount")} ${grab("scheduledPostsGoOut")}
+      ${grab("loadScheduled")} ${grab("noPostsAccount")} ${grab("scheduledPostsGoOut")}
       return { loadScheduled, scheduledPostsGoOut };`;
     const run = new Function("deps", "localStorage", "postsFeatureOn", "publishReserved", "purgeScheduledPostsForPostsOff", "sendDueScheduled", body)(
       deps, storage, () => postsOn, () => {}, async () => { calls.push("purge"); }, async () => { calls.push("send"); });
@@ -295,7 +295,7 @@ await test("M5: a wallet-only account sends its scheduled posts, never purges th
   for (const name of ["sendDueScheduledNow", "refreshScheduledFromServer"]) assert.match(grab(name), /if \(!scheduledPostsGoOut\(\)\) \{ await purgeScheduledPostsForPostsOff\(\); return; \}/, name);
   assert.match(grab("sendDueScheduledNow"), /postsOn: scheduledPostsGoOut,[\s\S]*postsOn: scheduledPostsGoOut\(\) \}\)/);
   assert.match(grab("refreshScheduledFromServer"), /fetchScheduledPosts\(\{ engine: deps\.engine, postsOn: scheduledPostsGoOut\(\) \}\)/);
-  assert.match(read("ui/app.js"), /\n\s+walletOnly: \(\) => walletOnlyActive\(\),\n/);
+  assert.match(read("ui/app.js"), /noPostsHere: \(\) => /);
 });
 
 // --- rules --------------------------------------------------------------------------------------------------------------

@@ -1973,7 +1973,17 @@ export class KachatNamesActions {
       }
       case Stage.cancelling: {
         if (p.cancelTxId && await this.registry.isAccepted(p.cancelTxId)) {
-          this._finishCancelled(p);
+          // another send of the commit that landed too is cancelled in its turn: finishing drops the salt that can (K 734f65fe)
+          const cancelled = String(p.commitTxId ?? "").toLowerCase();
+          const left = await this._findCommit(p);
+          if (left.kind === "live") {
+            if (hex(left.utxo.outpoint.txid) !== cancelled || sinceUpdate > 120_000) {
+              this._set(p, (q) => { q.stage = Stage.failed; q.cancelTxId = null; });
+            }
+          } else if (left.kind === "gone" && !(await this._commitInMempool(p))) {
+            this._finishCancelled(p);
+          }
+          // a node behind, or none that answered: the next look
         } else if (sinceUpdate > 120_000 && (await this._commitSpent(p)) === true) {
           // a node that couldn't be asked says nothing: only a commit seen gone is cancelled
           this._finishCancelled(p);
@@ -2005,6 +2015,14 @@ export class KachatNamesActions {
     return tier ? Math.min(await this.feerateForTier(tier), backgroundMaxFeerate) : this.feerate();
   }
 
+  /** Whether a send of the commit, other than one a cancel already spent, waits in a node's mempool. */
+  async _commitInMempool(p) {
+    for (const tx of (p.commitTxIds?.length ? p.commitTxIds : [p.commitTxId])) {
+      if (await this._inMempool(tx)) return true;
+    }
+    return false;
+  }
+
   /** A commit not on chain yet: still waiting in a node's mempool (true), sent again because a
    *  node dropped it (true), or past saving (false: the caller fails it). On a busy network a
    *  low-fee transaction is evicted instead of mined, so silence must not mean "wait" (iOS
@@ -2012,11 +2030,7 @@ export class KachatNamesActions {
   async _commitStillPending(p) {
     const sinceSent = nowMs() - (p.commitSentAt ?? p.createdAt);
     if (sinceSent < 30_000) return true; // just sent: give it time to show up
-    let inMempool = false;
-    for (const tx of (p.commitTxIds?.length ? p.commitTxIds : [p.commitTxId])) {
-      if (await this._inMempool(tx)) { inMempool = true; break; }
-    }
-    if (inMempool) {
+    if (await this._commitInMempool(p)) {
       if (sinceSent > 60_000 && p.lastError == null) {
         this._set(p, (q) => { q.lastError = "The network is busy. Your commit is waiting for a block."; });
       }
@@ -2084,11 +2098,15 @@ export class KachatNamesActions {
         const plan = b.commit({ env, wallet, name: p.name, salt });
         const script = plan.newCommit?.utxo?.entry?.script;
         if (!script || hex(script) !== p.commitScript) throw new Failure("commit: a different script");
+        // Noted before it goes: with its answer lost, or K closed right then, one that landed was nobody's, and its 0.2 KAS
+        // stayed there (K 734f65fe).
+        const going = hex(plan.txid);
+        this._set(p, (q) => { q.commitTxIds = [...new Set([...(q.commitTxIds?.length ? q.commitTxIds : [q.commitTxId]), going])]; });
         return this.service.signAndSubmit(plan, { privateKey: s.privateKey, env });
       });
       this.engine?.log?.(`[KachatNames] commit for ${p.name} sent again: ${txId}`);
       this._set(p, (q) => {
-        q.commitTxIds = [...(q.commitTxIds?.length ? q.commitTxIds : [q.commitTxId]), txId];
+        q.commitTxIds = [...new Set([...(q.commitTxIds?.length ? q.commitTxIds : [q.commitTxId]), txId])];
         q.commitTxId = txId;
         q.commitSentAt = nowMs();
         q.commitResends = (q.commitResends ?? 0) + 1;

@@ -38,10 +38,10 @@ test("the Chatting Address reads Main Address", () => {
 });
 
 test("the app: the dock, the syncs, Posts and the top bar follow the kind", () => {
-  assert.match(app, /if \(walletOnlyActive\(\)\) return \{ dock: \[\.\.\.WALLET_ONLY_DOCK\], hub: \[\] \};/);
-  assert.match(app, /if \(walletOnlyActive\(\)\) tab = walletOnlyTabFor\(tab\) \|\| "wallet";/);
+  assert.match(app, /if \(kind === "walletOnly"\) return \{ dock: \[\.\.\.WALLET_ONLY_DOCK\], hub: \[\] \};/);
+  assert.match(app, /const there = tabOnKind\(kind, tab\);/);
   assert.match(app, /if \(walletOnlyActive\(\)\) return 0; \/\/ a wallet-only account reads nothing social/);
-  assert.match(app, /function postsFeatureOn\(\) \{\n[^\n]*\n\s+if \(walletOnlyActive\(\)\) return false;/);
+  assert.match(app, /function postsFeatureOn\(\) \{\n[^\n]*\n\s+if \(accountKindNow\(\) !== "social"\) return false;/);
   assert.match(app, /if \(button\.dataset\.appTab === "notifications"\) \{ openWalletNotificationsBell\(\); return; \}/);
   assert.match(app, /shown = main != null && others != null \? kasTextFromSompi\(main \+ BigInt\(others\)\) : "--";/);
   assert.match(app, /applyPendingAccountKind\(wallet\.address\);\n\s+activateWalletDataScope\(wallet\.address, \{ migrateLegacy: false \}\);/g);
@@ -49,13 +49,12 @@ test("the app: the dock, the syncs, Posts and the top bar follow the kind", () =
   assert.match(html, /data-app-tab="notifications" hidden/);
 });
 
-test("sign-in: Saved Accounts with a count on its own screen, Advanced asks which, Import asks the kind", () => {
+test("sign-in: Saved Accounts with a count on its own screen, every way of adding an account asks the kind (K 5.7)", () => {
   assert.match(html, /data-logged-out-saved hidden><span aria-hidden="true">👥<\/span>Saved Accounts<b class="logged-out-count" data-logged-out-saved-count><\/b>/);
   assert.match(html, /data-saved-accounts-screen hidden/);
-  assert.match(html, /data-logged-out-advanced><span aria-hidden="true">⚙︎<\/span>Advanced</);
-  assert.match(app, /title: "Create a Wallet-Only Account", subtitle: "Just your Kaspa and usernames\. No chats, posts or anything else social\."/);
-  assert.match(app, /title: "What kind of account\?",\n\s+message: "Either way, your words open the same Kaspa\. To change it later, import them again\."/);
-  assert.match(app, /tag\.textContent = "Wallet Only";/);
+  assert.match(html, /data-logged-out-passphrase>/);
+  assert.match(app, /title = "What kind of account\?", message = "You can change it later in Settings > Appearance\."/);
+  assert.match(app, /tag\.textContent = accountKindTitle\(kind\);/);
 });
 
 console.log(`ios 5.6 wallet only: ${passed} passed`);

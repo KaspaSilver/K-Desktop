@@ -118,8 +118,6 @@ await test("#5 the sweep's save is guarded, and create/import start the timers r
   assert.match(sweep, /try \{\s*if \(contactNotesReadDue\(\)\)[\s\S]*?\} catch \(error\) \{ appendEngineLog\(`Contact notes check failed/);
   assert.equal((app.match(/\.finally\(\(\) => startAutomaticRefresh\(\)\);/g) || []).length, 2, "create and import");
   assert.doesNotMatch(app, /await refreshAllConversations\(\{ quiet: true \}\);\s*startAutomaticRefresh\(\);/);
-  const onboarding = extractFunction(app, "runPostOnboardingSync");
-  assert.match(onboarding, /\} catch \(error\) \{\s*appendEngineLog\(`Post-onboarding sync failed[^\n]*\n\s*\}\s*\/\/[^\n]*\n\s*startAutomaticRefresh\(\);/);
 });
 
 // --- #30 the private key clipboard wipe ----------------------------------------------------------

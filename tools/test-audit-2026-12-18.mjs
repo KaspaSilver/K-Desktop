@@ -122,7 +122,7 @@ await test("K 47463893 sweep: mentions, expired listings, named hidden addresses
   assert.match(read("engine/kachat-names/actions.js"), /throw ActionError\.buyNameNotActive\(\);/);
   assert.match(app, /showAutoHiddenFunded\(\(index\) => named\.has\(index\), tidyOwner\)/);
   assert.match(app, /pendingAccountKind === "walletOnly" \? "Your Main Address" : "Your chatting address"/);
-  assert.match(app, /if \(!there\) \{ showCopyToast\("This account is wallet only, so it can't open that\."\); return false; \}/);
+  assert.match(app, /if \(!there\) \{ sayNotOnThisAccount\(kind\); return false; \}/);
   assert.match(read("ui/gift-screens.js"), /\$\{raiseFeeCardHtml\(address\)\}\$\{qrHtml\(link, copy\.copied\)\}/);
   // an older signed edit put on chain again doesn't become the newest
   const fallback = read("engine/kaposts-chain-fallback.js");

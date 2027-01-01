@@ -392,9 +392,9 @@ export function decodeNameState(s) {
 /** An offer state -> OfferFields. */
 export function decodeOfferState(s) {
   if (s.length !== 108 || s[0] !== 0x20 || s[33] !== 0x20 || s[66] !== 0x20 || s[99] !== 0x08) throw new Failure("not an offer state");
-  return makeOfferFields({
-    key: s.slice(1, 33), buyer: s.slice(34, 66), seller: s.slice(67, 99), refundAfter: decodeNum8(s.subarray(100, 108)),
-  });
+  const refundAfter = decodeNum8(s.subarray(100, 108));
+  if (refundAfter < 0n) throw new Failure("an offer's refund time is negative");
+  return makeOfferFields({ key: s.slice(1, 33), buyer: s.slice(34, 66), seller: s.slice(67, 99), refundAfter });
 }
 
 // MARK: Scripts

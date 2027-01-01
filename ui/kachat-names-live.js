@@ -1590,6 +1590,8 @@ function openProfileSaveSheet({ title, confirmTitle, doneTitle, makeProfile, onS
   return st.layer;
 }
 
+const PROFILE_UNREAD = "Couldn't reach the network. Try again in a moment.";
+
 /** The chatting address's balance in sompi, or null while unknown. */
 function walletBalanceSompi() {
   try {
@@ -3620,9 +3622,10 @@ export function createNameDetail(initial, { mode = "market", owner = "market", h
         const address = actions.myAddress;
         if (address) {
           // the newest profile, wherever it was saved, so the new primary keeps its pictures and bio
-          try { await registry.syncOwnProfile?.(address); } catch { /* the device copy stays */ }
+          // One that can't be read stops here: saved as if there were none, it wiped the picture and bio (K 2d31512f).
+          if (!(await registry.readOwnProfile(address))) throw new Error(PROFILE_UNREAD);
           base = (await registry.ownProfile(address))?.profile ?? null;
-          if (!base) { try { base = (await registry.identity(address))?.profile ?? null; } catch { base = null; } }
+          if (!base) { try { base = (await registry.identity(address))?.profile ?? null; } catch { throw new Error(PROFILE_UNREAD); } }
         }
         return new Profile({
           avatar: base?.avatar ?? null, banner: base?.banner ?? null, bio: base?.bio ?? null,
@@ -5364,7 +5367,12 @@ export function openLiveProfileEditor(owner = "profile") {
       if (launched) { try { await registry.refreshIfStale(); } catch { /* use what we have */ } }
       // Start from the newest profile, wherever it was saved (another device included; iOS
       // 5d4ce87), so a save here never overwrites it with an older one.
-      try { await registry.syncOwnProfile?.(address); } catch { /* the device copy stays */ }
+      if (!(await registry.readOwnProfile(address))) {
+        if (closed) return;
+        readFailed = true;
+        renderBody();
+        return;
+      }
       let p = null;
       // A read that failed isn't "no profile": the fields stay off with Retry, or Save would write blanks over the real
       // profile (K 1c54aa68, audit 2026-12-10-3 M5). An answer with no profile is fine.

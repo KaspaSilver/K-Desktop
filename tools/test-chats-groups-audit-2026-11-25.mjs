@@ -6,6 +6,7 @@
 // engine's GroupManager runs for real on in-memory localStorage with genuinely sealed payloads.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { createOutgoingEdits, settlesEdit } from "../engine/outgoing-edits.js";
 
 class MemoryStorage {
   constructor() { this.map = new Map(); this.failKeys = new Set(); }
@@ -154,6 +155,7 @@ function groupStores(rows = []) {
       baseKey, prefix: "acct",
       storage: { get: (key) => (chat.has(key) ? chat.get(key) : null), set: (key, value) => chat.set(key, value), remove: (key) => chat.delete(key), keys: () => [...chat.keys()] },
     })])),
+    outgoingEdits: createOutgoingEdits(), settlesEdit,
     groupMessages: () => rows,
     MESSAGE_EDIT_MAX_LENGTH: 4000,
     isEditableContent: () => true,
@@ -355,6 +357,7 @@ test("#33 an incoming edit naming a payment bubble or a handshake row is dropped
     between("function applyLocalEdit(", "// Matches iOS's MessageReactionContent"),
   ].join("\n");
   const { applyLocalEdit } = build(source, {
+    settlesEdit,
     engine: { address: ME },
     contactForConversation: () => ({ address: ALICE }),
     isEditableContent: () => true,

@@ -9,7 +9,7 @@ import { readFileSync } from "node:fs";
 import { accountGuard } from "../ui/account-guard.js";
 import { withoutFailedTwins } from "../ui/leftover-sends.js";
 import { voiceInfoKey, createVoiceInfoCache } from "../ui/voice-info-cache.js";
-import { soundKindOfDataUrl, opusSeconds, MAX_DECODED_SECONDS } from "../engine/received-audio.js";
+import { soundKindOfDataUrl, opusSeconds, countedSeconds, MAX_DECODED_SECONDS } from "../engine/received-audio.js";
 import { buildWebM, makeOpusHead } from "../engine/webm-opus.js";
 
 const app = readFileSync(new URL("../ui/app.js", import.meta.url), "utf8");
@@ -220,14 +220,14 @@ function waveformHarness(decodeFails) {
     }
     async close() { this.closed = true; }
   }
-  const source = between("function decodeWaveform(", "// `chatStyle` (1:1 and group threads");
+  const source = between("let waveformTurn", "// `chatStyle` (1:1 and group threads");
   const { decodeWaveform } = build(source, {
     // the note's own data: address, read in place (ui/local-url-bytes.js), never fetched
     localUrlBlob,
     fetch: async () => { throw new Error("a note's data: address is never fetched (the CSP refuses it)"); },
     window: { AudioContext: FakeAudioContext },
     voiceWaveformCache: createVoiceInfoCache(),
-    voiceInfoKey, soundKindOfDataUrl, opusSeconds, MAX_DECODED_SECONDS,
+    voiceInfoKey, soundKindOfDataUrl, opusSeconds, countedSeconds, MAX_DECODED_SECONDS,
     VOICE_WAVEFORM_BARS: 40,
   }, "{ decodeWaveform }");
   return { decodeWaveform, contexts };

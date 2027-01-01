@@ -6,13 +6,11 @@
 // index.html and shown by clearing `hidden`, or created on demand and appended. So one observer
 // covers them all instead of each screen opting in.
 
-// Alerts, blocking progress and the onboarding guide stay centred: iOS centres its alerts and
+// Alerts and blocking progress stay centred: iOS centres its alerts and
 // full-screen flows, and a progress card that cannot be closed has nothing to drag.
 const CENTRED = [
   ".app-dialog-backdrop.is-alert",
   ".progress-blocking",
-  ".initial-sync-backdrop",
-  "[data-setup-guide-modal]",
   "[data-delete-confirm-modal]",
   "[data-password-modal]",
   "[data-cold-confirm-modal]",

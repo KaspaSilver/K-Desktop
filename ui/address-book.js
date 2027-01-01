@@ -9,7 +9,7 @@
 
 import {
   addressBookEntries, addressBookEntry, addressBookIsEmpty, searchAddressBook, addressBookPhoto,
-  saveAddressBookEntry, removeAddressBookEntry, normalizeAddressBookAddress,
+  saveAddressBookEntry, removeAddressBookEntry, removeAddressBookEntries, normalizeAddressBookAddress,
   addressBookPhotoBytes, removeAllAddressBookPhotos, onAddressBookChange,
   addressBookExportJson, addressBookExportFileName, importAddressBookExport,
   ADDRESS_BOOK_PHOTO_MAX_SIDE, ADDRESS_BOOK_PHOTO_QUALITY,
@@ -67,6 +67,11 @@ let active = false;
 let detailAddress = null;
 let searchText = "";
 let copiedTimer = 0;
+/** Select, to delete several at once (K 4755b0a7, owner 2026-12-31): null when not selecting, else the picked addresses. What's
+ *  picked stays picked while the search changes. */
+let picked = null;
+function pickedEntries() { return picked ? addressBookEntries().filter((entry) => picked.has(entry.address)) : []; }
+function allShownPicked() { const shown = searchAddressBook(searchText); return shown.length > 0 && shown.every((entry) => picked?.has(entry.address)); }
 
 const esc = (value) => (deps?.escapeHtml ? deps.escapeHtml(String(value ?? "")) : String(value ?? "")
   .replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])));
@@ -117,8 +122,10 @@ function entryName(entry) {
 // ---------------------------------------------------------------------------------------------
 
 function rowHtml(entry) {
+  const isPicked = picked?.has(entry.address);
   return `
-    <button type="button" class="ab-row" data-ab-open="${esc(entry.address)}">
+    <button type="button" class="ab-row${picked ? " ab-row-selecting" : ""}" ${picked ? `data-ab-pick="${esc(entry.address)}" aria-pressed="${Boolean(isPicked)}"` : `data-ab-open="${esc(entry.address)}"`}>
+      ${picked ? `<span class="ab-pick${isPicked ? " on" : ""}" aria-hidden="true">${isPicked ? ICONS.circleCheck : ICONS.circle}</span>` : ""}
       ${addressBookAvatarHtml(entry.address, "chat-avatar ab-avatar ab-avatar-38")}
       <span class="ab-row-copy">
         <strong>${esc(entryName(entry))}</strong>
@@ -144,11 +151,14 @@ function emptyStateHtml() {
 
 function listHtml() {
   const empty = addressBookIsEmpty();
+  if (empty) picked = null;
   // The title and search field stay put, above the list's own scroll (iOS PinnedListHeader,
   // KaChat-iPhone d063b897); no field until there is something to search.
   return `
     <div class="kaposts-header ab-header ab-list-header">
       <h1 class="kaposts-title">Contacts</h1>
+      ${empty ? "" : `${picked ? `<button type="button" class="ab-select-button" data-ab-select-all>${allShownPicked() ? "Deselect All" : "Select All"}</button>` : ""}
+      <button type="button" class="ab-select-button" data-ab-select>${picked ? "Cancel" : "Select"}</button>`}
     </div>
     <button class="new-chat-fab ab-fab k-action-pill" type="button" data-ab-actions data-action-menu-button aria-haspopup="menu" aria-expanded="false" aria-label="Contact Actions">${ICONS.plus}<span>Contact Actions</span></button>
     ${empty ? emptyStateHtml() : `
@@ -161,7 +171,10 @@ function listHtml() {
       </div>
       <div class="ab-body ab-list-scroll" data-ab-scroll>
         <div class="ab-list" data-ab-list>${listRowsHtml()}</div>
-      </div>`}`;
+      </div>
+      ${picked ? `<div class="chat-selection-bar ab-selection-bar">
+        <button type="button" class="chat-selection-action danger" data-ab-delete-picked aria-label="Delete" title="Delete"${pickedEntries().length ? "" : " disabled"}>${ICONS.trash}<span class="ab-delete-words">${pickedEntries().length > 1 ? `Delete ${pickedEntries().length.toLocaleString()} Contacts` : pickedEntries().length ? "Delete 1 Contact" : "Click the contacts to delete"}</span></button>
+      </div>` : ""}`}`;
 }
 
 function actionRow({ attr, icon, label, danger = false, disabled = false }) {
@@ -216,6 +229,8 @@ function render() {
   // The list has its own scroll, under its fixed title and search field; a contact's page scrolls whole.
   const scrollTop = (screenEl.querySelector("[data-ab-scroll]") || screenEl).scrollTop;
   screenEl.classList.toggle("ab-list-mode", !detailAddress);
+  if (detailAddress) picked = null;
+  screenEl.classList.toggle("ab-selecting", Boolean(picked));
   screenEl.innerHTML = detailAddress ? detailHtml(detailAddress) : listHtml();
   (screenEl.querySelector("[data-ab-scroll]") || screenEl).scrollTop = scrollTop;
   if (focusSearch) {
@@ -227,6 +242,22 @@ function render() {
 function renderListRowsOnly() {
   const list = screenEl?.querySelector("[data-ab-list]");
   if (list) list.innerHTML = listRowsHtml();
+  const all = screenEl?.querySelector("[data-ab-select-all]");
+  if (all) all.textContent = allShownPicked() ? "Deselect All" : "Select All";
+}
+
+/** Names the one picked, or counts them. */
+async function deletePicked() {
+  const entries = pickedEntries();
+  if (!entries.length) return;
+  const ok = await deps?.confirmDialog?.({
+    title: entries.length === 1 ? `Delete ${entryName(entries[0])} from your contacts?` : `Delete ${entries.length.toLocaleString()} Contacts?`,
+    confirmLabel: "Delete",
+    destructive: true,
+  });
+  if (!ok) return;
+  picked = null;
+  if (!removeAddressBookEntries(entries.map((entry) => entry.address))) render();
 }
 
 async function confirmDelete(entry) {
@@ -252,6 +283,22 @@ async function onScreenClick(event) {
   const target = event.target instanceof Element ? event.target : null;
   if (!target) return;
   if (target.closest("[data-ab-add]")) { openAddressBookEditor({ address: null }); return; }
+  if (target.closest("[data-ab-select]")) { picked = picked ? null : new Set(); render(); return; }
+  if (target.closest("[data-ab-select-all]")) {
+    const all = allShownPicked();
+    for (const entry of searchAddressBook(searchText)) { if (all) picked.delete(entry.address); else picked.add(entry.address); }
+    render();
+    return;
+  }
+  const pick = target.closest("[data-ab-pick]");
+  if (pick && picked) {
+    const address = pick.getAttribute("data-ab-pick");
+    if (!picked.delete(address)) picked.add(address);
+    render();
+    [...screenEl.querySelectorAll("[data-ab-pick]")].find((row) => row.getAttribute("data-ab-pick") === address)?.focus({ preventScroll: true });
+    return;
+  }
+  if (target.closest("[data-ab-delete-picked]")) { deletePicked(); return; }
   const open = target.closest("[data-ab-open]");
   if (open) { detailAddress = open.getAttribute("data-ab-open"); render(); screenEl.scrollTop = 0; return; }
   if (target.closest("[data-ab-back]")) { detailAddress = null; render(); return; }
@@ -331,6 +378,7 @@ export function showAddressBook() {
 }
 
 export function hideAddressBook() {
+  picked = null;
   active = false;
 }
 
@@ -345,6 +393,7 @@ export function refreshAddressBookScreens() {
 export function resetAddressBookForAccount() {
   detailAddress = null;
   searchText = "";
+  picked = null;
   closePicker(null);
   closeEditor(null);
   closeActionMenu();

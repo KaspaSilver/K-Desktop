@@ -206,7 +206,7 @@ await test("the default tip: up to 10 KAS goes, over it opens the tip screen, un
 const plusItems = (over = {}) => {
   const ctx = {
     state: { conversations: [{ id: "c" }] }, activeConversationId: "c", contactForConversation: () => ({ address: "kaspa:q" }), isSelfConversation: () => false, isKachatBot: () => false,
-    kusdtWallet: {}, isNextcloudConnected: () => false, inboxSupportKnown: () => true, isPrivateChat: () => false, handshakeButtonLabel: () => "Send Handshake",
+    dollarsHere: () => true, isNextcloudConnected: () => false, inboxSupportKnown: () => true, isPrivateChat: () => false, handshakeButtonLabel: () => "Send Handshake",
     COMPOSER_PLUS_ICONS: {}, ACTION_TILE_ICONS: {}, KASPA_LOGO_PICTURE: "<img>", composerDollarItems: () => [{ id: "kusdt", title: "kUSDT", startsGroup: true }], mediaRouteItems: () => [], startComposerMedia() {}, pickComposerGif() {}, CHESS_ICON_HTML: "", composerChessItems: () => [],
     giftsOpen: () => true, activeAccountMnemonic: () => "words", GIFT_ICON: "", composerKaspaTotalText: () => "1 KAS", composerSendLogosHtml: () => "", openChatGift() {}, ...over,
   };
@@ -220,13 +220,13 @@ await test("the 1:1 +'s panel (K 1de489f0 plusItems): its order, and what each c
   assert.deepEqual(plusItems({ isKachatBot: () => true }), ["Send Kaspa"], "a bot only takes text and Kaspa");
   const sendNext = (over = {}) => Array.from(vm.runInNewContext(`${fnSource(app, "composerPlusItems")}; composerPlusItems()[0].next`, {
     state: { conversations: [{ id: "c" }] }, activeConversationId: "c", contactForConversation: () => ({ address: "kaspa:q" }), isSelfConversation: () => false, isKachatBot: () => false,
-    kusdtWallet: {}, isNextcloudConnected: () => false, inboxSupportKnown: () => true, isPrivateChat: () => false, COMPOSER_PLUS_ICONS: {}, ACTION_TILE_ICONS: {}, KASPA_LOGO_PICTURE: "<img>",
+    dollarsHere: () => true, isNextcloudConnected: () => false, inboxSupportKnown: () => true, isPrivateChat: () => false, COMPOSER_PLUS_ICONS: {}, ACTION_TILE_ICONS: {}, KASPA_LOGO_PICTURE: "<img>",
     composerDollarItems: () => [{ id: "kusdt", title: "kUSDT", startsGroup: true }], mediaRouteItems: () => [], startComposerMedia() {}, pickComposerGif() {}, CHESS_ICON_HTML: "", composerChessItems: () => [],
     giftsOpen: () => true, activeAccountMnemonic: () => "words", GIFT_ICON: "", composerKaspaTotalText: () => "1 KAS", composerSendLogosHtml: () => "", openChatGift() {}, ...over,
   }), (item) => `${item.title}${item.startsGroup ? "|" : ""}`);
   assert.deepEqual(sendNext(), ["Kaspa|", "kUSDT", "Kaspa Gift"]);
   assert.deepEqual(sendNext({ activeAccountMnemonic: () => "" }), ["Kaspa|", "kUSDT"], "no words, no gift");
-  assert.deepEqual(sendNext({ kusdtWallet: null }), ["Kaspa|", "Kaspa Gift"]);
+  assert.deepEqual(sendNext({ dollarsHere: () => false }), ["Kaspa|", "Kaspa Gift"]);
   // no File row since K fda98c49 (it was Nextcloud's)
   assert.ok(!plusItems().includes("File"));
   assert.equal(plusItems({ inboxSupportKnown: () => false }).at(-1), "Send Handshake");

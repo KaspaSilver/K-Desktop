@@ -80,7 +80,7 @@ export const INHERITANCE_SCREEN_TEXT = Object.freeze({
   title: "Inheritance Vaults",
   introTitle: "Leave Your Kaspa to Someone",
   introPoints: [
-    ["hourglass", "Pick a limit, from 1 month to 10 years. Until it ends, the Kaspa can't be spent."],
+    ["hourglass", "Pick a limit, from 1 month to 2 years. Until it ends, the Kaspa can't be spent."],
     ["check", "Check in any time to start the limit again."],
     ["trusted", "If you stop checking in, it can go to the Trusted Address you chose for that vault, and nowhere else."],
     ["back", "Changed your mind? End early sends it to your Reset Address."],
@@ -128,7 +128,7 @@ export const INHERITANCE_SCREEN_TEXT = Object.freeze({
   limitQuestion: "How long without a check-in?",
   testToggle: "End after 5 minutes, for testing",
   atLeast: "A limit is at least 1 month.",
-  atMost: "A limit is at most 10 years.",
+  atMost: "A limit is at most 2 years.",
   madeToday: (day) => `Made today, it would end on ${day}. Every check-in starts it again.`,
   receiveOnly: "Only Kaspa can be sent here.",
   receiveChanges: "This address changes after every check-in. Don't save it for later.",
@@ -451,7 +451,7 @@ export function openPlan({ make, onBack = null, onChangeFrom = null, onDone = nu
 // MARK: - Making one (K InheritanceCreateView): who pays for its backup, who it's left to, the Reset Address the first
 // time, the limit, one Review for everything, and where Kaspa goes in
 
-const MONTHS = Array.from({ length: 12 }, (_, n) => n), YEARS = Array.from({ length: 11 }, (_, n) => n);
+const MONTHS = Array.from({ length: 12 }, (_, n) => n), YEARS = Array.from({ length: InheritanceID.longestNewMonths / 12 + 1 }, (_, n) => n);
 /** One step of it, as HTML (`state`: `{ step, isFirst, payers, loaded, payer, most, trusted, reset, years, months, isTest }`). */
 export function inheritanceCreateHtml(state) {
   const frame = (title, body, { back = null, next = "next", continueTitle = "Continue", enabled = true } = {}) => stepScreenHtml({ title, body, back, cancelTitle: "Cancel", continueTitle, continueOn: next, canContinue: enabled, className: "inh-create" });
@@ -469,7 +469,7 @@ export function inheritanceCreateHtml(state) {
     const check = manager.resetCheck(state.reset, state.trusted);
     return frame("Reset Address", `<h3 class="ss-question">${esc(T.resetQuestion)}</h3>${T.resetNotes.map(explain).join("")}${addressFieldHtml("reset", state.reset, check.problem, check.script && check.isOwn ? T.resetOwn : "")}`, { back: "back", enabled: Boolean(check.script) });
   }
-  const limit = state.isTest ? InheritanceID.testMinutes : state.years * 12 + state.months, valid = state.isTest || (limit >= 1 && limit <= InheritanceID.maximumMonths);
+  const limit = state.isTest ? InheritanceID.testMinutes : state.years * 12 + state.months, valid = state.isTest || (limit >= 1 && limit <= InheritanceID.longestNewMonths);
   const clock = InheritanceID.clock(limit);
   const select = (name, values, value, unit) => `<select class="inh-select" data-inh-field="${name}"${state.isTest ? " disabled" : ""}>${values.map((n) => `<option value="${n}"${n === value ? " selected" : ""}>${n} ${unit}${n === 1 ? "" : "s"}</option>`).join("")}</select>`;
   return frame("Inheritance Vaults", `<h3 class="ss-question">${esc(T.limitQuestion)}</h3>
@@ -482,7 +482,7 @@ const scriptOf = (address) => (address ? manager.resetCheck(address).script || n
 function payerListHtml(list, loaded, picked) {
   if (!loaded) return '<span class="covenant-loading"><span class="sk-spinner" aria-hidden="true"></span>Checking…</span>';
   // none holds enough: the way to Manage Addresses, where Kaspa is moved between them (K VaultPayerList, audit 2026-12-18)
-  if (!list.length) return deps.openManageAddresses ? '<button type="button" class="ss-continue inh-manage" data-step="manage">Go to Manage Addresses</button>' : `<p class="inh-explain">${esc("No address holds enough yet.")}</p>`;
+  if (!list.length) return deps.openManageAddresses && deps.hasManageAddresses?.() !== false ? '<button type="button" class="ss-continue inh-manage" data-step="manage">Go to Manage Addresses</button>' : `<p class="inh-explain">${esc("No address holds enough yet.")}</p>`;
   // K's VaultPayerList, as Timed Vaults draws it: a card each, the check (filled when picked) first, then the name, the
   // balance under it and the address cut in the middle (audit 2026-12-18: a list with the check at the end)
   return `<div class="inh-payers">${list.map((payer) => `<button type="button" class="sk-card inh-payer${payer.index === picked ? " picked" : ""}" data-step="pick" data-index="${payer.index}" aria-pressed="${payer.index === picked}">
@@ -612,9 +612,8 @@ export function openInheritanceReceive(raw) {
         try { deposit = await manager.depositAddress(id); problem = ""; } catch (error) {
           problem = userFacingError(error);
           screen.update();
-          // its backup may take a moment to land
-          if (error?.code !== "backingUp") return;
-          await new Promise((done) => setTimeout(done, 3_000));
+          // for as long as this is up: its backup may take a moment to land, the network may be back in one (K audit 2026-12-31-2)
+          do await new Promise((done) => setTimeout(done, 3_000)); while (document.hidden && screen.open);
         }
       }
       screen.update();

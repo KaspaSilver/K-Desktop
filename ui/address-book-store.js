@@ -353,16 +353,22 @@ export function saveAddressBookEntry({ address, name, note = "", photo } = {}) {
 }
 
 /** Deletes an entry (and its photo), leaving a tombstone for the backup merge. */
-export function removeAddressBookEntry(address) {
+export function removeAddressBookEntry(address) { return removeAddressBookEntries([address]) > 0; }
+/** Several at once, saved once (K 4755b0a7). How many went. */
+export function removeAddressBookEntries(addresses) {
   const c = load();
-  const key = normalizeAddressBookAddress(address);
-  if (!c.wallet || !c.entries.has(key)) return false;
-  c.entries.delete(key);
-  c.deleted.set(key, config.now());
-  deletePhoto(c.wallet, key);
+  if (!c.wallet) return 0;
+  const gone = [...new Set((addresses || []).map(normalizeAddressBookAddress))].filter((key) => c.entries.has(key));
+  if (!gone.length) return 0;
+  const now = config.now();
+  for (const key of gone) {
+    c.entries.delete(key);
+    c.deleted.set(key, now);
+    deletePhoto(c.wallet, key);
+  }
   persist();
   emit("edit");
-  return true;
+  return gone.length;
 }
 
 // ---------------------------------------------------------------------------------------------

@@ -197,7 +197,7 @@ await test("seven pages, each built from a section of that name; every old optio
     "Appearance": ["data-language-select", "data-currency-select", "data-pref-estimate-fees", "data-pref-profile-badge", 'data-settings-open-subscreen="kaspa-hub"'],
     "Storage": ["data-retention-select", 'data-settings-open-subscreen="cache"', 'data-shell-action="export-history"', 'data-shell-action="import-history"', 'data-shell-action="resync"'],
     "Advanced": ['data-settings-open-subscreen="connection-settings"', 'data-settings-open-subscreen="explorer"', 'data-settings-open-subscreen="diagnostics"', "data-pref-testnet"],
-    "Help & About": ["data-help-welcome", "data-help-kns", "data-help-kusdt", "data-profile-created", "data-profile-version", "data-settings-terms", "data-profile-licenses"],
+    "Help & About": ["data-help-kns", "data-help-kusdt", "data-profile-created", "data-profile-version", "data-settings-terms", "data-profile-licenses"],
   })) for (const marker of markers) assert.ok(on(name).includes(marker), `${name}: ${marker}`);
   // balanced: one page's markup never runs into the next
   for (const page of pages) { const body = page.slice(0, page.indexOf("</section>")); assert.equal((body.match(/<div\b/g) || []).length, (body.match(/<\/div>/g) || []).length, body.slice(0, 120)); }

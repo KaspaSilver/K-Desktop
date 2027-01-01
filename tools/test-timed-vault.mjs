@@ -69,10 +69,10 @@ await test("the scripts are silverc's, byte for byte, for every wait (compile.py
     safe, next: fill(0x33, 35), ahead: fill(0x33), trusted: placeholderTrusted, trustedSecret: secret, network }));
   const safeRedeem = V.safeRedeem({ safeKey: fill(0x99), escapeKey: fill(0x88), trustedHash: V.trustedHash(placeholderTrusted, secret) });
   const all = `${made.map((r) => `${hex(r.redeem)}|${hex(r.holdRedeem)}`).join("\n")}\n${hex(safeRedeem)}`;
-  // silverc 0.1.0 on K 5.6's contracts/vault.sil, vault_hold.sil and vault_safe.sil (K 75f61141)
-  assert.equal(createHash("sha256").update(all).digest("hex"), "6b8e2b871dd5977ff181f190d99e5e8be2472842dd09ea227e596393e33bb321");
-  assert.equal(made[0].redeem.length, 1191);
-  assert.equal(made[0].holdRedeem.length, 1348);
+  // silverc 0.1.0 on K 5.7's contracts/vault.sil, vault_hold.sil and vault_safe.sil (K 734f65fe)
+  assert.equal(createHash("sha256").update(all).digest("hex"), "91ae27619d31e916914eee1b85fded78132eb7e0059060cb086bc6eb83dea4da");
+  assert.equal(made[0].redeem.length, 1239);
+  assert.equal(made[0].holdRedeem.length, 1396);
   assert.deepEqual({ ...V.VAULT_TAGS }, { start: "b5db2731", recover: "0f9275c2", send: "e445fe19", hurry: "3d12c82f", cancel: "7668511c", escape: "5c364751", back: "8a3ae821", safeSpend: "bf4a1660" });
   const silverc = process.env.K_SILVERC === "1" ? "/Users/restosaved/silverscript/target/release/silverc" : process.env.K_SILVERC;
   if (!silverc) return;
@@ -112,13 +112,13 @@ await test("a chain of a thousand, each naming the next, every key its own, the 
   console.log(`  (a thousand rules in ${(took / 1000).toFixed(2)} s)`);
 });
 
-await test("K iPhone makes the same vault: its own self-test's addresses (K 75f61141 WaitingPeriodSelfTest, mainnet's names)", () => {
+await test("K iPhone makes the same vault: its own self-test's addresses (K 734f65fe WaitingPeriodSelfTest, mainnet's names)", () => {
   const same = V.timedVaultChain({ root, vault, recoveryKey: recoveryPublic, safeKey: safePublic, trusted, network: "mainnet" });
   assert.deepEqual([same[3].lockingScript, same[3].holdScript, same[4].lockingScript, same[640].lockingScript].map((script) => hex(script)), [
-    "aa20e02e5771f8eba5d5e373a4c368358b0a9f4104406d5ae791d691a79476f0012387",
-    "aa20054941553320be3a2b27687b349483666c4775424bba2de3e7be94d2028ffa2e87",
-    "aa208a6fa77b23099e8b05a0ef8b22d7424971bb61f207a930647088056c78dbbdcb87",
-    "aa201c3c9368c88a105685debda2c82f3a5d7c6c856109d11fd03cb213a48282d98b87",
+    "aa205383f0e203fbde2e70d321f7cdc8513c4f0ee8b4532e61981e2207339c57d65387",
+    "aa20a1cd2324fffa24588b761482ada96c25e6350f849f10b9e28cc2ade8f3363a8687",
+    "aa201e0152252eb7734c24b852545e0bb7ce9baf3d473c7b5fab81b1e5b0b7569a9887",
+    "aa20b609decb86bea87cd4efd9c0b046d99291357d88bdb789b0cdce291326cf6ce887",
   ]);
 });
 
@@ -167,8 +167,8 @@ await test("another Recovery Phrase, Trusted Address, vault number or network ma
 await test("network-specific key names (audit MON-1): vault and inherit only", () => {
   assert.equal(V.vaultKeyName("vault:x", "mainnet"), "mainnet:vault:x");
   assert.equal(V.vaultKeyName("inherit:x", "mainnet"), "mainnet:inherit:x");
-  // Timed Vaults' contracts changed on 2026-12-21, Inheritance Vaults' didn't
-  assert.equal(V.vaultKeyName("vault:x", "testnet"), "testnet3:vault:x");
+  // Timed Vaults' contracts changed on 2026-12-21 and 2026-12-31, Inheritance Vaults' didn't
+  assert.equal(V.vaultKeyName("vault:x", "testnet"), "testnet4:vault:x");
   assert.equal(V.vaultKeyName("inherit:x", "testnet"), "testnet2:inherit:x");
   for (const info of ["gift:1", "gift-testnet:1", "invite:keeper", "invite:link:a", "kachat-covenants-v1"]) {
     assert.equal(V.vaultKeyName(info, "mainnet"), info);
@@ -288,6 +288,16 @@ await test("fees: at the most the contracts let each spend pay, and priced as K 
   assert.equal(dear[0].model.outputs[0].amount, BigInt(dearHeld.amountSompi) - V.VAULT_MAX_EXIT_FEE_SOMPI);
   assert.equal(dear[1].fee, V.VAULT_MAX_EXIT_FEE_SOMPI);
   assert.equal(rule.back(dearHeld, chain[9], chain, root, { feeRate: 1_000_000 }).model.outputs[0].amount, BigInt(dearHeld.amountSompi) - V.VAULT_MAX_FEE_SOMPI);
+  // an escape's depends on what moves: a hundredth, 0.1 KAS at least and 1 KAS at most (K, owner 2026-12-31)
+  const few = [coin(51, 5, rule.lockingScript)], safeHeld = [coin(52, 40, V.safeScriptAt(safePublic, rule.place, trusted, root, network))];
+  const escapes = [rule.escape(coins, root, { feeRate: 1_000_000 }), rule.escape(few, root, { feeRate: 1_000_000 }), rule.escapeHold(dearHeld, root, { feeRate: 1_000_000 }),
+    V.escapeSafe({ coins: safeHeld, place: rule.place, safeKey: safePublic, trusted, root, feeRate: 1_000_000, network })];
+  add("escape, at the most it can pay", escapes[0], coins);
+  add("escape, a small vault at the most it can pay", escapes[1], few);
+  add("escape, on hold, at the most it can pay", escapes[2], [dearHeld]);
+  add("safe escape, at the most it can pay", escapes[3], safeHeld);
+  assert.deepEqual(escapes.map((spend) => spend.fee), [100_000_000n, 10_000_000n, 30_000_000n, 40_000_000n]);
+  assert.deepEqual([1n, 999_999_999n, 1_100_000_000n, 10_000_000_000n, 500_000_000_000n].map(V.vaultMaxEscapeFeeSompi), [10_000_000n, 10_000_000n, 11_000_000n, 100_000_000n, 100_000_000n]);
   const busyStart = rule.start({ amount: 25n * KAS, to: friend, coins, root, feeRate: 1_000_000 });
   add("start, at the most it can pay", busyStart, coins);
   const busyHeld = heldOf(busyStart);

@@ -44,7 +44,7 @@ test("Edit Profile and Log Out; Share Profile in the header; no See All Posts (K
 test("one bell: KaPost's rows and the wallet's, newest first; both marked seen on open", () => {
   assert.match(kaposts, /const items = \[\.\.\.\(postsFeatureOn\(\) \? panel\.items \|\| \[\] : \[\]\), \.\.\.walletRows\]\n      \.sort\(\(a, b\) => \(Number\(b\.timestamp\) \|\| 0\) - \(Number\(a\.timestamp\) \|\| 0\)\);/);
   assert.match(kaposts, /deps\.markWalletNotificationsSeen\?\.\(\);\n  markAllKaPostsNotificationsSeen\(\);/);
-  assert.match(app, /if \(tab === "profile"\) return unreadNotifCount\(\) \+ \(Number\(kaPostsUnseenCount\(\)\) \|\| 0\);/);
+  assert.match(app, /if \(tab === "profile"\) return chatOnlyActive\(\) \? 0 : unreadNotifCount\(\) \+ \(Number\(kaPostsUnseenCount\(\)\) \|\| 0\);/);
 });
 
 test("KaPost's menu loses Profile, Notifications and Settings", () => {
@@ -54,7 +54,7 @@ test("KaPost's menu loses Profile, Notifications and Settings", () => {
 
 test("Settings has Posts' settings and the guides (K a512e744); the topbar Help button is gone; Your Domains is on Wallet", () => {
   assert.match(html, /data-posts-cooldown/);
-  assert.match(html, /data-help-welcome/);
+  assert.match(html, /data-help-kns/);
   assert.doesNotMatch(html, /data-open-help-screen/);
   const wallet = html.slice(html.indexOf('data-app-tab-screen="wallet"'));
   const next = wallet.indexOf("data-app-tab-screen=", 40);

@@ -175,9 +175,7 @@ function follow(screen, link) {
 
 // MARK: - An invite link clicked or scanned: who it's from, and Open. Then a first person to write to.
 
-/** `onDone(leftUnopened)`: in a new account's Setup Guide (K d866f750), called as it closes; an invite opened there
- *  ends with Done alone, since a chat can't open over the guide. */
-export function openInviteLink(link, { onDone = null } = {}) {
+export function openInviteLink(link) {
   if (!deps.account()) return;
   const address = link.address;
   let problem = "", isOpening = false;
@@ -196,7 +194,6 @@ export function openInviteLink(link, { onDone = null } = {}) {
     return "This invite wasn't opened in time, so it went back.";
   };
   manager.checkIsNew();
-  let sayHi = null;
   const screen = presentStep("invite-link", {
     label: "Invite", mayClose: () => !manager.isWorking(address) && !isOpening,
     html() {
@@ -227,13 +224,11 @@ export function openInviteLink(link, { onDone = null } = {}) {
           await manager.refreshLink(link);
         } finally { isOpening = false; screen.update(); }
       },
-      // in the Setup Guide (audit 2026-12-05-2 M14): their chat once the guide is done (`onDone`'s `sayHi`)
       hi: () => {
-        if (onDone) { sayHi = link.inviterAddress || null; screen.close(); return; }
         screen.close(); window.setTimeout(() => deps.openChat(link.inviterAddress), 300);
       },
     },
-    onClosed: () => { stop(); window.clearTimeout(slowTimer); onDone?.(!(isInviteOver(manager.state(address)) || manager.wasOpenedHere(address)), { sayHi }); },
+    onClosed: () => { stop(); window.clearTimeout(slowTimer); },
   });
   const stop = follow(screen, link);
   const slowTimer = window.setTimeout(() => { isSlow = true; if (screen.open) screen.update(); }, 15_000);

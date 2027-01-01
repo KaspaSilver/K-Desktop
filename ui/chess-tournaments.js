@@ -1268,22 +1268,25 @@ const errorHtml = () => (lastError ? `<p class="field-hint chess-t-error">${esc(
 // --- Games: a card per game, where KaPlay opens (KaPlay 45f28d9 GamesView). A new game is one more
 // card here. ---
 
+/** A game's card (K 5.7 HubCard, owner 2026-12-30): Kaspa Hub's own, so the two screens stay matched. */
+function gameCardHtml(attrs, iconHtml, title, blurb) {
+  return `<button class="wallet-square hub-square arcade-square" type="button" ${attrs}>
+    <span class="wallet-square-top">
+      <span class="wallet-square-icon" aria-hidden="true">${iconHtml}</span>
+      <span class="hub-square-name">${esc(title)}</span>
+      <span class="wallet-square-arrow" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M8.5 7H17v8.5"/></svg></span>
+    </span>
+    <span class="hub-square-blurb">${esc(blurb)}</span>
+    <span class="wallet-square-ghost" aria-hidden="true">${iconHtml}</span>
+  </button>`;
+}
 function renderGames() {
   return `
     ${headerHtml("Arcade", { home: true })}
-    <div class="chess-t-body chess-t-home">
-      <button class="chess-t-game-card" type="button" data-chess-t-chess>
-        <span class="chess-t-game-card-icon">${ICON_CHESS}</span>
-        <span class="chess-t-row-main"><strong>Chess</strong><small>${CHESS_ONLINE_ON ? "1v1, tournaments and five bots. Online moves and bot results go on Kaspa." : "Five bots, level 1 to 5. Beat one to unlock the next."}</small></span>
-        <span class="chess-t-row-chevron">${ICON_CHEVRON}</span>
-      </button>
+    <div class="chess-t-body chess-t-home arcade-games">
+      ${gameCardHtml("data-chess-t-chess", ICON_CHESS, "Chess", CHESS_ONLINE_ON ? "1v1, tournaments and five bots. Online moves and bot results go on Kaspa." : "Beat five bots, level 1 to 5.")}
       ${/* The arcade (K 518fdc8c GamesView, ARCADE.md): Snake, 2048 and Blocks beside Chess. */ ""}
-      ${ARCADE_GAMES.map((game) => `
-        <button class="chess-t-game-card" type="button" data-chess-t-arcade="${esc(game.id)}">
-          <span class="chess-t-game-card-icon">${arcadeIconHtml(game.id)}</span>
-          <span class="chess-t-row-main"><strong>${esc(game.title)}</strong><small>${esc(game.detail)}</small></span>
-          <span class="chess-t-row-chevron">${ICON_CHEVRON}</span>
-        </button>`).join("")}
+      ${ARCADE_GAMES.map((game) => gameCardHtml(`data-chess-t-arcade="${esc(game.id)}"`, arcadeIconHtml(game.id), game.title, game.blurb)).join("")}
     </div>`;
 }
 

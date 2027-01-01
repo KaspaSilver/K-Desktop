@@ -52,7 +52,7 @@ test("hidden cold addresses stay quiet, and the push list follows the switches",
   assert.match(cold, /notify: account\.receiveNotifications !== false, hidden: hidden\.has\(index\)/);
   assert.match(cold, /\$\{a\.id\}:\$\{a\.maxIndex\}:\$\{a\.hidden\.join\("\."\)\}/);
   assert.match(app, /if \(entry\.notify === false \|\| entry\.hidden\) continue;/);
-  assert.match(app, /if \(entry\.notify === false \|\| entry\.hidden\) muted\.add\(entry\.address\);/);
+  assert.match(app, /if \(!others \|\| entry\.notify === false \|\| entry\.hidden\) muted\.add\(entry\.address\);/);
   // 3, plus (K 961fc05a) a quantum address added, one no longer watched, one hidden or shown, and
   // an account removed, and (audit 2026-11-27) a funded hidden address un-hidden
   assert.equal((cold.match(/deps\.onWatchedAddressesChanged\?\.\(\);/g) || []).length, 8);

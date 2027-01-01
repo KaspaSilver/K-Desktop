@@ -319,7 +319,7 @@ await test("Add Public Chat (K 824a30bb), no gear, room links and pushes bring t
 });
 
 await test("a row's preview shows its last message's newest edit (1:1, groups and rooms)", () => {
-  assert.match(fnSource(app, "chatListPreviewText"), /if \(message\.edit\?\.text != null\) message = \{ \.\.\.message, text: messageContent\(message\) \};/);
+  assert.match(fnSource(app, "chatListPreviewText"), /if \(editOf\(message\)\) message = \{ \.\.\.message, text: messageContent\(message\) \};/);
   assert.match(fnSource(app, "groupRowHtml"), /groupRowPreview\(\{ \.\.\.last, text: groupMessageContent\(g\.groupId, last\) \}\)/);
   assert.match(fnSource(roomsSource, "roomPreviewLine"), /humanizeBroadcastContent\(effectiveContent\(name, last\)\)/);
 });

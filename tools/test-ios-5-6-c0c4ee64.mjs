@@ -123,8 +123,8 @@ test("testnet-10's default node, the faucet in Transact, Continue without a bar"
   assert.match(read("ui/send-steps.css"), /\.ss-bar \{\n[^}]*background: transparent;\n\}/);
 });
 
-test("version 5.6", () => {
-  assert.match(app, /const APP_VERSION = "5\.6(\.\d+)?";/);
+test("version 5.6 or later", () => {
+  assert.match(app, /const APP_VERSION = "5\.\d+(\.\d+)?";/);
 });
 
 console.log(`ios 5.6 c0c4ee64: ${passed} passed`);

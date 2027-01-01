@@ -104,10 +104,10 @@ await test("one 24-hour figure: now's value at the live price against 24 hours a
   assert.match(portfolio, /const change = portfolioTodayChange\(portfolio, summary\);/);
 });
 
-await test("the gift request screen asks for the username again; Delete is red; the guide keeps its link", () => {
+await test("the gift request screen asks for the username again; Delete is red", () => {
   assert.match(asks, /for \(let attempt = 0; !username && attempt < 5; attempt \+= 1\) \{\n      await new Promise\(\(resolve\) => window\.setTimeout\(resolve, \(5 \+ attempt \* 5\) \* 1_000\)\);/);
   assert.match(read("ui/gift-requests.css"), /\.gr-delete \{[^}]*color: var\(--ios-red, #ff453a\);/);
-  assert.match(app, /\|\| isOnboardingRunPending\(\) \|\| \(setupGuideModal && !setupGuideModal\.hidden\)\) \{ pendingGiftLinkReadySince = 0; later\(\); return; \}/);
+  assert.match(app, /\(mainAppShell && mainAppShell\.hidden\)\) \{ pendingGiftLinkReadySince = 0; later\(\); return; \}/);
 });
 
 console.log(`\n${passed} passed, ${failed} failed`);

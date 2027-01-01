@@ -225,7 +225,7 @@ await test("1 the rail clears every thread cursor: a thread opened again loads f
 });
 
 await test("1 Back and setKaPostsRootMode resume / clear thread cursors (source)", () => {
-  const backHandler = kaposts.slice(kaposts.indexOf('"[data-kaposts-thread-back]"'), kaposts.indexOf('"[data-kaposts-thread-back]"') + 1400);
+  const backHandler = kaposts.slice(kaposts.indexOf('"[data-kaposts-thread-back]"'), kaposts.indexOf('"[data-kaposts-thread-back]"') + 2600);
   assert.match(backHandler, /if \(threadStack\.length > 0\) resumeRevealedThread\(\);/, "Back resumes the revealed thread");
   const rootMode = extractFunction(kaposts, "setKaPostsRootMode");
   assert.equal((rootMode.match(/threadPagers\.clear\(\);/g) || []).length, 2, "both of setKaPostsRootMode's resets drop the thread pagers");

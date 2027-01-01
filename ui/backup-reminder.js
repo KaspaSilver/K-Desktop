@@ -1,7 +1,7 @@
 // Asks for the backup in a pop-up with two choices (K f4e704f4 BackupReminderPresenter, owner 2026-12-25; a strip on every
 // screen and Wallet's Backup Hygiene card before): an account made here whose words were never backed up, and the check
 // six months after a finished backup. Do Later puts it off only until K is opened again, or come back to; nothing turns it
-// off but doing it. It waits for the Welcome Guide, a sheet or another panel to be out of the way, and the starter tips wait
+// off but doing it. It waits for the link an account was opened with, a sheet or another panel to be out of the way, and the starter tips wait
 // for it (ui/starter-tips.js isWaiting).
 //
 // The app hands in what it knows (`createBackupReminder(deps)`); no DOM here, so node tests drive it.
@@ -28,7 +28,7 @@ const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /**
  * deps: `account()` ("" with none open, or locked), `isPending(account)`, `isCheckDue(account)`, `hasFunds()`, `isHeld()`
- * (the Welcome Guide is up or to come), `screenIsFree()`, `ask({ title, note, warning, choices })` (the choice's id),
+ * (something else comes first), `screenIsFree()`, `ask({ title, note, warning, choices })` (the choice's id),
  * `backUpNow()`, `checkNow()`.
  */
 export function createBackupReminder(deps, { settleMs = 1200, lookMs = 1000, awayMs = BACKUP_AWAY_MS, now = () => Date.now() } = {}) {

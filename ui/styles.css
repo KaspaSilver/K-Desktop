@@ -1312,13 +1312,8 @@ body:not(.chats-tab) .topbar-search, body:has(.app-sidebar.selecting-chats) .top
 }
 
 /* Setup guide footer nav: Previous beside Next (Previous hidden on the first step). */
-.setup-guide-nav { display: flex; gap: 10px; }
 /* Both buttons share the row evenly and keep their positions on every step - Previous is
    disabled on the first step rather than removed, so Next never shifts under the cursor. */
-.setup-guide-nav .setup-guide-back { flex: 1 1 0; }
-.setup-guide-nav .setup-guide-next { flex: 1 1 0; }
-.setup-guide-nav .setup-guide-back[disabled] { opacity: 0.35; cursor: default; }
-.setup-guide-nav .setup-guide-next { flex: 1; }
 
 /* Card header (broadcast-room parity): sender name + send time at the top. */
 
@@ -4831,11 +4826,6 @@ body.session-logged-out [data-account-rename-modal] {
 /* Post-onboarding catch-up screen. Blocking on purpose: it has no close button and its backdrop
    ignores clicks, because letting someone into a half-synced chat list is the thing it exists to
    prevent. The "Continue anyway" escape appears after 20s. Mirrors iOS's InitialSyncProgressModal. */
-.initial-sync-backdrop { pointer-events: all; }
-.initial-sync-modal { max-width: 360px; text-align: center; padding: 28px 24px; }
-.initial-sync-title { margin: 14px 0 6px; font-size: 18px; }
-.initial-sync-phase { margin: 0 0 8px; font-size: 14px; color: var(--text-primary, #e8f0ec); }
-.initial-sync-note { margin: 0; font-size: 12.5px; line-height: 1.5; color: var(--muted); }
 .initial-sync-spinner {
   display: inline-block; width: 34px; height: 34px; border-radius: 50%;
   border: 3px solid color-mix(in srgb, var(--accent, #70c7ba) 25%, transparent);
@@ -4846,13 +4836,7 @@ body.session-logged-out [data-account-rename-modal] {
 @media (prefers-reduced-motion: reduce) {
   .initial-sync-spinner { animation-duration: 2.4s; }
 }
-.initial-sync-modal .linklike-button { margin-top: 16px; }
 /* "You're all set": the Done button sat flush against the line above it. */
-.initial-sync-modal .modal-actions { margin-top: 20px; }
-.initial-sync-check svg {
-  width: 44px; height: 44px; fill: none;
-  stroke: var(--ios-green); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round;
-}
 
 /* The passphrase wizard's question screen: the choice on its own, before any field.
    Mirrors iOS PassphraseOptionView's first screen. */
@@ -5039,52 +5023,10 @@ body.session-logged-out [data-account-rename-modal] {
    tapping through the guide meant chasing the button. iOS pins the same bar OUTSIDE its scroll
    view for exactly this reason (see WelcomeGuideView.guideBottomBar: "always in the exact same
    position so the guide can be tapped through without chasing buttons"). */
-.setup-guide-modal { max-width: 440px; text-align: center; display: flex; flex-direction: column; height: min(660px, 88vh); }
 /* Centred when the content fits, scrolls when it does not - iOS's centeringScroll. */
-.setup-guide-scroll {
-  flex: 1 1 auto;
-  min-height: 0;
-  overflow-y: auto;
-  display: flex;
-  flex-direction: column;
-  /* `safe` matters: a centred flex container whose content overflows pushes the overflow past
-     BOTH edges, and the part above the start edge cannot be scrolled back to. That is what hid
-     the icon, title and body on the language and currency steps - their lists are long enough to
-     overflow, so everything above the list sat at a negative offset with no way to reach it.
-     `safe center` falls back to flex-start the moment the content stops fitting. The plain
-     `center` above it is the fallback for anything that does not understand `safe`. */
-  justify-content: center;
-  justify-content: safe center;
-}
-.setup-guide-nav { flex: 0 0 auto; padding-top: 16px; }
-.setup-guide-top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
-.setup-guide-progress { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
-.setup-guide-skip { border: 0; background: transparent; color: var(--kaspa-ink); font-weight: 650; font-size: 14px; }
-.setup-guide-icon { font-size: 46px; line-height: 1; margin: 8px 0 4px; }
-.setup-guide-icon[hidden] { display: none; }
 /* The step glyphs, sized and coloured like iOS's 56pt accent-tinted SF Symbols. */
-.setup-guide-icon svg {
-  width: 56px;
-  height: 56px;
-  fill: none;
-  stroke: var(--accent, #70c7ba);
-  stroke-width: 1.6;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
 /* !important beats the inline 512px the qrcode lib writes on the canvas. */
-.setup-guide-title { margin: 6px 0; font-size: 22px; }
-.setup-guide-body { margin: 0 0 8px; color: var(--muted); font-size: 14px; line-height: 1.5; }
 /* The scroll container above owns the scrolling now - a nested scroll here fought it. */
-.setup-guide-extra { text-align: left; margin: 6px 0 12px; }
-.setup-guide-extra[hidden] { display: none; }
-.setup-guide-next { margin-top: auto; }
-
-.setup-choice-list { display: flex; flex-direction: column; gap: 6px; }
-.setup-choice-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 11px 14px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface-1); color: var(--text); font-size: 14px; text-align: left; }
-.setup-choice-check { width: 18px; height: 18px; fill: none; stroke: var(--kaspa-ink); stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; opacity: 0; flex: 0 0 auto; }
-.setup-choice-row.selected { border-color: var(--kaspa-ink); }
-.setup-choice-row.selected .setup-choice-check { opacity: 1; }
 
 .setup-node-row { display: flex; align-items: center; gap: 10px; padding: 12px 14px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface-1); color: var(--text); text-align: left; width: 100%; }
 .setup-node-row.selected { border-color: var(--kaspa-ink); }
@@ -6287,10 +6229,13 @@ button.quick-reaction-slot { cursor: pointer; padding: 0; line-height: 1; }
   flex: 0 0 auto; border: 0; background: transparent; color: var(--muted); font-size: 15px; cursor: pointer;
 }
 .kaposts-thread-segment-remove:hover { color: var(--ink); }
-/* K 70813bfb: Poll and Schedule on the left, Add to thread on the right, on one row. */
+/* K 467c7d75: Poll, Schedule and Create Thread on one row. */
 .kaposts-composer-threadbar { display: flex; justify-content: flex-start; margin-top: 6px; }
 .kaposts-composer-threadbar > button { white-space: nowrap; flex-shrink: 0; }
-.kaposts-composer-threadbar .kaposts-thread-add { margin-left: auto; }
+/* a stacked post, clicked to write on it again */
+.kaposts-thread-segment-open { flex: 1; min-width: 0; display: flex; align-items: flex-start; gap: 8px; padding: 0; border: 0; background: transparent; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.kaposts-thread-segment-open svg { flex: 0 0 auto; width: 15px; height: 15px; margin-top: 2px; fill: none; stroke: var(--kaspa-ink); stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+.kaposts-thread-segment-open:focus-visible { outline: 2px solid var(--kaspa-ink); outline-offset: 3px; border-radius: 6px; }
 .kaposts-thread-add {
   border: 1px solid rgba(112,199,186,.3); background: rgba(112,199,186,.1); color: var(--kaspa-ink);
   font-size: 12.5px; font-weight: 700; padding: 6px 12px; border-radius: 999px; cursor: pointer;
@@ -6947,7 +6892,6 @@ button.quick-reaction-slot { cursor: pointer; padding: 0; line-height: 1; }
 .password-eye-btn svg { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 
 /* Setup guide step errors */
-.setup-guide-extra .field-error { margin-top: 8px; text-align: center; }
 
 /* App-wide settings from the signed-out screen: the overlay normally sits
    below the logged-out screen (z 1500 vs 2000) — app-only mode lifts it. */
@@ -8168,7 +8112,6 @@ html.app-h .logged-out-screen { height: var(--app-h); }
   .modal-backdrop { padding: calc(10px + var(--safe-top)) 10px calc(10px + var(--safe-bottom)); }
   .modal-backdrop > * { max-height: 100%; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; }
   .app-dialog-sheet-body { max-height: 50dvh; }
-  .setup-guide-modal { height: min(660px, 100%); }
   /* Settings becomes a full screen, the way it is on iOS, rather than a card floating in the
      margins of one. */
   .account-overlay { padding: 0; }
@@ -8521,14 +8464,10 @@ html.standalone .ios-install-hint { display: none; }
 .chess-t-hero-icon svg { width: 56px; height: 56px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 .chess-t-hero-icon.won { color: var(--ios-yellow); }
 .chess-t-hero-icon.lost { color: var(--ios-red); }
-.chess-t-game-card, .chess-t-resume { display: flex; align-items: center; gap: 16px; width: 100%; padding: 16px; border: 1px solid var(--card-border, rgba(255,255,255,.08)); border-radius: 20px; background: var(--surface-1, rgba(255,255,255,.04)); color: inherit; text-align: left; cursor: pointer; font: inherit; }
-.chess-t-game-card:hover, .chess-t-resume:hover { background: rgba(255,255,255,.07); }
+.chess-t-resume { display: flex; align-items: center; gap: 16px; width: 100%; padding: 16px; border: 1px solid var(--card-border, rgba(255,255,255,.08)); border-radius: 20px; background: var(--surface-1, rgba(255,255,255,.04)); color: inherit; text-align: left; cursor: pointer; font: inherit; }
+.chess-t-resume:hover { background: rgba(255,255,255,.07); }
 .chess-t-resume { background: rgba(112,199,186,.12); border-color: transparent; }
 .chess-t-resume .chess-t-row-icon { font-size: 18px; }
-.chess-t-game-card .chess-t-row-main strong { font-size: 18px; white-space: normal; }
-.chess-t-game-card .chess-t-row-main small { white-space: normal; }
-.chess-t-game-card-icon { flex: 0 0 60px; width: 60px; height: 60px; border-radius: 16px; display: grid; place-items: center; background: var(--kaspa-ink); color: #06201c; }
-.chess-t-game-card-icon svg { width: 30px; height: 30px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .chess-t-row.me { background: rgba(112,199,186,.12); }
 .chess-t-wl.stacked { flex-direction: column; align-items: flex-end; gap: 2px; font-size: 12px; }
 .chess-t-wl.stacked .chess-t-titles { font-size: 14px; }
@@ -9128,46 +9067,9 @@ button.chess-t-row { cursor: pointer; }
 .passphrase-explainer h4 { margin: 0 0 6px; font-size: 17px; font-weight: 600; line-height: 22px; color: var(--text); } /* was 14px */
 .passphrase-explainer p { font-size: 15px; line-height: 20px; color: var(--muted); }  /* was 13/1.55 */
 
-.setup-guide-modal {
-  background: var(--ios-system-bg);                 /* was .contact-modal gradient (unthemed) */
-  border: 0.8px solid var(--card-border);
-  border-radius: 20px;                              /* was 28px */
-  box-shadow: 0 24px 60px rgba(0,0,0,.45);
-  padding: 16px 24px 24px;                          /* was 20px; iOS bar has h24 b24 */
-}
-.setup-guide-top { min-height: 28px; margin-bottom: 0; }
-.setup-guide-skip { padding: 4px 0; font-size: 17px; font-weight: 400; color: var(--kaspa); } /* was 14/650 kaspa-ink */
-.setup-guide-progress { font-size: 13px; color: var(--muted); }   /* desktop-only; was 12 */
-.setup-guide-scroll { padding: 24px 0; }            /* iOS .padding(.vertical, 24) */
-.setup-guide-icon { margin: 0; }                    /* was 8px 0 4px; spacing now comes from the title margin */
-.setup-guide-icon svg { stroke: var(--kaspa); }     /* was var(--accent,…) */
-.setup-guide-title { margin: 20px 0 0; font-size: 22px; font-weight: 700; line-height: 28px; letter-spacing: normal; } /* was margin 6px 0 */
-.setup-guide-icon[hidden] + .setup-guide-title { margin-top: 0; }
-.setup-guide-body { margin: 20px 0 0; font-size: 15px; line-height: 20px; color: var(--muted); } /* was 14/1.5, 0 0 8 */
-.setup-guide-extra { margin: 20px 0 0; }            /* was 6px 0 12px */
-
 /* Bottom bar: Type B pair */
-.setup-guide-nav { gap: 12px; padding-top: 0; }     /* was 10 / 16 (the scroll's bottom padding supplies the gap) */
-.setup-guide-nav .primary-button, .setup-guide-nav .secondary-button {
-  min-height: 50px; padding: 14px 16px; border-radius: 14px;
-  font-size: 17px; font-weight: 600; line-height: 22px;   /* was 800 */
-  box-shadow: none;
-}
-.setup-guide-nav .primary-button { background: var(--kaspa); color: #fff; }
-.setup-guide-nav .secondary-button { background: var(--ios-gray5); color: var(--text); }  /* was var(--line) */
-.setup-guide-nav .setup-guide-back[disabled] { opacity: .35; }                            /* unchanged */
 
 /* Language / currency rows */
-.setup-choice-list { gap: 8px; }                    /* was 6px */
-.setup-choice-row {
-  padding: 12px;                                    /* was 11px 14px */
-  border: 0;                                        /* was 1px line */
-  border-radius: 10px;
-  background: var(--ios-gray6);                     /* was surface-1 */
-  font-size: 15px; font-weight: 500;                /* was 14/400 */
-}
-.setup-choice-row.selected { border: 0; }           /* was kaspa-ink border */
-.setup-choice-check { width: 17px; height: 17px; stroke: var(--kaspa); stroke-width: 2.6; }
 
 /* Choice rows: radio + title + inline badge + subtitle (grid; no markup change) */
 .setup-node-row {
@@ -9508,11 +9410,7 @@ button.chess-t-row { cursor: pointer; }
 
 /* ==== iOS theme: Chess Online (grouped background) ==== */
 .chess-t-resume { background: rgba(112,199,186,.12); border: 0; border-radius: 16px; padding: 14px; }
-.chess-t-game-card { background: var(--grouped-row); border: 0; border-radius: 20px; padding: 16px; gap: 16px; }
-.chess-t-game-card:hover, .chess-t-resume:hover { background-color: var(--row-hover); }
-.chess-t-game-card-icon { background: var(--kaspa); color: var(--on-accent); }
-.chess-t-game-card .chess-t-row-main strong { font-size: 20px; font-weight: 700; }
-.chess-t-game-card .chess-t-row-main small { font-size: 15px; color: var(--muted); }
+.chess-t-resume:hover { background-color: var(--row-hover); }
 .chess-t-list { gap: 0; background: var(--grouped-row); border-radius: var(--group-radius); overflow: hidden; }
 .chess-t-row { border-radius: 0; padding: 11px 16px; min-height: var(--row-min-h);
   background-image: linear-gradient(var(--line), var(--line)); background-size: calc(100% - 16px) .5px; background-position: right bottom; background-repeat: no-repeat; }
@@ -10924,6 +10822,16 @@ button.kl-tile:focus-visible, .kl-tile-open:focus-visible { outline: 2px solid v
 }
 .ab-row:last-child { border-bottom: 0; }
 .ab-row:hover { background: var(--row-hover); }
+/* Select (K 4755b0a7) */
+.ab-select-button { flex: 0 0 auto; height: 36px; padding: 0 10px; border: 0; border-radius: 999px; background: transparent; color: var(--kaspa-ink); font: inherit; font-size: 16px; font-weight: 600; cursor: pointer; white-space: nowrap; }
+@media (hover: hover) { .ab-select-button:hover { background: var(--fill-tertiary); } }
+.ab-pick { flex: 0 0 24px; display: grid; place-items: center; color: var(--muted); }
+.ab-pick.on { color: var(--kaspa-ink); }
+.ab-pick svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.6; }
+.ab-screen.ab-selecting .ab-fab { display: none; }
+.ab-delete-words { display: none; }
+@media (max-width: 620px) { .ab-screen.ab-selecting h1 { font-size: 26px; } .ab-screen.ab-selecting .ab-select-button { padding: 0 6px; } }
+body:has(.ab-screen.ab-selecting:not([hidden])) .topbar-back { display: none; }
 .ab-row-copy { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
 .ab-row-copy strong { font-size: 16px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ab-row-copy small { color: var(--muted); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -11928,9 +11836,7 @@ button.kl-tile:focus-visible, .kl-tile-open:focus-visible { outline: 2px solid v
   border-radius: 999px; font-size: 17px; min-height: 46px; padding-left: 44px;
   background: var(--fill-tertiary, rgba(255,255,255,.06)) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%238e8e93' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='10.5' cy='10.5' r='6.5'/%3E%3Cpath d='m15.5 15.5 5 5'/%3E%3C/svg%3E") no-repeat 14px center / 20px 20px;
 }
-.chess-t-game-card-icon svg.filled { fill: #fff; stroke: none; width: 30px; height: 30px; }
-.chess-t-game-card-icon:has(svg.filled) { color: #fff; }
-.chess-t-hero p, .chess-t-game-card .chess-t-row-main small { font-size: 15px; }
+.chess-t-hero p { font-size: 15px; }
 @media (max-width: 859px) {
   /* Every KaPlay screen has a fixed title (KaPlay ddec987 ScreenTitleToolbarLabel): inline, centred
      under the balance, above the scrolling body. */
@@ -11949,7 +11855,6 @@ button.kl-tile:focus-visible, .kl-tile-open:focus-visible { outline: 2px solid v
 }
 .chess-t-home .chess-t-hero { padding-top: 28px; }
 .chess-t-home .chess-t-hero-icon .chess-tab-glyph { font-size: 56px; }
-.chess-t-game-card-icon svg.filled { width: 36px; height: 36px; }
 /* iOS ChessTournamentsView play tab: Form-style "Public"/"Private" headers, the room's symbol
    bare in the accent, body-size text, and the private actions as accent-coloured Button rows
    with no chevron. */
@@ -13568,7 +13473,8 @@ body.guest-explorer .app-detail > :not([data-app-tab-screen="explorer"]) { displ
 }
 .conversation-view:has(> .chat-funding-banner:not([hidden])) .message-area,
 .group-chat-inner:has(> .chat-funding-banner:not([hidden])) .group-message-area {
-  padding-top: calc(var(--chat-header-h) + var(--chat-funding-banner-h) + 18px);
+  /* over the header's own inset, which ui/app.js writes on the element (syncChatHeaderInsets) */
+  padding-top: calc(var(--chat-header-h) + var(--chat-funding-banner-h) + 18px) !important;
 }
 .broadcast-funding-banner { margin: 4px 0 6px; }
 
@@ -13601,7 +13507,7 @@ body.guest-explorer .app-detail > :not([data-app-tab-screen="explorer"]) { displ
 .saved-accounts-header .logged-out-section-label { margin: 0; font-size: 22px; font-weight: 700; }
 .saved-accounts-back { display: inline-flex; align-items: center; gap: 2px; padding: 6px 8px 6px 0; border: 0; background: none; color: var(--kaspa); font: inherit; font-size: 17px; cursor: pointer; }
 .saved-accounts-back svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
-.saved-account-wallet-only { display: inline-block; margin-left: 6px; padding: 3px 8px; border-radius: 999px; background: color-mix(in srgb, var(--kaspa) 15%, transparent); color: var(--kaspa); font-size: 11px; font-weight: 600; vertical-align: middle; }
+.saved-account-kind { display: inline-block; margin-left: 6px; padding: 3px 8px; border-radius: 999px; background: color-mix(in srgb, var(--kaspa) 15%, transparent); color: var(--kaspa); font-size: 11px; font-weight: 600; vertical-align: middle; }
 
 /* "Kaspa Is on Hold to Send" (K 5.6 1b1327c7): drops in from the top over any tab and opens Timed Vaults. */
 .vault-hold-banner-host { position: fixed; top: calc(10px + var(--safe-top, env(safe-area-inset-top, 0px))); left: 50%; transform: translateX(-50%); z-index: 1100; width: min(520px, calc(100vw - 24px)); animation: vault-hold-drop .35s ease; }
@@ -13645,3 +13551,12 @@ body.guest-explorer .app-detail > :not([data-app-tab-screen="explorer"]) { displ
 .chat-info-row-value { flex: none; max-width: 55%; color: var(--muted); font-size: 15px; text-align: right; }
 .group-manage-value-row .group-manage-row-value { margin-left: auto; color: var(--muted); font-weight: 400; }
 .group-manage-footer { margin: 6px 14px 0; color: var(--muted); font-size: 12px; line-height: 1.35; }
+
+/* What a chat-only or wallet-only account doesn't have (K 5.7 AccountKind): hidden while one is open. */
+body[data-account-kind="chatOnly"] [data-not-on~="chatOnly"], body[data-account-kind="walletOnly"] [data-not-on~="walletOnly"] { display: none !important; }
+.logged-out-key { display: inline-grid; place-items: center; }
+.logged-out-key svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+/* A chat-only Profile's squares, where the posts would be */
+.chat-only-squares { padding: 4px 16px 24px; margin-bottom: 0; }
+.chat-only-squares .wallet-square:first-child { grid-column: 1 / -1; }
+.settings-screen [data-account-kind-rows]:not([hidden]) { margin-top: 24px; }

@@ -2,6 +2,7 @@ import { originMigrationGate } from "./origin-migration.js";
 import { shortenLogAddresses, shortenLogTxIds } from "./log-addresses.js";
 import { KaspaEngine } from "../engine/index.js";
 import { SEND_ACCOUNT_CHANGED } from "../engine/messages.js";
+import { createOutgoingEdits, settlesEdit } from "../engine/outgoing-edits.js";
 import { installBannerImageFit } from "./banner-fit.js";
 import { installGroupedAmountInputs } from "./grouped-amount.js";
 import { contractPurgePlan, contractSuppressionRecovery } from "./contract-purge.js";
@@ -31,7 +32,7 @@ import { NOTIFICATION_PREVIEWS, notificationPreview, setNotificationPreview, isM
 import { quantumSafeChatStatus, quantumSafeChatsBody, openQuantumSafeInfo, quantumSafeStartLineHtml, QS_SHIELD_SVG } from "./quantum-safe-screens.js";
 import { openAccountKpubScreen } from "./account-kpub.js";
 import { openSeedQrScreen } from "./seedqr-screen.js";
-import { WALLET_ONLY_DOCK, isWalletOnlyAccount, setAccountKind, walletOnlyTabFor, watchWalletOnlyWords } from "./account-kind.js";
+import { ACCOUNT_KINDS, WALLET_ONLY_DOCK, CHAT_ONLY_DOCK, CHAT_ONLY_RAIL, accountKindOf, accountKindTitle, accountKindSwitchNote, landingTab, notOnThisAccountText, setAccountKind, tabOnKind, watchAccountWords } from "./account-kind.js";
 import { createInheritanceVaults, removeInheritanceData } from "./inheritance-vaults.js";
 import { initInheritanceScreens, inheritanceCovenantRowHtml, inheritanceTestnetOnlyRowHtml, openInheritanceVaults } from "./inheritance-screens.js";
 import "./inheritance-vaults.css";
@@ -51,7 +52,7 @@ import { FAILED_ROW_TAKEOVER_WINDOW_MS } from "./leftover-sends.js";
 import { fullHistoryWindow } from "./chat-history-cap.js";
 import { setCapped } from "./capped-map.js";
 import { parsePaymentPoolEnvelope, validPaymentNotice, encodePaymentNotice, paymentNoticeText, paymentNoticePlacement, checkPaymentNoticeTx, chatPaymentNotificationBody, withLostPaymentTry, withoutLostPaymentTry, lostTriesAfterNotice } from "../engine/payment-notice.js";
-import { hasSavedHandshakeNote, invalidatePaymentPages, isScriptAddress, isKachatContractTransaction, legacyWireAliases, transactionBelongsInHistory, restPaymentSompiTo, restPaymentSender, fetchHeldPaymentRows, strangerPaymentStep } from "../engine/sync.js";
+import { isNotAcceptedByNetwork, hasSavedHandshakeNote, invalidatePaymentPages, isScriptAddress, isKachatContractTransaction, legacyWireAliases, transactionBelongsInHistory, restPaymentSompiTo, restPaymentSender, fetchHeldPaymentRows, strangerPaymentStep } from "../engine/sync.js";
 import { KASIA_PROTOCOL } from "../engine/kasia-protocol.js";
 import { mediaFrameByteLength, mediaFrameForEnvelope } from "../engine/media-frame.js";
 import { groupParts, isLaterPart, VOICE_PATHS, voicePartSizes, PHOTO_TIERS, photoEstimatedFeeSompi, photoTierMaxBytes } from "../engine/voice-parts.js";
@@ -149,7 +150,6 @@ import "./action-menu.css";
 import "./received-banner.css";
 import "./reply-mode.css";
 import "./wallet-home.css";
-import "./setup-guide.css";
 import "./theme-light.css";
 import { registerTitlePicker, paintTitlePickers } from "./title-picker.js";
 import "./multisig.css";
@@ -195,10 +195,7 @@ import { kusdtWalletCore } from "../engine/kusdt-wallet-core.js";
 import { kusdtDeployment, formatKusdt } from "../engine/kusdt.js";
 import { sealBackupEnvelope, openBackupEnvelope, openEncryptedArchive } from "./backup-crypto.js";
 import { calculateMass, calculateFee, fetchCoinsOf, fetchQuotedFeeRateSompiPerGram, MIN_RELAY_FEE_PER_GRAM } from "./kspt.js";
-import {
-  isOnboardingRunPending, pendingOnboardingRunKind, markOnboardingRunPending, clearOnboardingRunPending,
-  installEyeToggleDelegation, EYE_SVG, EYE_SLASH_SVG,
-} from "./onboarding-run.js";
+import { installEyeToggleDelegation, EYE_SVG, EYE_SLASH_SVG } from "./password-eye.js";
 import { removeRetiredFeatureData } from "./retired-features.js";
 import {
   initChatStorage,
@@ -274,7 +271,7 @@ import { openEmojiReactionPicker, openComposerEmojiPopover, closeComposerEmojiPo
 // kUSDT (KaPay iOS 3d126db): the state (ui/kusdt-wallet.js) and its screens (ui/kusdt-screens.js).
 import { NETWORK_ID } from "../engine/network.js";
 import { forgetAccount as forgetKusdtStorage, activityId as kusdtActivityId, hasEverHeldKusdt } from "../engine/kusdt-store.js";
-import { soundKindOfDataUrl, opusSeconds, shownSeconds, MAX_SHOWN_SECONDS, MAX_DECODED_SECONDS } from "../engine/received-audio.js";
+import { soundKindOfDataUrl, countedSeconds, shownSeconds, MAX_SHOWN_SECONDS, MAX_DECODED_SECONDS } from "../engine/received-audio.js";
 import { createKusdtWallet, freshRegularIndex, firstVerifiedFreshIndex, FRESH_SLOT_UNCHECKED_MESSAGE, FRESH_SLOT_ALL_USED_MESSAGE, holdingIdFor as kusdtHoldingIdFor, manageAddressesHideRefusal, reshowListedHidden, hideAllKeepingListed, KUSDT_LISTED_HIDE_MESSAGE, KUSDT_LISTED_ALERT_TITLE, kasAmountText as kusdtKasAmountText } from "./kusdt-wallet.js";
 import { startInlineRename, inlineRenameActive } from "./inline-rename.js";
 import { addressHistoryMemory, fetchAddressHistoryResult, loadAddressHistory } from "./address-history.js";
@@ -292,6 +289,8 @@ import { MESSAGE_REQUESTS_SHIPPED_MS, whoCanMessage, setWhoCanMessage, isHiddenR
 import { ROOM_PINS_KEY, parseRoomPins, toggleRoomPin, dropRoomPin, pinnedRoomsInOrder } from "./room-pins.js";
 import { takeWorkerHiddenRequests } from "./web-push.js";
 import { forgetAddressBookCache } from "./address-book-store.js";
+/** Your own edits going out, and the failed ones waiting for Retry; up here as the first render asks. */
+const outgoingEdits = createOutgoingEdits();
 
 // Step 25 shell:
 // - Keeps KaspaEngine modules intact.
@@ -782,6 +781,7 @@ function subscriptionContactAddresses() {
 // the backing state exists yet.
 function ownWatchedActivityAddresses() {
   try {
+    if (chatOnlyActive()) return []; // none of its words' other addresses is shown there (K 5.7 othersAreQuiet)
     const set = new Set(spendingWatchedAddressList());
     for (const entry of listColdWatchedAddresses()) set.add(entry.address);
     set.delete(engine.address || "");
@@ -1917,7 +1917,7 @@ function endSavedAccountAction(kind) {
 function applySavedAccountActionsEnabled() {
   const running = Boolean(savedAccountActionRunning);
   savedAccountList?.querySelectorAll(".saved-account-signin, .saved-account-edit").forEach((button) => { button.disabled = running; });
-  for (const selector of ["[data-logged-out-create]", "[data-logged-out-import]", "[data-logged-out-advanced]", "[data-logged-out-saved]"]) {
+  for (const selector of ["[data-logged-out-create]", "[data-logged-out-import]", "[data-logged-out-passphrase]", "[data-logged-out-saved]"]) {
     const button = document.querySelector(selector);
     if (button) button.disabled = running;
   }
@@ -1987,11 +1987,12 @@ function renderSavedAccountsScreen() {
     // the account's own picture, saved while it was signed in (K 8cb4c88e), where the check was
     signInButton.innerHTML = `${savedAccountAvatarHtml(account.address)}<span class="saved-account-copy"><strong></strong><small></small></span><span class="saved-account-chevron" aria-hidden="true">›</span>`;
     signInButton.querySelector("strong").textContent = account.name;
-    // the wallet alone (K 5.6 WalletOnlyTag)
-    if (walletOnlyActive(account.address)) {
+    // which kind it is, when it isn't All Features (K 5.7 AccountKindTag)
+    const kind = accountKindNow(account.address);
+    if (kind !== "social") {
       const tag = document.createElement("span");
-      tag.className = "saved-account-wallet-only";
-      tag.textContent = "Wallet Only";
+      tag.className = "saved-account-kind";
+      tag.textContent = accountKindTitle(kind);
       signInButton.querySelector("strong").append(" ", tag);
     }
     // The full address, truncated in the middle by CSS (iOS formattedPublicAddress, .middle).
@@ -2364,7 +2365,7 @@ function removeAccountScopedLocalData(address, { spendingAddresses = [], keepCoi
     // So do its held stranger payments (engine/sync.js heldPaymentsKey) and the expired-name banner's
     // dismissals (kachatExpiredDismissStoreKey), both under the address lowercased (audit 2026-11-29).
     if (encoded) {
-      try { localStorage.removeItem(`kachat-held-payments-v1:${String(encoded).toLowerCase()}`); } catch { /* not stored */ }
+      try { for (const end of ["", "|waiting"]) localStorage.removeItem(`kachat-held-payments-v1:${String(encoded).toLowerCase()}${end}`); } catch { /* not stored */ }
       try { localStorage.removeItem(kachatExpiredDismissStoreKey(encoded)); } catch { /* not stored */ }
     }
     // its quantum-safe chat keys, ledger and published flag (under the prefix, below), the setups it followed and which of
@@ -2508,6 +2509,8 @@ function takePreviousChattingAddresses(address) {
 function removeSavedAccountFromDevice(account, context = null) {
   const address = String(account?.address || "").trim();
   if (!address) throw new Error("Saved account address is missing.");
+  // what kind it was goes with it: the same words imported again are asked about anew (K 5.7)
+  setAccountKind(address, "social", { variants: accountKindVariants });
   const { nextcloudLogins = [], spendingAddresses = [], keepCoinLabels = false } = context || accountRemovalContext(address);
   // Compared as an account (iOS isSameAccount): the same key on either network.
   const remaining = loadSavedAccounts().filter((entry) => !sameStoredAccountAddress(entry?.address, address));
@@ -2864,7 +2867,10 @@ function openKaChatInternalLink(link) {
   if (link.kind === "hub") { openHubCardLink(link); return; }
   if (link.kind === "gift") { openGiftLink(link.gift); return; }
   if (link.kind === "invite") { openInviteLink(link.invite); return; }
-  if (link.kind === "giftAsk") { closeOpenSheets(); openGiftAsk(link.address); return; }
+  if (link.kind === "giftAsk") { if (walletOnlyActive()) { sayNotOnThisAccount("walletOnly"); return; } closeOpenSheets(); openGiftAsk(link.address); return; }
+  // a chat-only account opens what's about people and gifts, a wallet-only one what's about money (K 5.7 KaChatLinkRouter)
+  const kind = accountKindNow();
+  if (kind !== "social" && (["kapost", "kaplayBot", "kaplayArcade"].includes(link.kind) || (kind === "walletOnly" && ["broadcast", "profile"].includes(link.kind)))) { sayNotOnThisAccount(kind); return; }
   if (link.kind === "kapost" && !postsFeatureOn()) showHubSectionOffToast("kaposts"); // K 09c9e601 M2
   // the sheets go first, as for a room or a gift request link (K bf7867f7 L16)
   else if (link.kind === "kapost") { closeOpenSheets(); setActiveAppTab("kaposts"); try { openKaPostFromNotification(link.txId); } catch {} }
@@ -2882,6 +2888,8 @@ function openHubCardLink(link) {
   if (!card) return;
   // switched off in Settings > Appearance > Kaspa Hub: it doesn't open (K 09c9e601 M2)
   if (hubSectionSwitchedOff(card.tab)) { showHubSectionOffToast(card.tab); return; }
+  const kind = accountKindNow();
+  if (kind !== "social" && !tabOnKind(kind, card.tab)) { sayNotOnThisAccount(kind); return; }
   if (!appTabExists(card.tab)) { showCopyToast(`${hubCardInfo(card.slug).label} isn't in this version of K yet.`); return; }
   closeOpenSheets();
   setActiveAppTab(card.tab);
@@ -2890,7 +2898,7 @@ function openHubCardLink(link) {
 /** True when `tab` is a screen this build has: in the dock, under More or inside a dock tab, with its
  *  screen in the page. setActiveAppTab would otherwise switch to a tab with nothing to show. */
 function appTabExists(tab) {
-  if (!tab || !(dockPrefs.dock.includes(tab) || dockPrefs.hub.includes(tab) || Object.hasOwn(INSIDE_TABS, tab))) return false;
+  if (!tab || !(dockPrefs.dock.includes(tab) || dockPrefs.hub.includes(tab) || Object.hasOwn(INSIDE_TABS, tab) || (accountKindNow() !== "social" && RAIL_ORDER.includes(tab)))) return false;
   try { return Boolean(document.querySelector(`[data-app-tab-screen="${CSS.escape(tab)}"]`)); } catch { return false; }
 }
 /** A Hub card's name, line and icon for its card: K's name for the card (the link is shared between
@@ -3012,10 +3020,8 @@ function openPendingRoomLink() {
   window.clearTimeout(pendingRoomLinkTimer);
   const channel = readPendingRoomLink();
   if (!channel) return;
-  // The sign-in screen, a locked account, one still on its way in, or a new account's Setup Guide
-  // (the join question came up over its first page): the room waits.
-  if (!engine.address || isAppLocked() || (loggedOutScreen && !loggedOutScreen.hidden) || (mainAppShell && mainAppShell.hidden)
-    || isOnboardingRunPending() || (setupGuideModal && !setupGuideModal.hidden)) {
+  // The sign-in screen, a locked account, or one still on its way in: the room waits.
+  if (!engine.address || isAppLocked() || (loggedOutScreen && !loggedOutScreen.hidden) || (mainAppShell && mainAppShell.hidden)) {
     pendingRoomLinkTimer = window.setTimeout(openPendingRoomLink, 500);
     return;
   }
@@ -3028,7 +3034,7 @@ window.addEventListener("hashchange", () => { if (/^#broadcast\//i.test(location
 // share.kdigitalfreedom.app/gift/open#<code> on a computer has "Open K Desktop", which opens
 // https://desktop.kachat.app/#gift/open/<code>. The code stays after the "#", so no server sees it. As a room
 // link: off the address bar at once, kept for this tab only (sessionStorage, 30 minutes) through the sign-in
-// screen, a new account, unlocking and the Setup Guide, then the gift's (or the invite's) screen with its Open
+// screen, a new account and unlocking, then the gift's (or the invite's) screen with its Open
 // button - the same screen a link pasted into Receive Kaspa Gift opens. Never opened by itself: the first to
 // open a gift gets it, so the person still clicks Open (K KaspaGiftLinkRouter).
 const PENDING_GIFT_LINK_KEY = "kachat-pending-gift-link-v1";
@@ -3068,7 +3074,7 @@ function readPendingGiftLink() {
   } catch { /* nothing kept */ }
   return null;
 }
-/** At Log Out: a room or gift link that came while an account was in (locked, or in its Setup Guide) was that account's,
+/** At Log Out: a room or gift link that came while an account was in (locked) was that account's,
  *  and never opens in the next one; one that came at the sign-in screen still waits for whoever signs in (K audit
  *  2026-12-06 L23). */
 function dropPendingLinksOfAccount() {
@@ -3097,11 +3103,9 @@ function openPendingGiftLink() {
   const link = readPendingGiftLink();
   if (link == null) return;
   const later = () => { pendingGiftLinkTimer = window.setTimeout(openPendingGiftLink, 500); };
-  // a new account's guide, before Choose Your Currency is passed: it's the guide's gift step
-  if (setupGuideModal && !setupGuideModal.hidden && takeSetupGuideGift()) return;
-  // The sign-in screen, a locked account, one still on its way in, or a new account's Setup Guide: it waits.
-  if (!engine.address || isAppLocked() || (loggedOutScreen && !loggedOutScreen.hidden) || (mainAppShell && mainAppShell.hidden)
-    || isOnboardingRunPending() || (setupGuideModal && !setupGuideModal.hidden)) { pendingGiftLinkReadySince = 0; later(); return; }
+  // The sign-in screen, a locked account, or one still on its way in: it waits. A new account's comes up as soon as it's in
+  // (K 6a7f2fe9, owner 2026-12-30), before its backup is asked for.
+  if (!engine.address || isAppLocked() || (loggedOutScreen && !loggedOutScreen.hidden) || (mainAppShell && mainAppShell.hidden)) { pendingGiftLinkReadySince = 0; later(); return; }
   // what a paste into Receive Kaspa Gift says to a link that isn't one
   const notOne = () => { dropPendingGiftLink(); showCopyToast("This isn't a Kaspa gift. Copy the whole gift link and paste it in Receive Kaspa Gift.", { style: "error" }); };
   if (!link) { notOne(); return; }
@@ -3142,7 +3146,7 @@ function openPendingGiftLink() {
 window.addEventListener("hashchange", () => { if (GIFT_LAUNCH_HASH.test(location.hash)) routeLaunchGiftLink(); });
 // --- "Did you get invited to K? Claim your gift." (owner, 2026-12-05) -------------------------------------------
 // In case a gift or invite link didn't come through with a new account (opened in another browser, or the link lost
-// on the way), a new account gets this once its Setup Guide is done. It stays, across reloads, until its X; Claim
+// on the way), a new account gets this. It stays, across reloads, until its X; Claim
 // opens Receive Kaspa Gift, which takes a gift's or an invite's link. A launch link that did open a gift for the
 // account takes it away: there's nothing to ask. Created accounts only, not restored ones.
 const CLAIM_GIFT_OFFER_KEY = "kachat-claim-gift-offer-v1";
@@ -3163,14 +3167,13 @@ function paintClaimGiftToast() {
   const address = engine.address ? canonicalAccountAddress(engine.address) : "";
   const show = Boolean(address) && claimGiftOffers()[address] === "show" && (isOffered("gifts") || isOffered("invites"))
     && !isAppLocked() && !(loggedOutScreen && !loggedOutScreen.hidden) && !(mainAppShell && mainAppShell.hidden)
-    && !isOnboardingRunPending() && !(setupGuideModal && !setupGuideModal.hidden)
     // a launch link still on its way to its gift's screen: it says the rest
     && readPendingGiftLink() == null;
   if (claimGiftToast.hidden === show) claimGiftToast.hidden = !show;
 }
 claimGiftToast?.querySelector("[data-claim-gift-toast-claim]")?.addEventListener("click", () => { closeOpenSheets(); receiveGift(); });
 claimGiftToast?.querySelector("[data-claim-gift-toast-close]")?.addEventListener("click", () => setClaimGiftOffer(engine.address, null));
-// Sign-in, a lock, switching accounts and the Setup Guide all change whether it shows: a cheap look now and then.
+// Sign-in, a lock and switching accounts all change whether it shows: a cheap look now and then.
 window.setInterval(paintClaimGiftToast, 1000);
 // --- The sign-in screen's card for a waiting link (K b5b43d9f LinkWaitingCard, owner 2026-12-05) -------------------
 // Someone who came from a gift, invite or gift request link sees, above the K globe, that it's still waiting and what
@@ -4689,35 +4692,24 @@ const voiceWaveformCache = createVoiceInfoCache(); // key -> Promise<{ samples, 
 function placeholderWaveform() {
   return Array.from({ length: VOICE_WAVEFORM_BARS }, (_, i) => 0.25 + 0.35 * Math.abs(Math.sin(i * 0.9)) + 0.15 * Math.abs(Math.cos(i * 2.3)));
 }
+let waveformTurn = Promise.resolve();
+/** One note at a time: a chat full of them shares one note's memory (K 4755b0a7). */
 function decodeWaveform(src) {
-  return voiceWaveformCache.load(voiceInfoKey(src), () => decodeWaveformNow(src));
-}
-/** How long the browser says a sound is, from its header alone; null when it can't say within 5 s. */
-function soundLength(src) {
-  return new Promise((resolve) => {
-    const probe = document.createElement("audio");
-    const done = (value) => { window.clearTimeout(timer); probe.onloadedmetadata = null; probe.onerror = null; probe.removeAttribute("src"); resolve(value); };
-    const timer = window.setTimeout(() => done(null), 5_000);
-    probe.preload = "metadata";
-    probe.onloadedmetadata = () => done(probe.duration);
-    probe.onerror = () => done(null);
-    probe.src = src;
+  return voiceWaveformCache.load(voiceInfoKey(src), () => {
+    const turn = waveformTurn.then(() => decodeWaveformNow(src));
+    waveformTurn = turn.catch(() => null);
+    return turn;
   });
 }
 async function decodeWaveformNow(src) {
   try {
-    if (/^data:/i.test(String(src))) {
-      // up to a length; past it, and for FLAC, the bars stay plain
-      const kind = soundKindOfDataUrl(src);
-      if (!kind || kind === "flac") return null;
-      const seconds = kind === "webm" || kind === "ogg"
-        ? opusSeconds(new Uint8Array(await (await localUrlBlob(src)).arrayBuffer())) : await soundLength(src);
-      if (!(seconds > 0 && seconds <= MAX_DECODED_SECONDS)) return null;
-    }
     // A note's data: address (or a joined note's blob:) read in place: the CSP lets fetch() reach
     // only https:, so fetching it was refused for every note and the bars stayed the placeholder
     // (owner, 2026-11-26).
     const bytes = await (await localUrlBlob(src)).arrayBuffer();
+    // up to a length, counted from the bytes; past it, and for what can't be counted, the bars stay plain
+    const seconds = countedSeconds(new Uint8Array(bytes));
+    if (!(seconds > 0 && seconds <= MAX_DECODED_SECONDS)) return null;
     const Ctx = window.AudioContext || window.webkitAudioContext;
     const ctx = new Ctx();
     // Closed whether or not the audio decodes: a voice note this browser can't decode left its
@@ -5016,32 +5008,70 @@ function bringBackDraft(conversationId) {
   autoGrowComposer();
   scheduleFeeEstimate();
 }
+const directEditKey = (message) => `c:${message?.id}`;
+/** A 1:1 message's edit as it's to be shown, or null. */
+function editOf(message) {
+  const edit = message?.edit ? outgoingEdits.asRead(directEditKey(message), message.edit) : null;
+  return edit?.text != null ? edit : null;
+}
+/** What a message of yours says about its edit: Failed (with Retry) or Not confirmed, else nothing of its own. */
+function editStatusOf(key, edit) {
+  if (outgoingEdits.failedText(key) != null) return MESSAGE_STATUSES.FAILED;
+  return edit?.status === "unconfirmed" ? MESSAGE_STATUS_UNCONFIRMED : null;
+}
 async function sendEdit(conversationEntry, message, text) {
   const contact = contactForConversation(conversationEntry);
-  if (!contact || !engine.address || !message.txid) return;
+  const owner = engine.address;
+  if (!contact || !owner || !message.txid) return;
   const clean = String(text || "").trim().slice(0, MESSAGE_EDIT_MAX_LENGTH);
   if (!clean) return;
-  applyLocalEdit(conversationEntry, message.txid, engine.address, clean, Date.now(), "pending");
+  const key = directEditKey(message);
+  const shown = editOf(message);
+  const now = Math.max(Date.now(), Number(shown?.at || 0) + 1);
+  outgoingEdits.begin(key, now, shown);
+  if (!applyLocalEdit(conversationEntry, message.txid, owner, clean, now, "pending")) { outgoingEdits.neverLeft(key, clean, now); return; }
   persistState();
   renderMessages(conversationEntry);
   renderChats();
-  const rerender = () => { if (activeConversationId === conversationEntry.id) renderMessages(conversationEntry); };
+  // the message as it is now: a sync can have drawn it again from the store
+  const live = () => state.conversations.find((entry) => entry.id === conversationEntry.id)?.messages.find((entry) => entry.id === message.id) || message;
+  const settle = (change) => {
+    if (engine.address !== owner) return;
+    const row = live();
+    // unless the network's copy took its place meanwhile
+    if (row.edit?.status === "pending" && Number(row.edit.at) === now) { change(row); row.updatedAt = Date.now(); }
+    persistState();
+    if (activeConversationId === conversationEntry.id) renderMessages(state.conversations.find((entry) => entry.id === conversationEntry.id) || conversationEntry);
+    renderChats();
+  };
   try {
     const envelope = await engine.createEncryptedMessageEnvelope({
       conversationId: conversationEntry.id,
       contactId: contact.id,
       toAddress: contact.address,
-      fromAddress: engine.address,
+      fromAddress: owner,
       text: encodeEditEnvelope(message.txid, clean),
       localNonce: nowId(),
       createdAt: Date.now(),
     });
     await engine.sendMessageOnchain({ envelope, amountKas: onchainAmountKas(), feeKas: "0", onStatus: () => {}, ownerAddress: envelope.fromAddress });
-    if (message.edit) { delete message.edit.status; persistState(); rerender(); }
+    outgoingEdits.went(key, { text: clean, at: now }, now);
+    settle((row) => { row.edit = { text: clean, at: now }; });
   } catch (error) {
-    appendEngineLog(`Edit send failed (local text already applied): ${error.message}`);
-    showFailedToSend(userFacingError(error));
-    if (message.edit) { message.edit.status = "failed"; persistState(); rerender(); }
+    if (error?.code === SEND_OUTCOME_UNKNOWN) {
+      // It may have landed: "Not confirmed" with no Retry, which could pay twice. Its copy from the network settles it.
+      const maybe = { text: clean, at: now, status: "unconfirmed" };
+      outgoingEdits.went(key, maybe, now);
+      settle((row) => { row.edit = maybe; });
+      appendEngineLog("Edit send outcome unknown");
+      showCopyToast(SEND_OUTCOME_UNKNOWN_MESSAGE, { style: "error" });
+      return;
+    }
+    // Never sent: the message goes back to what it read, and the text waits for Retry (K 734f65fe, audit 2026-12-31 M1).
+    const outcome = outgoingEdits.neverLeft(key, clean, now);
+    if (outcome.goesBack) settle((row) => { if (outcome.to) row.edit = outcome.to; else delete row.edit; });
+    appendEngineLog(`Edit send failed: ${error.message}`);
+    if (engine.address === owner) showFailedToSend(userFacingError(error));
   }
 }
 
@@ -5678,6 +5708,24 @@ function maybeNotifyIncoming(conversationEntry, contact, message) {
   // three minutes old when it arrives (the tab slept, a sweep caught it up late) is listed, not
   // rung. Its block time; none yet counts as now.
   const recent = isRecentForBanner(messageEventTime(message));
+  // Someone asking for a gift (K 5.7 467c7d75, owner 2026-12-30): its own banner, in the words of its push, whose tag and
+  // key it shares so the two never both ring. The pot is read every two minutes or so, so it's news for longer.
+  if (message.messageType === "giftRequest" && !giftRowNotes()[String(message.txid || "").toLowerCase()]) {
+    const at = Number(messageEventTime(message));
+    if (at && Date.now() - at >= GIFT_REQUEST_NEWS_MS) return;
+    const id = String(message.txid || "").toLowerCase();
+    const said = String(message.text || "");
+    showAppNotification({
+      title: "Gift Request",
+      body: said === GIFT_REQUEST_BARE.incoming ? said : `\u201C${said}\u201D`,
+      tag: `kachat-gift-request-${id}`,
+      key: id,
+      silent: mode !== "sound",
+      route: { kind: "chat", conversationId: conversationEntry.id },
+      onClick: () => { setActiveAppTab("chats"); openConversation(conversationEntry.id); },
+    }).catch(() => { /* best-effort */ });
+    return;
+  }
   if (isMessageRequest(conversationEntry)) {
     const s = chatRequestState();
     const key = String(contact?.address || "").toLowerCase();
@@ -5693,7 +5741,7 @@ function maybeNotifyIncoming(conversationEntry, contact, message) {
     // push for the same request uses (public/sw-push.js), so the two never stack.
     showAppNotification({
       title: "New message request",
-      body: `${shortAddress(contact.address)} wants to chat with you.`,
+      body: `${kachatCachedDisplayLabel(contact.address) || shortAddress(contact.address)} wants to chat with you.`,
       tag: `kachat-request-${key}`,
       key: notificationKeyForMessage(message),
       silent: mode !== "sound",
@@ -6109,7 +6157,7 @@ function initGifts() {
     onGone: () => followGiftsOpened({ restart: false }),
     // one opened here: whoever gave it joins Chats with it (K 0e2946a6)
     onOpenedHere: (opened) => noteGiftOpenedHere(opened),
-    onActivity: ownAddressActivity, findAddresses: (input) => runCovenantWork("giftAddresses", input), isNew: () => pendingOnboardingRunKind() === "create", log: appendEngineLog,
+    onActivity: ownAddressActivity, findAddresses: (input) => runCovenantWork("giftAddresses", input), isNew: () => Boolean(createdThisLaunch) && createdThisLaunch === engine.address, log: appendEngineLog,
   });
   initGiftScreens({
     manager: giftManager, drawQr: (canvas, text) => engine.drawQrFor(canvas, text, { dark: "#06110f", light: "#ffffff" }), copyText: copyTextToClipboard, showToast: showCopyToast,
@@ -6262,7 +6310,8 @@ async function openGiftOpenedChat(txId) {
 }
 /** Wallet's Kaspa Gifts, or Gift Requests over it, from a notification or its bell row. */
 function openGiftsRoute(kind) {
-  setActiveAppTab("wallet");
+  // a chat-only account has no Wallet to be in: over whatever's up (K 5.7)
+  if (!chatOnlyActive()) setActiveAppTab("wallet");
   closeOpenSheets();
   if (!giftsOpen()) return;
   openGifts();
@@ -6306,6 +6355,7 @@ function startGiftRequests() {
     openSend: (options) => openSendKaspaModal(options), openProfile: (address) => openProfileLink(address),
     verifiedUsername: async (address) => { try { const label = await verifyKachatLabel(address); return label ? String(label).replace(/^@/, "") : null; } catch { return null; } },
     avatarHtml: giftAskAvatarHtml, log: appendEngineLog,
+    madeThisLaunch: (address) => Boolean(createdThisLaunch) && createdThisLaunch.toLowerCase() === String(address || "").toLowerCase(),
     // the asker's request is a message in the owner's chat, counting down there (K cbf88b2d)
     postAskRow: postAskedGiftRequestRow, markAskFailed: markGiftAskRowFailed, onCountdown: rerenderGiftRequestRows,
   });
@@ -6337,6 +6387,8 @@ function startGiftRequests() {
 // it), and only this browser knows the row is one (per account, kachat-gift-request-rows-v1).
 const GIFT_REQUEST_ROWS_KEY = "kachat-gift-request-rows-v1";
 const GIFT_REQUEST_ROWS_FAILED_KEY = "kachat-gift-request-rows-failed-v1";
+/** A gift request rings for ten minutes after it came (K 5.7). */
+const GIFT_REQUEST_NEWS_MS = 10 * 60_000;
 const GIFT_REQUEST_BARE = { incoming: "Asked you for a gift.", outgoing: "You asked for a gift." };
 // Read once per account and kept until written: every message of every render asked, and each ask parsed up to 2,000 ids
 // from storage (audit 2026-12-07 L9).
@@ -6780,7 +6832,8 @@ function vaultNotify({ id, title, body, targetKind = "covenants", targetId = nul
   postDesktopNotification({ title, body, tag: id, onClick: () => openVaultsFromNotice(targetId) });
 }
 function openVaultsFromNotice(which) {
-  if (!setActiveAppTab("covenants")) return;
+  // the vaults its words made on another kind of account open over what's up on a chat-only one (K audit 2026-12-31-2)
+  if (!chatOnlyActive() && !setActiveAppTab("covenants")) return;
   if (which === "inheritance") { try { openInheritanceVaults(); } catch { /* not started */ } }
   else if (which === "timed-vaults") openTimedVaults();
 }
@@ -6796,6 +6849,7 @@ function timedVaultsScreenDeps() {
     worth: () => "", labelOf: (address) => vaultPartyName(address), feeText: (tx) => transactionFeeText(tx),
     scanSeedQr: () => scanSeedQrWords(),
     openManageAddresses: () => openManageAddressesOverSteps(),
+    hasManageAddresses: () => !chatOnlyActive(), // a chat-only account has none to go to (K 2d31512f)
     scanAddress: () => scanKaspaAddress(),
     // Send and Take Out in Send Kaspa's steps (K 5.6 WithdrawKaspaView(rule: vault)): To (a fresh quantum-resistant address
     // of yours for Take Out), the amount, the Review with the wait, then on hold
@@ -6922,6 +6976,7 @@ function initInheritance() {
     // own label or contact, else null so the screens cut it as K does (16…6), not shortAddress's 4….4 (audit 2026-12-18)
     payers: vaultPayers, who: (address) => { const name = slowSendName(address); return name === shortAddress(String(address || "").trim()) ? null : name; }, isTestnet: IS_TESTNET,
     openManageAddresses: () => openManageAddressesOverSteps(),
+    hasManageAddresses: () => !chatOnlyActive(), // a chat-only account has none to go to (K 2d31512f)
     scanQr: () => scanKaspaAddress(),
   });
   inheritanceVaults.subscribe(() => { try { renderCovenantsTab(); } catch { /* not started */ } paintCovenantsSquare(); });
@@ -6951,7 +7006,7 @@ function initCovenants() {
       // Covenants is its own section (K 52d9b709: the notice opens Kaspa Hub > Covenants)
       postDesktopNotification({ title, body, tag: id, onClick: () => { if (setActiveAppTab("covenants")) openWaitingPeriods(); } });
     },
-    onActivity: ownAddressActivity, isNew: () => pendingOnboardingRunKind() === "create", log: appendEngineLog,
+    onActivity: ownAddressActivity, isNew: () => Boolean(createdThisLaunch) && createdThisLaunch === engine.address, log: appendEngineLog,
   });
   initTimedVaults();
   initInheritance();
@@ -9329,6 +9384,7 @@ function deleteSelectedMessages() {
     ...(conversationEntry.hiddenMessageKeys || []),
     ...removed.flatMap((message) => [message.id, message.txid].filter(Boolean).map(String)),
   ])];
+  forgetReactionsOf(conversationEntry, (conversationEntry.messages || []).filter((message) => doomed.has(message.id)));
   conversationEntry.messages = (conversationEntry.messages || []).filter((message) => !doomed.has(message.id));
   const last = lastMessageFor(conversationEntry);
   conversationEntry.lastActivityAt = last?.createdAt || conversationEntry.createdAt;
@@ -9375,7 +9431,7 @@ function sniffInlineFileMime(text) {
 function displayTextForMessage(message) {
   if (!message) return "";
   if (parseEditEnvelope(message.text)) return "Edited a message";
-  if (message.edit?.text != null) message = { ...message, text: messageContent(message) };
+  if (editOf(message)) message = { ...message, text: messageContent(message) };
   // Per-envelope-kind wording ("♟️ Played e2 → e4", "♟️ Lost on time", …) rather than one
   // generic "Chess" for everything — matches iOS's formatNotificationBody.
   const chessPreview = Chess.chessPreviewText(message.text, message.direction === "outgoing");
@@ -9438,7 +9494,7 @@ function chatListPreviewText(message) {
   // Backstop: lastMessageFor already skips placeholders; one reaching the preview by any other
   // route still reads as nothing (iOS ConversationRow, c130dc1 isHiddenPlaceholder).
   if (isHiddenPlaceholderMessage(message)) return "";
-  if (message.edit?.text != null) message = { ...message, text: messageContent(message) };
+  if (editOf(message)) message = { ...message, text: messageContent(message) };
   // As iOS ConversationRow.formatPreview: unwrap a reply first, so the reply's own text (or its
   // attachment) is what is previewed rather than the envelope.
   const unwrapped = Chess.unwrapReplyText(String(message.text || ""));
@@ -10219,6 +10275,8 @@ async function syncOneConversationWork(conversationEntry, { quiet, catchUp, cont
         if (olderThanRetention(outgoing) || belowDeletionFloor(outgoing)) continue;
         const hiddenKeys = new Set((conversationEntry.hiddenMessageKeys || []).map(String));
         if (hiddenKeys.has(String(outgoing.txid)) || hiddenKeys.has(String(outgoing.id))) continue;
+        // sent in another chat: two old contacts can share an alias (K 734f65fe)
+        if (outgoing.txid && state.conversations.some((other) => other !== conversationEntry && (other.messages || []).some((m) => m.txid === outgoing.txid && m.direction === "outgoing" && !isHiddenPlaceholderMessage(m)))) continue;
         const placeholder = (conversationEntry.messages || []).find((m) => m.txid === outgoing.txid && upgradesPlaceholder(m, outgoing));
         if (placeholder) conversationEntry.messages = conversationEntry.messages.filter((m) => m !== placeholder);
         else if ((conversationEntry.messages || []).some((m) => m.txid === outgoing.txid)) continue;
@@ -10313,7 +10371,8 @@ async function syncOneConversationWork(conversationEntry, { quiet, catchUp, cont
       }
       // read in full: answered, except ones sent from here while the sent side wasn't read (the next sweep's)
       if (paymentMemoRechecks.size) for (const m of conversationEntry.messages || []) if (m.txid && (includeSent || m.direction !== "outgoing")) paymentMemoRechecks.delete(m.txid);
-      if (includeSent && settleLeftoverSends(conversationEntry, { payments: true })) sendsSettled = true;
+      // nor while one sent waits for the network: its row would say Failed, and be paid again by hand (K 4755b0a7)
+      if (includeSent && !paymentResult.sentWaiting && settleLeftoverSends(conversationEntry, { payments: true })) sendsSettled = true;
       if (!includeSent && memoTxids.some((txid) => paymentMemoRechecks.has(txid))) quantumSafeMemoReadsShort.add(account.account);
     } catch (error) {
       // the catch-up isn't done with these memos unread
@@ -13109,13 +13168,16 @@ function addressListsInBell(address) {
 // the chat's own news (iOS 56b75c8).
 function addressActivityWatchedMap() {
   const map = new Map();
+  // a chat-only account shows none of its words' other addresses, so nothing is said about them (K 5.7 othersAreQuiet);
+  // they still count as its own (ownInputAddressSet)
+  const others = !chatOnlyActive();
   // The spending addresses have their own switch (Manage Addresses); each cold-storage account
   // its own (the account's menu). An address switched off is still ours for the self-send
   // check (ownInputAddressSet) - it just stays quiet. The Settings switch remains the master.
-  if (spendingReceiveNotifyEnabled()) {
+  if (others && spendingReceiveNotifyEnabled()) {
     for (const address of spendingWatchedAddressList()) map.set(address, "spending");
   }
-  for (const entry of listColdWatchedAddresses()) {
+  for (const entry of others ? listColdWatchedAddresses() : []) {
     if (entry.notify === false || entry.hidden) continue;
     if (!map.has(entry.address)) map.set(entry.address, `cold:${entry.label}`);
   }
@@ -13130,12 +13192,12 @@ function addressActivityWatchedMap() {
 // Addresses switched off for notifications. Their balances are still read every check so the
 // baseline keeps up: switching them back on must not replay every receive that landed meanwhile.
 function addressActivityMutedList() {
-  const muted = new Set();
-  if (!spendingReceiveNotifyEnabled()) {
+  const muted = new Set(), others = !chatOnlyActive();
+  if (!others || !spendingReceiveNotifyEnabled()) {
     for (const address of spendingWatchedAddressList()) muted.add(address);
   }
   for (const entry of listColdWatchedAddresses()) {
-    if (entry.notify === false || entry.hidden) muted.add(entry.address);
+    if (!others || entry.notify === false || entry.hidden) muted.add(entry.address);
   }
   muted.delete(engine.address || "");
   // each address's own switch (K b2d6775c), the Chatting Address's too
@@ -13993,12 +14055,14 @@ async function checkReceivedPaymentNotice(conversationId, contact, message, vali
   const { txId, amountSompi } = valid;
   let fullTx = null;
   // The REST index may lag the notice by a moment: a few tries, a few seconds apart.
+  // One not accepted (yet) has paid nobody: asked about again, and no answer meanwhile (K 734f65fe).
   for (let attempt = 0; attempt < 5 && !fullTx; attempt += 1) {
     if (attempt > 0) await new Promise((resolve) => window.setTimeout(resolve, 3000));
     try {
       const base = String(getEndpoint("kaspaApi") || "").replace(/\/+$/, "");
       const response = await fetch(`${base}/transactions/${txId}?inputs=true&outputs=true&resolve_previous_outpoints=light`, { headers: { Accept: "application/json" }, cache: "no-store" });
-      if (response.ok) fullTx = await response.json();
+      const found = response.ok ? await response.json() : null;
+      if (found && !isNotAcceptedByNetwork(found)) fullTx = found;
     } catch { /* unreachable: try again */ }
   }
   if (engine.address !== walletAddress) return;
@@ -14600,6 +14664,43 @@ function paintColdStorageElsewhere() {
   if (elsewhere) elsewhere.hidden = on;
   return on;
 }
+/** A chat-only account's Profile, where the posts would be (K 5.7 ChatOnlyProfileCards, owner 2026-12-31): its Chatting
+ *  Address with what it holds, its Kaspa Gifts and its usernames, on Wallet's squares. It has no Wallet. */
+const CHAT_ONLY_SQUARES = [
+  ["address", "Chatting Address", ACCOUNT_KINDS.find((kind) => kind.id === "chatOnly").icon],
+  ["gifts", "Kaspa Gifts", GIFT_ICON],
+  ["usernames", "Your Usernames", '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-3.92 7.94"/></svg>'],
+];
+function chatOnlySquareDetail(id) {
+  if (!engine.address) return "";
+  if (id === "address") return kasExact8Label(currentBalanceKas);
+  if (id === "gifts") { try { return giftsOpen() ? `${formatSompiPlain(giftManager.lockedSompi() || 0n)} ${KAS_UNIT}` : "--"; } catch { return "--"; } }
+  return kachatOwnedCountFor === engine.address ? String(Math.max(kachatOwnedCount, kachatExpiredAll().length)) : "";
+}
+function chatOnlySquaresHtml() {
+  return `<div class="wallet-squares chat-only-squares">${CHAT_ONLY_SQUARES.map(([id, title, icon]) => `
+    <button class="wallet-square" type="button" data-chat-only-square="${id}">
+      <span class="wallet-square-top"><span class="wallet-square-icon" aria-hidden="true">${icon}</span><span class="wallet-square-arrow" aria-hidden="true">${WALLET_SQUARE_ARROW}</span></span>
+      <span class="wallet-square-name">${title}</span>
+      <span class="wallet-square-detail" data-chat-only-square-detail="${id}">${escapeHtml(chatOnlySquareDetail(id))}</span>
+      <span class="wallet-square-ghost" aria-hidden="true">${icon}</span>
+    </button>`).join("")}</div>`;
+}
+/** The figures on them, as they change. */
+function paintChatOnlySquares() {
+  for (const el of document.querySelectorAll("[data-chat-only-square-detail]")) {
+    const text = chatOnlySquareDetail(el.dataset.chatOnlySquareDetail);
+    if (el.textContent !== text) el.textContent = text;
+  }
+}
+document.addEventListener("click", (event) => {
+  const square = event.target.closest?.("[data-chat-only-square]");
+  if (!square || !engine.address) return;
+  if (square.dataset.chatOnlySquare === "address") { setManageAddressTab("transactions"); void openManageAddressScreen(); }
+  else if (square.dataset.chatOnlySquare === "usernames") document.querySelector("[data-open-domains-screen]")?.click();
+  else if (giftsOpen()) openGifts();
+  else showCopyToast("Kaspa Gifts are still starting. Try again in a moment.");
+});
 const WALLET_SQUARE_ARROW = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M8.5 7H17v8.5"/></svg>';
 function renderWalletSquares() {
   for (const el of document.querySelectorAll("[data-wallet-square-icon]")) if (!el.innerHTML) el.innerHTML = tabIconMarkup(el.dataset.walletSquareIcon);
@@ -14620,6 +14721,7 @@ function renderWalletSquares() {
  *  any waiting period, and what Timed Vaults and Inheritance Vaults hold (audit 2026-12-18: the vaults were left out),
  *  hidden with the eye as every amount on Wallet is. */
 function paintCovenantsSquare() {
+  paintChatOnlySquares();
   const held = document.querySelector("[data-wallet-covenants-held]");
   if (!held) return;
   let sompi = 0n;
@@ -15061,7 +15163,8 @@ const backupReminder = createBackupReminder({
   isPending: (account) => accountBackupStatus.isPending(account),
   isCheckDue: (account) => accountBackupStatus.isHygieneDue(account),
   hasFunds: () => accountHasFunds(sompiFromUserText(String(currentBalanceKas ?? "")), null),
-  isHeld: () => isOnboardingRunPending() || Boolean(setupGuideModal && !setupGuideModal.hidden),
+  // the gift, invite or gift request link an account was opened with comes first (K 6a7f2fe9)
+  isHeld: () => readPendingGiftLink() != null,
   screenIsFree: () => document.visibilityState === "visible" && screenIsFreeForTips(),
   ask: (question) => askInPanel(question),
   backUpNow: openAccountBackupSteps,
@@ -15111,7 +15214,7 @@ const otherWallet = createOtherWallet({
     set: (name, owner, text) => { try { localStorage.setItem(otherWalletKey(name, owner), text); } catch { /* looked for again */ } },
     remove: (name, owner) => { try { localStorage.removeItem(otherWalletKey(name, owner)); } catch { /* as it was */ } },
   },
-  isHeld: () => isOnboardingRunPending() || Boolean(setupGuideModal && !setupGuideModal.hidden) || backupReminder.isAsking(),
+  isHeld: () => backupReminder.isAsking(),
   screenIsFree: () => document.visibilityState === "visible" && screenIsFreeForTips(),
   ask: (question) => askInPanel(question),
   notice: (title, note) => noticeInPanel(title, note),
@@ -16451,7 +16554,8 @@ function swapKusdtDeps() {
 }
 function initKusdt() {
   kusdtWallet = createKusdtWallet({
-    account: () => engine.address,
+    // none on a chat-only account, which has no kUSDT: nothing is read or announced (K 5.7 TokenWallet.startPolling)
+    account: () => (chatOnlyActive() ? "" : engine.address),
     network: NETWORK_ID,
     storage: localStorage,
     engine,
@@ -17125,14 +17229,15 @@ document.querySelector("[data-close-spending-manage]")?.addEventListener("click"
 const UI_SPOT_TAB_KEY = "kachat-ui-spot-tab-v1";
 
 function restoreLastAppTab() {
-  let tab = walletOnlyActive() ? "wallet" : "chats";
+  const kind = accountKindNow();
+  let tab = landingTab(kind);
   try {
     // A spot saved on a screen since replaced (KaChat Stats -> Explorer, K 961fc05a) opens its successor.
     const saved = currentTabId(localStorage.getItem(UI_SPOT_TAB_KEY));
     // (a section switched off since stays shut: Chats instead, K 09c9e601)
     if (saved && !hubSectionSwitchedOff(saved) && document.querySelector(`.sidebar-tab[data-app-tab="${saved}"]`)) tab = saved;
-    // a social spot saved before is no spot of a wallet-only account's: Wallet, quietly
-    if (walletOnlyActive()) tab = walletOnlyTabFor(tab) || "wallet";
+    // a spot saved as another kind of account may be none of this one's: where it opens, quietly
+    tab = tabOnKind(kind, tab) || landingTab(kind);
   } catch { /* restoring the spot is best-effort */ }
   // Always applied, Chats included. Skipping Chats because the markup "already shows it" left the
   // layout state setActiveAppTab owns (the chats-tab body class, the dock height) unset until the
@@ -17148,7 +17253,7 @@ function restoreLastAppTab() {
 function openNewTabsForSignIn() {
   try { closeAccountOverlay(); } catch { /* not yet initialized */ }
   try { showSettingsCategory(null); } catch { /* not yet initialized */ }
-  setActiveAppTab(walletOnlyActive() ? "wallet" : "chats");
+  setActiveAppTab(landingTab(accountKindNow()));
 }
 
 /// The Hub section on screen, or null for the Hub's own grid.
@@ -17170,7 +17275,7 @@ let hubLeftAt = null;
 let entryPointScreen = null;
 /** The screen on show is a switched-off section its own entry point opened (see entryPointScreen). */
 function onEntryPointScreen() {
-  return Boolean(entryPointScreen) && currentAppTab === entryPointScreen && (Boolean(screenHome(entryPointScreen)) || hubSectionSwitchedOff(entryPointScreen));
+  return Boolean(entryPointScreen) && currentAppTab === entryPointScreen && (Boolean(screenHome(entryPointScreen)) || hubSectionSwitchedOff(entryPointScreen) || accountKindNow() !== "social");
 }
 /** The dock tab a screen is inside, or null when it's reached from the dock or More: Buy/Sell (owner,
  *  2026-11-30: "buy and sell should not be its own icon, this activity is in wallet alone") and the
@@ -17207,18 +17312,21 @@ function setActiveAppTab(tab, { fromEntryPoint = false } = {}) {
   if (tab === "leaderboard") tab = "chess";
   // KaChat Stats was replaced by the Explorer (K 961fc05a): anything asking for it opens the Explorer.
   tab = currentTabId(tab);
-  // a wallet-only account has no social screens: Settings for Profile (K AppTab.onWalletOnly); a link or a notification to
-  // something social is said, and you stay where you are (K 47463893 MainTabView.show)
-  if (walletOnlyActive()) {
-    const there = walletOnlyTabFor(tab);
-    if (!there) { showCopyToast("This account is wallet only, so it can't open that."); return false; }
+  // What this kind of account doesn't have (K AppTab.onThisAccount): a wallet-only one's Settings has what Profile had; a link or
+  // a notification to anything else is said, and you stay where you are (K 47463893 MainTabView.show).
+  const kind = accountKindNow();
+  if (kind !== "social") {
+    const there = tabOnKind(kind, tab);
+    if (!there) { sayNotOnThisAccount(kind); return false; }
     tab = there;
   }
   // A Hub section switched off in Settings > Appearance > Kaspa Hub (K 09c9e601 audit M2):
   // nothing opens it - a link, a notification, the restored spot - and you stay where you are.
   // (Posts' own openers refuse too, so nothing is left waiting to open: kaposts.js postsFeatureOn.)
   const home = screenHome(tab);
-  const viaEntryPoint = Boolean(home) || (fromEntryPoint && tab !== "kaposts" && hubSectionSwitchedOff(tab));
+  const viaEntryPoint = Boolean(home) || (fromEntryPoint && tab !== "kaposts" && hubSectionSwitchedOff(tab))
+    // a screen with no item on a smaller account's dock (the Explorer) still opens from where it's linked
+    || (kind !== "social" && !dockPrefs.dock.includes(tab));
   if (hubSectionSwitchedOff(tab) && !viaEntryPoint) { showHubSectionOffToast(tab); return false; }
   entryPointScreen = viaEntryPoint ? tab : null;
   // A tab that lives in the Hub is REACHED through the Hub, so asking for it directly - a deep
@@ -17450,8 +17558,8 @@ function hubSectionSwitchedOff(tab) {
 /** Posts as a feature (K KaPostsFeature.isEnabled). It can't be turned off (K 345a03c3, owner 2026-12-03),
  *  so this is always true; the paths that asked still ask, as K's do. */
 function postsFeatureOn() {
-  // a wallet-only account has no Posts at all: nothing read, polled or shown (K 5.6 WalletOnly)
-  if (walletOnlyActive()) return false;
+  // only All Features has Posts: nothing read, polled or shown on the others (K AccountKind.isWhole)
+  if (accountKindNow() !== "social") return false;
   return !hubSectionSwitchedOff("kaposts");
 }
 /** A link to a section switched off says why nothing opened. */
@@ -17479,12 +17587,15 @@ function applyDockSettingsName() {
   }
 }
 /** The dock for this window with the Hub settings applied (ui/dock-arrangement.js). A wallet-only account has its own:
- *  Usernames, Contacts, Wallet, Notifications, Settings, and nothing else (K 5.6 AppTab.walletOnlyDock). */
+ *  Usernames, Contacts, Wallet, Notifications, Settings, and nothing else (K 5.6 AppTab.walletOnlyDock); so does a chat-only
+ *  one (K 5.7 chatOnlyDock): Usernames, Contacts, Chats, Settings, Profile. */
 function currentDockLayout() {
-  if (walletOnlyActive()) return { dock: [...WALLET_ONLY_DOCK], hub: [] };
+  const kind = accountKindNow();
+  if (kind === "walletOnly") return { dock: [...WALLET_ONLY_DOCK], hub: [] };
+  if (kind === "chatOnly") return { dock: [...(WIDE_DOCK_QUERY.matches ? CHAT_ONLY_RAIL : CHAT_ONLY_DOCK)], hub: [] };
   return hubAwareDockLayout(WIDE_DOCK_QUERY.matches, { ...hubSettings(), nameOf: tabFullName });
 }
-// --- Wallet-only accounts (K 5.6 8004db51 AccountKind, owner 2026-12-16) ------------------------------------------
+// --- What kind of account this is (K AccountKind: wallet only 5.6 8004db51, chat only 5.7 d36810a1; ui/account-kind.js) ---
 /** Both networks' spellings of an account's address, as its kind is kept under. */
 function accountKindVariants(address) {
   const clean = String(address || "").trim().toLowerCase();
@@ -17493,9 +17604,25 @@ function accountKindVariants(address) {
 }
 /** Whether `address` (the open account by default) is wallet only: anything social asks this before it reads, shows,
  *  files or registers. */
-function walletOnlyActive(address = engine?.address) {
-  try { return isWalletOnlyAccount(address, { variants: accountKindVariants }); } catch { return false; }
+function walletOnlyActive(address = engine?.address) { return accountKindNow(address) === "walletOnly"; }
+/** Whether it is chat only: no Posts, Wallet, kUSDT, other addresses or Kaspa Hub (K ChatOnly.isOn). */
+function chatOnlyActive(address = engine?.address) { return accountKindNow(address) === "chatOnly"; }
+/** Its kind: "social" (All Features), "chatOnly" or "walletOnly". Asked many times a second: the answer is kept with the two
+ *  saved lists it was read from. */
+function accountKindNow(address = engine?.address) {
+  if (!address) return "social";
+  try {
+    const saved = `${localStorage.getItem("kachat-wallet-only-accounts-v1") || ""}|${localStorage.getItem("kachat-chat-only-accounts-v1") || ""}`;
+    if (saved === "|") return "social";
+    const known = accountKindNow.known;
+    if (known && known.address === address && known.saved === saved) return known.kind;
+    const kind = accountKindOf(address, { variants: accountKindVariants });
+    accountKindNow.known = { address, saved, kind };
+    return kind;
+  } catch { return "social"; }
 }
+/** Said for a link or a notification to something this kind doesn't have (K AccountKind.sayNotHere). */
+function sayNotOnThisAccount(kind = accountKindNow()) { showCopyToast(notOnThisAccountText(kind), { style: "error" }); }
 /** The kind picked for the account being made or imported now, kept for it right before it goes live. */
 var pendingAccountKind = null;
 function applyPendingAccountKind(address) {
@@ -17503,8 +17630,9 @@ function applyPendingAccountKind(address) {
   pendingAccountKind = null;
   if (kind) setAccountKind(address, kind, { variants: accountKindVariants });
 }
-// what names the Chatting Address reads Main Address on a wallet-only account (K WalletOnly.word)
-try { watchWalletOnlyWords(document.body, () => walletOnlyActive()); } catch { /* no DOM */ }
+// what names the Chatting Address reads Main Address on a wallet-only account, and a place a chat-only one doesn't have reads
+// where it is there (K WalletOnly.word)
+try { watchAccountWords(document.body, () => accountKindNow()); } catch { /* no DOM */ }
 let dockPrefs = currentDockLayout();
 applyDockSettingsName();
 WIDE_DOCK_QUERY.addEventListener?.("change", () => {
@@ -17574,7 +17702,8 @@ if (typeof ResizeObserver === "function") {
 /** The names over a computer's dock groups (Chat, Money, Play, Explore), each before its group's first screen. */
 function nameDockGroups(list, visible) {
   list.querySelectorAll("[data-dock-group]").forEach((el) => el.remove());
-  const groups = dockGroups(visible);
+  // (a smaller account's few screens need no headings)
+  const groups = accountKindNow() === "social" ? dockGroups(visible) : [];
   list.closest("[data-dock-main]")?.classList.toggle("no-groups", !groups.length);
   for (const { name, before } of groups) {
     const label = document.createElement("div");
@@ -17587,6 +17716,8 @@ function nameDockGroups(list, visible) {
 }
 
 function applyDockLayout() {
+  // what a smaller account doesn't have hides itself: [data-not-on] (ui/account-kind.js, ui/styles.css)
+  document.body.dataset.accountKind = accountKindNow();
   const tabbar = document.querySelector(".sidebar-tabbar");
   if (!tabbar) return;
   const list = tabbar.querySelector("[data-dock-list]"), foot = tabbar.querySelector("[data-dock-foot]");
@@ -17641,7 +17772,8 @@ const hubEmpty = document.querySelector("[data-hub-empty]");
 function tabUnreadCount(tab) {
   try {
     // Profile's bell holds KaPost's activity and the wallet's (KaChat iOS 148a5331).
-    if (tab === "profile") return unreadNotifCount() + (Number(kaPostsUnseenCount()) || 0);
+    // (a chat-only account has no bell, so nothing to count: K 5.7)
+    if (tab === "profile") return chatOnlyActive() ? 0 : unreadNotifCount() + (Number(kaPostsUnseenCount()) || 0);
     // KaPosts has no count on its dock tab or Hub tile: its unseen notifications show only on the
     // bell inside KaPosts (owner, 2026-10-23). It stays in refreshTabBadges' list so an old badge
     // is taken off.
@@ -17649,6 +17781,8 @@ function tabUnreadCount(tab) {
     if (tab === "chats") return chatsTabUnreadTotal();
     // a name of yours expired and is in grace: a red dot until it's renewed (K b49a021d)
     if (tab === "wallet") return kachatExpiredAll().length;
+    // on a chat-only account's dock, which has no Wallet to carry it
+    if (tab === "kachat-names") return chatOnlyActive() ? kachatExpiredAll().length : 0;
   } catch {}
   return 0;
 }
@@ -18527,6 +18661,7 @@ function renderProfileDomains() {
     expiredEl.hidden = expired === 0;
     expiredEl.innerHTML = expired ? `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 2 20h20L12 3z"/><path class="warn-mark" d="M12 9.5v4.5M12 16.8v.2"/></svg>${expired} Expired` : "";
   }
+  paintChatOnlySquares();
   if (countEl) countEl.textContent = address && kachatOwnedCountFor === address ? String(Math.max(kachatOwnedCount, expired)) : "";
   syncDomainsGetButton();
   const listEl = document.querySelector("[data-profile-domains-list]");
@@ -18607,9 +18742,6 @@ function topmostScreenIs(el) {
 
 // Settings > Help & About's guides (the guides' modal band is above the overlays, so closing one comes
 // back to the page).
-document.querySelector("[data-help-welcome]")?.addEventListener("click", () => {
-  openSetupGuide();
-});
 // The .kachat Names Guide (iOS b000310, cdc5611).
 document.querySelector("[data-help-kns]")?.addEventListener("click", () => {
   openKachatSetupGuide();
@@ -18619,13 +18751,13 @@ document.querySelector("[data-help-kusdt]")?.addEventListener("click", () => { o
 
 // --- Settings > Help & About: Version (iOS d1844582 AccountAboutPage).
 // 5.5.1: the bug-fix release after 5.5 (65) (owner, 2026-12-09; K Android started 5.5.1 build 1 too).
-const APP_VERSION = "5.6.1";
+const APP_VERSION = "5.7";
 // The build shown: "5.5.1 (1)". Bumped by one on every push, so About says exactly which build is
 // running; it starts over at 1 with each new version (5.5 ran from 1 to 65).
-const APP_DISPLAY_BUILD = 10;
+const APP_DISPLAY_BUILD = 1;
 // Never shown, never reset: bumped by one on every push too, so an open K compares builds in order
 // (ui/app-update.js reads version.json's build) - a reset count would leave everyone behind.
-const APP_BUILD = 526;
+const APP_BUILD = 527;
 // "5.2.2 (194)", as iOS AppVersion.display writes it.
 const APP_VERSION_LABEL = `${APP_VERSION} (${APP_DISPLAY_BUILD})`;
 // The log across reloads starts with this page load's "Launch K …" line (iOS 8e1c3500).
@@ -19237,12 +19369,12 @@ function sendKaspaAfterRecipient() { return sendKaspaSourceLocked || sendKaspaRu
 function sendKaspaBackFrom(step) {
   // a gift starts on From, then the amount (K 5cea3c5d); its From chip goes back to it
   // From reached again from the amount goes back to it, so the amount isn't lost to Cancel (K audit 2026-12-06 L12)
-  if (sendKaspaGift) return step === "amount" ? "from" : step === "review" ? "amount" : step === "from" && sendKaspaGift.amountSeen ? "amount" : null;
+  if (sendKaspaGift) return step === "amount" ? (sendKaspaSourceLocked ? null : "from") : step === "review" ? "amount" : step === "from" && sendKaspaGift.amountSeen ? "amount" : null;
   // a fixed To (a vault's Add Kaspa) has no To step to go back to (K backStep)
   if (step === "from") return sendKaspaRequestFromLink || sendKaspaDeposit || sendKaspaInvitePot || sendKaspaFixedRecipient ? null : "to";
   if (step === "amount") {
     if (!sendKaspaSourceLocked && !sendKaspaRule) return "from";
-    return sendKaspaCompound || sendKaspaRequestFromLink ? null : "to";
+    return sendKaspaCompound || sendKaspaRequestFromLink || sendKaspaDeposit || sendKaspaInvitePot || sendKaspaFixedRecipient ? null : "to";
   }
   if (step === "review") return sendKaspaCompound || sendKaspaSwapDeposit ? null : "amount";
   return null;
@@ -19357,7 +19489,7 @@ var sendKaspaFindingOwn = false;
 /** Whether To offers Your Other Addresses: a send this account makes, not a gift, Compound or a rule's. */
 function sendKaspaOffersOwn() {
   // a vault's Send too: K offers them wherever To shows (audit 2026-12-18)
-  return Boolean(engine.address && activeAccountMnemonic()) && !sendKaspaGift && !sendKaspaCompound && !sendKaspaDeposit && !sendKaspaInvitePot && !sendKaspaGiftRequestPot && !sendKaspaPaymentRequest;
+  return Boolean(engine.address && activeAccountMnemonic()) && !chatOnlyActive() && !sendKaspaGift && !sendKaspaCompound && !sendKaspaDeposit && !sendKaspaInvitePot && !sendKaspaGiftRequestPot && !sendKaspaPaymentRequest;
 }
 function paintSendKaspaOwnPill() {
   const pill = sendKaspaToBody.querySelector("[data-send-kaspa-own]");
@@ -19623,7 +19755,7 @@ function paintSendKaspaAmountStep() {
     const name = sendKaspaRecipientName();
     chips.classList.toggle("gift-setup", Boolean(sendKaspaGift));
     if (sendKaspaGift) {
-      chips.innerHTML = giftSetupHtml({ from: sendKaspaSourceTitle(), lifetime: sendKaspaGift.lifetime, expiresAt: sendKaspaGift.draft?.expiresAt || sendKaspaGiftExpiry() });
+      chips.innerHTML = giftSetupHtml({ from: sendKaspaSourceLocked ? null : sendKaspaSourceTitle(), lifetime: sendKaspaGift.lifetime, expiresAt: sendKaspaGift.draft?.expiresAt || sendKaspaGiftExpiry() });
     }
     else chips.innerHTML = `${stepChipHtml({ label: "To", value: name || sendKaspaRecipient || "", isAddress: !name })}${stepChipHtml({ label: "From", value: sendKaspaSourceTitle() })}`;
   }
@@ -21041,7 +21173,8 @@ function openSendKaspaModal(options = {}) {
   sendKaspaSourceLabel = null;
   // From an address's own page the Kaspa leaves from that address, with no other to pick (iOS
   // 7a8102b); every other send keeps the choice.
-  sendKaspaSourceLocked = Boolean(options?.lockSource);
+  // a chat-only account has only its Chatting Address: no From at all (K 5.7 onlySource)
+  sendKaspaSourceLocked = Boolean(options?.lockSource) || (chatOnlyActive() && !options?.rule);
   sendKaspaFrom.setLocked(sendKaspaSourceLocked);
   sendKaspaPaymentRequest = null;
   sendKaspaPaidAsChatPayment = false;
@@ -21090,7 +21223,7 @@ function openSendKaspaModal(options = {}) {
   sendKaspaMultiPlan = null;
   paintSendKaspaFromStep();
   paintSendKaspaOwnPill();
-  if (sendKaspaGift) { makeSendKaspaGift(); goSendKaspaStep("from", { instant: true }); return opened; }
+  if (sendKaspaGift) { makeSendKaspaGift(); goSendKaspaStep(sendKaspaSourceLocked ? "amount" : "from", { instant: true }); return opened; }
   // The step it opens on (iOS initialStep): Compound UTXOs on the review, a request or a pre-filled
   // recipient past To, everything else on To.
   goSendKaspaStep(sendKaspaCompound || sendKaspaSwapDeposit ? "review"
@@ -22138,6 +22271,7 @@ function applyMessageRetention() {
     const kept = messages.filter((message) => !isMessageRetentionExpired(message, cutoff));
     if (kept.length === messages.length) continue;
     removed += messages.length - kept.length;
+    forgetReactionsOf(entry, messages.filter((message) => isMessageRetentionExpired(message, cutoff)));
     entry.messages = kept;
     const last = lastMessageFor(entry);
     entry.lastActivityAt = last?.createdAt || entry.lastActivityAt || entry.createdAt;
@@ -22348,7 +22482,7 @@ refreshCurrencyUi();
 // actual UI strings needs a translation layer that isn't built yet, so today
 // this drives lang/dir and the picker state; see summary. ---
 const LANGUAGE_PREF_KEY = "kachat-language-v1";
-// In iOS AppLanguage.allCases order (the Settings list and the Welcome Guide both read it).
+// In iOS AppLanguage.allCases order (the Settings list reads it).
 const LANGUAGES = {
   system: "System", ar: "العربية", "ar-EG": "العربية (مصر)", bn: "বাংলা", de: "Deutsch",
   en: "English", es: "Español", fa: "فارسی", fr: "Français", he: "עברית", hi: "हिन्दी",
@@ -23039,6 +23173,7 @@ function kasExact8Label(value) {
 // principal toolbar item: "•••••• KAS" while amounts are hidden).
 var toolbarBalanceScreen; // var, no initializer: setActiveAppTab can run before this line is reached
 function renderToolbarBalance() {
+  try { paintChatOnlySquares(); } catch { /* not ready */ }
   // Eight fixed decimals, "-- KAS" while unknown (iOS ChatListView balanceToolbarView).
   let masked = false;
   try { masked = toolbarBalanceScreen === "portfolio" && portfolioAmountsHidden(); } catch { /* not ready */ }
@@ -24504,6 +24639,7 @@ function renderMessages(conversationEntry) {
       selectedMessageIds.has(message.id),
       conversationEntry.reactionsByTxId?.[message.txid || message.id] || null,
       localReactionStatusFor(`dm|${message.txid || message.id}|`) || null,
+      outgoingEdits.failedText(directEditKey(message)),
       rowCluster ? [rowCluster.kind, rowCluster.status, rowCluster.isComplete, rowCluster.count, rowCluster.members.map((m) => `${m.id}:${m.status}`)] : null,
     ]);
     const cachedRow = threadRowCache.rows.get(message.id);
@@ -24821,7 +24957,13 @@ function renderMessages(conversationEntry) {
     // here, not taken from the body's branch above: that one is block-scoped, and reading it here
     // threw for every plain message, leaving the whole 1:1 thread empty (Build 278).
     const statusCluster = partsInfo.clusters.get(message.id);
-    const deliveryIcon = statusCluster
+    // a failed edit says Failed on the message as it still reads, and Retry sends the edit again, never the message (K 734f65fe)
+    const shownEdit = editOf(message);
+    const failedEdit = message.direction === "outgoing" ? outgoingEdits.failedText(directEditKey(message)) : null;
+    const editStatus = message.direction === "outgoing" ? editStatusOf(directEditKey(message), shownEdit) : null;
+    const deliveryIcon = editStatus
+      ? createDeliveryStatusIcon({ ...message, status: editStatus }, { onRetry: failedEdit != null ? () => sendEdit(conversationEntry, message, failedEdit) : null })
+      : statusCluster
       ? createDeliveryStatusIcon({ ...message, status: oneToOneClusterStatus(statusCluster) }, {
         onRetry: message.direction === "outgoing" && statusCluster.status === "failed" ? () => retryOneToOneParts(conversationEntry.id, statusCluster) : null,
       })
@@ -24840,14 +24982,14 @@ function renderMessages(conversationEntry) {
     stack.append(...buildMessageTimeLines({
       createdAt: message.createdAt,
       statusEl: deliveryIcon,
-      edited: message.edit?.text != null,
+      edited: Boolean(shownEdit),
       failedReaction: localReaction?.status === "failed" ? localReaction : null,
     }));
     row.append(selector, avatarSlot, stack);
     nodes.push(row);
     // Kept for the next render unless it is still loading something (it is drawn again when that
     // lands) or reads more than its own message (chess, a failed send's retry).
-    if (!chessEnv && !retryable && !row.querySelector(".composer-field-spinner, .voice-player.loading, .payment-resolving")) {
+    if (!chessEnv && !retryable && failedEdit == null && !row.querySelector(".composer-field-spinner, .voice-player.loading, .payment-resolving")) {
       keptRows.set(message.id, {
         fields: threadRowFields(message),
         extras: rowExtras,
@@ -25271,6 +25413,13 @@ function paintChatInfoKachat(contact) {
         img.alt = "";
         img.referrerPolicy = "no-referrer";
         img.dataset.kachatImg = "banner";
+        // full screen, as the picture does (K 5.7 6a7f2fe9)
+        img.setAttribute("role", "button");
+        img.tabIndex = 0;
+        img.setAttribute("aria-label", "Banner");
+        const open = () => openPhotoPreview(img.currentSrc || img.src, "Banner");
+        img.addEventListener("click", open);
+        img.addEventListener("keydown", (event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); open(); } });
         banner.replaceChildren(img);
       }
       if (img.getAttribute("src") !== pieces.bannerUrl) img.src = pieces.bannerUrl;
@@ -26340,7 +26489,10 @@ const INSTANT_TIP_HOLD_MS = 2 * 60 * 1000;
 // `sourceIndex`: Tips From's spending address (KaPost 071e901), else null for the chatting address.
 // From a spending address the tip is private: a plain payment with the chat notice, no post named
 // (the caller passes no `tip`) and nothing counted.
-async function sendInstantTip(address, name, amountKasNumber, tip = null, fiatText = null, sourceIndex = null) {
+async function sendInstantTip(address, name, amountKasNumber, tip = null, fiatText = null, sourceIndex = null, owner = engine.address) {
+  // paid only by the account it was tapped in (K 734f65fe)
+  const stillOwner = () => { if (engine.address !== owner) throw new Error("Not sent: you switched accounts before this went out."); };
+  stillOwner();
   const clean = String(address || "").trim();
   if (!clean || !isValidKaspaAddressString(clean) || clean === engine.address) throw new Error("No one to tip.");
   const amountKas = trimKas8(Number(amountKasNumber));
@@ -26354,8 +26506,8 @@ async function sendInstantTip(address, name, amountKasNumber, tip = null, fiatTe
   if (sourceIndex != null && isQuantumIndex(sourceIndex)) {
     const left = await engine.quantumCoinsLeftBehindAt(deriveSpendingAddressAt(sourceIndex)).catch(() => 0);
     if (left > 0) throw new Error(coinsLeftBehindNote(left));
-    if (sourceAccount.owner !== engine.address) throw new Error("Not sent: you switched accounts before this went out.");
   }
+  stillOwner();
   const displayName = String(name || "").trim();
   let contact = state.contacts.find((entry) => entry.address === clean) || null;
   let conversationEntry = contact ? (state.conversations.find((entry) => entry.contactId === contact.id) || null) : null;
@@ -26397,6 +26549,7 @@ async function sendInstantTip(address, name, amountKasNumber, tip = null, fiatTe
     // its change on a new address only when it empties the source, which that address then replaces
     // (K 46bde0ad); a quantum-safe source's always
     const changePlan = sourceIndex != null ? await spendingChangePlan(sourceIndex, { purpose: "payment", account: sourceAccount }) : null;
+    stillOwner();
     const result = sourceIndex != null
       ? await engine.sendFromSpending({
           ...spendingSignerArgs(sourceAccount),
@@ -27752,8 +27905,10 @@ function refreshSettingsCaptions() {
 function settingsPageTitle(page) {
   if (!page) return "";
   if (settingsScreenEl?.classList.contains("app-only") && page.dataset.settingsAppOnlyTitle) return page.dataset.settingsAppOnlyTitle;
-  return settingsPageName(page);
+  return settingsNameOnKind(settingsPageName(page));
 }
+/** "Chats" where there are no Posts (K 5.7). */
+function settingsNameOnKind(name) { return name === "Chats & Posts" && accountKindNow() !== "social" ? "Chats" : name; }
 /** Chats & Posts' Posts part, and Muted and Blocked: the cool down, how many, and who. */
 function paintPostsSettings() {
   const on = kaPostsCooldownEnabled();
@@ -27780,11 +27935,14 @@ function showSettingsCategory(index) {
   const inCategory = Number.isInteger(index);
   settingsSubscreenParentIndex = null;
   settingsHubEl.hidden = inCategory && !settingsSplit();
+  const chatsRow = settingsHubEl.querySelector('[data-settings-hub-name="Chats & Posts"] .settings-hub-label');
+  if (chatsRow) chatsRow.textContent = settingsNameOnKind("Chats & Posts");
   markSettingsRow(index);
   const page = inCategory ? settingsGroupsEls[index] : null;
   if (page?.querySelector("[data-posts-cooldown]")) paintPostsSettings();
   if (page?.querySelector("[data-pref-spending-receive]")) syncSpendingReceiveToggle(); // this account's Notify on receive
   // quantum-safe chats are a chat thing: a wallet-only account has none (K 4e2f96c6, `!WalletOnly.isOn`)
+  if (page?.querySelector("[data-account-kind-switch]")) paintAccountKindSwitches();
   page?.querySelectorAll("[data-settings-quantum-safe-card]").forEach((card) => { card.hidden = walletOnlyActive(); });
   setSettingsBackBar(inCategory, "Settings", settingsPageTitle(page));
   settingsGroupsEls.forEach((group, i) => { group.hidden = !inCategory || i !== index; });
@@ -27793,6 +27951,53 @@ function showSettingsCategory(index) {
   if (settingsDiagnosticsDetailsEl) settingsDiagnosticsDetailsEl.hidden = true;
   settingsScreenEl.scrollTop = 0;
 }
+
+// --- Account Type (K 5.7 SettingsView.kindToggle, owner 2026-12-31): Chat Only and Wallet Only, All Features with both off ---
+/** The switches show what the account is, or what's being asked about. */
+function paintAccountKindSwitches(kind = accountKindNow()) {
+  for (const input of document.querySelectorAll("[data-account-kind-switch]")) input.checked = input.dataset.accountKindSwitch === kind;
+}
+document.querySelector("[data-account-kind-rows]")?.addEventListener("change", async (event) => {
+  const picked = event.target.closest("[data-account-kind-switch]");
+  if (!picked) return;
+  const kind = picked.checked ? picked.dataset.accountKindSwitch : "social";
+  paintAccountKindSwitches(kind);
+  const went = await confirmDialog({
+    title: `Switch to ${accountKindTitle(kind)}?`, message: accountKindSwitchNote(kind), confirmLabel: "Switch",
+    icon: ACCOUNT_KINDS.find((entry) => entry.id === kind)?.icon,
+  });
+  if (!went || !(await changeAccountKind(kind))) paintAccountKindSwitches();
+});
+/** This account becomes another kind: everything it has is saved, and K starts again as that kind, still signed in, so its
+ *  screens, chats, notifications and wallet all start as the new one. Nothing is deleted (K WalletManager.changeKind). */
+async function changeAccountKind(kind) {
+  const address = engine.address;
+  if (!address || accountKindNow() === kind || savedAccountActionRunning) return false;
+  // never restarted out of an account this device couldn't open again
+  const saved = loadSavedAccounts().find((entry) => sameStoredAccountAddress(entry?.address, address));
+  if (!saved || !engine.privateKeyHex) { showCopyToast("Unable to sign in to this account.", { style: "error" }); return false; }
+  setAccountSwitching(true);
+  try {
+    persistState();
+    try { flushPendingGroupMsgAll(); } catch { /* logged there */ }
+    persistTestingWallet();
+    await flushChatStorage();
+  } catch (error) {
+    setAccountSwitching(false);
+    appendEngineLog(`Account Type: saving first failed: ${error?.message || error}`);
+    showCopyToast("Couldn't save your chats first. Nothing was changed.", { style: "error" });
+    return false;
+  }
+  setAccountKind(address, kind, { variants: accountKindVariants });
+  try { localStorage.removeItem(UI_SPOT_TAB_KEY); } catch { /* it opens where it was */ }
+  reloadKaChat();
+  return true;
+}
+// changed in another tab: this one starts again as that kind too
+window.addEventListener("storage", (event) => {
+  if (!/^kachat-(wallet|chat)-only-accounts-v1$/.test(event.key || "") || !engine.address) return;
+  if (document.body.dataset.accountKind !== accountKindNow()) flushChatStorage().finally(() => reloadKaChat());
+});
 
 // --- Mainnet / testnet (iOS bdae4b7, 0c1af03) --------------------------------------------------
 // The switch only records the choice: the node, the wallet address, every endpoint and all
@@ -27966,10 +28171,12 @@ function openSettingsAccountKpub() {
       await ensureRuntimes({ quiet: true });
       const mnemonic = activeAccountMnemonic();
       if (!mnemonic || engine.address !== owner) return { chatting: null, addresses: null };
-      return deriveAccountKpubs(engine.kaspa, mnemonic, activeAccountPassphrase(), {
+      const kpubs = deriveAccountKpubs(engine.kaspa, mnemonic, activeAccountPassphrase(), {
         passphraseForm: activeAccountPassphraseForm(), sourceFamily: activeAccountSourceFamily(),
         chattingIndex: activeChattingIndex(), chattingAddress: owner, networkId: NETWORK_ID,
       });
+      // a chat-only account has its Chatting Address alone (K 5.7)
+      return chatOnlyActive() ? { ...(await kpubs), addresses: null } : kpubs;
     },
     drawQr: (canvas, text, options) => engine.drawQrFor(canvas, text, options),
     copyText: (text) => copyTextToClipboard(text),
@@ -30077,7 +30284,7 @@ function paintPayFromStep() {
 const payAmountBody = paySteps.addStep("amount", {
   className: "ss-amount-step",
   continueTitle: "Review",
-  back: () => "from",
+  back: () => (chatOnlyActive() ? null : "from"),
   canContinue: () => paymentSompiFromInput() != null && !payExceedsBalance() && !paymentMaxTimer,
   onContinue: () => goPayStep("review"),
   onShow: () => paintPayAmountStep(),
@@ -30604,7 +30811,7 @@ function openPaymentSheet() {
   paySlider.busy = false;
   if (payRecipientEl) payRecipientEl.textContent = `to ${displayNameForAddress(contact) || shortAddress(contact.address)}`;
   paySheet.hidden = false;
-  goPayStep("from", { instant: true });
+  goPayStep(chatOnlyActive() ? "amount" : "from", { instant: true });
   refreshPaymentUnitUi();
   fetchKasPrice(selectedCurrency).then((price) => {
     paymentPrice = price;
@@ -31009,8 +31216,9 @@ const slowSends = createSlowSends({
       recordGlobalNotification({ source: "wallet", id: `slow-send-${item.id}`, title, body, timestamp: Date.now(), targetKind: "slowSend", targetId: item.id });
       // a gift's screen offers Raise the Fee while its Kaspa waits (K 47463893 KaspaGiftQR)
       try { updateStepScreens(); } catch { /* none open */ }
-      if (!rings) return;
-      showCopyToast(`${title}. Open it from the bell to raise its fee.`);
+      // a chat-only account has no bell, so it's told (K audit 2026-12-31-2)
+      if (!rings && !chatOnlyActive()) return;
+      showCopyToast(chatOnlyActive() ? `${title}.` : `${title}. Open it from the bell to raise its fee.`);
       showAppNotification({ title, body, tag: `kachat-slow-send-${item.id}`, key: `slow-send-${item.id}`, onClick: () => openRaiseFeeFor(item.id) }).catch(() => {});
     },
     settled: (item) => { try { removeWalletNotification(`slow-send-${item.id}`); } catch { /* the bell isn't up */ } try { updateStepScreens(); } catch { /* none open */ } },
@@ -31574,10 +31782,10 @@ function composerPlusItems() {
   const canGift = giftsOpen() && Boolean(activeAccountMnemonic());
   const next = [
     { id: "pay", title: "Kaspa", hint: composerKaspaTotalText(), picture: KASPA_LOGO_PICTURE, startsGroup: true, showsHint: true, action: () => openPaymentSheet() },
-    ...(kusdtWallet ? composerDollarItems().map((item) => ({ ...item, startsGroup: false })) : []),
+    ...(dollarsHere() ? composerDollarItems().map((item) => ({ ...item, startsGroup: false })) : []),
     ...(canGift ? [{ id: "gift", title: "Kaspa Gift", hint: "A QR code or link anyone can open. Yours again if they don't.", icon: GIFT_ICON, showsHint: true, action: () => openChatGift() }] : []),
   ];
-  const items = [{ id: "send", title: "Send", hint: kusdtWallet ? "Send Kaspa, kUSDT or a Kaspa Gift." : "Send Kaspa or a Kaspa Gift.", picture: composerSendLogosHtml(), next }];
+  const items = [{ id: "send", title: "Send", hint: dollarsHere() ? "Send Kaspa, kUSDT or a Kaspa Gift." : "Send Kaspa or a Kaspa Gift.", picture: composerSendLogosHtml(), next }];
   // media goes on chain, straight from its row (K fda98c49: no Nextcloud route since 5.6)
   const media = (kind) => ({ action: () => startComposerMedia(kind) });
   items.push(
@@ -31603,21 +31811,25 @@ function putComposerKeyboardAway() {
   if (field instanceof HTMLElement && field.matches("textarea, input")) field.blur();
 }
 registerActionMenu("[data-composer-plus]", { label: "Send", placement: "above", width: 236, items: composerPlusItems, onOpen: () => { putComposerKeyboardAway(); lookUpComposerDollars("[data-composer-plus]"); lookUpComposerKaspa("[data-composer-plus]"); } });
+/** Whether this account has kUSDT at all: a chat-only one sends Kaspa and gifts alone (K 5.7). */
+function dollarsHere() { return Boolean(kusdtWallet) && !chatOnlyActive(); }
 /** The + panel's Send: the Kaspa and kUSDT logos together (K 7d3fc478 showsAssetLogos). */
 function composerSendLogosHtml() {
-  return `<span class="composer-send-logos">${KASPA_LOGO_PICTURE}${kusdtWallet ? kusdtCoinIconHtml(22) : ""}</span>`;
+  return `<span class="composer-send-logos">${KASPA_LOGO_PICTURE}${dollarsHere() ? kusdtCoinIconHtml(22) : ""}</span>`;
 }
 /** The account's whole Kaspa (Chatting Address and every spending address) under Send > Kaspa, as kUSDT shows its total
  *  (K 7d3fc478 kaspaTotalText): "Checking…" while it's read, "--" when it couldn't be. */
 var composerKaspaLooking = false, composerKaspaReadAt = 0;
 function composerKaspaTotalText() {
-  const total = walletTotalSompi(sompiFromUserText(String(currentBalanceKas ?? "")), profileSpendingTotal.get());
+  const chatting = sompiFromUserText(String(currentBalanceKas ?? ""));
+  // its Chatting Address is all a chat-only account has
+  const total = chatOnlyActive() ? chatting : walletTotalSompi(chatting, profileSpendingTotal.get());
   if (total != null) return walletAmountLabel(total);
   return composerKaspaLooking ? "Checking…" : "--";
 }
 /** The + opened: the total read again, at most every 30 s (K audit 2026-12-08 L17), the open panel drawn again once it's in. */
 function lookUpComposerKaspa(selector) {
-  if (composerKaspaLooking || !engine.address || Date.now() - composerKaspaReadAt < 30_000) return;
+  if (chatOnlyActive() || composerKaspaLooking || !engine.address || Date.now() - composerKaspaReadAt < 30_000) return;
   try { if (isKachatBot(contactForConversation(state.conversations.find((entry) => entry.id === activeConversationId))?.address)) return; } catch { /* no chat */ }
   composerKaspaLooking = true;
   composerKaspaReadAt = Date.now();
@@ -31744,7 +31956,7 @@ async function sendStagedKusdt() {
  *  panel's rows drawn again once it's in. Not in a bot's chat, and not twice at once. */
 var composerDollarsLooking = false;
 function lookUpComposerDollars(selector) {
-  if (!kusdtWallet || composerDollarsLooking) return;
+  if (!dollarsHere() || composerDollarsLooking) return;
   try { if (isKachatBot(contactForConversation(state.conversations.find((entry) => entry.id === activeConversationId))?.address)) return; } catch { /* no chat */ }
   composerDollarsLooking = true;
   const redraw = () => { const button = document.querySelector(selector); if (button) refreshActionMenu(button); };
@@ -33567,7 +33779,7 @@ function nextcloudSharePreviewLabel(text) {
 }
 function replyPreviewTextFor(message) {
   if (!message) return "";
-  if (message.edit?.text != null) message = { ...message, text: messageContent(message) };
+  if (editOf(message)) message = { ...message, text: messageContent(message) };
   // Chess envelopes are JSON in the message text — without this branch, replying to a chess
   // message quoted the raw envelope JSON straight into the composer preview and onto the wire.
   const chessPreview = Chess.chessPreviewText(message.text, message.direction === "outgoing");
@@ -33626,7 +33838,8 @@ function isEditableContent(content) {
 /** A 1:1 message's content with its edit applied (the edit is kept on the message row). */
 function messageContent(message) {
   if (!message) return "";
-  if (message.edit?.text != null) return applyEditToContent(message.edit.text, message.text);
+  const edit = editOf(message);
+  if (edit) return applyEditToContent(edit.text, message.text);
   return message.text || "";
 }
 /** Records an edit on a 1:1 message when it is the sender's own and newer than the one held. */
@@ -33640,7 +33853,9 @@ function applyLocalEdit(conversationEntry, targetTxId, editorAddress, text, at, 
   if (target.messageType === "handshake" || isPaymentLikeMessage(target)) return false;
   if (!isEditableContent(target.text)) return false;
   const when = Number(at) > 0 ? Number(at) : Date.now();
-  if (target.edit && Number(target.edit.at || 0) > when) return false;
+  // the network's own copy of an edit still waiting to hear: it went (K 734f65fe)
+  if (!status && settlesEdit(target.edit, text)) { target.edit = { text, at: Math.max(when, Number(target.edit.at || 0)) }; target.updatedAt = Date.now(); return true; }
+  if (target.edit && target.edit.status !== "failed" && Number(target.edit.at || 0) > when) return false;
   target.edit = { text, at: when, ...(status ? { status } : {}) };
   target.updatedAt = Date.now(); // so a throttled backup copy without this edit never wins on hydrate
   return true;
@@ -33769,6 +33984,12 @@ updateQuickReactionsPreview();
 function ownReactionList(reactionsByTxId, targetTxId) {
   const list = reactionsByTxId && Object.hasOwn(reactionsByTxId, targetTxId) ? reactionsByTxId[targetTxId] : null;
   return Array.isArray(list) ? list : null;
+}
+/** A deleted message's reactions go with it (K 734f65fe, audit 2026-12-31). */
+function forgetReactionsOf(conversationEntry, messages) {
+  const held = conversationEntry?.reactionsByTxId;
+  if (!held) return;
+  for (const message of messages) for (const key of [message.txid, message.id]) if (key && Object.hasOwn(held, key)) delete held[key];
 }
 function applyLocalReaction(conversationEntry, targetTxId, reactorAddress, emoji, at = null) {
   if (!conversationEntry.reactionsByTxId) conversationEntry.reactionsByTxId = {};
@@ -35536,7 +35757,7 @@ function nextNewAccountName() {
 }
 
 // Create New Account is one tap (iOS d063b897 / KaPay 99ab88a OnboardingView.createAccount): 24
-// words, no passphrase, the next free name, then the Welcome Guide. On Desktop the same tap also
+// words, no passphrase, the next free name, straight into K (K 6a7f2fe9). On Desktop the same tap also
 // asks for this account's password (finalizeNewAccount), since its keys are encrypted with it.
 // One create, sign-in or removal at a time (beginSavedAccountAction): the sign-in screen's other
 // buttons are off while it runs.
@@ -35591,8 +35812,7 @@ function closeCreateAccountModal() {
 document.querySelectorAll("[data-close-create-account]").forEach((button) => button.addEventListener("click", closeCreateAccountModal));
 createAccountModal?.addEventListener("click", (event) => { if (event.target === createAccountModal) closeCreateAccountModal(); });
 
-// Derive the wallet (with optional passphrase), persist, and enter the app. The setup guide follows
-// (enterNewAccount; new accounts only), matching iOS's justCreatedNewWallet.
+// Derive the wallet (with optional passphrase), persist, and enter the app.
 async function finalizeNewAccount({ name, phrase, passphrase, wordCount }) {
   if (!engine.kaspa) await ensureRuntimes();
   // BIP39 (audit EXT-010): derived from, and stored as, the NFKD passphrase.
@@ -35683,17 +35903,22 @@ function updateCreatePassphraseSubmitEnabled() {
 }
 createPassphraseInput?.addEventListener("input", updateCreatePassphraseSubmitEnabled);
 
-/** Derives, persists and enters the new account, then the setup guide. */
+/** The account made since K opened (K WalletManager.createdThisLaunch): new, whatever the network can't say about it. */
+var createdThisLaunch; // var: read before this line by the managers made above
+/** Right after an account is made or imported (K 6a7f2fe9, owner 2026-12-30: no Welcome Guide, straight into K): the gift,
+ *  invite or gift request link it came with opens, then its backup is asked for. The starter tips wait for the next launch. */
+function accountJustEntered() {
+  starterTipsHeldThisLaunch = true;
+  openPendingGiftLink();
+  void backupReminder.opened().catch((error) => appendEngineLog(`Backup reminder: ${error?.message || error}`));
+}
+/** Derives, persists and enters the new account. */
 async function enterNewAccount(account) {
   await finalizeNewAccount(account);
-  // First-run experience begins. The run marker is persisted BEFORE presenting
-  // (iOS MainTabView does the same): the in-memory "just created" trigger is
-  // lost on a page reload, so without it a reload mid-guide would be a
-  // permanent way past a mandatory run.
-  markOnboardingRunPending("create");
-  // "Did you get invited to K? Claim your gift." once the guide is done, unless a gift link opens first
+  createdThisLaunch = engine.address || "";
+  // "Did you get invited to K? Claim your gift.", unless a gift link opens first
   setClaimGiftOffer(engine.address, "show");
-  openSetupGuide({ onboardingRun: true });
+  accountJustEntered();
 }
 
 // Enter the app with the chosen passphrase.
@@ -35749,200 +35974,13 @@ continueWithPassphraseBtn?.addEventListener("click", () => {
   void commitPendingAccount(pass);
 });
 
-// --- Setup Guide wizard (iOS WelcomeGuideView). Pops up after creating a new
-// account; also reopenable from Profile. 8 forward steps + Skip. ---
-const setupGuideModal = document.querySelector("[data-setup-guide-modal]");
-const setupIconEl = document.querySelector("[data-setup-icon]");
-const setupTitleEl = document.querySelector("[data-setup-title]");
-const setupBodyEl = document.querySelector("[data-setup-body]");
-const setupExtraEl = document.querySelector("[data-setup-extra]");
-const setupNextBtn = document.querySelector("[data-setup-next]");
-const setupBackBtn = document.querySelector("[data-setup-back]");
-const setupSkipBtn = document.querySelector("[data-setup-skip]");
-const setupProgressEl = document.querySelector("[data-setup-progress]");
-
-
-// Step glyphs, drawn to match the SF Symbols iOS uses on the same steps rather than the emoji
-// these were: hand.wave.fill, figure.and.child.holdinghands, globe, dollarsign.circle, network,
-// qrcode, server.rack, (none), bubble.left.and.bubble.right.fill, eye.slash.circle. Stroke-only
-// at a single weight so they read as one family the way SF Symbols do, and so they take the
-// accent colour from CSS like every other icon in the app.
-const SETUP_ICONS = {
-  globe: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3a14 14 0 0 1 0 18a14 14 0 0 1 0-18Z"/></svg>',
-  currency: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 6v12"/><path d="M15 9.2A2.7 2.7 0 0 0 12.4 8h-.8a2.2 2.2 0 0 0 0 4.4h.8a2.2 2.2 0 0 1 0 4.4h-.8A2.7 2.7 0 0 1 9 15.6"/></svg>',
-};
-
-// The guide's look (K 63daa3ed, owner 2026-12-10: bolder and easier to read): a teal glow behind every step, the steps
-// as dots at the top, a big glowing icon, larger and brighter text, cards with their icon in a badge (ui/setup-guide.css).
-// Only these since K f4e704f4 (owner, 2026-12-25): the language, the currency, and for an account made from a gift or invite
-// link the gift itself; then straight into K. How K uses Kaspa, the Chatting Address and sharing it were steps until then.
-const SETUP_STEPS = [
-  { icon: SETUP_ICONS.globe, title: "Choose Your Language", body: "Select the language you'd like to use in K.", extra: "language" },
-  { icon: SETUP_ICONS.currency, title: "Choose Your Currency", body: "Select the currency you'd like prices displayed in.", extra: "currency" },
-];
-let setupStepIndex = 0;
-
-// Presentation context, supplied by the presenter — an ONBOARDING run (create
-// or import, fresh or re-presented after a reload) is fully unskippable end
-// to end; Help replays stay skippable and never show the import-only
-// chatting-address picker.
-let setupGuideIsOnboardingRun = false;
-let setupGuideIsImportRun = false;
-// A gift or invite link a new account came with (K d866f750 WelcomeGuideView.Step.gift): the gift's own screen, after
-// Choose Your Currency, the guide's last. Left unopened there, it comes up again once the guide is done.
-// Onboarding runs only; a Help replay never gets it.
-let setupGuideGift = null; // { link, invite, ask, parsed }
-/** The inviter's address whose Say Hi was clicked on the guide's invite step: their chat once the guide is done. */
-let setupGuideSayHi = null;
-let setupGuideGiftLeftUnopened = true;
-/** Takes a waiting launch link into this run's guide, while it hasn't passed Choose Your Currency yet. */
-function takeSetupGuideGift() {
-  if (!setupGuideIsOnboardingRun || setupGuideGift) return Boolean(setupGuideGift);
-  const currencyAt = SETUP_STEPS.findIndex((step) => step.extra === "currency");
-  if (setupStepIndex > currencyAt) return false;
-  const link = readPendingGiftLink();
-  if (!link) return false;
-  // a gift request link's step is Ask for a Gift (K b4ca4a7b GiftOrInviteView .ask)
-  const askLink = parseGiftAskLink(link);
-  const invite = !askLink && isInviteCode(link);
-  const parsed = askLink || (invite ? parseInviteLink(link) : parseGiftLink(link));
-  if (!parsed || !isOffered(invite ? "invites" : "gifts")) return false; // the usual answer, once the guide is done
-  // kept for this tab till the guide ends (a reload mid-guide brings the guide and its gift back), its 30 minutes
-  // counted from here
-  try { sessionStorage.setItem(PENDING_GIFT_LINK_KEY, JSON.stringify({ link, at: Date.now(), owner: engine.address || null })); } catch { /* storage blocked */ }
-  setupGuideGift = { link, invite, ask: Boolean(askLink), parsed };
-  setupGuideGiftLeftUnopened = true;
-  return true;
-}
-/** The gift's screen over the guide; `then()` once it closes. Gifts or invites not started yet: skipped, still waiting. */
-function showSetupGuideGift(then) {
-  const gift = setupGuideGift;
-  if (!gift || !(gift.invite ? invitesOpen() : giftsOpen()) || (gift.ask && !giftRequestManager)) { then(); return; }
-  const onDone = (leftUnopened, { sayHi = null } = {}) => { setupGuideGiftLeftUnopened = leftUnopened; if (sayHi) setupGuideSayHi = sayHi; then(); };
-  // an account made in this guide counts as new without asking the network (K b5b43d9f); an imported one is asked
-  if (gift.ask) { if (!openGiftAsk(gift.parsed.address, { onDone, brandNew: !setupGuideIsImportRun })) then(); }
-  else if (gift.invite) openInviteLink(gift.parsed, { onDone });
-  else openGiftLink(gift.parsed, { onDone });
-}
-
-function wizardSetCurrency(key) {
-  if (!CURRENCIES[key]) return;
-  selectedCurrency = key;
-  localStorage.setItem(CURRENCY_PREF_KEY, key);
-  refreshCurrencyUi();
-  document.dispatchEvent(new CustomEvent("kachat:currency-changed"));
-}
-function wizardSetLanguage(key) {
-  if (!LANGUAGES[key]) return;
-  selectedLanguage = key;
-  localStorage.setItem(LANGUAGE_PREF_KEY, key);
-  applyLanguage();
-  refreshLanguageUi();
-}
-
-function buildSetupChoiceList(entries, isSelected, onPick) {
-  const list = document.createElement("div");
-  list.className = "setup-choice-list";
-  for (const [key, label] of entries) {
-    const row = document.createElement("button");
-    row.type = "button";
-    row.className = "setup-choice-row" + (isSelected(key) ? " selected" : "");
-    row.innerHTML = `<span></span><svg class="setup-choice-check" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l5 5 9-11"/></svg>`;
-    row.querySelector("span").textContent = label;
-    row.addEventListener("click", () => { onPick(key); renderSetupStep(); });
-    list.appendChild(row);
-  }
-  return list;
-}
-
-function renderSetupExtra(kind) {
-  if (!setupExtraEl) return;
-  setupExtraEl.replaceChildren();
-  setupExtraEl.hidden = !kind;
-  if (kind === "language") {
-    setupExtraEl.appendChild(buildSetupChoiceList(Object.entries(LANGUAGES), (k) => k === selectedLanguage, wizardSetLanguage));
-  } else if (kind === "currency") {
-    setupExtraEl.appendChild(buildSetupChoiceList(Object.entries(CURRENCIES).map(([k, v]) => [k, v.name]), (k) => k === selectedCurrency, wizardSetCurrency));
-  }
-}
-/** A step fits with nothing to scroll (K 63daa3ed fitted): its big icon shrinks, then goes, before anything would.
- *  Only past that (a very short window) does the step scroll rather than cut anything off. */
-function fitSetupStep() {
-  const card = setupGuideModal?.querySelector(".setup-guide-modal");
-  const box = card?.querySelector(".setup-guide-scroll");
-  if (!card || !box || setupGuideModal.hidden) return;
-  card.classList.remove("compact", "no-hero");
-  if (card.classList.contains("lists")) return;
-  const overflows = () => box.scrollHeight > box.clientHeight + 1;
-  if (overflows()) card.classList.add("compact");
-  if (overflows()) card.classList.add("no-hero");
-}
-window.addEventListener("resize", () => { try { fitSetupStep(); } catch { /* not open */ } });
-function renderSetupStep() {
-  const step = SETUP_STEPS[setupStepIndex];
-  if (!step) return;
-  if (setupIconEl) {
-    if (step.icon) {
-      setupIconEl.innerHTML = step.icon;
-      setupIconEl.hidden = false;
-    }
-  }
-  if (setupTitleEl) setupTitleEl.textContent = step.title;
-  if (setupBodyEl) { setupBodyEl.textContent = step.body || ""; setupBodyEl.hidden = !step.body; }
-  renderSetupExtra(step.extra);
-  // the gift or invite this account came with follows the currency (K f4e704f4): Next, not Finish
-  if (setupNextBtn) setupNextBtn.textContent = setupStepIndex === SETUP_STEPS.length - 1 && !setupGuideGift ? "Finish" : "Next";
-  // Previous is available on every step after the first, onboarding runs included -
-  // only skipping forward stays forbidden.
-  // Disabled and dimmed on the first step rather than hidden, so Next stays in the exact
-  // same place on every screen and the guide can be tapped straight through (iOS parity).
-  if (setupBackBtn) {
-    setupBackBtn.hidden = false;
-    setupBackBtn.disabled = setupStepIndex === 0;
-  }
-  // Where this step is among the run's steps, as dots at the top (K 63daa3ed progressDots); no "1 / 9" counter.
-  if (setupProgressEl) {
-    setupProgressEl.innerHTML = SETUP_STEPS.map((_, index) => `<i class="${index === setupStepIndex ? "now" : index < setupStepIndex ? "done" : ""}"></i>`).join("");
-    setupProgressEl.hidden = false;
-    setupProgressEl.setAttribute("aria-hidden", "true");
-  }
-  // every step, with the language and currency lists the only ones that scroll (K fitted)
-  setupGuideModal?.querySelector(".setup-guide-modal")?.classList.toggle("lists", step.extra === "language" || step.extra === "currency");
-  requestAnimationFrame(fitSetupStep);
-  // Skip exists ONLY on replays (Profile > Help). EVERY account-onboarding run
-  // — create or import, fresh or re-presented after a page reload — is fully
-  // unskippable: every step must be advanced through to Finish. Decided purely
-  // by the presenter-supplied context, NEVER by a persisted marker's state.
-  // Backdrop-close no-ops the same way (see closeSetupGuide).
-  if (setupSkipBtn) setupSkipBtn.hidden = setupGuideIsOnboardingRun;
-}
-// `options` may be a click event (listeners below pass one) — only explicit
-// presenter calls pass { onboardingRun, importRun }. The
-// context is presenter-supplied, never inferred from persisted markers, so
-// Help replays are always skippable.
-function openSetupGuide(options = {}) {
-  setupGuideIsOnboardingRun = options.onboardingRun === true;
-  // no starter tips in the launch the guide ran in: a gift may be waiting (K 63daa3ed StarterTips.heldThisLaunch)
-  if (setupGuideIsOnboardingRun) starterTipsHeldThisLaunch = true;
-  setupGuideIsImportRun = options.importRun === true;
-  setupStepIndex = 0;
-  setupGuideGift = null;
-  setupGuideGiftLeftUnopened = true;
-  takeSetupGuideGift();
-  renderSetupStep();
-  if (setupGuideModal) {
-    // Presented over the signed-out screen (z 2000, same band as .modal-backdrop),
-    // DOM order already keeps the guide on top — no z bump needed.
-    setupGuideModal.hidden = false;
-  }
-}
 // --- Starter tips (K 63daa3ed StarterTipsPresenter; ui/starter-tips.js) ---------------------------------------------
-// Once a launch (a page load), 3 s after the account is open: never in the launch the Setup Guide ran in, never over a
-// sheet, a panel or the guide. The username tip only where usernames are live and a complete read says this account
+// Once a launch (a page load), 3 s after the account is open: never in the launch an account was made or imported in (a gift
+// may be waiting, and its backup is asked for), never over a sheet or a panel. The username tip only where usernames are live and a complete read says this account
 // owns none; the public chats one only while its own list holds no public chat.
 let starterTipsHeldThisLaunch = false;
 let starterTipsRan = false;
-/** Nothing over the tabs: no sheet, panel, dialog or guide on show. */
+/** Nothing over the tabs: no sheet, panel or dialog on show. */
 function screenIsFreeForTips() {
   if (actionMenuIsOpen() || isAppLocked()) return false;
   // Nor over an open chat of any kind, or while something is being typed (K 38e3570e, owner 2026-12-28): the backup's and the
@@ -35950,7 +35988,7 @@ function screenIsFreeForTips() {
   if (currentAppTab === "chats" && (activeConversationId || activeGroupId || isBroadcastRoomOnScreen())) return false;
   if (document.activeElement?.matches?.("input:not([type=checkbox]):not([type=radio]):not([type=button]):not([type=range]), textarea, [contenteditable]:not([contenteditable=false])")) return false;
   const shown = (el) => el.getClientRects().length > 0;
-  return ![...document.querySelectorAll('.modal-backdrop, [role="dialog"], .kmkt-backdrop, [data-setup-guide-modal]')].some(shown);
+  return ![...document.querySelectorAll('.modal-backdrop, [role="dialog"], .kmkt-backdrop')].some(shown);
 }
 function scheduleStarterTips() {
   if (starterTipsRan) return;
@@ -35961,7 +35999,7 @@ function scheduleStarterTips() {
   void runStarterTips({
     always,
     account: () => (engine.address && !isAppLocked() ? engine.address : ""),
-    held: () => starterTipsHeldThisLaunch || isOnboardingRunPending() || Boolean(setupGuideModal && !setupGuideModal.hidden),
+    held: () => starterTipsHeldThisLaunch,
     screenIsFree: screenIsFreeForTips,
     lacksUsername: async (account) => {
       if (always) return true;
@@ -35993,133 +36031,6 @@ function scheduleStarterTips() {
   }).then((shown) => { if (shown.length) appendEngineLog(`Starter tips shown: ${shown.join(", ")}`); })
     .catch((error) => appendEngineLog(`Starter tips: ${error?.message || error}`));
 }
-
-// --- Post-onboarding catch-up (iOS MainTabView.InitialSyncProgressModal) ---
-//
-// Finish on the last guide step hands over to this rather than straight to the app. A half-synced
-// chat list invites taps on chats whose history has not landed yet, so the app waits behind a
-// blocking screen that says which part it is on. iOS holds sync for the whole wizard and releases
-// it here; desktop starts its sweep as soon as the account exists, so this waits out whatever is
-// already running and then runs a real one rather than assuming the background pass finished.
-const initialSyncBackdrop = document.querySelector("[data-initial-sync]");
-const initialSyncPhaseEl = document.querySelector("[data-initial-sync-phase]");
-const initialSyncSkipBtn = document.querySelector("[data-initial-sync-skip]");
-let initialSyncSkipTimer = null;
-
-function setInitialSyncState(state) {
-  document.querySelectorAll("[data-initial-sync-state]").forEach((el) => {
-    el.hidden = el.dataset.initialSyncState !== state;
-  });
-}
-
-function setInitialSyncPhase(label) {
-  if (initialSyncPhaseEl) initialSyncPhaseEl.textContent = label;
-}
-
-function closeInitialSync() {
-  if (initialSyncSkipTimer) { clearTimeout(initialSyncSkipTimer); initialSyncSkipTimer = null; }
-  if (initialSyncBackdrop) initialSyncBackdrop.hidden = true;
-}
-
-initialSyncSkipBtn?.addEventListener("click", closeInitialSync);
-document.querySelector("[data-initial-sync-done]")?.addEventListener("click", closeInitialSync);
-
-async function runPostOnboardingSync({ quiet = false } = {}) {
-  if (!quiet) {
-    if (!initialSyncBackdrop) return;
-    setInitialSyncState("running");
-    setInitialSyncPhase("Starting");
-    if (initialSyncSkipBtn) initialSyncSkipBtn.hidden = true;
-    initialSyncBackdrop.hidden = false;
-    // A modal with no way out would be worse than an incomplete chat list, so the escape appears
-    // once this has been running a while. Same 20 seconds iOS waits.
-    initialSyncSkipTimer = setTimeout(() => {
-      if (initialSyncSkipBtn) initialSyncSkipBtn.hidden = false;
-    }, 20_000);
-  }
-
-  try {
-    setInitialSyncPhase("Connecting for live updates");
-    await connectAndRefresh({ quiet: true });
-    // refreshAllConversations returns immediately when a sweep is already in flight, so awaiting
-    // it while the create/import path's own sweep runs would wait for nothing at all.
-    setInitialSyncPhase("Finding your conversations");
-    const startedWaiting = Date.now();
-    while (messageRefreshInFlight && Date.now() - startedWaiting < 120_000) {
-      await new Promise((resolve) => setTimeout(resolve, 200));
-    }
-    setInitialSyncPhase("Downloading message history");
-    await refreshAllConversations({ quiet: true });
-  } catch (error) {
-    appendEngineLog(`Post-onboarding sync failed: ${error.message}`);
-  }
-  // (audit 2026-11-25) Started whether or not the steps above threw.
-  startAutomaticRefresh();
-  if (quiet) return;
-  setInitialSyncState("finished");
-  if (initialSyncSkipTimer) { clearTimeout(initialSyncSkipTimer); initialSyncSkipTimer = null; }
-}
-
-function closeSetupGuide({ completed = false } = {}) {
-  // Onboarding runs only ever end via Finish on the last step: no Skip, no
-  // backdrop dismissal, nothing in between. Checked BEFORE the completed
-  // branch clears the context so a mid-run backdrop click stays a no-op.
-  if (!completed && setupGuideIsOnboardingRun) return;
-  const wasOnboardingRun = setupGuideIsOnboardingRun;
-  if (completed) {
-    // Finish on the last step: the onboarding run is done — a completed run
-    // must not re-present on the next load.
-    clearOnboardingRunPending();
-    setupGuideIsOnboardingRun = false;
-    setupGuideIsImportRun = false;
-  }
-  if (setupGuideModal) setupGuideModal.hidden = true;
-  // A finished ONBOARDING run's first sync runs on its own, with no progress screen after the guide
-  // (K 824a30bb: the first sync runs during the guide). A Help replay is someone re-reading the
-  // guide on an account that has been syncing all along.
-  if (completed && wasOnboardingRun) void runPostOnboardingSync({ quiet: true });
-  // the guide's gift: left unopened, it comes up again now; opened, there's nothing to ask about a gift
-  if (completed && setupGuideGift) {
-    // another link that came in during the guide keeps its place (audit 2026-12-05-2 L14)
-    const waiting = readPendingGiftLink();
-    const another = waiting != null && waiting !== setupGuideGift.link;
-    if (setupGuideGiftLeftUnopened) {
-      if (!another) { try { sessionStorage.setItem(PENDING_GIFT_LINK_KEY, JSON.stringify({ link: setupGuideGift.link, at: Date.now(), owner: engine.address || null })); } catch { /* storage blocked */ } }
-      setupGuideGift = null;
-      openPendingGiftLink();
-    } else {
-      if (!another) dropPendingGiftLink();
-      setClaimGiftOffer(engine.address, null);
-      if (another) { setupGuideGift = null; openPendingGiftLink(); }
-    }
-  }
-  if (completed) { setupGuideGift = null; setupGuideGiftLeftUnopened = true; }
-  // a new account's backup is asked for once it's in (K f4e704f4); one opened with K is already waiting for the guide
-  if (completed && wasOnboardingRun && !backupReminder.isAsking()) void backupReminder.opened().catch(() => {});
-  // an invite opened in the guide whose Say Hi was clicked: their chat, now the guide is out of the way (audit 2026-12-05-2 M14)
-  if (completed && setupGuideSayHi) {
-    const address = setupGuideSayHi;
-    setupGuideSayHi = null;
-    window.setTimeout(() => { try { openChatWithAddress({ address }); } catch { /* signed out meanwhile */ } }, 900);
-  }
-}
-setupNextBtn?.addEventListener("click", async () => {
-  // after Choose Your Currency, the gift this account came with (K d866f750), then straight into K
-  if (setupStepIndex >= SETUP_STEPS.length - 1) {
-    if (setupGuideGift || takeSetupGuideGift()) showSetupGuideGift(() => closeSetupGuide({ completed: true }));
-    else closeSetupGuide({ completed: true });
-    return;
-  }
-  setupStepIndex += 1;
-  renderSetupStep();
-});
-setupBackBtn?.addEventListener("click", () => {
-  if (setupStepIndex <= 0) return;
-  setupStepIndex -= 1;
-  renderSetupStep();
-});
-setupSkipBtn?.addEventListener("click", () => closeSetupGuide());
-setupGuideModal?.addEventListener("click", (event) => { if (event.target === setupGuideModal) closeSetupGuide(); });
 
 const importAccountModal = document.querySelector("[data-import-account-modal]");
 const importNameInput = document.querySelector("[data-import-name]");
@@ -36432,6 +36343,8 @@ function openImportAccountModal() {
   importWordCount = 24;
   resetImportSeedGrid();
   if (importPassphraseInput) { importPassphraseInput.value = ""; importPassphraseInput.type = "password"; }
+  const chatOnlyNote = document.querySelector("[data-import-chat-only-note]");
+  if (chatOnlyNote) chatOnlyNote.hidden = pendingAccountKind !== "chatOnly";
   showImportStep("name");
   if (importAccountModal) importAccountModal.hidden = false;
   queueMicrotask(() => importNameInput?.focus());
@@ -36689,10 +36602,19 @@ document.querySelector("[data-import-passphrase-question-back]")?.addEventListen
   showImportStep("form");
 });
 
-// STEP 2 → enter app: import with the chosen passphrase ("" when skipped), then
-// run the setup guide exactly like a create does (iOS ImportWalletView also
-// sets justCreatedNewWallet) — an unskippable onboarding run, flagged as an
-// IMPORT run so the funding step offers "Change Chatting Address".
+// STEP 2 → enter app: import with the chosen passphrase ("" when skipped), straight into K.
+/** Discover Addresses still to run for an account imported as Chat Only, once it's another kind (K WalletManager.owesDiscover). */
+const DISCOVER_OWED_KEY = "kachat-discover-owed-v1";
+function oweAddressDiscovery(owner) { try { localStorage.setItem(accountScopedKey(DISCOVER_OWED_KEY, owner), "1"); } catch { /* Discover Addresses is still there */ } }
+function resumeOwedDiscovery() {
+  const owner = engine.address;
+  if (!owner || chatOnlyActive()) return;
+  const key = accountScopedKey(DISCOVER_OWED_KEY, owner);
+  try { if (localStorage.getItem(key) !== "1") return; } catch { return; }
+  void discoverSpendingAddressesFor(owner)
+    .then((count) => { localStorage.removeItem(key); appendEngineLog(`Discover Addresses, owed since the import, found ${count}.`); })
+    .catch((error) => appendEngineLog(`Owed Discover Addresses failed: ${error?.message || error}`)); // owed still
+}
 async function commitImport(passphrase) {
   if (!pendingImport) return;
   // iOS: Yes, No and "What is a passphrase?" (and Back) are all off while it imports.
@@ -36714,7 +36636,11 @@ async function commitImport(passphrase) {
     // 2026-10-21). Only this path, a typed-in recovery phrase: creating or switching accounts (the
     // chatting-address switch also goes through importAndEnterAccount) doesn't scan.
     const restoredWallet = imported?.address || engine.address;
-    if (restoredWallet) {
+    if (restoredWallet && chatOnlyActive(restoredWallet)) {
+      // a chat-only account has only its Chatting Address: both looks wait until it's another kind (K 5.7)
+      otherWallet.owe(restoredWallet);
+      oweAddressDiscovery(restoredWallet);
+    } else if (restoredWallet) {
       // and what the wallet the words came from left on addresses K never uses, to offer it (K 79dc29e8)
       void otherWallet.imported(restoredWallet);
       void discoverSpendingAddressesFor(restoredWallet)
@@ -36722,8 +36648,7 @@ async function commitImport(passphrase) {
         .catch((error) => appendEngineLog(`Restore: Discover Addresses failed: ${error?.message || error}`));
     }
     if (importAccountModal) importAccountModal.hidden = true;
-    markOnboardingRunPending("import");
-    openSetupGuide({ onboardingRun: true, importRun: true });
+    accountJustEntered();
   } catch (error) {
     appendEngineLog(`Import account failed: ${error.message}`);
     alertDialog({ title: "Error", message: error.message });
@@ -37486,19 +37411,24 @@ async function unlockBeforeAddingAccount(open) {
   if (releaseAppPasswordIfUnused()) refreshPasswordStatus();
   open();
 }
-document.querySelector("[data-logged-out-create]")?.addEventListener("click", () => { pendingAccountKind = "social"; unlockBeforeAddingAccount(createNewAccount); });
-// Advanced asks which (K 5.6 OnboardingView, owner 2026-12-16; a link straight to the passphrase before)
-document.querySelector("[data-logged-out-advanced]")?.addEventListener("click", async () => {
-  const choice = await chooseDialog({
-    title: "Advanced",
-    options: [
-      { id: "passphrase", title: "Create with a Passphrase", subtitle: "An extra secret on top of your words. Without it, they open a different account." },
-      { id: "walletOnly", title: "Create a Wallet-Only Account", subtitle: "Just your Kaspa and usernames. No chats, posts or anything else social." },
-    ],
-  });
-  if (choice === "passphrase") { pendingAccountKind = "social"; unlockBeforeAddingAccount(openCreateAccountModal); }
-  else if (choice === "walletOnly") { pendingAccountKind = "walletOnly"; unlockBeforeAddingAccount(createNewAccount); }
-});
+/** What kind of account (K 5.7 OnboardingView, owner 2026-12-31): All Features, Chat Only or Wallet Only, asked by every way of
+ *  adding one. Null: cancelled. */
+function askAccountKind({ title = "What kind of account?", message = "You can change it later in Settings > Appearance." } = {}) {
+  return chooseDialog({ title, message, options: ACCOUNT_KINDS.map((kind) => ({ id: kind.id, title: kind.title, subtitle: kind.summary, icon: kind.icon })) });
+}
+async function addAccountOfKind(open, question) {
+  if (savedAccountActionRunning) return;
+  const kind = await askAccountKind(question);
+  if (!kind) return;
+  pendingAccountKind = kind;
+  unlockBeforeAddingAccount(open);
+}
+document.querySelector("[data-logged-out-create]")?.addEventListener("click", () => addAccountOfKind(createNewAccount));
+// the same question, for an account with a passphrase (K 5.7; Advanced before)
+document.querySelector("[data-logged-out-passphrase]")?.addEventListener("click", () => addAccountOfKind(openCreateAccountModal, {
+  title: "Create with a Passphrase",
+  message: "Each of these is made with a passphrase you choose: an extra secret on top of your words. Without it, your words open a different account.",
+}));
 document.querySelector("[data-logged-out-saved]")?.addEventListener("click", openSavedAccountsScreen);
 document.querySelector("[data-saved-accounts-back]")?.addEventListener("click", closeSavedAccountsScreen);
 /** Saved Accounts, on their own screen over the sign-in page (K 5.6 SavedAccountsView). */
@@ -37515,24 +37445,7 @@ function closeSavedAccountsScreen() {
   screen.hidden = true;
   screen.closest(".logged-out-screen")?.classList.remove("saved-accounts-open");
 }
-/** Import asks what kind of account first (K 5.6 ImportKindStep): either way the words open the same Kaspa. Null: cancelled. */
-async function askImportAccountKind() {
-  return chooseDialog({
-    title: "What kind of account?",
-    message: "Either way, your words open the same Kaspa. To change it later, import them again.",
-    options: [
-      { id: "social", title: "Social Account", subtitle: "Everything in K: chats, posts, public chats, games and your wallet." },
-      { id: "walletOnly", title: "Wallet-Only Account", subtitle: "Just your Kaspa and usernames. No chats, posts or anything else social." },
-    ],
-  });
-}
-
-document.querySelector("[data-logged-out-import]")?.addEventListener("click", async () => {
-  const kind = await askImportAccountKind();
-  if (!kind) return;
-  pendingAccountKind = kind;
-  unlockBeforeAddingAccount(openImportAccountModal);
-});
+document.querySelector("[data-logged-out-import]")?.addEventListener("click", () => addAccountOfKind(openImportAccountModal));
 
 // Clicking the toolbar balance copies the Chatting Address (K 5.6 FundOrBalance, owner 2026-12-14).
 toolbarBalance?.addEventListener("click", async () => {
@@ -38350,8 +38263,10 @@ queueMicrotask(async () => {
       openKaPostsTab: () => setActiveAppTab("kaposts"),
       // Settings > Appearance > Kaspa Hub's Posts switch (K 09c9e601 KaPostsFeature)
       postsEnabled: () => postsFeatureOn(),
-      // a wallet-only account still sends what its words scheduled (K audit 2026-12-21 M5)
-      walletOnly: () => walletOnlyActive(),
+      // an account with no Posts still sends what its words scheduled with All Features (K audit 2026-12-21 M5)
+      noPostsHere: () => accountKindNow() !== "social",
+      chatOnly: () => chatOnlyActive(),
+      chatOnlySquaresHtml: () => chatOnlySquaresHtml(),
       // your own @ or name tapped in KaPost: the Profile tab, not a visitor's copy (K d089011f)
       openProfileTab: () => setActiveAppTab("profile"),
       // "Tip" button on a post: quick Send-Kaspa-style modal, direct send through the chat
@@ -38367,6 +38282,7 @@ queueMicrotask(async () => {
       tipUser: async (address, name, tip = null, onTipped = null, { sheet = false } = {}) => {
         // A second tap while this post's instant tip is going out is ignored (iOS e5a9b11).
         const inFlightKey = tip?.postId || `address:${address}`;
+        const owner = engine.address;
         if (instantTipsInFlight.has(inFlightKey)) return;
         // A tip with no answer can still land: a second tap for a while says so (KaPost ee5ec98).
         const heldUntil = instantTipHolds.get(inFlightKey);
@@ -38412,7 +38328,7 @@ queueMicrotask(async () => {
             // so the payment names no post and nothing is counted.
             const sourceIndex = kaPostsTipSourceIndex();
             const countsOnPost = sourceIndex == null;
-            await sendInstantTip(address, name, sompi / 1e8, countsOnPost ? tip : null, fiatText, sourceIndex);
+            await sendInstantTip(address, name, sompi / 1e8, countsOnPost ? tip : null, fiatText, sourceIndex, owner);
             if (countsOnPost) { try { onTipped?.(); } catch { /* the feed moved on */ } }
           }
         } catch (error) {
@@ -39212,26 +39128,16 @@ queueMicrotask(async () => {
   }
 
 
-  // A page reload mid-setup doesn't dodge an onboarding run: the persisted run
-  // marker re-presents it as an onboarding run (unskippable) from the top,
-  // because that is what was interrupted, as an import's or a new account's.
-  // Only once an account is open: on the locked sign-in screen the guide waited over it, in front
-  // of the password. Unlocking or signing in reloads into the open account, which resumes it here.
-  const pendingRunKind = pendingOnboardingRunKind();
   const accountOpen = Boolean(engine.address) && !isAppLocked();
-  if (accountOpen && isOnboardingRunPending()) {
-    openSetupGuide({ onboardingRun: true, importRun: pendingRunKind === "import" });
-  }
   // the backup is asked for each time K opens, or is come back to, until it's done (K f4e704f4, owner 2026-12-25)
-  if (accountOpen) {
-    void backupReminder.opened().catch((error) => appendEngineLog(`Backup reminder: ${error?.message || error}`));
-    document.addEventListener("visibilitychange", () => {
-      if (document.visibilityState === "hidden") backupReminder.left();
-      else void backupReminder.cameBack().catch(() => {});
-    });
-  }
+  if (accountOpen) void backupReminder.opened().catch((error) => appendEngineLog(`Backup reminder: ${error?.message || error}`));
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") backupReminder.left();
+    else void backupReminder.cameBack().catch(() => {});
+  });
   // an import's look at the wallet its words came from that didn't get through (K 79dc29e8)
-  if (accountOpen) void otherWallet.resumeOwedLook();
+  if (accountOpen && !chatOnlyActive()) void otherWallet.resumeOwedLook();
+  if (accountOpen) resumeOwedDiscovery();
   // Get a Username, then Find People to Talk To (K 63daa3ed, owner 2026-12-10)
   if (accountOpen) scheduleStarterTips();
 
@@ -39764,6 +39670,7 @@ async function deleteGroupsWithOwnerNotice(groupIds) {
     }
     if (activeGroupId === id) closeGroupChat();
     try { mgr.deleteGroup(id); } catch { /* already gone */ }
+    forgetGroupTargets(id, null);
     unreadReactions().read(groupPlace(id));
     messageSearch.it?.forget((hit) => hit.kind === "groups" && hit.place === id);
     deleted.push(id);
@@ -39896,14 +39803,15 @@ function findGroupTargetRow(groupId, key, { senderAddress = null, epoch = null }
 const GROUP_EDITS_KEY = "kachat-group-edits-v1";
 function loadGroupEditsAll() { try { return groupBucketStores[GROUP_EDITS_KEY].loadAll(); } catch { return {}; } }
 function saveGroupEditsAll(all) { try { groupBucketStores[GROUP_EDITS_KEY].saveAll(all); } catch {} }
+const groupEditKey = (groupId, targetKey) => `g:${groupId}:${targetKey}`;
 /** A target's edit; `altKey` as in groupReactionsFor. Of two, the newer. */
 function groupEditFor(groupId, targetKey, altKey = null) {
   const bucket = ownEntry(ownEntry(loadGroupEditsAll(), engine.address || ""), groupId);
   const read = (key) => { const edit = key ? ownEntry(bucket, key) : null; return edit && typeof edit === "object" ? edit : null; };
   const primary = read(targetKey);
   const alt = altKey && altKey !== targetKey ? read(altKey) : null;
-  if (!alt) return primary;
-  return !primary || Number(alt.at || 0) > Number(primary.at || 0) ? alt : primary;
+  const stored = !alt ? primary : !primary || Number(alt.at || 0) > Number(primary.at || 0) ? alt : primary;
+  return outgoingEdits.asRead(groupEditKey(groupId, targetKey), stored);
 }
 function applyGroupEdit(groupId, targetKey, editorAddress, text, at, status = null) {
   if (!targetKey || !editorAddress) return false;
@@ -39914,7 +39822,8 @@ function applyGroupEdit(groupId, targetKey, editorAddress, text, at, status = nu
   const bucket = all[wallet][groupId];
   const when = Number(at) > 0 ? Number(at) : Date.now();
   const existing = ownEntry(bucket, targetKey);
-  if (existing && Number(existing.at || 0) > when) return false;
+  if (!status && existing?.editor === editorAddress && settlesEdit(existing, text)) { bucket[targetKey] = { text, at: Math.max(when, Number(existing.at || 0)), editor: editorAddress }; saveGroupEditsAll(all); return true; }
+  if (existing && existing.status !== "failed" && Number(existing.at || 0) > when) return false;
   keepNewestGroupTargets(bucket, targetKey, { text: String(text).slice(0, MESSAGE_EDIT_MAX_LENGTH), at: when, editor: editorAddress, ...(status ? { status } : {}) });
   saveGroupEditsAll(all);
   return true;
@@ -39963,21 +39872,62 @@ function startGroupEdit(message) {
   if (groupReplyBanner) groupReplyBanner.hidden = false;
   groupComposerInput?.focus();
 }
+/** Deleted messages' edits and reactions go with them: they stayed in the browser's storage (K 734f65fe, audit 2026-12-31).
+ *  `messages` null: the whole group's. */
+function forgetGroupTargets(groupId, messages) {
+  const wallet = engine.address || "";
+  for (const [load, save] of [[loadGroupEditsAll, saveGroupEditsAll], [loadGroupReactionsAll, saveGroupReactionsAll]]) {
+    const all = load();
+    const mine = ownEntry(all, wallet);
+    const bucket = ownEntry(mine, groupId);
+    if (!bucket) continue;
+    if (!messages) delete mine[groupId];
+    else for (const m of messages) for (const key of [m.txId, m.msgIdHex, groupMsgKey(m)]) if (key) delete bucket[key];
+    save(all);
+  }
+}
 async function sendGroupEdit(groupId, targetMessage, encodedText) {
   const mgr = getGroupManager();
   const key = groupMsgKey(targetMessage);
   if (!mgr || !engine.address || !key) return;
   const clean = String(encodedText || "").trim().slice(0, MESSAGE_EDIT_MAX_LENGTH);
   if (!clean) return;
-  applyGroupEdit(groupId, key, engine.address, clean, Date.now(), "pending");
+  const owner = engine.address;
+  const editKey = groupEditKey(groupId, key);
+  const shown = groupEditFor(groupId, key, targetMessage.msgIdHex);
+  const now = Math.max(Date.now(), Number(shown?.at || 0) + 1);
+  outgoingEdits.begin(editKey, now, shown);
+  applyGroupEdit(groupId, key, owner, clean, now, "pending");
   if (activeGroupId === groupId) renderGroupMessages();
+  // the edit this try stored becomes `to` (null: none), unless the network's copy took its place meanwhile
+  const settle = (to) => {
+    if (engine.address !== owner) return;
+    const all = loadGroupEditsAll();
+    const bucket = ownEntry(ownEntry(all, owner), groupId);
+    const held = bucket && ownEntry(bucket, key);
+    if (held?.status !== "pending" || Number(held.at) !== now) return;
+    if (to) bucket[key] = to; else delete bucket[key];
+    saveGroupEditsAll(all);
+  };
   try {
     await mgr.sendGroupMessage(groupId, encodeEditEnvelope(key, clean));
-    applyGroupEdit(groupId, key, engine.address, clean, Date.now());
+    const sent = { text: clean, at: now, editor: owner };
+    outgoingEdits.went(editKey, sent, now);
+    settle(sent);
   } catch (error) {
-    appendEngineLog(`Group edit send failed (local applied): ${error.message}`);
-    showCopyToast(`Edit failed: ${userFacingError(error)}`);
-    applyGroupEdit(groupId, key, engine.address, clean, Date.now(), "failed");
+    if (error?.code === SEND_OUTCOME_UNKNOWN) {
+      // it may have landed: "Not confirmed", no Retry
+      const maybe = { text: clean, at: now, editor: owner, status: "unconfirmed" };
+      outgoingEdits.went(editKey, maybe, now);
+      settle(maybe);
+      appendEngineLog("Group edit send outcome unknown");
+      if (engine.address === owner) showCopyToast(SEND_OUTCOME_UNKNOWN_MESSAGE, { style: "error" });
+    } else {
+      const outcome = outgoingEdits.neverLeft(editKey, clean, now);
+      if (outcome.goesBack) settle(outcome.to);
+      appendEngineLog(`Group edit send failed: ${error.message}`);
+      if (engine.address === owner) showCopyToast(`Edit failed: ${userFacingError(error)}`);
+    }
   }
   if (activeGroupId === groupId) renderGroupMessages();
 }
@@ -40951,6 +40901,7 @@ function openOneToOneMessageMenu(messageId, press, kindOverride = null) {
   const partCluster = (lastOneToOneParts.get(conversationEntry.id) || oneToOnePartsFor(conversationEntry)).clusters.get(message.id) || null;
   const kindInfo = partsMenuKind(kindOverride || (paymentParts || message.messageType === "payment" ? { kind: "payment" } : messageMenuKind(message.text, bodyText)), partCluster, messageContent);
   const failed = message.direction === "outgoing" && (partCluster ? partCluster.status === "failed" : message.status === MESSAGE_STATUSES.FAILED);
+  const failedEdit = message.direction === "outgoing" ? outgoingEdits.failedText(directEditKey(message)) : null;
   // iOS onEdit: your own ordinary message, sent, editable, not chess.
   const editable = message.direction === "outgoing" && message.status === MESSAGE_STATUSES.CONFIRMED && Boolean(message.txid)
     && kindInfo.kind === "text" && !["handshake", "payment"].includes(message.messageType) && isEditableContent(message.text);
@@ -40966,7 +40917,8 @@ function openOneToOneMessageMenu(messageId, press, kindOverride = null) {
     // a reply only once the message is on chain: before, it named a local id the other side never has (K 1c54aa68)
     onReply: giftRow || !hasChainTxid(message) ? null : directReplyAction(conversationEntry, message),
     onSelect: () => enterMessageSelection(message.id),
-    onRetry: failed && partCluster ? () => retryOneToOneParts(conversationEntry.id, partCluster)
+    onRetry: failedEdit != null ? () => sendEdit(conversationEntry, message, failedEdit)
+      : failed && partCluster ? () => retryOneToOneParts(conversationEntry.id, partCluster)
       : failed && chessRetryFits(conversationEntry, message) ? () => runEngineSendPipeline(conversationEntry.id, message.id) : null,
     onEdit: editable && !giftRow ? () => startEditMessage(message.id) : null,
     reactionCount: giftRow ? 0 : (conversationEntry.reactionsByTxId?.[targetTxId] || []).length,
@@ -41000,7 +40952,8 @@ function openGroupMessageMenu(message, press, kindOverride = null) {
   const onReply = groupReplyAction(message);
   const onSelect = () => enterGroupSelection(key);
   const retryGroupId = activeGroupId;
-  const onRetry = failed ? (partCluster ? () => retryGroupParts(retryGroupId, partCluster) : () => retryGroupMessage(message)) : null;
+  const failedGroupEdit = message.direction === "local" ? outgoingEdits.failedText(groupEditKey(retryGroupId, key)) : null;
+  const onRetry = failedGroupEdit != null ? () => sendGroupEdit(retryGroupId, message, failedGroupEdit) : failed ? (partCluster ? () => retryGroupParts(retryGroupId, partCluster) : () => retryGroupMessage(message)) : null;
   let items;
   if (kindInfo.kind === "text") {
     const explorer = message.txId ? { label: "View in Explorer", icon: MSG_MENU_ICONS.explorer, onClick: () => window.open(explorerTxUrl(message.txId), "_blank", "noopener,noreferrer") } : null;
@@ -41086,6 +41039,7 @@ document.querySelector("[data-group-delete-selected]")?.addEventListener("click"
   const all = groupMessages(activeGroupId);
   rememberDeletedGroupMessages(all.filter((m) => keys.has(groupMsgKey(m))));
   saveGroupMessages(activeGroupId, all.filter((m) => !keys.has(groupMsgKey(m))));
+  forgetGroupTargets(activeGroupId, all.filter((m) => keys.has(groupMsgKey(m))));
   messageSearch.it?.forget((hit) => hit.kind === "groups" && hit.place === activeGroupId && keys.has(hit.id));
   exitGroupSelection();
   renderGroupList();
@@ -41213,6 +41167,7 @@ function renderGroupMessages() {
     const rowExtras = JSON.stringify([
       rowKey,
       groupEditFor(activeGroupId, rowKey, message.msgIdHex) || null,
+      outgoingEdits.failedText(groupEditKey(activeGroupId, rowKey)),
       rowIncoming ? groupSenderLabel(message.senderAddress) : "",
       Boolean(rowSenderContact && isAcceptedContact(rowSenderContact)),
       selectedGroupMessageKeys.has(rowKey),
@@ -41403,7 +41358,12 @@ function renderGroupMessages() {
     if (detachedLinkCard) stack.append(detachedLinkCard);
     // Delivery status (pending / sent / failed) on your own messages, after the time - same as
     // 1:1. Group messages use direction "local", so shim it to "outgoing" for the shared icon.
-    const groupStatusIcon = !incoming && groupPartCluster
+    const rowGroupId = activeGroupId;
+    const failedGroupEdit = incoming ? null : outgoingEdits.failedText(groupEditKey(rowGroupId, rowKey));
+    const groupEditStatus = incoming ? null : editStatusOf(groupEditKey(rowGroupId, rowKey), groupEdit);
+    const groupStatusIcon = groupEditStatus
+      ? createDeliveryStatusIcon({ ...message, direction: "outgoing", status: groupEditStatus }, { onRetry: failedGroupEdit != null ? () => sendGroupEdit(rowGroupId, message, failedGroupEdit) : null })
+      : !incoming && groupPartCluster
       ? createDeliveryStatusIcon({ ...message, direction: "outgoing", status: groupClusterStatus(groupPartCluster) }, { onRetry: () => retryGroupParts(activeGroupId, groupPartCluster) })
       : !incoming && message.status
       ? createDeliveryStatusIcon({ ...message, direction: "outgoing" }, { onRetry: () => retryGroupMessage(message) })
@@ -41416,7 +41376,7 @@ function renderGroupMessages() {
     }));
     row.append(selector, avatarSlot, stack);
     nodes.push(row);
-    const failedOwn = !incoming && (message.status === MESSAGE_STATUSES.FAILED || rowCluster?.status === "failed");
+    const failedOwn = !incoming && (failedGroupEdit != null || message.status === MESSAGE_STATUSES.FAILED || rowCluster?.status === "failed");
     if (!failedOwn && !row.querySelector(".composer-field-spinner, .voice-player.loading")) {
       keptRows.set(rowKey, {
         fields: threadRowFields(message),
@@ -42701,7 +42661,7 @@ function addRoomPageHtml(page) {
           ${point(GIFT_REQUEST_LINE_ICONS.clock, "Messages aren't saved. People only see what's said while they have the room open at the same time.")}
           ${point(ROOM_INFO_SERVER_ICON, "To keep its history, a room needs an indexer. Set one in Room Info, and everyone using the same one sees the same history.")}
           ${point(ACTION_TILE_ICONS.bellSlash, "No notifications while K is closed.")}
-          ${point(SETUP_ICONS.eye, "Everything said there is public: anyone can read it on the Kaspa network.")}
+          ${point(EYE_SVG, "Everything said there is public: anyone can read it on the Kaspa network.")}
         </ul>
         ${IS_TESTNET ? "" : `<button type="button" class="add-room-ask" data-add-room-ask><span class="add-room-point-icon" aria-hidden="true">${ROOM_ASK_ICON}</span><span>Want a new room in the default list everyone can join? Ask <b>@kaspasilver</b>.</span></button>`}
       </div>
@@ -44164,7 +44124,13 @@ groupManageBody?.addEventListener("click", async (event) => {
       setStatus("Removing member…");
       // iOS reports a failed removal in the same "Resend Invites" alert as a failed resend.
       try { await mgr.removeMember(gid, removeAddr); }
-      catch (error) { setStatus(`Group action failed: ${error.message}`); alertDialog({ title: "Resend Invites", message: userFacingError(error) }); return; }
+      catch (error) {
+        setStatus(`Group action failed: ${error.message}`);
+        // removed all the same, with some members yet to hear of it: not under "Couldn't remove" (K 2d31512f)
+        const isOut = !(mgr.getGroup(gid)?.members || []).some((member) => member.address === removeAddr);
+        alertDialog({ title: isOut ? "Remove member" : "Couldn't remove", message: userFacingError(error) });
+        if (!isOut) return;
+      }
       // iMessage-style membership line for the admin (other members get theirs on the rotation).
       const epRem = mgr.getGroup(gid)?.currentEpoch;
       appendGroupSystemMessage(gid, `${removeAddr} was removed from the group chat`, Date.now(), `sys:${gid}:${epRem}:rem:${removeAddr}`);
@@ -44189,7 +44155,12 @@ groupManageBody?.addEventListener("click", async (event) => {
       setStatus("Renaming group…");
       const prevName = mgr.getGroup(gid)?.name;
       try { await mgr.renameGroup(gid, name); }
-      catch (error) { setStatus(`Group action failed: ${error.message}`); alertDialog({ title: "Couldn't Rename Group", message: userFacingError(error) }); return; }
+      catch (error) {
+        setStatus(`Group action failed: ${error.message}`);
+        const isRenamed = mgr.getGroup(gid)?.name === name; // here, with some members yet to hear of it
+        alertDialog({ title: isRenamed ? "Rename Group" : "Couldn't Rename Group", message: userFacingError(error) });
+        if (!isRenamed) return;
+      }
       if (prevName !== name) appendGroupSystemMessage(gid, `You changed the group name to "${name}"`, Date.now(), `sys:${gid}:name:${name}`);
       backToGroupInfo(gid);
       setStatus("Group renamed");

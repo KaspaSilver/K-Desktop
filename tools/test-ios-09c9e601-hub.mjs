@@ -155,16 +155,16 @@ test("Posts off: no poll, no Posts rows or counts in the bell, dock or icon (L13
   assert.match(fn(kaposts, "loadMoreNotifications"), /!postsFeatureOn\(\)\) return;/);
   assert.match(kaposts, /const items = \[\.\.\.\(postsFeatureOn\(\) \? panel\.items \|\| \[\] : \[\]\), \.\.\.walletRows\]/);
   // Profile's dock badge counts the bell, KaPost's part through kaPostsUnseenCount
-  assert.match(fn(app, "tabUnreadCount"), /if \(tab === "profile"\) return unreadNotifCount\(\) \+ \(Number\(kaPostsUnseenCount\(\)\) \|\| 0\);/);
+  assert.match(fn(app, "tabUnreadCount"), /if \(tab === "profile"\) return chatOnlyActive\(\) \? 0 : unreadNotifCount\(\) \+ \(Number\(kaPostsUnseenCount\(\)\) \|\| 0\);/);
 });
 
 test("Posts off: Profile keeps only who you are", () => {
   assert.match(kaposts, /const bare = isRootProfilePanel\(panel\) && !postsFeatureOn\(\);/);
   assert.match(kaposts, /\$\{bare \? "" : `<span class="kaposts-profile-counts">/);
   assert.doesNotMatch(kaposts, /data-kaposts-see-all/, "no See All Posts");
-  assert.match(kaposts, /const pageHtml = bare \? "" : `/, "no Posts / Replies or rows");
+  assert.match(kaposts, /const pageHtml = bare \? \(deps\.chatOnly\?\.\(\) \? deps\.chatOnlySquaresHtml\?\.\(\) \|\| "" : ""\) : `/, "no Posts / Replies or rows");
   assert.match(fn(kaposts, "syncComposeButton"), /button\.hidden = !feedEl \|\| feedEl\.hidden \|\| !postsFeatureOn\(\);/);
-  assert.match(fn(kaposts, "openPosterProfile"), /if \(isRootProfilePanel\(panel\) && !postsFeatureOn\(\)\) \{\n\s*panel\.loading = false;/, "nothing of Posts loads");
+  assert.match(fn(kaposts, "loadProfilePanel"), /if \(isRootProfilePanel\(panel\) && !postsFeatureOn\(\)\) \{\n\s*panel\.loading = false;/, "nothing of Posts loads");
   // Edit Profile and Log Out stay
   assert.match(fn(kaposts, "rootProfileButtonsHtml"), /data-kaposts-edit-profile[\s\S]*data-kaposts-log-out/);
 });

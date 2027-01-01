@@ -67,8 +67,8 @@ test("the Simple Mode module and its Settings page are gone", () => {
   assert.doesNotMatch(html, /data-settings-subscreen="child-mode"|data-settings-open-subscreen="child-mode"/);
   const app = readFileSync(join(root, "ui", "app.js"), "utf8");
   assert.doesNotMatch(app, /extra: "usertype"/);
-  // The setup guide's run marker and the password eye toggle survive in their own module.
-  assert.match(app, /from "\.\/onboarding-run\.js";/);
+  // The password eye toggle survives in its own module.
+  assert.match(app, /from "\.\/password-eye\.js";/);
   assert.match(app, /installEyeToggleDelegation\(\);/);
   // The cleanup runs on startup.
   assert.match(app, /import \{ removeRetiredFeatureData \} from "\.\/retired-features\.js";/);
@@ -107,7 +107,7 @@ test("the cleanup deletes the old keys once and keeps everything else", () => {
   });
   assert.equal(removeRetiredFeatureData(storage), true);
   for (const key of RETIRED_SIMPLE_MODE_KEYS) assert.equal(storage.getItem(key), null, key);
-  assert.equal(storage.getItem("kachat-onboarding-run-pending-v1"), "create");
+  assert.equal(storage.getItem("kachat-onboarding-run-pending-v1"), null, "the Welcome Guide's mark goes too (K 6a7f2fe9)");
   assert.equal(storage.getItem("kachat-app-password-v1"), "{}");
   assert.equal(storage.getItem(RETIRED_FEATURES_DONE_KEY), "1");
   // Already done: a later launch leaves storage alone.

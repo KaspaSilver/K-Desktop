@@ -100,7 +100,7 @@ await test("the waiting request is per account, keeps its first day, and a faile
 
 await test("the Ask screen hands a far-off turn to the countdown and closes (on its chat row since K cbf88b2d)", () => {
   assert.match(screens, /if \(turnAt && turnAt - Date\.now\(\) > 5_000\) \{\n\s+if \(!startGiftRequestCountdown\(request, turnAt\)\)/);
-  assert.match(screens, /leftUnopened = false;\n\s+screen\.close\(\);\n\s+return;/);
+  assert.match(screens, /screen\.update\(\); return; \}\n\s+screen\.close\(\);\n\s+return;/);
   assert.ok(read("ui/gift-request-manager.js").includes("Your other gift request is still waiting for its turn. Try again once it's sent."));
   assert.match(app, /void resumeGiftRequest\(\);/);
   // kept through Log Out, gone with the account

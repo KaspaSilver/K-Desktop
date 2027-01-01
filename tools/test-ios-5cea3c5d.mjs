@@ -19,8 +19,8 @@ const SK = await import("../ui/send-kaspa-components.js");
 const { QUANTUM_INDEX_BASE } = await import("../engine/quantum.js");
 
 await test("Gift Kaspa opens on From; the amount goes back to it; From is the first step", () => {
-  assert.match(app, /if \(sendKaspaGift\) \{ makeSendKaspaGift\(\); goSendKaspaStep\("from", \{ instant: true \}\); return opened; \}/);
-  assert.match(app, /if \(sendKaspaGift\) return step === "amount" \? "from" : step === "review" \? "amount" : step === "from" && sendKaspaGift\.amountSeen \? "amount" : null;/);
+  assert.match(app, /if \(sendKaspaGift\) \{ makeSendKaspaGift\(\); goSendKaspaStep\(sendKaspaSourceLocked \? "amount" : "from", \{ instant: true \}\); return opened; \}/);
+  assert.match(app, /if \(sendKaspaGift\) return step === "amount" \? \(sendKaspaSourceLocked \? null : "from"\) : step === "review" \? "amount" : step === "from" && sendKaspaGift\.amountSeen \? "amount" : null;/);
   assert.match(app, /if \(event\.target\.closest\("\[data-gift-from\]"\)\) \{ goSendKaspaStep\("from"\); return; \}/, "the From chip goes back to it");
 });
 

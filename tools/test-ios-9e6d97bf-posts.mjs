@@ -80,8 +80,8 @@ test("an edit, a reopened draft and an undone post open with the caret at the en
   assert.match(open, /composerInput\.value = editTarget \? dropMentionEndings\(editTarget\.text\) : "";/);
   assert.match(open, /renderComposerHubCard\(\);\n\s*renderComposerRoomCard\(\);\n\s*renderComposerKCard\(\);\n\s*focusComposerAtEnd\(\);\n\}/);
   assert.match(kaposts, /renderComposerExtras\(\);\n\s*focusComposerAtEnd\(\);\n\s*if \(!kept\) return;/);
-  // and Edit Scheduled Post, which opens on the post's text (K 5d9bb760 openScheduledEdit)
-  assert.equal((kaposts.match(/focusComposerAtEnd\(\);/g) || []).length, 5);
+  // and Edit Scheduled Post, which opens on the post's text (K 5d9bb760 openScheduledEdit); and a part tapped in a thread (K 5.7)
+  assert.equal((kaposts.match(/focusComposerAtEnd\(\);/g) || []).length, 6);
 });
 
 if (failed) { console.log(`${failed} failed`); process.exit(1); }

@@ -337,14 +337,14 @@ await test("someone's Posts profile: a QR of their Chatting Address, top right",
   assert.match(app, /explorerAddressUrl,\n\s*addressCopiedToastText,\n\s*openPhotoPreview: \(url, name\) => \{ photoPreviewImage\?\.setAttribute\("referrerpolicy", "no-referrer"\); openPhotoPreview\(url, name\); \},/);
 });
 
-await test("someone's Posts profile: the picture and banner open full screen", () => {
-  assert.match(ui, /const avatarHtml = !isMine && kachatCachedAvatarUrl\(address\)\n\s*\? `<button class="kaposts-profile-photo-open" type="button" data-kaposts-profile-photo="avatar" aria-label="Avatar">\$\{posterAvatarHtml\(address\)\}<\/button>`/);
-  assert.match(ui, /\$\{isMine \? "" : ` data-kaposts-profile-photo="banner" role="button" tabindex="0" aria-label="Banner"`\}/);
+await test("a Posts profile, your own too (K 6a7f2fe9): the picture and banner open full screen", () => {
+  assert.match(ui, /const avatarHtml = kachatCachedAvatarUrl\(address\)\n\s*\? `<button class="kaposts-profile-photo-open" type="button" data-kaposts-profile-photo="avatar" aria-label="Avatar">\$\{posterAvatarHtml\(address\)\}<\/button>`/);
+  assert.match(ui, /data-kaposts-profile-photo="banner" role="button" tabindex="0" aria-label="Banner" \/>`/);
   const photo = fnSource(ui, "openProfilePhoto");
   assert.match(photo, /which === "banner" \? posterProfilePieces\(address\)\.bannerUrl : kachatCachedAvatarUrl\(address\)/);
   assert.match(photo, /if \(!url\) return;/);
   assert.match(photo, /deps\.openPhotoPreview\?\.\(url, posterName\(address\)\)/);
-  assert.match(ui, /if \(profilePhoto && isOthersProfilePanel\(activePanel\)\) \{\n\s*openProfilePhoto\(activePanel\.address, profilePhoto\.dataset\.kapostsProfilePhoto\);/);
+  assert.match(ui, /if \(profilePhoto && activePanel\?\.type === "profile"\) \{\n\s*openProfilePhoto\(activePanel\.address, profilePhoto\.dataset\.kapostsProfilePhoto\);/);
   assert.match(ui, /const photo = event\.target\.closest\?\.\("img\[data-kaposts-profile-photo\]"\);/, "Enter or Space on the banner");
 });
 

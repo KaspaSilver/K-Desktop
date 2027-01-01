@@ -2632,6 +2632,7 @@ async function runAddressImport(addressRaw) {
     // reached another of them is a move, not new money (K f5def5c8 ownMoveTxIds).
     const ownMoveTxIds = new Set();
     for (const tx of historyResult.transactions) {
+      if (tx.is_accepted === false) continue; // the network didn't take it: nothing was paid (K 734f65fe)
       const txId = tx.transaction_id;
       const blockTime = Number(tx.block_time);
       const inputAddresses = (tx.inputs || []).map((input) => String(input.previous_outpoint_address || "").toLowerCase());
@@ -2841,7 +2842,9 @@ async function runPriceBackfillPass(stillCurrent) {
         continue;
       }
       if (!Number.isFinite(dayPrice)) continue;
-      tx.fiatValue = (Number(tx.amountKas) || 0) * dayPrice;
+      const worth = (Number(tx.amountKas) || 0) * dayPrice;
+      if (!Number.isFinite(worth)) continue;
+      tx.fiatValue = worth;
       tx.fiatCurrency = currency;
       tx.notes = settledNote(tx.notes);
       changed = true;

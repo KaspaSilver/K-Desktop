@@ -217,5 +217,7 @@ export async function checkTokenNoticeOnChain({
   }
   // Spent since (a notice read back later, or the payee moved it first): the node can't show it any
   // more, so the explorer's matching id is all there is to go on; without one, can't tell.
+  // Never one the network didn't accept (K 734f65fe).
+  if (tx.is_accepted === false || tx.isAccepted === false) return { status: "unknown", reason: "the network hasn't accepted it" };
   return covenant ? { status: "valid" } : { status: "unknown", reason: "the coin isn't on the node" };
 }

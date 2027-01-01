@@ -1878,7 +1878,7 @@ async function sendRoomParts(channel, texts) {
 async function sendRoomRowsInOrder(channel, ids) {
   for (let i = 0; i < ids.length; i += 1) {
     const row = (messageCache[channel] || []).find((m) => m.txId === ids[i]);
-    if (!row) return false;
+    if (!row) continue; // gone since: the ones after it still go (K 734f65fe)
     try {
       await sendRoomRow(channel, row.txId, row.content);
     } catch (error) {
@@ -3768,7 +3768,7 @@ function renderHiddenUsersPanel() {
       <button class="kaposts-view-link" type="button" data-broadcast-hidden-close>Done</button>
     </div>
     ${addresses.length === 0
-      ? `<div class="no-results-card"><span>No hidden users in #${deps.escapeHtml(activeChannel)}. Right-click a message to hide its sender.</span></div>`
+      ? `<div class="no-results-card"><span>No hidden users in #${deps.escapeHtml(activeChannel)}. Click someone's picture to hide them.</span></div>`
       : addresses.map((address) => `
           <div class="kaposts-notification-row">
             <div class="kaposts-notification-main">

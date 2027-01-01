@@ -232,9 +232,8 @@ export async function receiveGift() {
   else if (found && deps.inviteIn?.(found)) deps.openInvite(deps.inviteIn(found));
 }
 /** A gift link clicked anywhere, or its QR code scanned: the gift, and Open. The one who made it can take it back here
- *  before its day. `onDone(leftUnopened)`: in a new account's Setup Guide (K d866f750 WelcomeGuideView.Step.gift), called
- *  as it closes; left unopened, the guide brings it back once it's done. */
-export function openGiftLink(link, { onDone = null } = {}) {
+ *  before its day. */
+export function openGiftLink(link) {
   if (!deps.account()) return;
   const { gift } = link, { address } = gift, isOwn = gift.senderAddress === deps.account();
   let problem = "";
@@ -280,7 +279,7 @@ export function openGiftLink(link, { onDone = null } = {}) {
         screen.update();
       },
     },
-    onClosed: () => { stop(); onDone?.(!isGiftOver(manager.state(address))); },
+    onClosed: () => stop(),
   });
   const stop = follow(screen, gift);
   if (!isOwn && deps.giverName) {
@@ -301,7 +300,7 @@ export function giftSetupHtml({ from, lifetime, expiresAt }) {
   // From and Expires, a pill each, a click on either going to its own step and back (K 7d3fc478, owner 2026-12-08: time
   // frames are never a row of pills)
   const pill = (attr, label, value) => `<button type="button" class="gift-from" ${attr}><span>${esc(label)}</span><strong>${esc(value)}</strong><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>`;
-  return `${pill("data-gift-from", "From", from)}${pill("data-gift-expires", "Expires", giftExpiryTitle({ lifetime, expiresAt }))}`;
+  return `${from == null ? "" : pill("data-gift-from", "From", from)}${pill("data-gift-expires", "Expires", giftExpiryTitle({ lifetime, expiresAt }))}`;
 }
 /** What the Expires pill says: the length picked, or the date (K 7d3fc478 giftExpiryTitle). */
 export const giftExpiryTitle = ({ lifetime, expiresAt }) => (lifetime ? giftLength(lifetime) : giftShortDay(expiresAt));

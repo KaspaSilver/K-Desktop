@@ -120,7 +120,7 @@ await test("block turns the bell off; muted or blocked authors' quotes and ances
 await test("translations follow edits; a second edit starts from the text before both", () => {
   assert.match(kaposts, /return post\?\.editedAt \? `\$\{base\}#\$\{textHash\(String\(post\.text \|\| ""\)\)\}` : base;/);
   assert.match(kaposts, /const txId = !post\.editedAt && \/\^\[0-9a-f\]\{64\}\$\/i\.test/);
-  assert.match(kaposts, /cancelUndoable\(`edit:\$\{post\.id\}`\);\n\s+const previous = post\.text;/);
+  assert.match(kaposts, /cancelUndoable\(`edit:\$\{post\.id\}`\);\n[\s\S]{0,620}?\n\s+const previous = post\.text;/);
 });
 await test("search matches a .kachat name with or without its ending; a no-thread answer expires", () => {
   assert.match(kaposts, /if \(label\) names\.push\(label, `\$\{label\}\.kachat`\);/);

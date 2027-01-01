@@ -39,8 +39,10 @@ export const UNACCEPTED_HOLD_MS = 10 * 60_000;
  *  pinged once per merging block. And the floor never moves past one this look skipped from the
  *  last ten minutes, which may still be accepted, so the next look sees it again (audit C1). */
 export function catchUpCandidates(txs, floor, { chatting = false, belongsInHistory = () => true, now = Date.now() } = {}) {
-  const list = Array.isArray(txs) ? txs : [];
-  const previous = Number(floor) > 0 ? Number(floor) : 0;
+  // a server's time over a day ahead is no time: nothing newer would ever count, and a floor from one starts again (K 734f65fe)
+  const latest = now + 86_400_000;
+  const previous = Number(floor) > 0 && Number(floor) <= latest ? Number(floor) : 0;
+  const list = (Array.isArray(txs) ? txs : []).filter((tx) => !(txBlockTimeMs(tx) > latest));
   const belongs = (tx) => { try { return belongsInHistory(tx) !== false; } catch { return true; } };
   const times = list.map(txBlockTimeMs).filter((time) => time > 0);
   let nextFloor = times.length ? Math.max(...times) : previous;
@@ -72,7 +74,7 @@ export const CATCH_UP_TX_COUNT = 3;
  * `now`. Gives `{ floorToSave (0 = keep), candidates, firstLookOnly }`.
  */
 export function catchUpLook(txs, storedFloor, { chatting = false, rings = false, belongsInHistory = () => true, now = Date.now() } = {}) {
-  const firstLook = !(Number(storedFloor) > 0);
+  const firstLook = !(Number(storedFloor) > 0 && Number(storedFloor) <= now + 86_400_000);
   const { nextFloor, candidates } = catchUpCandidates(txs, storedFloor, { chatting, belongsInHistory, now });
   const floorToSave = nextFloor || (firstLook ? now : 0);
   const firstLookOnly = firstLook && (chatting || !rings);

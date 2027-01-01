@@ -1,7 +1,7 @@
 // Starter tips (K 63daa3ed StarterTipsPresenter, owner 2026-12-10): two tips in the app's panel when K opens. First, to
 // an account with no username, that one makes it easier for people to recognize you; then that public chats are where
 // to find other people to talk to. Each has Don't Show Again (per account) and shows at most once a day (20 hours).
-// Never over the Setup Guide, a sheet or another panel, and never in the launch the Setup Guide ran in: someone new
+// Never over a sheet or another panel, and never in the launch an account was made or imported in: someone new
 // may have come with a gift to open. They first come once K has been closed and opened again (a page load here).
 //
 // The app hands in what it knows (`runStarterTips(deps)`); the rest is here, so node tests drive it.
@@ -65,7 +65,7 @@ const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 /**
  * One launch's tips. deps:
  * - `account()`: the account open now ("" when none or locked);
- * - `held()`: the Setup Guide ran in this launch, or is up;
+ * - `held()`: an account was made or imported in this launch;
  * - `screenIsFree()`: nothing over the tabs (no sheet, panel or guide);
  * - `lacksUsername(account)`: true only once a complete read says it owns no name (false when unknown);
  * - `lacksPublicChat(account)`: true only while its own list holds no public chat (false when unknown);

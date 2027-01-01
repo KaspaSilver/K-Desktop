@@ -502,7 +502,7 @@ export class KachatSocialImageResolver {
           const p = S.fxTwitterProfile(r.json);
           if (p && !p.isEmpty) return p;
         }
-        this._log(`[KachatSocial] x ${source.handle}: FxTwitter ${r ? `HTTP ${r.status}` : "no answer"}`);
+        this._log(`[KachatSocial] x: FxTwitter ${r ? `HTTP ${r.status}` : "no answer"}`);
         break;
       }
       case "github": {
@@ -518,12 +518,12 @@ export class KachatSocialImageResolver {
     }
     const page = await this._text(source.link, { agent: "crawler", signal });
     if (!page) {
-      this._log(`[KachatSocial] ${source.platform} ${source.handle}: page no answer`);
+      this._log(`[KachatSocial] ${source.platform}: page no answer`);
       return this._xAvatarOnly(source, signal);
     }
     if (page.status === 404 || page.status === 410) return new SocialProfile();
     if (page.status !== 200) {
-      this._log(`[KachatSocial] ${source.platform} ${source.handle}: page HTTP ${page.status}`);
+      this._log(`[KachatSocial] ${source.platform}: page HTTP ${page.status}`);
       return this._xAvatarOnly(source, signal);
     }
     const image = S.openGraphImage(page.text);
@@ -532,7 +532,7 @@ export class KachatSocialImageResolver {
     // challenge or a script shell. That is "couldn't look it up", never cached as an empty answer
     // that would read as "this account has no avatar".
     if (!image && !description) {
-      this._log(`[KachatSocial] ${source.platform} ${source.handle}: page has no profile tags (${page.text.length} chars)`);
+      this._log(`[KachatSocial] ${source.platform}: page has no profile tags (${page.text.length} chars)`);
       return this._xAvatarOnly(source, signal);
     }
     const result = new SocialProfile();
@@ -559,7 +559,7 @@ export class KachatSocialImageResolver {
     const url = `https://unavatar.io/x/${encodeURIComponent(source.handle)}?fallback=false`;
     const r = await this._text(url, { agent: "browser", signal, accept: "image/*", maxBytes: 65_536, timeoutMs: socialQuickTimeoutMs });
     if (!r || r.status !== 200 || !r.text.length) {
-      this._log(`[KachatSocial] x ${source.handle}: unavatar ${r ? `HTTP ${r.status}` : "no answer"}`);
+      this._log(`[KachatSocial] x: unavatar ${r ? `HTTP ${r.status}` : "no answer"}`);
       return null;
     }
     return new SocialProfile({ avatar: url });

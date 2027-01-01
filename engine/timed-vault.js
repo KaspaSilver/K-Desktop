@@ -39,6 +39,12 @@ export const VAULT_MAX_COINS = 8;
 export const VAULT_MAX_FEE_SOMPI = 10_000_000n;
 /** What leaves the vault for good (a sweep, a cancel, an escape) may pay this much (K maxExitFeeSompi). */
 export const VAULT_MAX_EXIT_FEE_SOMPI = 100_000_000n;
+/** An escape's, which the account's words alone can send: a hundredth of what moves, never under 0.1 KAS nor over 1 (owner,
+ *  2026-12-31; K maxEscapeFeeSompi). */
+export const vaultMaxEscapeFeeSompi = (moving) => {
+  const share = BigInt(moving) / 100n;
+  return share < VAULT_MAX_FEE_SOMPI ? VAULT_MAX_FEE_SOMPI : share > VAULT_MAX_EXIT_FEE_SOMPI ? VAULT_MAX_EXIT_FEE_SOMPI : share;
+};
 /** The least that can be sent, or left behind (K minimumSompi). */
 export const VAULT_MINIMUM_SOMPI = 20_000_000n;
 /** The least put in one: enough to send some and leave some (K minimumDepositSompi). */
@@ -78,12 +84,13 @@ const isMainnet = (network) => {
 
 /** Vaults' keys (Timed and Inheritance) have names of their own on each network: the same words on testnet would show
  *  mainnet's keys. Mainnet's can never change; testnet's number goes up when that kind's contracts do: Timed Vaults' changed on
- *  2026-12-21 (Put Back straight to the vault's address now), Inheritance Vaults' didn't (K CovenantKeys.name). */
+ *  2026-12-21 (Put Back straight to the vault's address now) and 2026-12-31 (what an escape may pay the network), Inheritance
+ *  Vaults' didn't (K CovenantKeys.name). */
 export function vaultKeyName(info, network = DEFAULT_VAULT_NETWORK) {
   const mainnet = isMainnet(network);
   if (!info.startsWith("vault:") && !info.startsWith("inherit:")) return info;
   if (mainnet) return `mainnet:${info}`;
-  return (info.startsWith("vault:") ? "testnet3:" : "testnet2:") + info;
+  return (info.startsWith("vault:") ? "testnet4:" : "testnet2:") + info;
 }
 /** HKDF-SHA256 under the network's name for `info` (K CovenantKeys.derive). */
 export const vaultDerive = (key, info, network = DEFAULT_VAULT_NETWORK, length = 32) => deriveKey(key, vaultKeyName(info, network), length);
@@ -188,6 +195,10 @@ const FREE = `d520${"00".repeat(32)}87`;
 /** The payload's prefix and the output's script after what was shown, hashed as a transaction's id is, against the outpoint. */
 const PROVES_WHO = `${hex([PAYLOAD_PREFIX.length])}${hex(PAYLOAD_PREFIX)}7e78c37e760d${hex(utf8("TransactionID"))}a75279ba8769`;
 const T = VAULT_TAGS;
+/** The most an escape may pay the network (`vaultMaxEscapeFeeSompi`), worked out from the total on top of the stack. */
+const ESCAPE_MOST = "016496007804809698009f63048096980077670052790400e1f505a0630400e1f505776752797768767b757768";
+/** The end of the rule's escape and the Safe Address's: its one output is all of it but that. */
+const ESCAPE_PAYS = `5379${ESCAPE_MOST}7600c25779527994a26975757575757575757551676a`;
 /** The hold's `back`, one level of its tree after another; the counter as silverc pushes it: OP_0, then OP_1 to OP_9. */
 const LEVELS = Array.from({ length: 10 }, (_, level) => `${level ? hex([0x50 + level]) : "00"}54797801209552790120950120937f0053795297009c63547952797e77677855797e776876aa557a7554795296557a757b757b757b75`).join("");
 const PIECES = Object.fromEntries(Object.entries({
@@ -198,7 +209,7 @@ const PIECES = Object.fromEntries(Object.entries({
   holdCancel: `8769765279ac69b3519c69b4519c6900${FREE}6900c3`,
   holdEscape: `876900c200be0400e1f50594a269757551677604${T.escape}876375788201209d75768201419d757620`,
   holdEscapeMiddle: `ac69b3519c69b4519c6900${FREE}697800c37eaa20`,
-  holdBack: `876900c200be0400e1f50594a269757551677604${T.back}876375527982599f697578825197009d75768201419d757620`,
+  holdBack: `876900be${ESCAPE_MOST}7600c200be527994a269757575757551677604${T.back}876375527982599f697578825197009d75768201419d757620`,
   // the output's script, hashed, climbs the ten siblings `path` holds to `ahead` (the loop, unrolled ten times)
   holdBackMiddle: `ac69b2009c69b3519c69b4519c6900c200be048096980094a269527900a253790200049f9a6978827c7551960240019c6900c3aa5379${LEVELS}7820`,
   holdEnd: "8769757575757551676a6868686868",
@@ -211,12 +222,12 @@ const PIECES = Object.fromEntries(Object.entries({
   recoverMiddle: `8769765279ac69b4519c6900${FREE}6900c3`,
   recoverEnd: `876900b358a16900b3787853799458a169${LOOP}00c254790400e1f50594a2697575757575755167` + `7604${T.escape}876375788201209d75768201419d757620`,
   escapeMiddle: `ac69b4519c6900${FREE}697800c37eaa20`,
-  ruleEnd: `876900b358a16900b3787853799458a169${LOOP}00c254790400e1f50594a26975757575757551676a686868`,
+  ruleEnd: `876900b358a16900b3787853799458a169${LOOP}${ESCAPE_PAYS}686868`,
   // the Safe Address
   safeStart: `7604${T.safeSpend}876375768201419d757620`,
   safeMiddle: `ac697551677604${T.escape}876375788201209d75768201419d757620`,
   safeEscape: `ac69b4519c6900${FREE}697800c37eaa20`,
-  safeEnd: `876900b358a16900b3787853799458a169${LOOP}00c254790400e1f50594a26975757575757551676a6868`,
+  safeEnd: `876900b358a16900b3787853799458a169${LOOP}${ESCAPE_PAYS}6868`,
 }).map(([name, text]) => [name, unhex(text)]));
 
 /** The Safe Address's redeem script (contracts/vault_safe.sil): the Recovery Phrase's second key moves it anywhere; the
@@ -469,12 +480,12 @@ export class TimedVaultRule {
     const coins = usableVaultCoins(all), total = sumOf(coins);
     return buildContractSpend({
       coins, redeem: this.redeem, lockingScript: this.lockingScript, args: pushed(this.trustedSecret), tag: unhex(T.escape), sigOps: 1, key: this.spendKey(root),
-      outputs: (least) => { const fee = vaultPriced(least, feeRate, { moving: total }); return fee < total ? [{ value: total - fee, script: this.trusted }] : null; },
+      outputs: (least) => { const fee = vaultPriced(least, feeRate, { moving: total, cap: vaultMaxEscapeFeeSompi(total) }); return fee < total ? [{ value: total - fee, script: this.trusted }] : null; },
     });
   }
   /** A withdrawal on hold to the Trusted Address instead, before it leaves: the key of the rule that started it (K WaitingPeriod.escapeHold). */
   escapeHold(coin, root, { feeRate = 0 } = {}) {
-    return this.spendHold(coin, { tag: T.escape, args: pushed(this.trustedSecret), key: this.spendKey(root), to: this.trusted, feeRate, cap: VAULT_MAX_EXIT_FEE_SOMPI });
+    return this.spendHold(coin, { tag: T.escape, args: pushed(this.trustedSecret), key: this.spendKey(root), to: this.trusted, feeRate, cap: vaultMaxEscapeFeeSompi(coin.amountSompi) });
   }
 }
 
@@ -519,7 +530,7 @@ export function escapeSafe({ coins: all, place, safeKey: base, trusted, root, fe
   const coins = usableVaultCoins(all), total = sumOf(coins);
   return buildContractSpend({
     coins, redeem, lockingScript: p2shScript(redeem), args: pushed(secret), tag: unhex(T.escape), sigOps: 1, key: escapeKey,
-    outputs: (least) => { const fee = vaultPriced(least, feeRate, { moving: total }); return fee < total ? [{ value: total - fee, script: trusted }] : null; },
+    outputs: (least) => { const fee = vaultPriced(least, feeRate, { moving: total, cap: vaultMaxEscapeFeeSompi(total) }); return fee < total ? [{ value: total - fee, script: trusted }] : null; },
   });
 }
 /** Up to eight of one Safe Address's coins anywhere (`to`: an address or a script): the Recovery Phrase's Safe Address key

@@ -72,9 +72,9 @@ await test("starter tips: Don't Show Again for good; none in the Setup Guide's l
   assert.ok(storage.map.has(`kachat_tip_shown_username_${ME}`) && storage.map.has(`kachat_tip_never_public_chats_${ME}`));
 });
 
-await test("starter tips run once a launch with an open account; the guide's launch holds them", () => {
+await test("starter tips run once a launch with an open account; the launch an account was made in holds them", () => {
   assert.match(app, /if \(accountOpen\) scheduleStarterTips\(\);/);
-  assert.match(fnSource(app, "openSetupGuide"), /if \(setupGuideIsOnboardingRun\) starterTipsHeldThisLaunch = true;/);
+  assert.match(fnSource(app, "accountJustEntered"), /starterTipsHeldThisLaunch = true;/);
   assert.match(app, /if \(!kachatNamesLaunched\(\)\) return false;/, "the username tip only where usernames are live");
   assert.match(read("ui/broadcasts.js"), /export function joinedPublicChatCount\(\) \{[\s\S]*?!isServiceBroadcastChannel\(name\)/);
 });
@@ -124,11 +124,6 @@ await test("Kaspa Hub is its own page of cards; Covenants is Wallet's again, Buy
   assert.match(html, /<h1 class="kaposts-title">Kaspa Hub<\/h1>\s*<button[^>]*data-hub-page-settings/);
   assert.match(html, /data-wallet-open="covenants"[\s\S]*?data-wallet-covenants-held/);
   assert.match(fnSource(app, "paintCovenantsSquare"), /walletValuesHidden \? WALLET_MASKED/);
-});
-
-await test("the Setup Guide: dots for the steps", () => {
-  // the fee and address steps went in K f4e704f4 (tools/test-ios-a7670f6b.mjs)
-  assert.match(app, /setupProgressEl\.innerHTML = SETUP_STEPS\.map/);
 });
 
 await test("Light is back: Theme in Appearance (System, Light, Dark), K's light accent, QR screens dark only in Dark", () => {

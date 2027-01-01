@@ -16,7 +16,7 @@
        fetched again once and the page reloads; see public/asset-repair.js. -->
   <script src="/asset-repair.js"></script>
   <title>K</title>
-  <link rel="stylesheet" href="./ui/styles.css?v=537" />
+  <link rel="stylesheet" href="./ui/styles.css?v=538" />
   <meta name="theme-color" content="#000000" />
   <link rel="manifest" href="manifest.json" />
   <!-- The app icon (K's globe, dark only since K b0f0a4e6) is the tab icon too. -->
@@ -77,8 +77,8 @@
         <button class="logged-out-teal" type="button" data-logged-out-saved hidden><span aria-hidden="true">👥</span>Saved Accounts<b class="logged-out-count" data-logged-out-saved-count></b></button>
         <button class="logged-out-primary logged-out-teal" type="button" data-logged-out-create><span>＋</span>Create New Account</button>
         <button class="logged-out-secondary logged-out-teal" type="button" data-logged-out-import><span>⇩</span>Import Existing Account</button>
-        <!-- Advanced asks which: with a passphrase, or a wallet-only account (K 5.6). -->
-        <button class="logged-out-teal" type="button" data-logged-out-advanced><span aria-hidden="true">⚙︎</span>Advanced</button>
+        <!-- The same three kinds, each made with a passphrase (K d36810a1, where Advanced was). -->
+        <button class="logged-out-teal" type="button" data-logged-out-passphrase><span class="logged-out-key" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="8" cy="8.5" r="4.6"/><path d="m11.4 11.8 8.1 8.1M16.3 16.7l2.2-2.2M19.5 19.9l2-2"/></svg></span>Create with a Passphrase</button>
       </div>
       <!-- Which KaChat this is, before any account is open (the same label as Profile > About). -->
       <p class="logged-out-version" data-logged-out-version></p>
@@ -98,7 +98,7 @@
         <!-- Back to the tab this screen opened from (ui/app.js screenHome). -->
         <button type="button" class="topbar-back" data-inside-back aria-label="Back to Wallet" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5 8 12l7 7"/></svg><span data-inside-back-name>Wallet</span></button>
         <!-- Contacts, from Chats (K a512e744, owner 2026-12-02; Search is beside the title). -->
-        <button type="button" class="topbar-search" data-chats-contacts aria-label="Contacts" title="Contacts"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="4.5" width="19" height="15" rx="2.6"/><circle cx="8.6" cy="10.2" r="2.1"/><path d="M5 16c.5-1.9 1.9-2.9 3.6-2.9s3.1 1 3.6 2.9M15 9.5h3.5M15 13h3.5"/></svg></button>
+        <button type="button" class="topbar-search" data-chats-contacts data-not-on="chatOnly" aria-label="Contacts" title="Contacts"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="4.5" width="19" height="15" rx="2.6"/><circle cx="8.6" cy="10.2" r="2.1"/><path d="M5 16c.5-1.9 1.9-2.9 3.6-2.9s3.1 1 3.6 2.9M15 9.5h3.5M15 13h3.5"/></svg></button>
       </div>
       <div class="toolbar-balance" data-toolbar-balance title="Current wallet balance">
         <img class="toolbar-balance-logo" src="./ui/assets/kaspa-logo.png" alt="" aria-hidden="true" width="15" height="15" />
@@ -636,7 +636,7 @@
               <!-- Settings, top right (K 1de489f0 ProfileSettingsButton, owner 2026-12-03: it left a phone's dock
                    for Posts), with the connection dot. Profile only. Switching accounts is a hold on the
                    dock's Profile (ui/app.js accountMenuItems). -->
-              <button class="kaposts-icon-button profile-settings-button" type="button" data-profile-settings aria-label="Settings" title="Settings"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M9.594 3.94c.09-.542.56-.94 1.11-.94h2.593c.55 0 1.02.398 1.11.94l.213 1.281c.063.374.313.686.645.87.074.04.147.083.22.127.325.196.72.257 1.075.124l1.217-.456a1.125 1.125 0 0 1 1.37.49l1.296 2.247a1.125 1.125 0 0 1-.26 1.431l-1.003.827c-.293.24-.438.613-.431.992a6.759 6.759 0 0 1 0 .255c-.007.378.138.75.43.99l1.005.828c.424.35.534.954.26 1.43l-1.298 2.247a1.125 1.125 0 0 1-1.369.491l-1.217-.456c-.355-.133-.75-.072-1.076.124a6.57 6.57 0 0 1-.22.128c-.331.183-.581.495-.644.869l-.213 1.281c-.09.543-.56.94-1.11.94h-2.594c-.55 0-1.02-.398-1.11-.94l-.213-1.281c-.062-.374-.312-.686-.644-.87a6.52 6.52 0 0 1-.22-.127c-.325-.196-.72-.257-1.076-.124l-1.217.456a1.125 1.125 0 0 1-1.369-.49l-1.297-2.247a1.125 1.125 0 0 1 .26-1.431l1.004-.827c.292-.24.437-.613.43-.992a6.932 6.932 0 0 1 0-.255c.007-.378-.138-.75-.43-.99l-1.004-.828a1.125 1.125 0 0 1-.26-1.43l1.297-2.247a1.125 1.125 0 0 1 1.369-.491l1.217.456c.355.133.75.072 1.076-.124.072-.044.146-.087.22-.128.332-.183.582-.495.644-.869l.214-1.281Z"/> <path d="M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z"/></svg><span class="profile-settings-dot busy" data-dock-connection-dot aria-hidden="true"></span></button>
+              <button class="kaposts-icon-button profile-settings-button" type="button" data-profile-settings data-not-on="chatOnly" aria-label="Settings" title="Settings"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M9.594 3.94c.09-.542.56-.94 1.11-.94h2.593c.55 0 1.02.398 1.11.94l.213 1.281c.063.374.313.686.645.87.074.04.147.083.22.127.325.196.72.257 1.075.124l1.217-.456a1.125 1.125 0 0 1 1.37.49l1.296 2.247a1.125 1.125 0 0 1-.26 1.431l-1.003.827c-.293.24-.438.613-.431.992a6.759 6.759 0 0 1 0 .255c-.007.378.138.75.43.99l1.005.828c.424.35.534.954.26 1.43l-1.298 2.247a1.125 1.125 0 0 1-1.369.491l-1.217-.456c-.355-.133-.75-.072-1.076.124a6.57 6.57 0 0 1-.22.128c-.331.183-.581.495-.644.869l-.213 1.281c-.09.543-.56.94-1.11.94h-2.594c-.55 0-1.02-.398-1.11-.94l-.213-1.281c-.062-.374-.312-.686-.644-.87a6.52 6.52 0 0 1-.22-.127c-.325-.196-.72-.257-1.076-.124l-1.217.456a1.125 1.125 0 0 1-1.369-.49l-1.297-2.247a1.125 1.125 0 0 1 .26-1.431l1.004-.827c.292-.24.437-.613.43-.992a6.932 6.932 0 0 1 0-.255c.007-.378-.138-.75-.43-.99l-1.004-.828a1.125 1.125 0 0 1-.26-1.43l1.297-2.247a1.125 1.125 0 0 1 1.369-.491l1.217.456c.355.133.75.072 1.076-.124.072-.044.146-.087.22-.128.332-.183.582-.495.644-.869l.214-1.281Z"/> <path d="M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z"/></svg><span class="profile-settings-dot busy" data-dock-connection-dot aria-hidden="true"></span></button>
             </div>
             <div class="kaposts-panel-body" data-kaposts-panel-body></div>
           </div>
@@ -665,6 +665,8 @@
             <!-- Already-stacked thread segments (X-style), numbered and removable. -->
             <div class="kaposts-thread-segments" data-kaposts-thread-segments hidden></div>
             <textarea class="kaposts-composer-input" data-kaposts-composer-input placeholder="What's happening on Kaspa?"></textarea>
+            <!-- the thread's posts after the one in the editor (K 5.7) -->
+            <div class="kaposts-thread-segments" data-kaposts-thread-segments-after hidden></div>
             <!-- iOS MarkdownFormattingToolbar: the syntax is only discoverable if you already know
                  it, so the buttons write the markers for you. Order runs from the formatting people
                  reach for most to the least. -->
@@ -679,12 +681,12 @@
               <button type="button" data-kaposts-md="link" aria-label="Link" title="Link"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 13.5a4 4 0 0 0 5.66 0l2.84-2.84a4 4 0 0 0-5.66-5.66l-1.42 1.42"/><path d="M14 10.5a4 4 0 0 0-5.66 0L5.5 13.34a4 4 0 0 0 5.66 5.66l1.42-1.42"/></svg></button>
             </div>
             <div class="kaposts-composer-threadbar">
-              <!-- iOS extrasRow (K 70813bfb, owner 2026-12-18: all on one row): Poll and Schedule on the
-                   left, Add to thread on the right. Poll toggles to a filled "Remove poll"; Schedule opens the picker
+              <!-- iOS extrasRow (K 467c7d75, owner 2026-12-30: one row): Poll, Schedule and Create
+                   Thread, which is + Add to thread on its own once a thread is begun. Poll toggles to a filled "Remove poll"; Schedule opens the picker
                    and reads "Reschedule" (filled) once a time is set, dimmed while a poll is on. -->
               <button class="kaposts-chip" type="button" data-kaposts-poll-toggle><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20V10M12 20V4M19 20v-7"/></svg><span>Poll</span></button>
               <button class="kaposts-chip" type="button" data-kaposts-schedule-toggle><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><span>Schedule</span></button>
-              <button class="kaposts-thread-add" type="button" data-kaposts-thread-add hidden>＋ Add to thread</button>
+              <button class="kaposts-chip" type="button" data-kaposts-thread-add hidden>Create Thread</button>
             </div>
             <!-- Poll (iOS 3b1aecf): two to four options and a length; the question is the post. -->
             <div class="kaposts-poll-editor" data-kaposts-poll-editor hidden>
@@ -1007,18 +1009,27 @@
               </label>
               <!-- iOS SettingsView customizationPage: pickers, Customize Dock, then Show Fee Estimate
                    (default on). No Show Setup Guides switch: the guides are always shown. -->
-              <div class="settings-toggle-row" data-fee-estimate-row><span><strong>Show Fee Estimate</strong></span><label class="switch-control"><input type="checkbox" data-pref-estimate-fees checked><span></span></label></div>
+              <div class="settings-toggle-row" data-fee-estimate-row data-not-on="walletOnly"><span><strong>Show Fee Estimate</strong></span><label class="switch-control"><input type="checkbox" data-pref-estimate-fees checked><span></span></label></div>
               <!-- No Show .kachat Endings switch: a name is always shown bare (K 522fd9f4, owner 2026-11-26). -->
               <!-- K 09c9e601 AppTabBadge.profileBadgeShown: off, the Profile dock item shows no
                    badge; the bell inside Profile still counts. For the whole app, as K keeps it. -->
-              <div class="settings-toggle-row"><span><strong>Show Profile Badge</strong></span><label class="switch-control"><input type="checkbox" data-pref-profile-badge checked aria-label="Show Profile Badge"><span></span></label></div>
+              <div class="settings-toggle-row" data-not-on="chatOnly walletOnly"><span><strong>Show Profile Badge</strong></span><label class="switch-control"><input type="checkbox" data-pref-profile-badge checked aria-label="Show Profile Badge"><span></span></label></div>
             </div>
             <!-- K 09c9e601 KaspaHubSettingsView: which Hub sections show (More on a phone or narrow
                  window, the left dock on a computer) and More's order. For the whole app. -->
-            <div class="settings-list-card">
+            <div class="settings-list-card" data-not-on="chatOnly walletOnly">
               <button class="settings-list-row" type="button" data-settings-open-subscreen="kaspa-hub"><span class="settings-row-icon settings-row-icon-kaspa" aria-hidden="true"><img src="./ui/assets/kaspa-logo.png" alt="" width="22" height="22" /></span><span class="settings-row-copy"><strong data-dock-settings-name>Kaspa Hub</strong></span><svg class="settings-dropdown-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
             </div>
-            <p class="settings-group-footer field-hint" data-dock-settings-row-footer>Choose what Kaspa Hub shows.</p>
+            <p class="settings-group-footer field-hint" data-dock-settings-row-footer data-not-on="chatOnly walletOnly">Choose what Kaspa Hub shows.</p>
+            <!-- K 5.7 Account Type (owner 2026-12-31): All Features with both off. -->
+            <div data-settings-account-only data-account-kind-rows>
+              <p class="settings-group-label">Account Type</p>
+              <div class="settings-list-card">
+                <div class="settings-toggle-row"><span><strong>Chat Only</strong></span><label class="switch-control"><input type="checkbox" data-account-kind-switch="chatOnly" aria-label="Chat Only"><span></span></label></div>
+                <div class="settings-toggle-row"><span><strong>Wallet Only</strong></span><label class="switch-control"><input type="checkbox" data-account-kind-switch="walletOnly" aria-label="Wallet Only"><span></span></label></div>
+              </div>
+              <p class="settings-group-footer field-hint">Keep only part of K on this account. Nothing is deleted: turn it off and All Features is back.</p>
+            </div>
           </section>
 
           <!-- Settings > Advanced (K a512e744 AdvancedSettingsPage): the endpoints, the explorer, Diagnostics, Testnet. -->
@@ -1063,7 +1074,6 @@
             <p class="settings-group-label" hidden>Help &amp; About</p>
             <p class="settings-group-label">Help</p>
             <div class="settings-list-card">
-              <button class="settings-list-row settings-guide-row" type="button" data-help-welcome><span class="settings-row-icon settings-row-icon-accent" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3l1.7 4.6L18 9l-4.3 1.4L12 15l-1.7-4.6L6 9l4.3-1.4L12 3z"/><path d="M18.5 13.5l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8.8-2.2z"/></svg></span><span class="settings-row-copy"><strong>Welcome Guide</strong><small>Choose your language and currency.</small></span><svg class="settings-dropdown-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
               <button class="settings-list-row settings-guide-row" type="button" data-help-kns><span class="settings-row-icon settings-row-icon-accent" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2.2"/><circle cx="8.6" cy="11" r="2"/><path d="M5.8 16c.6-1.5 1.6-2.2 2.8-2.2s2.2.7 2.8 2.2"/><path d="M14 9.6h4.4M14 12.6h4.4"/></svg></span><span class="settings-row-copy"><strong>Usernames Guide</strong><small>Claim a username, make it yours, and keep it.</small></span><svg class="settings-dropdown-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
               <button class="settings-list-row settings-guide-row" type="button" data-help-kusdt><span class="settings-row-icon settings-row-icon-accent" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.2"/><path d="M14.8 9.2c-.4-1-1.5-1.6-2.8-1.6-1.6 0-2.8.8-2.8 2.1 0 2.8 5.8 1.5 5.8 4.4 0 1.3-1.3 2.2-3 2.2-1.4 0-2.6-.7-3-1.8M12 6v1.6M12 16.3V18"/></svg></span><span class="settings-row-copy"><strong>kUSDT Guide</strong><small>What kUSDT is, where it lives, and how sending and swapping work.</small></span><svg class="settings-dropdown-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
               <button class="settings-list-row settings-guide-row" type="button" data-settings-open-subscreen="quantum-safe"><span class="settings-row-icon settings-row-icon-accent qs-row-icon" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="fill" d="M12 2.6 4.6 5.4v5.9c0 4.6 3.1 8.4 7.4 9.9 4.3-1.5 7.4-5.3 7.4-9.9V5.4z"/><rect class="mark-fill" x="9" y="10.6" width="6" height="4.9" rx="1"/><path class="mark" d="M10.2 10.6V9.4a1.8 1.8 0 0 1 3.6 0v1.2"/></svg></span><span class="settings-row-copy"><strong>Quantum-Safe Chats</strong><small>How private chats are kept safe from quantum computers.</small></span><svg class="settings-dropdown-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
@@ -1141,7 +1151,7 @@
               </div>
             </div>
             <!-- KaChat iOS 148a5331: one indexer for everything it serves. -->
-            <p class="settings-group-footer">Posts, Public Chats, Chess and translation are read from this indexer too.</p>
+            <p class="settings-group-footer" data-not-on="chatOnly walletOnly">Posts, Public Chats, Chess and translation are read from this indexer too.</p>
             <p class="settings-group-label">Push Registration</p>
             <div class="settings-list-card">
               <div class="settings-page-form">
@@ -1270,9 +1280,9 @@
               <div class="settings-toggle-row"><span><strong>Address Activity</strong></span><label class="switch-control"><input type="checkbox" data-pref-address-activity checked><span></span></label></div>
                   <!-- This account's own switch for its spending addresses' receives (K WalletNotificationSettingsView,
                        moved here from Manage Addresses, owner 2026-11-20); off while Address Activity is. -->
-              <div class="settings-toggle-row"><span><strong>Notify on receive</strong><small>When a spending address receives Kaspa from someone else.</small></span><label class="switch-control"><input type="checkbox" data-pref-spending-receive checked><span></span></label></div>
+              <div class="settings-toggle-row" data-not-on="chatOnly"><span><strong>Notify on receive</strong><small>When a spending address receives Kaspa from someone else.</small></span><label class="switch-control"><input type="checkbox" data-pref-spending-receive checked><span></span></label></div>
               </div>
-            <div>
+            <div data-not-on="chatOnly walletOnly">
               <p class="settings-group-label">Posts</p>
               <div class="settings-list-card">
               <div class="settings-toggle-row"><span><strong>Likes</strong></span><label class="switch-control"><input type="checkbox" data-pref-kaposts-notify-likes checked><span></span></label></div>
@@ -1302,7 +1312,7 @@
               <button class="settings-list-row" type="button" data-open-quick-reactions><span class="settings-row-icon settings-row-icon-accent" aria-hidden="true"><svg viewBox="0 0 24 24"><circle class="fill" cx="12" cy="12" r="9.5"/><circle cx="9" cy="10" r="1.1" fill="var(--sheet-row, #2c2c2e)" stroke="none"/><circle cx="15" cy="10" r="1.1" fill="var(--sheet-row, #2c2c2e)" stroke="none"/><path d="M8.6 14a4 4 0 0 0 6.8 0" stroke="var(--sheet-row, #2c2c2e)"/></svg></span><span class="settings-row-copy"><strong>Quick Reactions</strong></span><span class="settings-dropdown-caption" data-quick-reactions-preview>👍❤️😂😮😢🙏</span><svg class="settings-dropdown-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
             </div>
             <!-- What Tip sends, on a post and in a 1:1 chat's + (K 518fdc8c). -->
-            <div data-settings-tipping-card>
+            <div data-settings-tipping-card data-not-on="chatOnly walletOnly">
               <div class="settings-list-card">
                 <button class="settings-list-row" type="button" data-settings-open-tipping><span class="settings-row-icon settings-row-icon-accent" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3.5" y="8" width="17" height="4.5" rx="1"/><path d="M5 12.5v7a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-7M12 8v12.5"/><path d="M12 8c-1.2-2.6-4.6-3.6-5.4-1.6C6 8 9 8 12 8Zm0 0c1.2-2.6 4.6-3.6 5.4-1.6C18 8 15 8 12 8Z"/></svg></span><span class="settings-row-copy"><strong>Tipping</strong></span><svg class="settings-dropdown-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
               </div>
@@ -1310,14 +1320,14 @@
             </div>
             <!-- Posts: the cool down, and who's muted or blocked (PostsSettingsSections). No switch for Posts itself
                  (K 345a03c3, owner 2026-12-03). -->
-            <p class="settings-group-label">Posts</p>
-            <div class="settings-list-card">
+            <p class="settings-group-label" data-not-on="chatOnly walletOnly">Posts</p>
+            <div class="settings-list-card" data-not-on="chatOnly walletOnly">
               <div class="settings-toggle-row"><span><strong>Cool down before post</strong></span><label class="switch-control"><input type="checkbox" data-posts-cooldown aria-label="Cool down before post"><span></span></label></div>
             </div>
             <div>
-              <p class="settings-group-footer" data-posts-cooldown-footer></p>
+              <p class="settings-group-footer" data-posts-cooldown-footer data-not-on="chatOnly walletOnly"></p>
               <div class="settings-list-card">
-                <button class="settings-list-row" type="button" data-settings-open-subscreen="posts-muted"><span class="settings-row-icon settings-row-icon-accent" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 9.5v5h3.2L12 18.5v-13L7.2 9.5z"/><path d="m16 9.5 5 5m0-5-5 5"/></svg></span><span class="settings-row-copy"><strong>Muted</strong></span><span class="settings-row-value" data-posts-muted-count>0</span><svg class="settings-dropdown-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
+                <button class="settings-list-row" type="button" data-settings-open-subscreen="posts-muted" data-not-on="chatOnly walletOnly"><span class="settings-row-icon settings-row-icon-accent" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 9.5v5h3.2L12 18.5v-13L7.2 9.5z"/><path d="m16 9.5 5 5m0-5-5 5"/></svg></span><span class="settings-row-copy"><strong>Muted</strong></span><span class="settings-row-value" data-posts-muted-count>0</span><svg class="settings-dropdown-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
                 <button class="settings-list-row" type="button" data-settings-open-subscreen="posts-blocked"><span class="settings-row-icon settings-row-icon-accent" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M7.500 12V6.200a1.400 1.400 0 0 1 2.800 0V11M10.300 11V4.700a1.400 1.400 0 0 1 2.800 0V11M13.100 11V5.700a1.400 1.400 0 0 1 2.800 0V12M15.900 12V8.200a1.400 1.400 0 0 1 2.800 0v6.300c0 3.700-2.500 6-5.900 6-2.700 0-4.200-1.100-5.500-3.300l-2.600-4.400a1.400 1.400 0 0 1 2.400-1.400l.4.600"/></svg></span><span class="settings-row-copy"><strong>Blocked</strong></span><span class="settings-row-value" data-posts-blocked-count>0</span><svg class="settings-dropdown-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
               </div>
             </div>
@@ -1692,48 +1702,6 @@
     </div>
   </div>
 
-  <!-- Post-onboarding catch-up. Finish on the last guide step hands over to this rather than
-       straight to the app: a half-synced chat list invites taps on chats whose history has not
-       landed yet. Mirrors iOS's InitialSyncProgressModal, including the escape hatch. -->
-  <div class="modal-backdrop initial-sync-backdrop" data-initial-sync hidden>
-    <div class="contact-modal initial-sync-modal" role="dialog" aria-modal="true" aria-label="Setting up your account">
-      <div data-initial-sync-state="running">
-        <span class="initial-sync-spinner" aria-hidden="true"></span>
-        <h2 class="initial-sync-title">Setting up your account</h2>
-        <p class="initial-sync-phase" data-initial-sync-phase>Starting</p>
-        <p class="initial-sync-note">Downloading everything this account has on chain. It only takes this long once.</p>
-        <button class="linklike-button full" type="button" data-initial-sync-skip hidden>Continue anyway</button>
-      </div>
-      <div data-initial-sync-state="finished" hidden>
-        <span class="initial-sync-check" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8 12.4l2.6 2.6L16 9.6"/></svg></span>
-        <h2 class="initial-sync-title">You&#39;re all set</h2>
-        <p class="initial-sync-note">Your chats and history are up to date.</p>
-        <div class="modal-actions passphrase-actions">
-          <button class="primary-button full" type="button" data-initial-sync-done>Done</button>
-        </div>
-      </div>
-    </div>
-  </div>
-
-  <div class="modal-backdrop" data-setup-guide-modal hidden>
-    <div class="contact-modal setup-guide-modal" role="dialog" aria-modal="true" aria-label="Setup Guide">
-      <div class="setup-guide-top">
-        <span class="setup-guide-progress" data-setup-progress></span>
-        <button type="button" class="setup-guide-skip" data-setup-skip>Skip</button>
-      </div>
-      <div class="setup-guide-scroll">
-        <div class="setup-guide-icon" data-setup-icon aria-hidden="true"></div>
-        <h2 class="setup-guide-title" data-setup-title></h2>
-        <p class="setup-guide-body" data-setup-body></p>
-        <div class="setup-guide-extra" data-setup-extra></div>
-      </div>
-      <div class="setup-guide-nav">
-        <button type="button" class="secondary-button setup-guide-back" data-setup-back>Previous</button>
-        <button type="button" class="primary-button setup-guide-next" data-setup-next>Next</button>
-      </div>
-    </div>
-  </div>
-
   <div class="modal-backdrop" data-import-account-modal hidden>
     <div class="contact-modal create-account-modal import-account-flow" role="dialog" aria-modal="true" aria-label="Import Account">
       <div class="modal-header">
@@ -1764,6 +1732,7 @@
             <span class="seed-length-check" aria-hidden="true"></span>24 words
           </button>
         </div>
+        <p class="create-step-note" data-import-chat-only-note hidden>Chat Only shows your Chatting Address alone. Anything these words hold on other addresses, kUSDT too, stays safe: import them again with All Features to see it.</p>
         <div class="modal-actions">
           <button class="secondary-button" type="button" data-import-length-back>Back</button>
           <button class="primary-button" type="button" data-import-length-next disabled>Next</button>
@@ -2302,13 +2271,13 @@
 
         <!-- Receive and Send belong to the history: the UTXOs and Usernames tabs don't show them (iOS 0b9fd28). -->
         <div class="manage-address-actions" data-manage-address-actions>
-          <button type="button" class="chatting-address-copy" data-manage-address-receive>
-            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3zM20 14v3M14 20h3M20 18v3"/></svg>
-            <span data-i18n="action.receive">Receive</span>
-          </button>
           <button type="button" class="chatting-address-copy manage-address-send-button" data-manage-address-send>
             <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 16V8M8 12l4-4 4 4"/></svg>
             <span data-i18n="action.send">Send</span>
+          </button>
+          <button type="button" class="chatting-address-copy" data-manage-address-receive>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3zM20 14v3M14 20h3M20 18v3"/></svg>
+            <span data-i18n="action.receive">Receive</span>
           </button>
         </div>
       </div>
@@ -2527,13 +2496,13 @@
       <!-- Send / Receive only when a notification opened the page (K 824a30bb showsSendReceive): from
            Manage Addresses they're on the card. -->
       <div class="manage-address-actions" data-spending-detail-actions>
-        <button type="button" class="chatting-address-copy" data-spending-detail-receive>
-          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3zM20 14v3M14 20h3M20 18v3"/></svg>
-          <span data-i18n="action.receive">Receive</span>
-        </button>
         <button type="button" class="chatting-address-copy manage-address-send-button" data-spending-detail-send>
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 16V8M8 12l4-4 4 4"/></svg>
           <span data-i18n="action.send">Send</span>
+        </button>
+        <button type="button" class="chatting-address-copy" data-spending-detail-receive>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3zM20 14v3M14 20h3M20 18v3"/></svg>
+          <span data-i18n="action.receive">Receive</span>
         </button>
       </div>
     </div>
@@ -2904,7 +2873,7 @@
     </div>
   </div>
 
-  <!-- After a new account's Setup Guide (owner, 2026-12-05): in case the share site's gift link didn't come through
+  <!-- On a new account (owner, 2026-12-05): in case the share site's gift link didn't come through
        with the new account, this stays until its X. Claim opens Receive Kaspa Gift. ui/app.js paintClaimGiftToast. -->
   <div class="claim-gift-toast" data-claim-gift-toast role="status" aria-live="polite" hidden>
     <span class="claim-gift-toast-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 11.5h16V20a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1zM3 7.5h18v4H3zM12 7.5V21"/><path d="M12 7.5C9 7.5 7 6.2 7 4.7A2 2 0 0 1 9 2.8c2 0 3 2.2 3 4.7Zm0 0c3 0 5-1.3 5-2.8a2 2 0 0 0-2-1.9c-2 0-3 2.2-3 4.7Z"/></svg></span>

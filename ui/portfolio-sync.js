@@ -793,6 +793,8 @@ function parseHeaderUtcOffsetMinutes(header) {
   if (!match) return 0;
   const hours = Number(match[1]);
   const minutes = Number(match[2]);
+  // no zone is further off than that (K 734f65fe): an absurd one put every row in another year
+  if (!(Math.abs(hours) <= 18) || !(minutes >= 0 && minutes <= 59)) return 0;
   const sign = hours < 0 || match[1].startsWith("-") ? -1 : 1;
   return sign * (Math.abs(hours) * 60 + minutes);
 }

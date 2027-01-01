@@ -57,8 +57,11 @@ const SLOTS = 32, NONCES = 16, DAYS = 8_192, LOW = 2 ** 24;
 export class InheritanceID {
   static slots = SLOTS;
   static nonces = NONCES;
-  /** Years and months, up to ten years. */
+  /** The longest that's read, ten years: testnet has vaults made with one. */
   static maximumMonths = 120;
+  /** The longest a new one gets, two years (owner, 2026-12-30): a check-in starts it again whenever its owner likes, and whoever
+   *  it's left to never waits longer. It can go up later; a vault keeps the limit it was made with (K longestNewMonths). */
+  static longestNewMonths = 24;
   /** In place of the months: one day, to try a claim out. Testnet only. */
   static testDay = 127;
   /** And five minutes, to go through everything. Testnet only. */

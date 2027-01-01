@@ -221,17 +221,16 @@ export async function resumeGiftRequest() {
 
 // MARK: - The newcomer's side: a link tapped
 
-/** A gift request link tapped or pasted: whose it is, a message, and Ask for a Gift. In a new account's Setup Guide it's
- *  one of the guide's steps (`onDone(leftUnopened)`), as a gift's is. One that comes during the pot's wait counts down to
+/** A gift request link tapped or pasted: whose it is, a message, and Ask for a Gift. One that comes during the pot's wait counts down to
  *  its turn, and goes out the next time K opens if K is closed before then. */
-export function openGiftAsk(ownerAddress, { onDone = null, brandNew = false } = {}) {
+export function openGiftAsk(ownerAddress) {
   const me = deps.account()?.toLowerCase();
   if (!me) return null;
   const owner = String(ownerAddress).toLowerCase();
   const p = manager.potFor(owner);
   if (!p) return null;
   const isOwn = owner === me;
-  let username = null, message = "", phase = "ready", status = "checking", isNew = null, couldntCheck = false, problem = "", turnAt = null, leftUnopened = true;
+  let username = null, message = "", phase = "ready", status = "checking", isNew = null, couldntCheck = false, problem = "", turnAt = null;
   // a link's records go by version 1's address, whichever pot it asks (K linkKey)
   const asked = () => Boolean(p.linkKey && manager.hasAsked(p.linkKey));
   const who = () => (username ? `@${username}` : shortAsk(owner));
@@ -285,8 +284,8 @@ export function openGiftAsk(ownerAddress, { onDone = null, brandNew = false } = 
     },
     on: {
       retry: () => check(),
-      leave: () => { leftUnopened = true; screen.close(); },
-      done: () => { leftUnopened = false; screen.close(); },
+      leave: () => screen.close(),
+      done: () => screen.close(),
       ask: async () => {
         problem = "";
         // checked and sealed before anything closes, so what's wrong is said here (K audit 2026-12-06 M2, M3)
@@ -298,10 +297,9 @@ export function openGiftAsk(ownerAddress, { onDone = null, brandNew = false } = 
           return;
         }
         // The pot's turn is a while off: nobody sits on this screen for it (K 1e8a5e22). It waits by itself, counted
-        // down above the dock, and the Setup Guide goes on.
+        // down above the dock.
         if (turnAt && turnAt - Date.now() > 5_000) {
           if (!startGiftRequestCountdown(request, turnAt)) { problem = userFacingError(failureAnotherWaiting()); screen.update(); return; }
-          leftUnopened = false;
           screen.close();
           return;
         }
@@ -310,7 +308,7 @@ export function openGiftAsk(ownerAddress, { onDone = null, brandNew = false } = 
         phase = "sending"; screen.update();
         try {
           await sending;
-          turnAt = null; phase = "sent"; leftUnopened = false;
+          turnAt = null; phase = "sent";
         } catch (error) {
           problem = userFacingError(error);
           if (error?.code === "closed") status = "closed";
@@ -319,7 +317,7 @@ export function openGiftAsk(ownerAddress, { onDone = null, brandNew = false } = 
         screen.update();
       },
     },
-    onClosed: () => { window.clearInterval(ticker); window.clearInterval(following); onDone?.(leftUnopened); },
+    onClosed: () => { window.clearInterval(ticker); window.clearInterval(following); },
   });
   // A request of this account to this link is already waiting (K was closed or left mid-wait): the screen shows it
   // going out, not the form again, and follows it only while the screen is up (K audit 2026-12-06 M4).
@@ -351,8 +349,8 @@ export function openGiftAsk(ownerAddress, { onDone = null, brandNew = false } = 
     const [name, state, unused] = await Promise.all([
       Promise.resolve(deps.verifiedUsername?.(owner)).catch(() => null),
       manager.status(owner),
-      // made a moment ago in this Welcome Guide: nothing to ask the network (K b5b43d9f)
-      brandNew ? true : manager.isUnused(me),
+      // asked of the network every time; with no answer, one made here a moment ago is new all the same (K 6a7f2fe9)
+      Promise.resolve(manager.isUnused(me)).then((unused) => (unused == null && deps.madeThisLaunch?.(me) ? true : unused)),
     ]);
     if (!screen.open) return;
     isNew = unused; couldntCheck = unused == null;

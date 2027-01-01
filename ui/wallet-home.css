@@ -126,3 +126,14 @@
 .wallet-square-icon svg.tab-glyph-controller, .wallet-square-ghost svg.tab-glyph-controller { fill: currentColor; stroke: none; }
 .wallet-square-icon svg.tab-glyph-controller { width: 22px; height: 22px; }
 .hub-settings-button svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+
+/* Arcade's games, on Kaspa Hub's cards (K 5.7 6a7f2fe9) */
+.arcade-games { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; align-content: start; }
+.arcade-square .wallet-square-icon { color: #000; }
+.arcade-square .chess-tab-glyph { font-size: 15px; }
+.arcade-square .arcade-icon-2048 { font-size: 10px; }
+.arcade-square .wallet-square-icon svg.arcade-icon-blocks { fill: currentColor; stroke: none; }
+.arcade-square .wallet-square-ghost { right: -4px; bottom: -8px; }
+.arcade-square .wallet-square-ghost .chess-tab-glyph { font-size: 62px; line-height: 1; }
+.arcade-square .wallet-square-ghost .arcade-icon-2048 { font-size: 44px; line-height: 1; }
+.arcade-square .wallet-square-ghost svg.arcade-icon-blocks { fill: currentColor; stroke: none; }

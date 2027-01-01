@@ -42,7 +42,7 @@ await test("a chat's Send: Kaspa with the account's whole Kaspa under it, kUSDT,
   assert.match(plus, /\{ id: "pay", title: "Kaspa", hint: composerKaspaTotalText\(\), picture: KASPA_LOGO_PICTURE, startsGroup: true, showsHint: true, action: \(\) => openPaymentSheet\(\) \}/);
   assert.doesNotMatch(app, /title: "Send Dollars"/);
   const total = fnSource(app, "composerKaspaTotalText");
-  assert.match(total, /walletTotalSompi\(sompiFromUserText\(String\(currentBalanceKas \?\? ""\)\), profileSpendingTotal\.get\(\)\)/);
+  assert.match(total, /const chatting = sompiFromUserText\(String\(currentBalanceKas \?\? ""\)\);[\s\S]*chatOnlyActive\(\) \? chatting : walletTotalSompi\(chatting, profileSpendingTotal\.get\(\)\)/);
   assert.match(total, /return composerKaspaLooking \? "Checking…" : "--";/);
   assert.match(fnSource(app, "lookUpComposerKaspa"), /Date\.now\(\) - composerKaspaReadAt < 30_000/, "read at most every 30 s");
   assert.match(app, /lookUpComposerDollars\("\[data-composer-plus\]"\); lookUpComposerKaspa\("\[data-composer-plus\]"\);/);
@@ -77,7 +77,7 @@ await test("Send > kUSDT: built on Review, staged in the composer as a card; Sen
 });
 
 await test("a gift's Expires: one pill, its own step of lengths and Choose a Date", () => {
-  assert.match(gifts, /\$\{pill\("data-gift-from", "From", from\)\}\$\{pill\("data-gift-expires", "Expires", giftExpiryTitle\(\{ lifetime, expiresAt \}\)\)\}/);
+  assert.match(gifts, /\$\{from == null \? "" : pill\("data-gift-from", "From", from\)\}\$\{pill\("data-gift-expires", "Expires", giftExpiryTitle\(\{ lifetime, expiresAt \}\)\)\}/);
   assert.doesNotMatch(gifts, /gift-pills|data-gift-lifetime|function pickGiftDay/);
   const step = fnSource(gifts, "pickGiftExpiry");
   assert.match(step, /title: "Expires", back: "back", cancelTitle: "", continueTitle: "Done"/);

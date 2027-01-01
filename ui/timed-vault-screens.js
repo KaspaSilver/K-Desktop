@@ -502,7 +502,7 @@ function openRecoverySetup(manager, deps, onDone) {
     if (screen.open && step === "payer") screen.update();
   };
   const body = () => {
-    if (step === "payer") return `<h3 class="ss-question">Back Up Your Vault</h3><p class="tv-lead">You need around 15 ${esc(KAS_UNIT)} in an address that is not your Chatting Address.</p>${loaded ? payerRowsHtml(payers, payerIndex, needs) || (deps.openManageAddresses ? '<button type="button" class="ss-continue" data-step="manage">Go to Manage Addresses</button>' : "") : '<span class="sk-spinner" aria-hidden="true"></span>'}`;
+    if (step === "payer") return `<h3 class="ss-question">Back Up Your Vault</h3><p class="tv-lead">You need around 15 ${esc(KAS_UNIT)} in an address that is not your Chatting Address.</p>${loaded ? payerRowsHtml(payers, payerIndex, needs) || (deps.openManageAddresses && deps.hasManageAddresses?.() !== false ? '<button type="button" class="ss-continue" data-step="manage">Go to Manage Addresses</button>' : "") : '<span class="sk-spinner" aria-hidden="true"></span>'}`;
     if (step === "trusted") {
       const problem = trusted().problem;
       return `<h3 class="ss-question">Choose a Trusted Address</h3><p class="tv-sub">If you ever lose your Recovery Phrase, your account's words can send everything in this vault here, and nowhere else. Use an address this account's words can't reach, like your KasSigner's or another wallet's. It can't be changed later.</p>
@@ -609,7 +609,7 @@ function openSetUp(manager, deps) {
         <div class="sk-card tv-wait-said"><strong data-tv-heading>${esc(picked() > 0 ? vaultWaitHeading(picked()) : "–")}</strong><small data-tv-detail class="${problem ? "red" : ""}">${esc(problem || waitDetail(picked()))}</small></div>`;
     }
     return `<h3 class="ss-question">Which address pays for this vault's backup?</h3><p class="tv-sub">This small coin stays on chain so your account's words can always find this vault. It comes back when you delete the vault.</p>
-      ${loaded ? payerRowsHtml(payers, payerIndex, VAULT_MARKER_PAYER_SOMPI) || `<p class="tv-lead">You need around 1 ${esc(KAS_UNIT)} in an address that is not your Chatting Address.</p>${deps.openManageAddresses ? '<button type="button" class="ss-continue" data-step="manage">Go to Manage Addresses</button>' : ""}` : '<span class="sk-spinner" aria-hidden="true"></span>'}`;
+      ${loaded ? payerRowsHtml(payers, payerIndex, VAULT_MARKER_PAYER_SOMPI) || `<p class="tv-lead">You need around 1 ${esc(KAS_UNIT)} in an address that is not your Chatting Address.</p>${deps.openManageAddresses && deps.hasManageAddresses?.() !== false ? '<button type="button" class="ss-continue" data-step="manage">Go to Manage Addresses</button>' : ""}` : '<span class="sk-spinner" aria-hidden="true"></span>'}`;
   };
   const screen = presentStep("tv-set-up", {
     label: "Timed Vault", mayClose: () => false,
@@ -697,11 +697,12 @@ function openReceive(manager, deps, vault) {
     resolving ??= (async () => {
       deposit = null;
       screen.update();
-      // its backup may take a moment to land
-      while (screen.open && (!deposit || deposit.kind === "backingUp")) {
+      // for as long as this is up: its backup may take a moment to land, the network may be back in one (K audit 2026-12-31-2)
+      const mayCome = () => !deposit || ["backingUp", "unreachable", "notBackedUp"].includes(deposit.kind);
+      while (screen.open && mayCome()) {
         deposit = await manager.depositAddress(vault);
         screen.update();
-        if (deposit.kind === "backingUp") await new Promise((done) => setTimeout(done, 3000));
+        if (mayCome()) do await new Promise((done) => setTimeout(done, 3000)); while (document.hidden && screen.open);
       }
     })().finally(() => { resolving = null; });
     return resolving;

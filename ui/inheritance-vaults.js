@@ -1774,11 +1774,46 @@ export function createInheritanceVaults(deps, { storage = globalThis.localStorag
     for (const setup of [...saved.owedSetups]) {
       if (busy().some((id) => id.generation === setup)) continue;
       let all;
+      // another device finished one with the same words and Reset Address: the coins that say it are its backup too, and this setup
+      // is one with a vault in it (K audit 2026-12-31). No answer: nothing is taken back, and it's asked again
+      const reset = typeof saved.tried[setup] === "string" ? saved.tried[setup] : null;
+      if (reset) {
+        let hasOther;
+        try { hasOther = await hasAnotherVault(setup, reset); } catch { continue; }
+        if (!still(owner)) return;
+        if (hasOther) {
+          saved.owedSetups = saved.owedSetups.filter((entry) => entry !== setup);
+          saved.setups[setup] = reset;
+          delete saved.tried[setup];
+          saved.generation = Math.max(saved.generation, setup);
+          save();
+          log(`setup ${setup} has a vault made on another device, kept`);
+          try { await restore(); } catch { /* found on the next look */ }
+          if (!still(owner)) return;
+          continue;
+        }
+      }
       try { all = await setupOnChain(setup); } catch { continue; }
       if (!still(owner)) return;
       if (!all.length) { saved.owedSetups = saved.owedSetups.filter((entry) => entry !== setup); delete saved.tried[setup]; save(); } else await send(all);
       if (!still(owner)) return;
     }
+  }
+  /** Whether a setup holds a vault this device didn't make: a marker at one of its places, with that vault's own coins there,
+   *  scrambled with these words (anyone it's left to can send a marker). */
+  async function hasAnotherVault(setup, reset) {
+    const r = root();
+    if (!r) return false;
+    const slotOf = new Map();
+    for (let slot = 0; slot < InheritanceID.slots; slot += 1) { const at = inheritanceMarkerAddress(InheritanceSeal.fromRoot(r, setup * InheritanceID.slots + slot, unhex(reset), network).bytes); if (at) slotOf.set(at, slot); }
+    const own = new Set([...saved.owedVaults, ...Object.keys(saved.unfinished).map(Number), ...Object.keys(saved.goneAt).map(Number)]);
+    const named = [];
+    for (const [at, coins] of await plain([...slotOf.keys()])) if (slotOf.has(at)) named.push(...inheritanceMarkerIds(coins, setup, slotOf.get(at), { most: 16, network }).filter((id) => !own.has(id.raw)));
+    for (const id of named) {
+      // all of it: one nobody can finish or read would bring a setup the owner reset back, every time
+      if (said(await readData(r, inheritanceTrustedItem(id)), r, inheritanceTrustedItem(id))) return true;
+    }
+    return false;
   }
   /** Everything of the backup that isn't on chain: the Reset Address's part, then each vault's, every one paid from an
    *  address of its own. Without what was only just sent. */
@@ -1938,7 +1973,7 @@ export function createInheritanceVaults(deps, { storage = globalThis.localStorag
     return true;
   }
 
-  // MARK: Reminders: a month, a week and a day before a vault ends, and the day it does; for one left to someone here, the
+  // MARK: Reminders: three months (with a limit of six or more; owner, 2026-12-30), a month, a week and a day before a vault ends, and the day it does; for one left to someone here, the
   // day it ends. The nearest few, delivered as notices when their moment comes while K is open (iOS schedules them).
 
   function remind() {
@@ -1951,7 +1986,7 @@ export function createInheritanceVaults(deps, { storage = globalThis.localStorag
       if (main == null || id.clock.isOver(main, now()) || !sums.has(main)) continue;
       const add = (day, sompi, name) => {
         const amount = inheritanceAmount(sompi);
-        for (const before of [30, 7, 1]) if (before < id.limitDays) all.push({ id: `${id.raw}-${name}${before}`, at: id.clock.date(day - before), title: INHERITANCE_TEXT.remindTitle, body: INHERITANCE_TEXT.remindBody(amount, inheritanceText.day(day, id.clock)) });
+        for (const before of [90, 30, 7, 1]) if (before < id.limitDays && (before < 90 || id.limitDays >= 180)) all.push({ id: `${id.raw}-${name}${before}`, at: id.clock.date(day - before), title: INHERITANCE_TEXT.remindTitle, body: INHERITANCE_TEXT.remindBody(amount, inheritanceText.day(day, id.clock)) });
         all.push({ id: `${id.raw}-${name}0`, at: id.clock.date(day), title: INHERITANCE_TEXT.endedTitle, body: INHERITANCE_TEXT.endedBody(amount) });
       };
       add(main, sums.get(main), "");

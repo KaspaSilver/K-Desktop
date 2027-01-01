@@ -214,15 +214,15 @@ await test("a pending request goes out later, and goes with its account", async 
 
 // MARK: - Wired into K
 
-await test("Kaspa Gifts opens on its choices, Gift Requests among them; links, the guide, pushes and the bell know requests", () => {
+await test("Kaspa Gifts opens on its choices, Gift Requests among them; links, pushes and the bell know requests", () => {
   const app = read("ui/app.js"), gifts = read("ui/gift-screens.js"), sw = read("public/sw-push.js"), push = read("ui/web-push-core.js");
   assert.match(gifts, /row\("requests", HAND, "Share Your Referral Link"/);
   assert.match(gifts, /title: "Kaspa Gifts"/); // the gifts given, under Covenants since K 52d9b709
-  assert.match(app, /if \(link\.kind === "giftAsk"\) \{ closeOpenSheets\(\); openGiftAsk\(link\.address\); return; \}/);
+  assert.match(app, /if \(link\.kind === "giftAsk"\) \{ if \(walletOnlyActive\(\)\) \{ sayNotOnThisAccount\("walletOnly"\); return; \} closeOpenSheets\(\); openGiftAsk\(link\.address\); return; \}/);
   assert.match(app, /<small>New to K\? Ask them for a gift\.<\/small>/);
   assert.match(app, /if \(internal\.kind === "giftAsk"\) return "Gift request link";/);
   assert.match(app, /const ask = \/\^#ask\\\/\(\[\^\/\?#\]\*\)\\\/\?\$\/i\.exec/);
-  assert.match(app, /if \(gift\.ask\) \{ if \(!openGiftAsk\(gift\.parsed\.address, \{ onDone, brandNew: !setupGuideIsImportRun \}\)\) then\(\); \}/);
+  assert.match(app, /closeOpenSheets\(\);\n    openGiftAsk\(ask\.address\);/);
   assert.match(app, /giftRequestPots: \(\(\) => \{/);
   assert.match(push, /gift_request_pots: cappedUnique\(/);
   assert.match(sw, /if \(type === "gift_request"\) \{/);

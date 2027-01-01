@@ -176,9 +176,9 @@ await test("check-in timing: nothing to check in on the day it was filled, then 
   assert.equal(manager.moves(vault)[0].kind, "checkedIn");
 });
 
-await test("reminders: a month, a week and a day before, and the day it ends", () => {
+await test("reminders: three months (a limit of six or more), a month, a week and a day before, and the day it ends", () => {
   const list = manager.reminders();
-  assert.deepEqual(list.map((r) => r.id.split("-").at(-1)).sort(), ["0", "1", "30", "7"]);
+  assert.deepEqual(list.map((r) => r.id.split("-").at(-1)).sort(), ["0", "1", "30", "7", "90"]);
   assert.ok(list.some((r) => r.title === INHERITANCE_TEXT.remindTitle));
   assert.ok(list.some((r) => r.title === INHERITANCE_TEXT.endedTitle));
 });
@@ -307,7 +307,7 @@ await test("screens render K's key strings", async () => {
   const { manager: shown } = managerFor(owner);
   screens.initInheritanceScreens({ manager: shown, account: () => owner.account, worth: () => "", isTestnet: true });
   const intro = screens.inheritanceIntroHtml();
-  for (const text of ["Leave Your Kaspa to Someone", "Pick a limit, from 1 month to 10 years. Until it ends, the Kaspa can&#39;t be spent.", "Check in any time to start the limit again.",
+  for (const text of ["Leave Your Kaspa to Someone", "Pick a limit, from 1 month to 2 years. Until it ends, the Kaspa can&#39;t be spent.", "Check in any time to start the limit again.",
     "Changed your mind? End early sends it to your Reset Address.", "About 8 KAS is kept on chain for each vault as its backup"]) assert.ok(intro.includes(text), text);
   assert.ok(screens.inheritanceCovenantRowHtml().includes('data-covenant-row="inheritance"'));
   assert.ok(screens.inheritanceCovenantRowHtml().includes("Inheritance Vaults"));
@@ -322,7 +322,7 @@ await test("screens render K's key strings", async () => {
   const limit = screens.inheritanceCreateHtml({ ...state, step: "limit" });
   assert.ok(limit.includes("How long without a check-in?") && limit.includes("1 Year, 6 Months") && limit.includes("End after 5 minutes, for testing") && limit.includes("Every check-in starts it again."));
   assert.ok(screens.inheritanceCreateHtml({ ...state, step: "limit", years: 0, months: 0 }).includes("A limit is at least 1 month."));
-  assert.ok(screens.inheritanceCreateHtml({ ...state, step: "limit", years: 10, months: 1 }).includes("A limit is at most 10 years."));
+  assert.ok(screens.inheritanceCreateHtml({ ...state, step: "limit", years: 2, months: 1 }).includes("A limit is at most 2 years."));
   assert.ok(screens.inheritanceLookUpHtml().includes("Look Up a Trusted Address"));
   const reset = screens.inheritanceResetHtml();
   assert.ok(reset.includes("You Can&#39;t Recover These Vaults After This") && reset.includes("Ready to Reset"));

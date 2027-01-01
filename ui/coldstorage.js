@@ -53,7 +53,7 @@ import { transactionBelongsInHistory } from "../engine/sync.js";
 import { historyKind } from "../engine/explorer.js";
 import { historyIconHtml } from "./explorer.js";
 import { addressHistoryMemory, fetchAddressHistoryResult, loadAddressHistory } from "./address-history.js";
-import { fetchAddressActivity } from "./spending-discovery.js";
+import { fetchAddressActivity, pastTheFloor } from "./spending-discovery.js";
 import {
   recipientCardHtml, recipientStatusHtml, amountEntryHtml, layoutAmountEntry, sanitizeAmountText,
   feeControlsHtml, feeSpeedsHtml, resetFeeSection, coinControlSummaryText, refreshRecipientAddressBook, nameNotFoundText,
@@ -4009,6 +4009,26 @@ async function discoverAddresses(account, onProgress = null) {
 
   let lastMatchIndex = -1;
   const matchedIndices = new Set();
+  // on past the floor while its last addresses are used ones, as Wallet's scan (K 734f65fe)
+  let stoppedEarly = false;
+  if (active) {
+    ({ stoppedEarly } = await pastTheFloor({
+      end: DISCOVER_DEPTH, max: SWEEP_MAX_INDEX, step: 2 * SWEEP_BATCH,
+      endsUsed: () => addresses.slice(-SWEEP_GAP_LIMIT).some((address) => active.has(address)),
+      look: async (from, to) => {
+        if (activeAccountId !== account.id) return false;
+        report(from, 0);
+        const part = deriveReceiveAddresses(account.kpub, from, to);
+        const said = part.length ? await deps.everUsed(part) : null;
+        if (!said?.used) return false;
+        addresses = [...addresses, ...part];
+        active = new Set([...active, ...said.used]);
+        isFromMemory = isFromMemory || Boolean(said.isFromMemory);
+        return true;
+      },
+    }));
+    if (activeAccountId !== account.id) return 0;
+  }
 
   if (active) {
     // "never used" remembered from an earlier look: a node says what has landed since
@@ -4101,6 +4121,8 @@ async function discoverAddresses(account, onProgress = null) {
     }
   }
 
+  // it stopped before the used addresses did: said, never "nothing found"
+  if (stoppedEarly) coldDiscoveryBalancesUnavailable = true;
   // Raising the bound is not enough on its own. Rows default to VISIBLE unless explicitly hidden,
   // so a match at index 291 would raise the bound to 292 and fill this account's list with 291
   // empty rows. Anything the scan MATCHED is un-hidden instead: a previously-hidden address that

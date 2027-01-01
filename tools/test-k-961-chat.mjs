@@ -120,7 +120,7 @@ await test("voice info: keys tell notes apart without keeping the whole data URL
   assert.equal(voiceInfoKey(a), voiceInfoKey(`${a}`));
   assert.ok(voiceInfoKey(a).length < 120);
   assert.equal(voiceInfoKey("blob:https://x/1"), "blob:https://x/1");
-  assert.match(app, /return voiceWaveformCache\.load\(voiceInfoKey\(src\), \(\) => decodeWaveformNow\(src\)\)/);
+  assert.match(app, /return voiceWaveformCache\.load\(voiceInfoKey\(src\), \(\) => \{\n\s+const turn = waveformTurn\.then\(\(\) => decodeWaveformNow\(src\)\);/);
 });
 
 // --- 1:1 chess clock ----------------------------------------------------------------------------

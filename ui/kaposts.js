@@ -1169,8 +1169,8 @@ function visibleFeedPosts() {
 // Tree helpers (posts + nested comments)
 function allPostLists() {
   const extra = [];
-  if (activePanel?.type === "profile") {
-    extra.push(...(activePanel.posts || []), ...(activePanel.replies || []));
+  for (const panel of openPanels()) {
+    if (panel.type === "profile") extra.push(...(panel.posts || []), ...(panel.replies || []));
   }
   // last, so a list's own copy is found first: reposted posts' fetched copies and stand-ins (K 1d15c7e6)
   return [...localPosts, ...remotePosts, ...myContentPosts, ...extra, ...repostOriginals.values(), ...repostStandIns.values()];
@@ -1608,8 +1608,8 @@ async function reloadOwnContentIfStale() {
  */
 async function openResolvedPost(post, { parentRemoteIdHint = null } = {}) {
   const parentId = post.parentRemoteId || parentRemoteIdHint || null;
+  // what it was opened from (the bell, search, a profile, another post) waits under it
   if (!parentId || parentId === post.remoteId) {
-    closePanel();
     openThread(post);
     return;
   }
@@ -1619,7 +1619,6 @@ async function openResolvedPost(post, { parentRemoteIdHint = null } = {}) {
   if (!parent) parent = await indexerPost(parentId);
   // Not indexed yet - read it off its own transaction.
   if (!parent) parent = await chainPost(parentId).catch(() => null);
-  closePanel();
   if (parent) openThread(parent, { scrollToRemoteId: post.remoteId, ensureComment: post });
   else openThread(post);
 }
@@ -1665,7 +1664,6 @@ async function resolveAndOpenPost(txId, { parentRemoteIdHint = null } = {}) {
         if (!post && n.contentId) {
           const parent = findPostByRemoteId(String(n.contentId));
           if (parent) {
-            closePanel();
             openThread(parent);
             return;
           }
@@ -3759,7 +3757,8 @@ function toggleFollow(post) {
 async function openThread(post, { scrollToRemoteId = null, ensureComment = null } = {}) {
   rememberFeedScroll();
   pendingThreadScrollRemoteId = scrollToRemoteId;
-  // A thread always takes over the viewport: any panel it was opened from waits underneath.
+  // A thread always takes over the viewport: any panel it was opened from waits underneath, where it was.
+  if (panelOnTop()) activePanel.leftAt = { page: kapostsScrollEl()?.scrollTop || 0, body: panelBodyEl?.scrollTop || 0 };
   panelOverThread = false;
   pinOpenedPost(post);
   threadStack.push(post.id);
@@ -4039,7 +4038,39 @@ function scheduleComposerFeeEstimate() {
 
 // Thread segments stacked in the composer (X-style "+"), oldest first.
 let composerThreadSegments = [];
+/// Where the editor's post sits among them when an earlier one was brought back (K 5.7 467c7d75, owner 2026-12-30); null is the end.
+let composerEditorIndex = null;
+function composerEditorSlot() { return Math.min(composerEditorIndex ?? composerThreadSegments.length, composerThreadSegments.length); }
+/// Everything that would be posted right now: the stacked posts, with the editor's text in its place.
+function allComposerSegments(text = String(composerInput?.value || "").trim()) {
+  const all = [...composerThreadSegments];
+  if (text) all.splice(composerEditorSlot(), 0, text);
+  return all;
+}
+/// A stacked post clicked: it comes back into the editor, and what was there takes its own place in the thread.
+function bringBackThreadSegment(index) {
+  if (!(index >= 0 && index < composerThreadSegments.length)) return;
+  const slot = composerEditorSlot(), all = allComposerSegments();
+  const target = all.length > composerThreadSegments.length && index >= slot ? index + 1 : index;
+  const [body] = all.splice(target, 1);
+  composerThreadSegments = all;
+  composerEditorIndex = target === all.length ? null : target;
+  composerInput.value = body;
+  composerInput.dispatchEvent(new Event("input", { bubbles: true }));
+  focusComposerAtEnd();
+}
+function removeThreadSegment(index) {
+  if (!(index >= 0 && index < composerThreadSegments.length)) return;
+  const slot = composerEditorSlot();
+  composerThreadSegments.splice(index, 1);
+  if (composerEditorIndex != null) {
+    const moved = index < slot ? slot - 1 : slot;
+    composerEditorIndex = moved >= composerThreadSegments.length ? null : moved;
+  }
+  renderComposerExtras();
+}
 
+function composerSegmentsAfterEl() { return document.querySelector("[data-kaposts-thread-segments-after]"); }
 function composerSegmentsEl() { return document.querySelector("[data-kaposts-thread-segments]"); }
 function composerThreadAddEl() { return document.querySelector("[data-kaposts-thread-add]"); }
 
@@ -4059,18 +4090,32 @@ function renderComposerThreadUi() {
   const addBtn = composerThreadAddEl();
   const trimmed = composerInput ? composerInput.value.trim() : "";
   const total = composerThreadSegments.length + (trimmed ? 1 : 0);
-  if (listEl) {
-    listEl.hidden = composerThreadSegments.length === 0;
-    listEl.innerHTML = composerThreadSegments.map((segment, index) => `
+  // the posts before the editor's over it, those after it under it; each is clicked to write on it again
+  const slot = composerEditorSlot();
+  const cardHtml = (segment, index) => `
       <div class="kaposts-thread-segment">
-        <span class="kaposts-thread-segment-num">${index + 1}</span>
-        <span class="kaposts-thread-segment-text">${deps.escapeHtml(segment)}</span>
+        <button type="button" class="kaposts-thread-segment-open" data-kaposts-thread-edit="${index}" title="Edit">
+          <span class="kaposts-thread-segment-num">${index < slot ? index + 1 : index + 2}</span>
+          <span class="kaposts-thread-segment-text">${deps.escapeHtml(segment)}</span>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-4L16.5 4.5a2.1 2.1 0 0 1 3 3L8 19z"/></svg>
+        </button>
         <button type="button" class="kaposts-thread-segment-remove" data-kaposts-thread-remove="${index}" aria-label="Remove segment">×</button>
-      </div>`).join("");
+      </div>`;
+  const cards = composerThreadSegments.map(cardHtml);
+  for (const [el, shown] of [[listEl, cards.slice(0, slot)], [composerSegmentsAfterEl(), cards.slice(slot)]]) {
+    if (!el) continue;
+    el.hidden = shown.length === 0;
+    el.innerHTML = shown.join("");
   }
   // The + appears once you type, and never while quoting or replying - both are one post about
   // one other post, so neither stacks into a thread.
   if (addBtn) addBtn.hidden = Boolean(composerKeptSource) || Boolean(composerQuoteTarget) || Boolean(composerReplyTarget) || Boolean(composerEditTarget) || !trimmed || Boolean(composerPoll) || composerScheduleAt != null || Boolean(composerScheduledEdit) || Boolean(quickCompose);
+  // Create Thread beside Poll and Schedule; with a thread begun, + Add to thread on its own row (K 5.7 467c7d75)
+  if (addBtn) {
+    const begun = composerThreadSegments.length > 0;
+    addBtn.textContent = begun ? "＋ Add to thread" : "Create Thread";
+    addBtn.className = begun ? "kaposts-thread-add" : "kaposts-chip";
+  }
   // iOS KaPostComposerView's header: an edit is "Edit Post" / "Save" whatever it edits, a reply
   // "Reply to Post" / "Reply", a quote "Quote Post"; this runs on every keystroke, so each mode
   // has to win here or the next render resets it.
@@ -4110,6 +4155,7 @@ function restoreComposerDraft(text, { quoted = null, segments = [], pollOptions 
   // create-post button, not the way back to writing already done.
   openComposer(quoted);
   composerThreadSegments = [...segments];
+  composerEditorIndex = null;
   // An undone poll comes back as a poll, its options filled in (iOS 2c9e1ec); the length is not
   // carried and starts again at the default 24 hours, as on iOS.
   if (Array.isArray(pollOptions) && pollOptions.length) {
@@ -4156,6 +4202,7 @@ function openComposer(quoteTarget = null, { replyTarget = null, editTarget = nul
   composerSubmit.disabled = !editTarget;
   composerMeter.hidden = true;
   composerThreadSegments = [];
+  composerEditorIndex = null;
   renderComposerQuoteCard(quoteTarget);
   composerPoll = null;
   composerScheduleAt = null;
@@ -4528,6 +4575,7 @@ async function closeComposer({ keepDraft = null } = {}) {
   composerEditTarget = null;
   composerScheduledEdit = null;
   composerThreadSegments = [];
+  composerEditorIndex = null;
   editingDraftId = null;
   composerKeptSource = null;
   quickCompose = null;
@@ -4544,6 +4592,7 @@ async function closeComposer({ keepDraft = null } = {}) {
 // Saving an edit (iOS 2d483a7, 90331bc): the new text shows at once, the usual 5s undo puts
 // the previous text back exactly, then the edit goes on chain; a failed transaction restores
 // the old text. The green check counts from the edit landing.
+const DRAFTS_KEPT = "Your text is in Drafts.";
 function scheduleEdit(post, text) {
   const next = String(text || "").trim();
   // an old mention opens in the editor without its ending: that alone is no change to send
@@ -4553,6 +4602,13 @@ function scheduleEdit(post, text) {
   // starts from there and its own Undo goes back to it. Cancelling it after showing the new text
   // ran the first one's Undo over it, and the post showed its old text while the new one went out.
   cancelUndoable(`edit:${post.id}`);
+  // the two hours ended while it was being written: said, and its words kept (K 734f65fe)
+  if (KAPOSTS_EDIT_WINDOW_MS - (Date.now() - post.timestamp) <= 0) {
+    saveRescuedScheduledDraft(next, post.posterAddress);
+    deps.alertDialog?.({ title: "Posts", message: "A post can be edited for two hours, and they're over for this one. Your text is in Drafts.", confirmLabel: "OK" });
+    renderAll();
+    return;
+  }
   const previous = post.text;
   const previousEditedAt = post.editedAt ?? null;
   if (next === previous) return;
@@ -4571,7 +4627,9 @@ function scheduleEdit(post, text) {
       mutatePost(post.id, (p) => settleFailedKaPostEdit(p, error, restore));
       deps.appendEngineLog?.(`KaPost edit failed: ${error.message}`);
       // iOS fae6686: a failed edit says so in an alert (it used to be logged and nothing more).
-      deps.alertDialog?.({ title: "Posts", message: kapostOutcomeUnknown(error) ? SEND_OUTCOME_UNKNOWN_MESSAGE : `Couldn't save the edit: ${actionErrorText(error)}`, confirmLabel: "OK" });
+      // Its words are in the Drafts of the account that wrote them (K 2d31512f).
+      const kept = !kapostOutcomeUnknown(error) && saveRescuedScheduledDraft(next, owner.account);
+      deps.alertDialog?.({ title: "Posts", message: kapostOutcomeUnknown(error) ? SEND_OUTCOME_UNKNOWN_MESSAGE : `Couldn't save the edit: ${actionErrorText(error)}${kept ? ` ${DRAFTS_KEPT}` : ""}`, confirmLabel: "OK" });
     }
     renderAll();
   }, () => {
@@ -4634,8 +4692,10 @@ function removePostEverywhere(post) {
     stashed.pendingNewPosts = prune(stashed.pendingNewPosts);
   }
   myContentPosts = prune(myContentPosts);
-  if (activePanel?.posts) activePanel.posts = prune(activePanel.posts);
-  if (activePanel?.replies) activePanel.replies = prune(activePanel.replies);
+  for (const panel of openPanels()) {
+    if (panel.posts) panel.posts = prune(panel.posts);
+    if (panel.replies) panel.replies = prune(panel.replies);
+  }
   for (const [key, chain] of threadChains.entries()) threadChains.set(key, prune(chain));
   // and the pinned copies of open posts: the pin wins while its thread is open, so a deleted reply stayed on screen
   // (audit 2026-12-07 M12)
@@ -4644,7 +4704,10 @@ function removePostEverywhere(post) {
     else if (Array.isArray(pinned.comments)) pinned.comments = prune(pinned.comments);
   }
   if (threadStack.includes(id)) {
+    // under someone's profile: it's gone once that closes, never that instead (K 734f65fe)
+    for (const panel of openPanels()) panel.depth = threadStack.slice(0, panel.depth || 0).filter((entry) => entry !== id).length;
     threadStack = threadStack.filter((entry) => entry !== id);
+    panelOverThread = threadStack.length > 0 && panelOnTop();
     pendingThreadScrollRemoteId = null;
     threadHighlightRemoteId = null;
   }
@@ -4771,7 +4834,8 @@ export function syncKaPostsBell() {
   if (!deps) return;
   const bell = ensureRootBell();
   if (!bell) return;
-  bell.hidden = !isRootProfilePanel(activePanel);
+  // a chat-only account has no list of notifications, and Settings is on its dock (K 5.7)
+  bell.hidden = !isRootProfilePanel(activePanel) || deps.chatOnly?.() === true;
   const unseen = allNotificationsUnseen();
   const dot = bell.querySelector("[data-kaposts-root-bell-dot]");
   if (dot) dot.hidden = unseen === 0;
@@ -4793,13 +4857,38 @@ function syncComposeButton() {
  * and a later thread-back still lands on that original panel.
  */
 function beginPanel(next) {
-  if (threadStack.length > 0) {
-    next.beneath = panelOverThread ? (activePanel?.beneath || null) : (activePanel || null);
-    panelOverThread = true;
-  } else {
-    panelOverThread = false;
-  }
+  next.beneath = panelOnTop() ? (activePanel.beneath || null) : (activePanel || null);
+  next.depth = threadStack.length;
+  panelOverThread = threadStack.length > 0;
   return next;
+}
+/** The open panels, the newest first. Each keeps how many posts are open under it (`depth`), so Back goes one step at a time
+ *  however they're stacked: a post, its poster's profile, a post of theirs (K 180bcc63, 734f65fe). */
+function openPanels() {
+  const panels = [];
+  for (let panel = activePanel; panel && !panels.includes(panel); panel = panel.beneath) panels.push(panel);
+  return panels;
+}
+/** Whether the newest panel is what's on screen, not a post opened from it. */
+function panelOnTop() {
+  return Boolean(activePanel) && (activePanel.depth || 0) >= threadStack.length;
+}
+/** After posts closed: panels opened over them go too, and the one they were opened from is shown again. */
+function settlePanelsOverThread() {
+  while (activePanel && (activePanel.depth || 0) > threadStack.length) activePanel = activePanel.beneath || null;
+  panelOverThread = threadStack.length > 0 && panelOnTop();
+}
+/** A panel under the one that closed: what it was loading then was dropped, so it loads again. */
+function resumeRevealedPanel(panel) {
+  if (!panel) return;
+  for (const pager of [panel.pager, panel.tipsPager, ...Object.values(panel.pagers || {})]) if (pager?.loading) pager.loading = false;
+  if (panel.tipsLoaded === false) loadFirstTips(panel);
+  if (panel.type === "engagement" && panel.loading) { loadFirstEngagement(panel, findPost(panel.postId) || { remoteId: panel.postTxId }); return; }
+  if (!panel.loading) return;
+  if (panel.type === "profile") loadProfilePanel(panel, panel.pubkey).catch(() => {});
+  else if (panel.type === "notifications") loadNotificationsFirstPage(panel);
+  else if (panel.type === "followList") { panel.loading = false; refreshFollowList(panel); }
+  else panel.loading = false;
 }
 
 function closePanel() {
@@ -4807,16 +4896,17 @@ function closePanel() {
   if (isRootProfilePanel(activePanel)) return;
   // An over-thread panel closes back to the thread, handing the viewport to whatever panel
   // the thread was opened from (usually none).
-  activePanel = panelOverThread ? (activePanel?.beneath || null) : null;
+  activePanel = activePanel?.beneath || null;
   // On the Profile tab, closing the last thing opened from your profile lands back on it.
   if (!activePanel && rootMode === "myProfile" && threadStack.length === 0 && deps?.engine?.address) {
     panelOverThread = false;
     openPosterProfile(deps.engine.address, safeRequesterPubkey());
     return;
   }
-  panelOverThread = false;
+  panelOverThread = threadStack.length > 0 && panelOnTop();
   panelGeneration += 1; // any page still in flight for the panel we just left is now stale
   clearPanelPagerSentinels();
+  resumeRevealedPanel(activePanel);
   renderPanel();
   if (threadStack.length > 0) renderThread();
   syncUnseenBadge();
@@ -5098,11 +5188,11 @@ function renderPanel() {
     const profile = posterProfilePieces(address);
     // The .kachat banner is an <img> (no referrer, one relay retry).
     const isMine = sameAddress(address, deps.engine.address);
-    // Someone else's banner and picture open full screen when tapped (K 46bde0ad, owner 2026-12-01).
+    // The banner and picture open full screen when tapped, your own too (K 46bde0ad, K 5.7 6a7f2fe9).
     const kachatBanner = profile.bannerUrl
-      ? `<img class="kaposts-profile-banner-img" alt="" decoding="async" referrerpolicy="no-referrer" data-banner-fit data-kaposts-kachat-img="banner" src="${deps.escapeHtml(profile.bannerUrl)}"${isMine ? "" : ` data-kaposts-profile-photo="banner" role="button" tabindex="0" aria-label="Banner"`} />`
+      ? `<img class="kaposts-profile-banner-img" alt="" decoding="async" referrerpolicy="no-referrer" data-banner-fit data-kaposts-kachat-img="banner" src="${deps.escapeHtml(profile.bannerUrl)}" data-kaposts-profile-photo="banner" role="button" tabindex="0" aria-label="Banner" />`
       : "";
-    const avatarHtml = !isMine && kachatCachedAvatarUrl(address)
+    const avatarHtml = kachatCachedAvatarUrl(address)
       ? `<button class="kaposts-profile-photo-open" type="button" data-kaposts-profile-photo="avatar" aria-label="Avatar">${posterAvatarHtml(address)}</button>`
       : posterAvatarHtml(address);
     // Posts switched off (K 09c9e601): Profile keeps only who you are - no follow counts,
@@ -5154,7 +5244,7 @@ function renderPanel() {
           </div>
         </div>
       </div>`;
-    const pageHtml = bare ? "" : `
+    const pageHtml = bare ? (deps.chatOnly?.() ? deps.chatOnlySquaresHtml?.() || "" : "") : `
       <div class="cycle-bar kaposts-profile-cycle">${cycleButtonHtml({ name: "kaposts-profile", options: PROFILE_PAGES, value: panel.tab === "replies" ? "replies" : "posts", attrs: "data-kaposts-profile-cycle" })}</div>
       <div class="kaposts-panel-list" data-kaposts-panel-list>
         ${panel.loading && feedItems.length === 0
@@ -5257,10 +5347,12 @@ function renderPanel() {
     const rows = lists[tab] || [];
     // Tips (iOS 8015069): who tipped, how much and when, from get-post-tippers on its own cursor.
     const listHtml = tab === "tips"
-      ? tipperRowsHtml(panel, { showError: false })
+      ? tipperRowsHtml(panel)
       : panel.loading
         ? `<div class="kaposts-feed-status">Loading…</div>`
-        : rows.length === 0
+        : rows.length === 0 && panel.loadFailed
+          ? activityFailedHtml()
+          : rows.length === 0
           ? `<div class="no-results-card"><strong>Nothing here yet</strong><span>When someone engages with this post, they'll show up here.</span></div>`
           : rows.map((entry) => `
                 <div class="kaposts-notification-row">
@@ -5289,7 +5381,7 @@ function renderPanel() {
 
   if (panel.type === "tippers") {
     // Who tipped a post (iOS a6bd60a KaPostTippersView): opened from your own post's tip count.
-    panelBodyEl.innerHTML = `<div class="kaposts-panel-list" data-kaposts-panel-list>${tipperRowsHtml(panel, { showError: true })}</div>`;
+    panelBodyEl.innerHTML = `<div class="kaposts-panel-list" data-kaposts-panel-list>${tipperRowsHtml(panel)}</div>`;
     mountPagerSentinel(
       "tippers",
       panelBodyEl.querySelector("[data-kaposts-panel-list]"),
@@ -5738,7 +5830,8 @@ async function openPosterProfile(address, passedPubkey) {
   clearPanelPagerSentinels();
   const generation = panelGeneration;
   const kept = freshKeptProfilePanel(address, passedPubkey);
-  if (kept) {
+  // one still open further down is left as it is there, and this is another
+  if (kept && !(openPanels().includes(kept) && !(panelOnTop() && kept === activePanel))) {
     activePanel = beginPanel(kept);
     renderPanel();
     syncUnseenBadge();
@@ -5748,7 +5841,12 @@ async function openPosterProfile(address, passedPubkey) {
     type: "profile", address, pubkey: passedPubkey || null, tab: "posts", posts: [], replies: [], details: null, loading: true,
     pagers: { posts: makePager(), replies: makePager() },
   });
-  const panel = activePanel;
+  await loadProfilePanel(activePanel, passedPubkey);
+}
+
+async function loadProfilePanel(panel, passedPubkey) {
+  const generation = panelGeneration;
+  const address = panel.address;
   renderPanel();
   syncUnseenBadge();
   // Posts switched off: your profile is only who you are, nothing of Posts to load (K 09c9e601)
@@ -6121,13 +6219,14 @@ async function pollKaPostNotificationsForPings() {
   }
   saveSeenKaPostNotificationIds(seen);
   // Counted only while the list is closed: with it open, the rows are already in front of you.
-  if (activePanel?.type !== "notifications") recordUnseenKaPostsArrivals(fresh.length);
+  const bellShown = activePanel?.type === "notifications" && panelOnTop();
+  if (!bellShown) recordUnseenKaPostsArrivals(fresh.length);
 
   // One notification per new action (K 428a797b), no longer the first five of a poll.
   for (const { n, actorAddress } of fresh) {
     const text = stripKaChatMarker(n.postContent ? (decodePostContent({ postContent: n.postContent }) || "") : "").trim();
     const target = notificationTargetTxId(n, text);
-    if (activePanel?.type === "notifications" && document.hasFocus()) continue; // the screen itself is the notification
+    if (bellShown && document.hasFocus()) continue; // the screen itself is the notification
     // A tip is a payment in the tipper's chat: that chat's notification says "Received a tip" and
     // opens the chat, so this would be a second one for it (K b0f0a4e6).
     if (n.contentType === "tip") continue;
@@ -6360,7 +6459,7 @@ async function openNotificationsPanel() {
   // something arrived since; pull to refresh still reloads (iOS 33095ac KaPostsNotificationsView
   // lastLoadedAt). Only a load that worked is kept.
   const kept = keptNotificationsPanel;
-  const reuse = kept && !kept.panel.loading
+  const reuse = kept && !kept.panel.loading && !(openPanels().includes(kept.panel) && !(panelOnTop() && kept.panel === activePanel))
     && kapostsKeptPageFresh({ loadedAt: kept.loadedAt, freshMs: NOTIFICATIONS_FRESH_MS, changedAt: lastKaPostsArrivalAt });
   activePanel = beginPanel(reuse ? kept.panel : { type: "notifications", items: [], loading: true, pager: makePager({ pageSize: PAGER_THREAD_PAGE_SIZE }) });
   const panel = activePanel;
@@ -6590,10 +6689,11 @@ function engagementCountText(panel, lists, post, key) {
   const dash = "–";
   if (key === "tips") {
     const counter = Math.max(0, Number(post?.tips) || 0);
-    return panel.tipsLoaded || counter > 0 ? String(Math.max(counter, (panel.tips || []).length)) : dash;
+    return (panel.tipsLoaded && !panel.tipsError) || counter > 0 ? String(Math.max(counter, (panel.tips || []).length)) : dash;
   }
   const loaded = (lists[key] || []).length;
-  const firstPageIn = !panel.loading || !panel.postTxId;
+  // a failed read says nothing about how many (K 2d31512f)
+  const firstPageIn = (!panel.loading && !(panel.loadFailed && !loaded)) || !panel.postTxId;
   if (key === "likes" || key === "dislikes") {
     const counter = Math.max(0, Number(post?.[key]) || 0);
     return firstPageIn || counter > 0 ? String(Math.max(counter, loaded)) : dash;
@@ -6636,6 +6736,13 @@ async function openEngagementPanel(post) {
   const panel = activePanel;
   renderPanel();
   loadFirstTips(panel);
+  await loadFirstEngagement(panel, post);
+}
+
+async function loadFirstEngagement(panel, post) {
+  const generation = panelGeneration;
+  panel.loadFailed = false;
+  let failed = false;
   const lists = { likes: [], dislikes: [], reposts: [], quotes: [] };
   try {
     const page = await fetchPostEngagement({
@@ -6647,6 +6754,7 @@ async function openEngagementPanel(post) {
     // Older deployments: derive from the notification stream (own posts only) — a one-shot
     // list with no cursor of its own, so paging stops here.
     panel.pager.hasMore = false;
+    failed = true;
     if (post.posterAddress === deps.engine.address) {
       try {
         const raw = (await fetchKaPostNotifications({ engine: deps.engine })).notifications;
@@ -6668,8 +6776,24 @@ async function openEngagementPanel(post) {
   }
   if (activePanel !== panel || generation !== panelGeneration) return;
   panel.lists = lists;
+  panel.loadFailed = failed;
   panel.loading = false;
   renderPanel();
+}
+/** Try Again on a list that couldn't be read. */
+function retryActivity() {
+  const panel = activePanel;
+  if (panel?.type === "tippers" || (panel?.type === "engagement" && panel.tab === "tips")) {
+    panel.tipsLoaded = false;
+    panel.tipsPager = makePager({ pageSize: KAPOSTS_TIPPERS_PAGE_SIZE });
+    renderPanel();
+    loadFirstTips(panel);
+  } else if (panel?.type === "engagement") {
+    panel.loading = true;
+    panel.pager = makePager({ pageSize: PAGER_THREAD_PAGE_SIZE });
+    renderPanel();
+    loadFirstEngagement(panel, findPost(panel.postId) || { remoteId: panel.postTxId });
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -6686,12 +6810,17 @@ function mapTipperRow(row) {
   return { id: String(row.id), actorAddress, amountSompi: row.amountSompi ?? 0, timestamp: Number(row.timestamp) || Date.now() };
 }
 
-/** The rows of a panel holding { tips, tipsLoaded, tipsError }. `showError`: the Tips list says
- *  why it is empty; Post Activity's tab just says there are none (as iOS). */
-function tipperRowsHtml(panel, { showError = false } = {}) {
+/** A list of who did what that couldn't be read: said, with Try Again, never that there are none (K 2d31512f). */
+function activityFailedHtml() {
+  return `<div class="no-results-card"><strong>Couldn't reach the network. Try again in a moment.</strong>
+    <button class="kaposts-load-older" type="button" data-kaposts-activity-retry>Try Again</button></div>`;
+}
+/** The rows of a panel holding { tips, tipsLoaded, tipsError }. */
+function tipperRowsHtml(panel) {
   if (!panel.tipsLoaded) return `<div class="kaposts-feed-status">Loading…</div>`;
   if (!panel.tips.length) {
-    return `<div class="no-results-card"><strong>${deps.escapeHtml((showError && panel.tipsError) || "No tips yet.")}</strong></div>`;
+    if (panel.tipsError) return activityFailedHtml();
+    return `<div class="no-results-card"><strong>No tips yet.</strong></div>`;
   }
   return panel.tips.map((tip) => `
     <div class="kaposts-notification-row">
@@ -6707,6 +6836,7 @@ function tipperRowsHtml(panel, { showError = false } = {}) {
 async function loadFirstTips(panel) {
   const generation = panelGeneration;
   const isStale = () => generation !== panelGeneration || activePanel !== panel;
+  panel.tipsError = "";
   if (!panel.postTxId) { panel.tipsLoaded = true; panel.tipsPager.hasMore = false; return; }
   try {
     const page = await fetchPostTippers({ postId: panel.postTxId, limit: KAPOSTS_TIPPERS_PAGE_SIZE });
@@ -7022,8 +7152,10 @@ function draftSegmentCount(draft) {
 /// Saves what is in the composer, or updates the draft it was opened from. Returns the draft, or
 /// null when there was nothing worth keeping.
 function saveDraftFromComposer() {
-  const text = String(composerInput?.value || "");
-  const threadSegments = [...composerThreadSegments];
+  // a draft keeps the last post as its text: with an earlier one in the editor, the thread is put back in order
+  const inOrder = composerEditorIndex == null ? null : allComposerSegments();
+  const text = inOrder ? inOrder.at(-1) || "" : String(composerInput?.value || "");
+  const threadSegments = inOrder ? inOrder.slice(0, -1) : [...composerThreadSegments];
   if (![text, ...threadSegments].some((segment) => segment.trim())) return null;
   const draft = {
     id: editingDraftId || nowId(),
@@ -7047,6 +7179,17 @@ function deleteDraft(id) {
   if (kapostDrafts.length !== before) saveDrafts();
 }
 
+/** The same for `address`'s draft, whose account may not be the open one any more. */
+function deleteDraftOf(address, id) {
+  if (address === (deps?.engine?.address || "")) { deleteDraft(id); return; }
+  try {
+    const key = deps.accountScopedKey(KAPOSTS_DRAFTS_KEY, address);
+    const stored = JSON.parse(localStorage.getItem(key) || "null");
+    if (Array.isArray(stored)) localStorage.setItem(key, JSON.stringify(stored.filter((entry) => entry?.id !== id)));
+  } catch { /* stays a draft */ }
+}
+function draftSegmentText(id) { return String(kapostDrafts.find((entry) => entry.id === id)?.text || "").trim(); }
+
 /// Reopens a draft in the composer. The draft stays saved until the post actually goes out -
 /// losing it the moment it is opened would mean a reader who changed their mind has nothing left.
 async function openDraft(id) {
@@ -7067,6 +7210,7 @@ async function openDraft(id) {
   const kept = sourceId && !loaded ? { quotedRemoteId: draft.quotedRemoteId || null, replyRemoteId: draft.replyRemoteId || null, failed: false } : null;
   composerKeptSource = kept;
   composerThreadSegments = (draft.threadSegments || []).map(dropMentionEndings);
+  composerEditorIndex = null;
   composerInput.value = dropMentionEndings(draft.text || "");
   // a poll's draft comes back as a poll
   if (draftIsPoll) {
@@ -7119,17 +7263,17 @@ function loadScheduled() {
   // Posts off (K 5d9bb760, owner 2026-12-01): an account signed in with Posts off has its scheduled
   // posts cancelled and deleted too.
   if (!scheduledPostsGoOut() && scheduledPosts.length) purgeScheduledPostsForPostsOff().catch(() => {});
-  // nothing on a wallet-only account's screens sends them, so this does (K audit 2026-12-21 M5)
-  else if (walletOnlyAccount() && scheduledPosts.some((e) => e.status === "scheduled")) sendDueScheduled().catch(() => {});
+  // nothing on a wallet-only or chat-only account's screens sends them, so this does (K audit 2026-12-21 M5)
+  else if (noPostsAccount() && scheduledPosts.some((e) => e.status === "scheduled")) sendDueScheduled().catch(() => {});
 }
-/** A wallet-only account (no Posts at all, K 5.6 WalletOnly). */
-function walletOnlyAccount() {
-  try { return deps?.walletOnly?.() === true; } catch { return false; }
+/** An account with no Posts at all: wallet only, or chat only (K 5.7). */
+function noPostsAccount() {
+  try { return deps?.noPostsHere?.() === true; } catch { return false; }
 }
-/** Whether scheduled posts go out: with Posts on, and on a wallet-only account, which has no Posts but whose words' scheduled
+/** Whether scheduled posts go out: with Posts on, and on a wallet-only or chat-only account, which has no Posts but whose words' scheduled
  *  posts still go out, sent, handed over and read (K KaPostsScheduledStore.sendsScheduled, audit 2026-12-21 M5: they stayed
  *  held, their coins reserved). */
-function scheduledPostsGoOut() { return postsFeatureOn() || walletOnlyAccount(); }
+function scheduledPostsGoOut() { return postsFeatureOn() || noPostsAccount(); }
 function saveScheduled() {
   scheduledPosts.sort((a, b) => a.notBefore - b.notBefore);
   try { localStorage.setItem(deps.accountScopedKey(SCHEDULED_KEY), JSON.stringify(scheduledPosts)); } catch { /* fine */ }
@@ -7143,11 +7287,20 @@ function reservedOutpoints() {
 }
 function publishReserved() { setReservedOutpoints(reservedOutpoints()); }
 
-async function scheduleForLater(text, notBefore) {
+/** In Drafts until it's scheduled: a failure, or K closing meanwhile, loses nothing (K 2d31512f). `draftId`: the draft it was
+ *  opened from, which has its words from before they were changed here. */
+async function scheduleForLater(text, notBefore, draftId = null) {
   // Built, signed and stored for the account that pressed Post. An account switch during the
   // build would file the transaction in the NEW account's list (and register it on the indexer
   // under the new key) while it spends the previous account's coins - so it is dropped.
   const owner = accountGuard(() => deps?.engine?.address);
+  let kept = draftId && kapostDrafts.some((entry) => entry.id === draftId) ? draftId : null;
+  const changed = kept != null && draftSegmentText(kept) !== text.trim();
+  if (kept == null && saveRescuedScheduledDraft(text, owner.account)) kept = kapostDrafts[0]?.id || null;
+  const failed = (message) => {
+    if (changed) saveRescuedScheduledDraft(text, owner.account);
+    showActionToast(kept ? `${message}\n${DRAFTS_KEPT}` : message);
+  };
   let built;
   try {
     const mentionedPubkeys = await mentionedPubkeysFor(text);
@@ -7155,25 +7308,27 @@ async function scheduleForLater(text, notBefore) {
     // (K e0ecf6ec buildScheduledPost expectedOwner).
     if (!owner.still()) {
       deps.appendEngineLog?.("KaPost schedule dropped: the account changed during the mention lookup");
+      if (changed) saveRescuedScheduledDraft(text, owner.account);
       return;
     }
     built = await buildScheduledPost({ engine: deps.engine, text, mentionedPubkeys, reservedOutpoints, postsOn: postsFeatureOn });
   } catch (error) {
-    if (!owner.still()) return; // the composer it would reopen in belongs to someone else now
+    if (!owner.still()) { if (changed) saveRescuedScheduledDraft(text, owner.account); return; }
     deps.appendEngineLog?.(`KaPost schedule build failed: ${error.message}`);
     // iOS scheduleDelayedPost reports both outcomes on the KaPosts confirmation toast, with no
     // explorer link: nothing is on chain until its time comes.
-    showActionToast(`Couldn't schedule: ${userFacingError(error)}`);
-    restoreComposerDraft(text);
+    failed(`Couldn't schedule: ${userFacingError(error)}`);
     return;
   }
   if (!owner.still()) {
     deps.appendEngineLog?.("KaPost schedule dropped: the account changed while it was being built");
+    if (changed) saveRescuedScheduledDraft(text, owner.account);
     showActionToast("Not scheduled - the account changed");
     return;
   }
   const entry = await addScheduledEntry(built, text, notBefore, { owner });
-  if (!entry) { showActionToast(`Couldn't schedule: ${KAPOSTS_POSTS_OFF}`); return; }
+  if (!entry) { failed(`Couldn't schedule: ${KAPOSTS_POSTS_OFF}`); return; }
+  if (kept) deleteDraftOf(owner.account, kept);
   if (!owner.still()) return;
   const when = scheduleWhenText(notBefore);
   showActionToast(entry.onServer ? `Scheduled for ${when}` : `Scheduled for ${when} - sends from this browser`);
@@ -8586,6 +8741,7 @@ function openKaPostsSection(key) {
   clearPagerSentinel("thread");
   // A section always leaves the thread, so nothing here is an over-thread panel.
   panelOverThread = false;
+  while (activePanel && !isRootProfilePanel(activePanel)) activePanel = activePanel.beneath || null;
   pendingThreadScrollRemoteId = null;
   if (key === "feed") closePanel();
   else if (key === "search") openSearchPanel();
@@ -8806,6 +8962,7 @@ export function initKaPosts(dependencies) {
   document.querySelector("[data-kaposts-composer-cancel]")?.addEventListener("click", () => { closeComposer(); });
   document.querySelector("[data-kaposts-thread-back]")?.addEventListener("click", () => {
     threadStack.pop();
+    settlePanelsOverThread();
     // out of the thread: the box starts empty next time
     if (!threadStack.length) { unsentReplies.clear(); replyBoxPostId = null; }
     // Leaving the thread retires any unspent reply-landing scroll target.
@@ -8821,13 +8978,17 @@ export function initKaPosts(dependencies) {
     // earlier offset). Back to the feed restores the feed's place below.
     if (threadStack.length > 0) { const levelScroller = kapostsScrollEl(); if (levelScroller) levelScroller.scrollTop = 0; }
     renderThread();
-    // Back to an outer thread: a page one the inner one made stale loads again (audit 2026-11-27).
-    if (threadStack.length > 0) resumeRevealedThread();
-    // Thread was opened from a profile/bookmarks panel: return to THAT panel, not the feed.
-    if (threadStack.length === 0 && activePanel) {
+    // The post was opened from a profile, the bell or Bookmarks: back to that, where it was, not to what's under it.
+    if (panelOnTop()) {
+      const at = activePanel.leftAt;
       renderPanel();
+      const page = kapostsScrollEl();
+      if (page) page.scrollTop = at?.page || 0;
+      if (panelBodyEl) panelBodyEl.scrollTop = at?.body || 0;
       return;
     }
+    // Back to an outer thread: a page one the inner one made stale loads again (audit 2026-11-27).
+    if (threadStack.length > 0) resumeRevealedThread();
     renderFeed();
     restoreFeedScroll();
   });
@@ -8875,7 +9036,7 @@ export function initKaPosts(dependencies) {
       return;
     }
     const text = composerInput.value.trim();
-    const segments = text ? [...composerThreadSegments, text] : [...composerThreadSegments];
+    const segments = allComposerSegments(text);
     if (!segments.length) return;
     const quoteTarget = composerQuoteTarget;
     const replyTarget = composerReplyTarget;
@@ -8896,10 +9057,12 @@ export function initKaPosts(dependencies) {
       return;
     }
     const pollOptions = poll ? validPollOptions() : null;
-    if (editingDraftId) deleteDraft(editingDraftId);
+    const fromDraft = editingDraftId;
+    const scheduling = scheduleAt != null && !poll && !editTarget && !replyTarget && !quoteTarget && segments.length === 1;
+    if (fromDraft && !scheduling) deleteDraft(fromDraft);
     closeComposer({ keepDraft: false });
     if (poll && !editTarget && !replyTarget && !quoteTarget && segments.length === 1) { schedulePoll(segments[0], pollOptions, poll.lengthMs); return; }
-    if (scheduleAt != null && !editTarget && !replyTarget && !quoteTarget && segments.length === 1) { scheduleForLater(segments[0], scheduleAt); return; }
+    if (scheduling) { scheduleForLater(segments[0], scheduleAt, fromDraft); return; }
     if (editTarget) scheduleEdit(editTarget, segments[0]);
     else if (replyTarget) submitReply(replyTarget, segments[0]);
     else if (quoteTarget) scheduleQuote(quoteTarget, segments[0]);
@@ -8982,18 +9145,19 @@ export function initKaPosts(dependencies) {
   composerThreadAddEl()?.addEventListener("click", () => {
     const text = composerInput.value.trim();
     if (!text || composerQuoteTarget) return;
-    composerThreadSegments.push(text);
+    composerThreadSegments = allComposerSegments(text);
+    composerEditorIndex = null;
     composerInput.value = "";
     updateMeter(composerInput, composerMeter, composerSubmit);
     // A thread has no Poll or Schedule (iOS extrasAvailable), so the chips go with the first segment.
     renderComposerExtras();
     composerInput.focus();
   });
-  composerSegmentsEl()?.addEventListener("click", (event) => {
+  for (const el of [composerSegmentsEl(), composerSegmentsAfterEl()]) el?.addEventListener("click", (event) => {
     const remove = event.target.closest("[data-kaposts-thread-remove]");
-    if (!remove) return;
-    composerThreadSegments.splice(Number(remove.dataset.kapostsThreadRemove), 1);
-    renderComposerExtras();
+    if (remove) { removeThreadSegment(Number(remove.dataset.kapostsThreadRemove)); return; }
+    const edit = event.target.closest("[data-kaposts-thread-edit]");
+    if (edit) bringBackThreadSegment(Number(edit.dataset.kapostsThreadEdit));
   });
 
   // The reply box pinned under the open thread (iOS postDetailSheet). Replying to a specific
@@ -9078,7 +9242,7 @@ export function initKaPosts(dependencies) {
   screen?.addEventListener("keydown", (event) => {
     if (event.key !== "Enter" && event.key !== " ") return;
     const photo = event.target.closest?.("img[data-kaposts-profile-photo]");
-    if (!photo || !isOthersProfilePanel(activePanel)) return;
+    if (!photo || activePanel?.type !== "profile") return;
     event.preventDefault();
     openProfilePhoto(activePanel.address, photo.dataset.kapostsProfilePhoto);
   });
@@ -9199,7 +9363,7 @@ export function initKaPosts(dependencies) {
     const reposterTap = event.target.closest("[data-kaposts-reposter]");
     if (reposterTap) {
       const address = reposterTap.dataset.kapostsReposter;
-      if (address && !(activePanel?.type === "profile" && activePanel.address === address)) {
+      if (address && !(panelOnTop() && activePanel.type === "profile" && activePanel.address === address)) {
         openProfileFromTap(address, reposterTap.dataset.kapostsReposterPubkey || null);
       }
       return;
@@ -9210,7 +9374,7 @@ export function initKaPosts(dependencies) {
       const p = findPost(profileTap.dataset.kapostsProfile);
       // Already looking at this person's profile: re-opening it rebuilt the panel and threw the
       // reader back to the top of it, which is what tapping a row in your own profile did.
-      if (p && !(activePanel?.type === "profile" && activePanel.address === p.posterAddress)) {
+      if (p && !(panelOnTop() && activePanel.type === "profile" && activePanel.address === p.posterAddress)) {
         openProfileFromTap(p.posterAddress, p.posterPubkey);
       }
       return;
@@ -9230,7 +9394,7 @@ export function initKaPosts(dependencies) {
     }
     // A Posts profile's banner or picture, tapped: full screen (K 46bde0ad, owner 2026-12-01).
     const profilePhoto = event.target.closest("[data-kaposts-profile-photo]");
-    if (profilePhoto && isOthersProfilePanel(activePanel)) {
+    if (profilePhoto && activePanel?.type === "profile") {
       openProfilePhoto(activePanel.address, profilePhoto.dataset.kapostsProfilePhoto);
       return;
     }
@@ -9271,6 +9435,7 @@ export function initKaPosts(dependencies) {
       return;
     }
 
+    if (event.target.closest("[data-kaposts-activity-retry]")) { retryActivity(); return; }
     const engagementTab = event.target.closest("[data-kaposts-engagement-tab]");
     if (engagementTab && activePanel?.type === "engagement") {
       activePanel.tab = engagementTab.dataset.kapostsEngagementTab;
@@ -9450,14 +9615,12 @@ export function initKaPosts(dependencies) {
         pendingThreadScrollRemoteId = null;
         const index = threadStack.indexOf(post.id);
         threadStack = index >= 0 ? threadStack.slice(0, index) : [];
+        settlePanelsOverThread();
         openThread(post);
         return;
       }
       if (post) {
-        // Close the panel FIRST: its rows live in activePanel, and a thread rendering over a
-        // still-open profile left the profile on screen - which read as the tap doing nothing
-        // but scrolling the profile back to the top.
-        closePanel();
+        // the profile or list it's in waits under it, and Back returns there (K 180bcc63)
         openThread(post);
       } else {
         // The local id belongs to a list this lookup does not search (a profile's own rows once

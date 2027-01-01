@@ -21,13 +21,16 @@ export const RETIRED_SIMPLE_MODE_KEYS = Object.freeze([
 /** The Show .kachat Endings switch's key (global). */
 export const RETIRED_KACHAT_ENDINGS_KEY = "kachat-show-name-endings-v1";
 
+/** The Welcome Guide's "still to finish" mark (global): there is no guide since K 6a7f2fe9 (owner, 2026-12-30). */
+export const RETIRED_ONBOARDING_KEY = "kachat-onboarding-run-pending-v1";
+
 /** Deletes the retired keys once per browser. Returns true when it ran this time. Storage that
  *  throws (private windows, blocked site data) leaves it to the next launch. */
 export function removeRetiredFeatureData(storage = globalThis.localStorage) {
   if (!storage) return false;
   // Show .kachat Endings left K in 522fd9f4 (owner, 2026-11-26): names are always bare. Removed on
   // every launch, not behind the done mark, which browsers that ran the Simple Mode cleanup have.
-  try { storage.removeItem(RETIRED_KACHAT_ENDINGS_KEY); } catch { /* blocked storage */ }
+  try { storage.removeItem(RETIRED_KACHAT_ENDINGS_KEY); storage.removeItem(RETIRED_ONBOARDING_KEY); } catch { /* blocked storage */ }
   try {
     if (storage.getItem(RETIRED_FEATURES_DONE_KEY) === "1") return false;
     for (const key of RETIRED_SIMPLE_MODE_KEYS) storage.removeItem(key);

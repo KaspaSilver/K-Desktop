@@ -277,6 +277,20 @@ export function markQuantumSpentFor(address, owner, io, notify = null) {
 /** An `activity` answer as `{ used, isFromMemory }`, or null. */
 const usedOf = (answer) => (!answer ? null : answer.used ? answer : { used: answer, isFromMemory: false });
 
+/** Looks on past a scan's floor, `step` addresses at a time, for as long as the last ones looked at are used. `look(from, to)`:
+ *  false when those couldn't be looked at. `stoppedEarly`: it ended with used addresses still there. */
+export async function pastTheFloor({ end, max, step, endsUsed, look }) {
+  let at = end;
+  while (at < max && endsUsed()) {
+    const to = Math.min(at + step, max);
+    let looked = false;
+    try { looked = (await look(at, to)) === true; } catch { looked = false; }
+    if (!looked) return { end: at, stoppedEarly: true };
+    at = to;
+  }
+  return { end: at, stoppedEarly: endsUsed() };
+}
+
 /// The walk. Dependencies:
 /// - `derive(start, end)` -> Map(index -> address) for start..<end (async allowed; missing = not derivable)
 /// - `activity(addresses)` -> `{ used: Set, isFromMemory }` (ui/addresses-ever-used.js), or a Map/Set of the touched
@@ -315,6 +329,28 @@ export async function discoverSpendingMatches({ derive, activity, fundedAmong, o
   let asked = null;
   if (orderedWindow.length) {
     try { asked = usedOf(await activity(orderedWindow.map(([, address]) => address))); } catch { asked = null; }
+  }
+  // Past the floor while its last addresses are used ones: it stopped at 1,000 whatever was there, and said it had looked at
+  // everything. One that stops before the used addresses do says so (K 734f65fe, audit 2026-12-31).
+  if (orderedWindow.length && asked) {
+    const more = await pastTheFloor({
+      end: SPENDING_DEEP_SCAN_FLOOR, max: MAX_SPENDING_SCAN_INDEX, step: 2 * SPENDING_SCAN_BATCH_SIZE,
+      endsUsed: () => orderedWindow.slice(-gapLimit).some(([, address]) => asked.used.has(address)),
+      look: async (from, to) => {
+        if (switched()) return false;
+        report(from, 0);
+        const derived = (await derive(from, to)) || new Map();
+        const part = [];
+        for (let i = from; i < to; i += 1) { const address = derived.get(i); if (address) part.push([i, address]); }
+        if (!part.length) return false;
+        const said = usedOf(await activity(part.map(([, address]) => address)));
+        if (!said) return false;
+        orderedWindow.push(...part);
+        asked = { used: new Set([...asked.used, ...said.used]), isFromMemory: asked.isFromMemory || said.isFromMemory };
+        return true;
+      },
+    });
+    if (more.stoppedEarly) incomplete = true;
   }
 
   if (orderedWindow.length && asked) {

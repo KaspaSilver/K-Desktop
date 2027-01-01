@@ -269,7 +269,7 @@ test("a long list ends in one row", () => {
 test("the app looks after an import, on Wallet's refresh and in Discover Addresses", () => {
   const app = readFileSync(new URL("../ui/app.js", import.meta.url), "utf8"), page = readFileSync(new URL("../index.html", import.meta.url), "utf8");
   assert.match(app, /void otherWallet\.imported\(restoredWallet\)/);
-  assert.match(app, /if \(accountOpen\) void otherWallet\.resumeOwedLook\(\)/);
+  assert.match(app, /if \(accountOpen && !chatOnlyActive\(\)\) void otherWallet\.resumeOwedLook\(\)/);
   assert.match(app, /whileWalletScans\(otherWallet\.look\(\{ asks: true \}\)\)/);
   assert.match(app, /const otherLook = otherWallet\.look\(\{ asks: false \}\)/);
   assert.match(app, /Found Kaspa on another wallet's addresses\./);

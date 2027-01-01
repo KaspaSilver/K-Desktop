@@ -1254,7 +1254,23 @@ export function holdPayment(wallet, txid) {
   held[key] = Date.now();
   writeHeldPayments(wallet, held);
 }
+/** Received ones the network hasn't accepted yet, apart from those waiting on a signature, which they'd crowd out; given up
+ *  after a day, as one still not accepted then never will be (K 4755b0a7). */
+export const WAITING_PAYMENTS_MAX_AGE_MS = 86_400_000;
+const waitingPaymentsKey = (wallet) => `${String(wallet || "").toLowerCase()}|waiting`;
+export function waitingPaymentTxids(wallet) {
+  const key = waitingPaymentsKey(wallet), held = readHeldPayments(key), now = Date.now();
+  const gone = Object.entries(held).filter(([, since]) => now > Number(since) + WAITING_PAYMENTS_MAX_AGE_MS);
+  if (gone.length) { for (const [txid] of gone) delete held[txid]; writeHeldPayments(key, held); }
+  return Object.keys(held);
+}
+/** Whether the network turned a transaction down, or hasn't accepted it yet: it has paid nobody. */
+export function isNotAcceptedByNetwork(tx) { return tx?.is_accepted === false || tx?.isAccepted === false; }
 export function releaseHeldPayment(wallet, txid) {
+  releaseHeldUnder(waitingPaymentsKey(wallet), txid);
+  releaseHeldUnder(wallet, txid);
+}
+function releaseHeldUnder(wallet, txid) {
   const held = readHeldPayments(wallet);
   const key = String(txid).toLowerCase();
   if (!(key in held)) return;
@@ -1394,6 +1410,23 @@ export async function checkIncomingRestPayment(tx, { walletAddress, amountSompi,
     releaseHeldPayment(walletAddress, txid);
     return { action: "drop", sender: null, nodeOnly: false, reason: "no-inputs", check: "unknown" };
   }
+  // Not accepted by the network, or not yet: never filed as a payment. The server can be a few seconds behind, so a coin our
+  // node already lists settles it; else a fresh one is read again on each sweep for a day (K 4755b0a7, audit 2026-12-31-2 M1).
+  if (isNotAcceptedByNetwork(tx)) {
+    let landed = false;
+    if (typeof confirmUnspentPayment === "function") {
+      try { landed = (await confirmUnspentPayment(txid, walletAddress, BigInt(amountSompi ?? 0))) === true; } catch { landed = false; }
+    }
+    if (!landed) {
+      const at = Number(blockTime || 0);
+      if (at > 0 && Date.now() - at > WAITING_PAYMENTS_MAX_AGE_MS) {
+        releaseHeldPayment(walletAddress, txid);
+        return { action: "drop", sender: null, nodeOnly: false, reason: "not-accepted", check: "unknown" };
+      }
+      holdPayment(waitingPaymentsKey(walletAddress), txid);
+      return { action: "hold", sender: null, nodeOnly: false, reason: "not-accepted", check: "unknown" };
+    }
+  }
   const verdict = await verifyIncomingPayment(tx, txid, walletAddress);
   const provenSender = verdict.sender;
   // valid but no VERIFIED input names a sender (every verified input ours; the others skipped
@@ -1453,7 +1486,7 @@ export function strangerPaymentStep(decision, { blockTime = 0, now = Date.now() 
 /// already be past them. `presentTxids`: the txids (lowercase) the page already has.
 export async function fetchHeldPaymentRows(walletAddress, presentTxids = new Set(), log = null) {
   const rows = [];
-  for (const txid of heldPaymentTxids(walletAddress, log)) {
+  for (const txid of new Set([...heldPaymentTxids(walletAddress, log), ...waitingPaymentTxids(walletAddress)])) {
     if (presentTxids.has(txid)) continue;
     const row = await fetchRestJsonCached(`${getEndpoint("kaspaApi")}/transactions/${encodeURIComponent(txid)}?inputs=true&outputs=true&resolve_previous_outpoints=light`);
     if (row && typeof row === "object") rows.push(row);
@@ -1553,7 +1586,8 @@ export async function syncIncomingPaymentsFromRest({ conversationId, contact, wa
   // Held payments are read again by id: the page may already be past them. Every held txid is due
   // on every sync, whether it is on this page or read by id, and whatever the known set says
   // (iOS 8116ab9, IOS-091) - one is only ever skipped once a verdict releases it.
-  const held = new Set(heldPaymentTxids(walletAddress, log));
+  const held = new Set([...heldPaymentTxids(walletAddress, log), ...waitingPaymentTxids(walletAddress)]);
+  let sentWaiting = false; // one of ours the network hasn't accepted: a row still on Sending may be it
   const present = new Set(transactions.map((tx) => String(tx?.transaction_id || tx?.transactionId || "").toLowerCase()));
   const heldRows = await fetchHeldPaymentRows(walletAddress, present, log);
   transactions = [...transactions, ...heldRows];
@@ -1588,6 +1622,10 @@ export async function syncIncomingPaymentsFromRest({ conversationId, contact, wa
       const payload = String(tx?.payload || "").toLowerCase();
       const chatPayment = SENT_PAYMENT_PAYLOAD_PREFIXES.some((prefix) => payload.startsWith(prefix));
       const message = !chatPayment && SENT_MESSAGE_PAYLOAD_PREFIXES.some((prefix) => payload.startsWith(prefix));
+      if (isNotAcceptedByNetwork(tx)) {
+        if (sentSompi > 0n && !message && Date.now() - createdAt < WAITING_PAYMENTS_MAX_AGE_MS) sentWaiting = true;
+        continue;
+      }
       if (sentSompi > 0n && !message && !isHeld) {
         const amountKas = kasTextFromSompi(sentSompi);
         let memo = "";
@@ -1642,5 +1680,5 @@ export async function syncIncomingPaymentsFromRest({ conversationId, contact, wa
     });
     known.add(txid);
   }
-  return { messages, contractTxids, found: messages.length, nextCursor, note: messages.length ? `Received ${messages.length} new Kaspa payment${messages.length === 1 ? "" : "s"}.` : "No new Kaspa payments." };
+  return { messages, contractTxids, sentWaiting, found: messages.length, nextCursor, note: messages.length ? `Received ${messages.length} new Kaspa payment${messages.length === 1 ? "" : "s"}.` : "No new Kaspa payments." };
 }

@@ -93,7 +93,7 @@ await test("a chat's + Send asks Kaspa, kUSDT or Kaspa Gift (K 7d3fc478); a bot'
   const plus = fnSource(app, "composerPlusItems");
   assert.match(plus, /if \(isKachatBot\(contact\?\.address\)\) return \[sendKaspa\];/);
   assert.match(plus, /const canGift = giftsOpen\(\) && Boolean\(activeAccountMnemonic\(\)\);/);
-  assert.match(plus, /title: "Send", hint: kusdtWallet \? "Send Kaspa, kUSDT or a Kaspa Gift\." : "Send Kaspa or a Kaspa Gift\.", picture: composerSendLogosHtml\(\), next \}/);
+  assert.match(plus, /title: "Send", hint: dollarsHere\(\) \? "Send Kaspa, kUSDT or a Kaspa Gift\." : "Send Kaspa or a Kaspa Gift\.", picture: composerSendLogosHtml\(\), next \}/);
   assert.match(plus, /title: "Kaspa Gift", hint: "A QR code or link anyone can open\. Yours again if they don't\.", icon: GIFT_ICON, showsHint: true, action: \(\) => openChatGift\(\)/);
 });
 

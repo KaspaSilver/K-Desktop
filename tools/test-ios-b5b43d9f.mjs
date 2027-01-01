@@ -32,10 +32,10 @@ await test("isUnused: REST history first; when it can't be read, the node's coin
 
 const app = read("ui/app.js"), screens = read("ui/gift-request-screens.js"), html = read("index.html"), css = read("ui/gift-requests.css");
 
-await test("a new account's Welcome Guide counts it as new; an imported one is asked", () => {
-  assert.match(screens, /export function openGiftAsk\(ownerAddress, \{ onDone = null, brandNew = false \} = \{\}\)/);
-  assert.match(screens, /brandNew \? true : manager\.isUnused\(me\)/);
-  assert.match(app, /openGiftAsk\(gift\.parsed\.address, \{ onDone, brandNew: !setupGuideIsImportRun \}\)/);
+await test("an account made since K opened counts as new for a gift request; any other is asked", () => {
+  assert.match(screens, /export function openGiftAsk\(ownerAddress\)/);
+  assert.match(screens, /manager\.isUnused\(me\)/);
+  assert.match(app, /createdThisLaunch = engine\.address \|\| "";/);
 });
 
 await test("the sign-in screen's card: solid, titled, for gifts, invites and gift requests", () => {

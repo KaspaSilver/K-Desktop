@@ -216,7 +216,7 @@ await test("the connection dot is only at the top of Settings, on a computer's S
   assert.match(settingsButton, /<span class="sidebar-tab-badge dot dock-connection-dot busy" data-dock-connection-dot aria-hidden="true"><\/span>/,
     "on the Settings dock button");
   assert.equal((html.match(/data-dock-connection-dot/g) || []).length, 2);
-  assert.match(html, /data-profile-settings aria-label="Settings"[^>]*>[\s\S]*?<span class="profile-settings-dot busy" data-dock-connection-dot aria-hidden="true"><\/span><\/button>/);
+  assert.match(html, /data-profile-settings data-not-on="chatOnly" aria-label="Settings"[^>]*>[\s\S]*?<span class="profile-settings-dot busy" data-dock-connection-dot aria-hidden="true"><\/span><\/button>/);
   assert.match(fnSource(app, "paintConnectionDots"), /querySelectorAll\("\[data-settings-health-led\], \[data-dock-connection-dot\]"\)/);
   for (const [file, src] of uiJs) assert.doesNotMatch(src, /service-health-led busy|mirror-health/, file);
 });

@@ -93,8 +93,11 @@ export const RECEIVE_NOTES = Object.freeze({
  *  "wallet" (Wallet's Receive > kUSDT, a fresh regular address), "wallet-quantum" (Receive > Kaspa), "chatting" (the Chatting Address QR),
  *  "spending" / "quantum" (a spending address's QR), "kusdt-fresh" / "kusdt-chatting" /
  *  "kusdt-spending" (Receive kUSDT). */
-export function receiveNotesFor(screen) {
+export function receiveNotesFor(screen, { noKusdt = false } = {}) {
   const N = RECEIVE_NOTES;
+  // a chat-only account shows no kUSDT, so its address is for Kaspa (K 5.7 ReceiveNotes.ownAddress)
+  if (noKusdt && screen === "chatting") return { privacy: N.chatting, notes: [N.kaspaOnly, N.chattingUse] };
+  if (noKusdt && screen === "spending") return { privacy: N.spending, notes: [N.kaspaOnly] };
   switch (screen) {
     case "wallet": return { privacy: N.fresh, notes: [N.kaspaAndKusdt, N.walletReceive] };
     // Receive > Kaspa (K 4ae506da FreshReceivePage(quantum: true)): fresh, quantum-resistant, Kaspa only

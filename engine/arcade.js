@@ -5,9 +5,9 @@
 
 /** The arcade's games (K ArcadeGame), in KaPlay's order. */
 export const ARCADE_GAMES = Object.freeze([
-  Object.freeze({ id: "snake", title: "Snake", detail: "Eat, grow, don't hit the walls or yourself. Scores go on Kaspa." }),
-  Object.freeze({ id: "2048", title: "2048", detail: "Swipe to merge tiles and reach 2048. Scores go on Kaspa." }),
-  Object.freeze({ id: "blocks", title: "Blocks", detail: "Fill rows to clear them, before the stack reaches the top. Scores go on Kaspa." }),
+  Object.freeze({ id: "snake", title: "Snake", detail: "Eat, grow, don't hit the walls or yourself. Scores go on Kaspa.", blurb: "Eat, grow, don't hit the walls." }),
+  Object.freeze({ id: "2048", title: "2048", detail: "Swipe to merge tiles and reach 2048. Scores go on Kaspa.", blurb: "Merge tiles to reach 2048." }),
+  Object.freeze({ id: "blocks", title: "Blocks", detail: "Fill rows to clear them, before the stack reaches the top. Scores go on Kaspa.", blurb: "Fill rows to clear them." }),
 ]);
 export function arcadeGame(id) {
   return ARCADE_GAMES.find((game) => game.id === String(id ?? "").toLowerCase()) || null;

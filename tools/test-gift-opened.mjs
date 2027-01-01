@@ -111,16 +111,13 @@ test("the app files it in the bell (a day back) and as a banner (3 minutes), nam
   // read now and again over the next minutes (K 68c27b0d followOpened)
   assert.match(app, /if \(data\.type === "gift_opened"\) \{[\s\S]{0,160}followGiftsOpened\(\);\n\s+return;/);
 });
-test("a new account's gift link is a Setup Guide step after Choose Your Currency, and comes back if left unopened", () => {
-  assert.match(app, /if \(setupStepIndex >= SETUP_STEPS\.length - 1\) \{\s*if \(setupGuideGift \|\| takeSetupGuideGift\(\)\) showSetupGuideGift\(\(\) => closeSetupGuide\(\{ completed: true \}\)\);\s*else closeSetupGuide\(\{ completed: true \}\);/);
-  assert.match(fnSource("takeSetupGuideGift"), /if \(!setupGuideIsOnboardingRun \|\| setupGuideGift\) return/);
-  // another link that came in during the guide keeps its place (K b4ca4a7b, audit 2026-12-05-2 L14)
-  assert.match(app, /const another = waiting != null && waiting !== setupGuideGift\.link;\s*if \(setupGuideGiftLeftUnopened\) \{\s*if \(!another\)[\s\S]{0,260}openPendingGiftLink\(\);\s*\} else \{\s*if \(!another\) dropPendingGiftLink\(\);\s*setClaimGiftOffer\(engine\.address, null\);/);
-  assert.match(read("ui/gift-screens.js"), /onClosed: \(\) => \{ stop\(\); onDone\?\.\(!isGiftOver\(manager\.state\(address\)\)\); \},/);
-  // Say Hi in the guide too: their chat once the guide is done (K b4ca4a7b, audit 2026-12-05-2 M14)
-  assert.match(read("ui/invite-screens.js"), /: isOurs \? `<button type="button" class="ss-bar-cancel invite-say-hi"/);
-  assert.match(read("ui/invite-screens.js"), /if \(onDone\) \{ sayHi = link\.inviterAddress \|\| null; screen\.close\(\); return; \}/);
-  assert.match(app, /window\.setTimeout\(\(\) => \{ try \{ openChatWithAddress\(\{ address \}\); \} catch \{ \/\* signed out meanwhile \*\/ \} \}, 900\);/);
+test("a new account's gift, invite or gift request link opens as soon as it's in, before its backup is asked for (K 6a7f2fe9)", () => {
+  const entered = fnSource("accountJustEntered");
+  assert.ok(entered.indexOf("openPendingGiftLink();") > 0 && entered.indexOf("openPendingGiftLink();") < entered.indexOf("backupReminder.opened()"));
+  assert.match(entered, /starterTipsHeldThisLaunch = true;/);
+  assert.equal((app.match(/^\s*accountJustEntered\(\);/gm) || []).length, 2, "created and imported");
+  assert.doesNotMatch(app, /setupGuideModal|SETUP_/, "no Welcome Guide");
+  assert.match(read("ui/invite-screens.js"), /invite-say-hi/);
 });
 test("pinned circles have no pin badge", () => {
   assert.doesNotMatch(app, /class="chat-circle-pin"|CHAT_CIRCLE_PIN_SVG/);

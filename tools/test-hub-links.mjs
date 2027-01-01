@@ -107,6 +107,7 @@ function openSandbox({ dock = ["chats", "kaposts", "chess", "address-book"], hub
     hubSectionSwitchedOff: () => false,
     showHubSectionOffToast: (tab) => calls.push(`off:${tab}`),
     showCopyToast: (text) => calls.push(`toast:${text}`),
+    accountKindNow: () => "social",
     closeOpenSheets: () => calls.push("closeOpenSheets"),
     setActiveAppTab: (tab) => calls.push(`setActiveAppTab:${tab}`),
     applyDockLayout: () => calls.push("applyDockLayout"),

@@ -238,9 +238,10 @@ test("an account sharing its words with another saved one leaves the shared spen
 
 test("every removal path revokes the Nextcloud app password, with what it read before the lock", async () => {
   const source = between("/** Every removal path ends here", "let pendingSavedAccountRename");
-  const calls = [];
+  const calls = [], kinds = [];
   let saved = [{ address: ME }, { address: OTHER }];
   const env = {
+    setAccountKind: (address, kind) => { kinds.push(`${address}:${kind}`); }, accountKindVariants: () => [],
     accountRemovalContext: (address) => { calls.push(`context:${address}`); return { nextcloudLogins: [{ server: "s", username: "u", appPassword: "fresh" }], spendingAddresses: [MY_SPEND_1], keepCoinLabels: false }; },
     loadSavedAccounts: () => saved,
     sameStoredAccountAddress: (a, b) => Boolean(a && b) && reencodeAddress(a, "kaspa") === reencodeAddress(b, "kaspa"),
@@ -263,6 +264,7 @@ test("every removal path revokes the Nextcloud app password, with what it read b
   await removeSavedAccountFromDevice({ address: ME });
   assert.deepEqual(calls, ["context:" + ME, "persist:1", `erase:${ME}:${MY_SPEND_1}`, "forget", "revoke:fresh"]);
   assert.deepEqual(saved.map((a) => a.address), [OTHER]);
+  assert.deepEqual(kinds, [`${ME}:social`], "its kind goes with it (K 5.7)");
   // Settings' Delete Account: read before the vault locked, handed in.
   calls.length = 0;
   saved = [{ address: reencodeAddress(OTHER, "kaspatest") }];

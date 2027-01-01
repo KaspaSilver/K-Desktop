@@ -88,7 +88,7 @@ test("both threads reuse rows, and never one that reads more than its own messag
   const render = fnSource(app, "renderMessages");
   assert.doesNotMatch(render, /messageArea\.innerHTML = ""/);
   assert.match(render, /reconcileChildren\(messageArea, nodes\);/);
-  assert.match(render, /if \(!chessEnv && !retryable && !row\.querySelector\("\.composer-field-spinner, \.voice-player\.loading, \.payment-resolving"\)\)/);
+  assert.match(render, /if \(!chessEnv && !retryable && failedEdit == null && !row\.querySelector\("\.composer-field-spinner, \.voice-player\.loading, \.payment-resolving"\)\)/);
   assert.match(render, /cachedRow\.linkVersion === null \|\| cachedRow\.linkVersion === linkPreviewStateVersion/);
   assert.match(render, /threadRowCache\.entry !== conversationEntry \|\| threadRowCache\.context !== rowContext/);
   const group = fnSource(app, "renderGroupMessages");

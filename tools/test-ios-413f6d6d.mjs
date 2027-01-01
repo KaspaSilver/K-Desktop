@@ -65,9 +65,9 @@ await test("Show Request As QR: the kachat.app link, always", async () => {
 await test("a sheet over another closes alone on Escape", () => {
   assert.match(app, /if \(\[\.\.\.document\.querySelectorAll\("\[data-payment-request-sheet\]"\)\]\.pop\(\) !== backdrop\) return;/);
 });
-await test("no funding or node step (K 824a30bb), and the first sync runs with no progress screen after the guide", () => {
+await test("no funding or node step (K 824a30bb)", () => {
   assert.doesNotMatch(app, /title: "Fund Your Chatting Address"|title: "Connect to a Node"/);
-  assert.match(app, /if \(completed && wasOnboardingRun\) void runPostOnboardingSync\(\{ quiet: true \}\);/);
+  assert.doesNotMatch(app, /runPostOnboardingSync|setupGuide/);
 });
 
 if (failures) { console.log(`${failures} failed`); process.exit(1); }

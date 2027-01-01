@@ -385,7 +385,7 @@ await check("exact strings: Send Dollars, its From step, the tip chooser", () =>
 
 await check("the + panel's Send Dollars (its place: tools/test-k54-chat-features.mjs), then which dollars in the same panel (K 4b37172c)", () => {
   // one of Send's choices since K 7d3fc478 (Send Dollars folded in)
-  assert.ok(app.includes("...(kusdtWallet ? composerDollarItems().map((item) => ({ ...item, startsGroup: false })) : []),"));
+  assert.ok(app.includes("...(dollarsHere() ? composerDollarItems().map((item) => ({ ...item, startsGroup: false })) : []),"));
   // "Checking…" while it's looked up (K b4ca4a7b, audit 2026-12-05-2 M10)
   assert.ok(app.includes('hint: total !== "--" ? total : (kusdtLooking() || composerDollarsLooking ? "Checking…" : "--"), showsHint: true'));
   assert.ok(app.includes("kusdtWallet.discoverIfStale(300_000)"));

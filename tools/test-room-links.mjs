@@ -30,7 +30,7 @@ const context = vm.createContext({
   sessionStorage: { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, String(v)), removeItem: (k) => store.delete(k) },
   window: { setTimeout: (f) => { timers.push(f); return timers.length; }, clearTimeout: () => {} },
   engine: { address: "" }, loggedOutScreen: { hidden: false }, mainAppShell: { hidden: true },
-  locked: true, onboarding: true, isAppLocked: () => context.locked, isOnboardingRunPending: () => context.onboarding, setupGuideModal: { hidden: false },
+  locked: true, isAppLocked: () => context.locked,
   openKaChatInternalLink: (link) => opened.push(link),
   parseBotChallengeLink: () => null, parseArcadeChallengeLink: () => null, parsePaymentRequestLinkCached: () => null, parseHubLink: () => null, hasGiftLink: () => false,
 });
@@ -89,9 +89,6 @@ context.mainAppShell.hidden = false;
 timers.at(-1)();
 assert.equal(opened.length, 0, "locked");
 context.locked = false;
-timers.at(-1)();
-assert.equal(opened.length, 0, "the Setup Guide is still to finish");
-context.onboarding = false; context.setupGuideModal.hidden = true;
 timers.at(-1)();
 assert.equal(JSON.stringify(opened), '[{"kind":"broadcast","channel":"kaspa"}]');
 assert.equal(store.size, 0);

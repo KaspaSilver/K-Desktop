@@ -58,7 +58,7 @@ const textOf = (funds) => JSON.stringify({ places: funds.places.map((place) => (
  * What was found for the account signed in, kept on the device so Manage Addresses shows it until it's moved, and the asking.
  * deps: `account()` ("" with none open, or locked), `find(owner)` (engine findOtherWalletFunds: null when it couldn't be
  * checked), `store: { get(name, owner), set(name, owner, text), remove(name, owner) }` (goes with the account), `isHeld()`
- * (the Welcome Guide is up or to come), `screenIsFree()`, `ask(question)` (the choice's id), `notice(title, note)`,
+ * (something else comes first), `screenIsFree()`, `ask(question)` (the choice's id), `notice(title, note)`,
  * `move()` (opens the move's Review), `changed()`.
  */
 export function createOtherWallet(deps, { lookMs = 1000, wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms)) } = {}) {
@@ -125,6 +125,8 @@ export function createOtherWallet(deps, { lookMs = 1000, wait = (ms) => new Prom
   return {
     found: () => { sync(); return found; },
     note, look,
+    /** Looked through another day: the words came in as a chat-only account (K 5.7). */
+    owe(owner) { deps.store.set("owed", owner, "1"); },
     /** Words were just imported: looked through now, or the next time K opens when this doesn't get through. */
     imported(owner) { deps.store.set("owed", owner, "1"); return look({ asks: true }); },
     resumeOwedLook() { const owner = sync(); return owner && deps.store.get("owed", owner) ? look({ asks: true }) : Promise.resolve(false); },

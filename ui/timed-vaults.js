@@ -202,6 +202,10 @@ export function createTimedVaults(deps, { storage = globalThis.localStorage, now
   // coins at a hold address that didn't come from the vault: a stranger's, never a withdrawal; whose origin was read; and Put Backs
   // and moves made here, which walk on to the vault's current address with no bell row (K audit 2026-12-20)
   let notHolds = new Set(), originRead = new Set(), ownWalks = new Set();
+  // what this device did with a vault, or already told of: transactions' ids, and the coins they spent ("txid:index"), each with its
+  // time, the newest 1,000. Anything else that leaves a vault's address rings. `since`: from when on the list is whole; what's older
+  // may be this device's own, so nothing is said of it (K VaultSpends; owner, 2026-12-31)
+  let spends = { since: 0, ids: {} }, movingToldAt = new Map();
   // in memory
   let balances = new Map(), busy = new Set(), spentHere = new Set(), movedAt = new Map(), followedAt = new Map(), startReadAt = new Map();
   let chains = new Map(), chainTasks = new Map(), ownScripts = new Map(), histories = new Map(), retiredSafe = new Map();
@@ -212,11 +216,11 @@ export function createTimedVaults(deps, { storage = globalThis.localStorage, now
   // `lastRunAt`: when a run last began (`isDueOnBeat`)
   let running = null, timer = null, rootCache = null, lastRunAt = 0;
 
-  // v5: the contracts of 2026-12-21 (Put Back straight to the vault's address now). The ones before made other addresses, on testnet
-  // only: their vaults aren't in K any more (K WaitingPeriodManager.oldKeys)
-  const vaultsKey = (owner) => `kachat-timed-vaults-v5:${lower(owner)}`;
-  const setupsKey = (owner) => `kachat-vault-setups-v5:${lower(owner)}`;
-  const oldKeys = (owner) => [`kachat-timed-vaults-v4:${lower(owner)}`, `kachat-timed-vaults-v4:${lower(owner)}-unreadable`, `kachat-vault-setups-v4:${lower(owner)}`];
+  // v6: the contracts of 2026-12-31 (what an escape may pay the network depends on what moves). The ones before made other addresses,
+  // on testnet only: their vaults aren't in K any more (K WaitingPeriodManager.oldKeys)
+  const vaultsKey = (owner) => `kachat-timed-vaults-v6:${lower(owner)}`;
+  const setupsKey = (owner) => `kachat-vault-setups-v6:${lower(owner)}`;
+  const oldKeys = (owner) => ["v5", "v4"].map((version) => ({ vaults: `kachat-timed-vaults-${version}:${lower(owner)}`, unreadable: `kachat-timed-vaults-${version}:${lower(owner)}-unreadable`, setups: `kachat-vault-setups-${version}:${lower(owner)}` }));
   const stillOwner = (owner) => Boolean(owner) && owner === account && lower(deps.account?.()) === owner;
   const read = (key) => { try { const text = storage?.getItem(key); return text == null ? null : JSON.parse(text); } catch { return undefined; } };
   const write = (key, value) => {
@@ -229,6 +233,7 @@ export function createTimedVaults(deps, { storage = globalThis.localStorage, now
     unfinished = {}; stopped = new Set(); fundings = {}; goneAddresses = new Set(); holds = []; unreadableHolds = []; onSafe = 0n;
     ruleAddresses = new Set(); seenCoins = {}; current = {}; lookUp = {}; markerSentAt = new Map(); dataSentAt = new Map();
     setupStore = { setups: {}, generation: null, payer: null, takeOut: null, returns: null }; notHolds = new Set(); originRead = new Set(); ownWalks = new Set();
+    spends = { since: 0, ids: {} }; movingToldAt = new Map();
     balances = new Map(); busy = new Set(); spentHere = new Set(); movedAt = new Map(); followedAt = new Map(); startReadAt = new Map();
     chains = new Map(); chainTasks = new Map(); ownScripts = new Map(); histories = new Map(); retiredSafe = new Map();
     backupLooks = new Map(); missingMarkers = new Set(); backedUp = new Set(); notVaults = new Map(); lookedThroughAt = new Map();
@@ -250,29 +255,34 @@ export function createTimedVaults(deps, { storage = globalThis.localStorage, now
     for (const entry of list(raw.holds)) { const hold = holdFrom(entry); if (hold) holds.push(hold); else unreadableHolds.push(entry); }
     unreadableHolds.push(...list(raw.unreadableHolds));
     onSafe = big(raw.onSafe); ruleAddresses = new Set(list(raw.rules).map(lower)); seenCoins = object(raw.seen); current = object(raw.current); lookUp = object(raw.lookUp);
+    spends = { since: Number(raw.spends?.since) || 0, ids: object(raw.spends?.ids) };
     for (const [key, at] of Object.entries(object(raw.sentAt))) {
       if (now() - Number(at) >= DAY) continue;
       if (key.startsWith("m")) markerSentAt.set(Number(key.slice(1)), Number(at)); else if (key.startsWith("d")) dataSentAt.set(Number(key.slice(1)), Number(at));
     }
   }
-  /** Saved by a build before the contracts of 2026-12-21: only the addresses are kept, so no send in K goes to a vault it can't find
+  /** Saved by a build before the contracts of 2026-12-31: only the addresses are kept, so no send in K goes to a vault it can't find
    *  any more, with the address that paid and the fresh one reserved for Take Out. The rest goes. */
   function carryOver(owner) {
-    const [vaultsOld, , setupsOld] = oldKeys(owner);
-    const old = read(vaultsOld), oldSetups = read(setupsOld);
     const list = (value) => (Array.isArray(value) ? value.map(lower).filter(Boolean) : []);
-    if (old && typeof old === "object") {
-      const rules = list(old.rules);
-      for (const address of rules) { ruleAddresses.add(address); goneAddresses.add(address); }
-      for (const address of list(old.gone)) goneAddresses.add(address);
+    let isAny = false;
+    for (const keys of oldKeys(owner)) {
+      const old = read(keys.vaults), oldSetups = read(keys.setups);
+      if (old && typeof old === "object") {
+        const rules = list(old.rules);
+        for (const address of rules) { ruleAddresses.add(address); goneAddresses.add(address); }
+        for (const address of list(old.gone)) goneAddresses.add(address);
+      }
+      if (oldSetups && typeof oldSetups === "object") {
+        if (setupStore.payer == null && Number.isInteger(oldSetups.payer)) setupStore.payer = oldSetups.payer;
+        if (!setupStore.takeOut && typeof oldSetups.takeOut === "string") setupStore.takeOut = oldSetups.takeOut;
+        if (!setupStore.returns && typeof oldSetups.returns === "string") setupStore.returns = oldSetups.returns;
+      }
+      if (old || oldSetups) isAny = true;
     }
-    if (oldSetups && typeof oldSetups === "object") {
-      if (setupStore.payer == null && Number.isInteger(oldSetups.payer)) setupStore.payer = oldSetups.payer;
-      if (!setupStore.takeOut && typeof oldSetups.takeOut === "string") setupStore.takeOut = oldSetups.takeOut;
-    }
-    if (!old && !oldSetups) return;
+    if (!isAny) return;
     // removed only once what's kept is saved
-    if (save() && saveSetups()) for (const key of oldKeys(owner)) { try { storage?.removeItem(key); } catch { /* blocked */ } }
+    if (save() && saveSetups()) for (const keys of oldKeys(owner)) for (const key of Object.values(keys)) { try { storage?.removeItem(key); } catch { /* blocked */ } }
   }
   /** This account's own, read again after a switch. */
   function load() {
@@ -298,7 +308,7 @@ export function createTimedVaults(deps, { storage = globalThis.localStorage, now
     const saved = write(vaultsKey(account), {
       vaults: vaults.map((vault) => vault.raw), deleted: [...deleted], owedMarkers: [...owedMarkers], owedSetups: [...owedSetups], safeFirst: [...safeFirst],
       unread: [...unread], unfinished, stopped: [...stopped], fundings, gone: [...goneAddresses], holds, unreadableHolds, onSafe, rules: [...ruleAddresses],
-      seen: seenCoins, current, lookUp, sentAt,
+      seen: seenCoins, current, lookUp, sentAt, spends,
     });
     changed();
     return saved;
@@ -391,8 +401,36 @@ export function createTimedVaults(deps, { storage = globalThis.localStorage, now
     return each > VAULT_PAYMENT_USUAL_FEE_SOMPI ? BigInt(payments) * (each - VAULT_PAYMENT_USUAL_FEE_SOMPI) : 0n;
   }
 
+  // MARK: What this device did with its vaults (K VaultSpends)
+
+  const beginSpends = () => { if (!spends.since) { spends.since = now(); save(); } };
+  const isOwnSpend = (id) => spends.ids[lower(id)] != null;
+  /** Whether something at that time, not on the list, wasn't done here. */
+  const spendsCover = (at) => { beginSpends(); return at > spends.since; };
+  function noteSpends(ids) {
+    if (!spends.since) spends.since = now();
+    for (const id of ids) spends.ids[lower(id)] = now();
+    const kept = Object.entries(spends.ids);
+    if (kept.length > 1_000) {
+      kept.sort((a, b) => b[1] - a[1]);
+      spends = { since: Math.max(spends.since, kept[999][1]), ids: Object.fromEntries(kept.slice(0, 1_000)) };
+    }
+    save();
+  }
+  /** Kaspa left one of a vault's addresses, and not by anything done on this device: whoever has the account's words can do that
+   *  (owner, 2026-12-31). In the bell, and it rings; at most once in ten minutes a vault, however many transactions there are. */
+  function warnMoving(raw, id, at) {
+    const told = movingToldAt.get(raw) ?? -Infinity;
+    // however long ago, with K closed
+    if (!spendsCover(at) || at <= told || now() - told <= 10 * MINUTE) return;
+    movingToldAt.set(raw, now());
+    notify({ id: `vault-moving-${id}`, title: "Kaspa Is Moving in Your Timed Vault", body: "It wasn't done on this device. Not you? Use Sweep to Safe Address with your Recovery Phrase, in Wallet > Covenants.", ring: true });
+  }
+
   async function submit(spend, label) {
     deps.markOwn?.(spend.txId);
+    // before it goes: what it does is never an alarm here
+    if (account) noteSpends([spend.txId, ...(spend.coins || []).map(coinName)]);
     if (deps.submit) return lower(await deps.submit(spend, label));
     return lower(await submitContractSpend(engine, spend, { label }));
   }
@@ -774,7 +812,8 @@ export function createTimedVaults(deps, { storage = globalThis.localStorage, now
   function finish(txId, end, endTxId, at) {
     update(txId, { end, endTxId, endedAt: at, pending: null, pendingAt: null, isUnsure: false, spent: null });
     const hold = holds.find((entry) => entry.txId === txId);
-    if (hold && end === "sent" && now() - at < DAY) {
+    // one this device didn't start and never told of is said however long ago it left (owner, 2026-12-31)
+    if (hold && end === "sent" && (now() - at < DAY || (!holdWasStartedHere(hold) && hold.warned !== true && spendsCover(at)))) {
       const here = holdWasStartedHere(hold), amount = vaultAmount(hold.sompi);
       const title = here ? "Your send left" : "A send left your vault";
       const body = here ? `${amount} is on its way to ${titleOf(hold)}.` : `${amount} went to ${titleOf(hold)}. It wasn't started on this device.`;
@@ -1001,6 +1040,7 @@ export function createTimedVaults(deps, { storage = globalThis.localStorage, now
   /** A withdrawal nobody started here: there's time to stop it. */
   function warn(hold) {
     update(hold.txId, { warned: true });
+    noteSpends([hold.txId]);
     notify({ id: `waiting-foreign-${hold.txId}`, title: "A send was started", body: `${vaultAmount(hold.sompi)} is on hold for ${titleOf(hold)}, and it wasn't started on this device. Not you? Cancel it in Covenants > Timed Vaults.`, ring: true });
   }
 
@@ -1022,6 +1062,12 @@ export function createTimedVaults(deps, { storage = globalThis.localStorage, now
       for (const entry of entries) {
         lookUpTriedAt.set(entry.key, now());
         if (found && (!entry.name || found.spent.has(entry.name))) { delete lookUp[entry.key]; isNew = true; }
+        // three minutes gone from the node, and no history says where to: said all the same (owner, 2026-12-31)
+        else if (entry.name && !isOwnSpend(entry.name) && now() - (lookUp[entry.key] ?? now()) > 3 * MINUTE
+          && !holds.some((hold) => hold.vaultRaw === raw && !holdWasStartedHere(hold) && !hold.stray && now() - hold.startedAt < HOUR)) {
+          noteSpends([entry.name]);
+          warnMoving(raw, entry.name, now());
+        }
         // a day, and no spend or no answer: the coin was never really there, or nobody can say
         else if (now() - (lookUp[entry.key] ?? now()) > DAY) delete lookUp[entry.key];
       }
@@ -1168,7 +1214,11 @@ export function createTimedVaults(deps, { storage = globalThis.localStorage, now
       const known = holds.find((hold) => hold.txId === txId);
       if (known && holdIsKnown(known) && known.proof) continue;
       const first = (tx.outputs || []).find((output) => (Number(output.index) || 0) === 0) || (tx.outputs || [])[0];
-      if (!first || lower(first.script_public_key_address) !== rule.holdAddress) continue;
+      if (!first || lower(first.script_public_key_address) !== rule.holdAddress) {
+        // moved on, swept or sent to the Trusted Address: no withdrawal to warn about, and nothing done here either (owner, 2026-12-31)
+        if (isNews && !isOwnSpend(txId)) { noteSpends([txId]); warnMoving(vault.raw, txId, txTime(tx)); }
+        continue;
+      }
       // who it's for, believed only when the transaction told here has that very id: the contract checks the same
       const model = startOf(tx), to = model ? timedVaultRecipient(model.payload) : null;
       if (!to) continue;
@@ -1186,6 +1236,8 @@ export function createTimedVaults(deps, { storage = globalThis.localStorage, now
       // its wait may be over and the Kaspa still there: there's time to stop it (audit 2026-12-17 V1)
       if (!isThere) await settle(hold); else if (isNews) warn(hold);
       if (!stillOwner(owner)) return null;
+      // started and taken back again before this device saw it: only one that left is told by `finish`
+      if (!isThere && isNews && !isOwnSpend(txId) && holds.find((entry) => entry.txId === txId)?.end !== "sent") { noteSpends([txId]); warnMoving(vault.raw, txId, txTime(tx)); }
     }
     if (spent.size) advance(vault, index + 1);
     return { received, spent };
@@ -1300,6 +1352,7 @@ export function createTimedVaults(deps, { storage = globalThis.localStorage, now
     return task;
   }
   async function runNow(owner) {
+    beginSpends();
     if (Object.keys(unfinished).length) await settleUnfinished();
     if (!stillOwner(owner)) return;
     await checkFunds();
@@ -1780,6 +1833,8 @@ export function createTimedVaults(deps, { storage = globalThis.localStorage, now
       }
     }
     if (!found.size) { if (isUnreadable) throw fail("unreadable"); return false; }
+    // the ones that could be read are kept; that others are there is said, never left out in silence (K audit 2026-12-31)
+    if (isUnreadable) notify({ id: "vault-unread-backup", title: "Some Timed Vaults Couldn't Be Read", body: "K found the backup of more Timed Vaults than it could bring back: part of it is missing on the network. If another device still has them, use them from there." });
     for (const [setup, keys] of found) { setKeys(keys, setup); delete unfinished[setup]; }
     setGeneration(Math.max(...found.keys()));
     vaults = [...new Map(open.map((vault) => [vault.raw, vault])).values()].sort(compareVaultIDs);
@@ -2480,6 +2535,10 @@ export function createTimedVaults(deps, { storage = globalThis.localStorage, now
     if (!scriptPublicKeyFromAddress(destination)) throw fail("invalidAddress");
     const why = deps.inheritanceRefusal?.(destination) || (isGone(destination) ? FAILURES.deletedVault : null);
     if (why) throw new TimedVaultsError("refused", why);
+    // what another device moved further along too, and vaults made there, as an escape does (K audit 2026-12-31)
+    if (await adopt(await readMarkers(root, setup), setup, root)) await refresh();
+    if (!stillOwner(owner)) throw fail("signedOut");
+    for (const vault of vaults.filter((entry) => entry.generation === setup)) await lookThrough(vault, owner);
     const places = await safeCoins(setup);
     if (!stillOwner(owner)) throw fail("signedOut");
     if (!places.length) throw fail("nothingToMove");

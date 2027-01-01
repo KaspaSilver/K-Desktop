@@ -1424,6 +1424,20 @@ export class KachatNamesRegistry {
     return job;
   }
 
+  /**
+   * `syncOwnProfile` for what is about to be written over (Edit Profile, Set as Primary): whether the chain's profile could be
+   * read, so a save never wipes one that only didn't answer (K 2d31512f, audit 2026-12-31-2). True too where no indexer has
+   * profiles. Asked by hand, so an earlier failed look doesn't hold it back.
+   */
+  async readOwnProfile(rawAddress) {
+    const address = String(rawAddress ?? "").trim().toLowerCase();
+    if (!decodeAddress(address) || !this.indexerBase()) return true;
+    await this._ownProfileSyncs.get(address);
+    this._profileMisses.delete(address);
+    this._profilesUnavailableUntil = 0;
+    try { await this._syncOwnProfile(address, 0); return true; } catch (error) { return /not found/.test(String(error?.message || "")); }
+  }
+
   async _syncOwnProfile(address, maxAgeMs) {
     const last = this._ownProfileSyncedAt.get(address);
     if (maxAgeMs > 0 && last != null && Number(this._nowMs()) - last < maxAgeMs) return false;

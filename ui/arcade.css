@@ -6,7 +6,6 @@
 .arcade-icon-snake { width: 30px; height: 30px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
 .arcade-icon-blocks { width: 30px; height: 30px; fill: currentColor; }
 .arcade-icon-2048 { display: inline-block; font-weight: 900; font-size: 17px; letter-spacing: -.02em; line-height: 1; font-variant-numeric: tabular-nums; font-family: ui-rounded, "SF Pro Rounded", system-ui, sans-serif; }
-.chess-t-game-card-icon .arcade-icon-snake { width: 32px; height: 32px; stroke-width: 2.1; }
 
 /* A game's home. */
 .arcade-challenge {
@@ -54,7 +53,7 @@
 }
 .arcade-snake-board { border-radius: 12px; background: var(--surface-2); border: 1px solid rgba(112, 199, 186, .4); overflow: hidden; }
 .arcade-snake-board canvas { display: block; width: 100%; height: 100%; }
-.arcade-pad { display: flex; flex-direction: column; align-items: center; gap: 8px; }
+.arcade-pad { direction: ltr; display: flex; flex-direction: column; align-items: center; gap: 8px; }
 .arcade-pad-row { display: flex; gap: 48px; }
 .arcade-pad-button {
   width: 64px; height: 52px; border: 0; border-radius: 14px; background: var(--kaspa-dim); color: var(--kaspa-ink);
@@ -65,7 +64,7 @@
 @media (hover: hover) and (pointer: fine) { .arcade-pad { display: none; } }
 
 /* 2048: the cells, then the tiles over them, each sliding to its cell (--x, --y). */
-.arcade-2048 { --gap: 8px; container-type: inline-size; padding: var(--gap); border-radius: 14px; background: var(--surface-2); box-sizing: border-box; }
+.arcade-2048 { direction: ltr; --gap: 8px; container-type: inline-size; padding: var(--gap); border-radius: 14px; background: var(--surface-2); box-sizing: border-box; }
 .arcade-2048-cells { display: grid; grid-template-columns: repeat(4, 1fr); grid-template-rows: repeat(4, 1fr); gap: var(--gap); width: 100%; height: 100%; }
 .arcade-2048-cell { border-radius: 10px; background: var(--ios-fill-3); }
 .arcade-2048-tiles { position: absolute; inset: var(--gap); }

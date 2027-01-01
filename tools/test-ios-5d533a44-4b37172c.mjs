@@ -38,7 +38,7 @@ test("the funding banner: under the header in 1:1, groups and rooms, Show QR and
 });
 test("the + panel's next steps: which dollars in the same panel; media straight on chain (K fda98c49)", () => {
   // kUSDT is one of Send's choices since K 7d3fc478 (Send Dollars folded in)
-  assert.match(app, /\.\.\.\(kusdtWallet \? composerDollarItems\(\)\.map\(\(item\) => \(\{ \.\.\.item, startsGroup: false \}\)\) : \[\]\),/);
+  assert.match(app, /\.\.\.\(dollarsHere\(\) \? composerDollarItems\(\)\.map\(\(item\) => \(\{ \.\.\.item, startsGroup: false \}\)\) : \[\]\),/);
   assert.match(app, /const media = \(kind\) => \(\{ action: \(\) => startComposerMedia\(kind\) \}\);/);
   assert.doesNotMatch(app, /mediaRouteItems|Send Photo or Video via Nextcloud|Record via Nextcloud/);
   assert.doesNotMatch(html, /data-composer-dollars-menu|data-composer-media-route-menu/);

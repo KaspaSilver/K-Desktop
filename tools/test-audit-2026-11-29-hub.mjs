@@ -52,7 +52,7 @@ test("#1 setActiveAppTab answers: false when refused, true once shown", () => {
   assert.match(active, /if \(hubSectionSwitchedOff\(tab\) && !viaEntryPoint\) \{ showHubSectionOffToast\(tab\); return false; \}/);
   assert.match(active, /syncSettingsTab\(screenTab === "settings"\);\n  return true;\n\}$/);
   // a wallet-only account's link to something social is refused too (K 47463893)
-  assert.match(active, /if \(!there\) \{ showCopyToast\("This account is wallet only, so it can't open that\."\); return false; \}/);
+  assert.match(active, /if \(!there\) \{ sayNotOnThisAccount\(kind\); return false; \}/);
   // no other way out of it
   assert.equal((active.match(/\breturn\b/g) || []).length, 3);
 });
@@ -96,7 +96,7 @@ test("#1 KaPlay links, KaPost notifications and .kachat rows stop on a refusal",
 
 test("#2 a switched-off section opens from its own entry point, never from outside, never Posts", () => {
   const active = fnSource("setActiveAppTab");
-  assert.match(active, /const viaEntryPoint = Boolean\(home\) \|\| \(fromEntryPoint && tab !== "kaposts" && hubSectionSwitchedOff\(tab\)\);/);
+  assert.match(active, /const viaEntryPoint = Boolean\(home\) \|\| \(fromEntryPoint && tab !== "kaposts" && hubSectionSwitchedOff\(tab\)\)/);
   assert.match(active, /entryPointScreen = viaEntryPoint \? tab : null;/);
   assert.ok(active.indexOf("entryPointScreen = ") < active.indexOf("hubSection = tab;"));
   // Buy/Sell: Wallet's Buy, Sell, History; the fund button and a chat's funding card go through openBuyKaspa
@@ -123,7 +123,7 @@ test("#2 a switched-off section opens from its own entry point, never from outsi
 test("#2 the entry point's screen isn't bounced by the dock, a resize or a Save", () => {
   const ctx = { entryPointScreen: "kachat-names", currentAppTab: "kachat-names", off: new Set(["kachat-names"]), INSIDE_TABS, dockPrefs: { dock: ["chats", "wallet", "profile", "settings", "hub"] } };
   vm.createContext(ctx);
-  vm.runInContext(`function hubSectionSwitchedOff(tab) { return off.has(tab); } ${fnSource("screenHome")} ${fnSource("onEntryPointScreen")}; this.on = onEntryPointScreen;`, ctx);
+  vm.runInContext(`function hubSectionSwitchedOff(tab) { return off.has(tab); } function accountKindNow() { return "social"; } ${fnSource("screenHome")} ${fnSource("onEntryPointScreen")}; this.on = onEntryPointScreen;`, ctx);
   assert.equal(ctx.on(), true);
   ctx.off.delete("kachat-names");
   assert.equal(ctx.on(), false, "switched back on: it's an ordinary section again");
@@ -275,7 +275,7 @@ test("#6 Delete Account clears the held payments and the expired-name dismissals
   const removal = fnSource("removeAccountScopedLocalData");
   const loop = removal.slice(removal.indexOf('for (const encoded of new Set([cleanAddress, reencodeAddress(cleanAddress, "kaspa"), reencodeAddress(cleanAddress, "kaspatest")])) {'));
   assert.ok(loop.length < removal.length, "the per-encoding loop");
-  assert.match(loop, /localStorage\.removeItem\(`kachat-held-payments-v1:\$\{String\(encoded\)\.toLowerCase\(\)\}`\)/);
+  assert.match(loop, /for \(const end of \["", "\|waiting"\]\) localStorage\.removeItem\(`kachat-held-payments-v1:\$\{String\(encoded\)\.toLowerCase\(\)\}\$\{end\}`\)/);
   assert.match(loop, /localStorage\.removeItem\(kachatExpiredDismissStoreKey\(encoded\)\)/);
 });
 

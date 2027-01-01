@@ -50,7 +50,7 @@ test("the instant tip follows Tips From and goes privately from another address"
   assert.match(instant, /sourceIndex != null \? " privately" : ""/);
   const call = app.slice(app.indexOf("tipUser: async"), app.indexOf("kaPostsCooldownEnabled,", app.indexOf("tipUser: async")));
   assert.match(call, /const countsOnPost = sourceIndex == null;/);
-  assert.match(call, /sendInstantTip\(address, name, sompi \/ 1e8, countsOnPost \? tip : null, fiatText, sourceIndex\)/);
+  assert.match(call, /sendInstantTip\(address, name, sompi \/ 1e8, countsOnPost \? tip : null, fiatText, sourceIndex, owner\)/);
   assert.match(call, /if \(countsOnPost\) \{ try \{ onTipped\?\.\(\); \}/);
 });
 

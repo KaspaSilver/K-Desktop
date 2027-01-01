@@ -9,7 +9,7 @@ import { parseWebMOpus, opusPacketSamples } from "./webm-opus.js";
 /** Lengths that can be shown, in seconds: under a day. */
 export const MAX_SHOWN_SECONDS = 86_400;
 /** The longest sound decoded for its bars, in seconds; a longer one plays with plain bars. */
-export const MAX_DECODED_SECONDS = 1_200;
+export const MAX_DECODED_SECONDS = 600;
 const MIN_RATE = 8_000, MAX_RATE = 192_000;
 
 /** A length that can be shown, or null. */
@@ -43,6 +43,40 @@ export function opusSeconds(bytes) {
   let samples = 0;
   for (const packet of packets) samples += opusPacketSamples(packet);
   return samples / 48_000;
+}
+
+/** How long a received sound can be at most, in seconds, counted from its own bytes: what may be decoded for its bars. Null: not
+ *  counted here, so it isn't decoded. */
+export function countedSeconds(bytes) {
+  const kind = receivedSoundKind(bytes.subarray(0, 4_096), bytes.length);
+  if (kind === "webm" || kind === "ogg") return opusSeconds(bytes);
+  if (kind === "mp4") return mp4Seconds(bytes);
+  // plain samples: the bytes are the sound
+  if (kind === "wav") return waveSeconds(bytes);
+  return null;
+}
+
+/** A WAV's, from its size and what its "fmt " says (checked by isWave). */
+function waveSeconds(bytes) {
+  const number = (at, size) => { let n = 0; for (let i = size - 1; i >= 0; i -= 1) n = n * 256 + bytes[at + i]; return n; };
+  for (let at = 12; at + 24 <= Math.min(bytes.length, 4_096);) {
+    const size = number(at + 4, 4);
+    if (bytes[at] === 0x66 && bytes[at + 1] === 0x6d && bytes[at + 2] === 0x74) return bytes.length / (number(at + 12, 4) * number(at + 20, 2));
+    at += 8 + size + (size % 2);
+  }
+  return null;
+}
+
+/** An M4A's, from how many pieces its table lists (up to 2,048 samples each, two channels); null with no table. */
+function mp4Seconds(bytes) {
+  const number = (at) => bytes[at] * 0x1000000 + (bytes[at + 1] << 16) + (bytes[at + 2] << 8) + bytes[at + 3];
+  let pieces = 0, tables = 0;
+  for (let at = 0; at + 20 <= bytes.length; at += 1) {
+    if (bytes[at] !== 0x73 || bytes[at + 1] !== 0x74 || bytes[at + 2] !== 0x73 || bytes[at + 3] !== 0x7a) continue; // "stsz"
+    pieces += number(at + 12);
+    tables += 1;
+  }
+  return tables ? pieces * 1_024 / 44_100 : null;
 }
 
 /** The Opus packets of an Ogg file (its first two hold the headers); null when it isn't plain Ogg Opus. */

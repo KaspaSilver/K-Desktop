@@ -128,7 +128,7 @@ function topOverlayOpen() {
 /** A receive screen's privacy line and notes (iOS AddressReceiveView): `screen` as
  *  ui/kusdt-wallet.js receiveNotesFor names it. Trusted markup. */
 export function receiveNotesHtml(screen) {
-  const { privacy, notes } = receiveNotesFor(screen);
+  const { privacy, notes } = receiveNotesFor(screen, { noKusdt: document.body?.dataset.accountKind === "chatOnly" });
   const line = (note) => `<span class="receive-note" data-kind="${esc(note.kind)}"><span class="receive-note-icon">${receiveNoteIcon(note.kind)}</span><span>${esc(note.text)}</span></span>`;
   return {
     privacyHtml: privacy ? line(privacy) : "",
