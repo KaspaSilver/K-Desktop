@@ -85,7 +85,7 @@ test("no ending in the text being written, nor anywhere saved text is shown (own
   assert.match(kaposts, /composerInput\.value = dropMentionEndings\(draft\.text \|\| ""\);/);
   assert.match(kaposts, /composerInput\.value = dropMentionEndings\(entry\.text \|\| ""\);/);
   assert.match(rooms, /composerInput\.value = dropMentionEndings\(deps\.parseReplyEnvelope/);
-  assert.match(app, /return name \? `@\$\{name\}` : `@\$\{mentionDisplayLabel\(address\)\}`;/);
+  assert.match(app, /return `@\$\{name \|\| address\}`;/);
   // rows and previews
   assert.match(rooms, /return dropMentionEndings\(content\);/);
   for (const shown of [/dropMentionEndings\(item\.snippet\)/, /dropMentionEndings\(item\.body\)/, /plain">\$\{deps\.escapeHtml\(dropMentionEndings\(post\.text\)\)/, /kaPostLinkSnippet\(dropMentionEndings\(post\.text\)\)/, /draft-preview">\$\{deps\.escapeHtml\(dropMentionEndings\(entry\.text\)\)/]) assert.match(kaposts, shown);

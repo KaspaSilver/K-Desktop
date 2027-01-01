@@ -35,3 +35,11 @@ export function translationVerdictKey(post, language, hash) {
   const edited = post?.editedAt && typeof hash === "function" ? `#${hash(String(post.text || ""))}` : "";
   return `${txId}${edited}:${language}`;
 }
+
+/** Whether a translation is the same words as the text (K 712ac6ae PostTranslationService.wordsOnly): a language the server
+ *  doesn't know (Latin) comes back as it was, under a guessed source, and "Translated from Romanian" over the same words
+ *  looked broken. Letters and digits alone: it can drop an emoji or a space. */
+export function sameWords(a, b) {
+  const words = (text) => String(text ?? "").toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+  return words(a) === words(b);
+}

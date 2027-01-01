@@ -118,7 +118,7 @@ import { accountGuard } from "./account-guard.js";
 import { createRepostOrigins, isPlainRepost, quoteCardShown, composerQuoteShown, repostSubjectOf, presentingReposts, repostOriginalsWanted } from "./kaposts-repost-origins.js";
 import { stashFeedSource, restoredFeedIsFresh, feedStashLoadedAt } from "./kaposts-feed-sources.js";
 import { setCapped } from "./capped-map.js";
-import { translationHttpStatusIsFinal, translationVerdictKey, withoutRetryableVerdicts } from "./kaposts-translate-verdicts.js";
+import { sameWords, translationHttpStatusIsFinal, translationVerdictKey, withoutRetryableVerdicts } from "./kaposts-translate-verdicts.js";
 import { isRecentForBanner, bellTimestamp, KAPOST_BANNER_MAX_AGE_MS } from "./notification-recency.js";
 import {
   kapostsOwnedAction, dropKaPostsHeldActions, kapostsCanReplyTo, KAPOSTS_REPLY_NOT_ON_NETWORK,
@@ -1278,6 +1278,26 @@ function mutateRepostSubject(subjectId, transform) {
       if (!post || visited.has(post)) continue;
       visited.add(post);
       if (repostSubject(post)?.id === subjectId) ids.add(post.id);
+      walk(post.comments);
+    }
+  };
+  walk(allPostLists());
+  for (const chain of threadChains.values()) walk(chain);
+  for (const stashed of stashedFeeds.values()) walk(stashed.posts);
+  walk([...openedPosts.values()]);
+  for (const id of ids) mutatePost(id, transform);
+}
+
+/// Every copy of a post by its id on chain: one you posted this session and the same post read from the network have two ids
+/// here (K 712ac6ae mutatePosts(remoteId:)).
+function mutatePostsByRemoteId(remoteId, transform) {
+  const ids = new Set();
+  const visited = new Set();
+  const walk = (list) => {
+    for (const post of list || []) {
+      if (!post || visited.has(post)) continue;
+      visited.add(post);
+      if (remoteId && post.remoteId === remoteId) ids.add(post.id);
       walk(post.comments);
     }
   };
@@ -3309,15 +3329,17 @@ function scheduleVote(post, optionIndex) {
     if (pollVotesInFlight.has(held)) return;
     pollVotesInFlight.add(held);
     renderAll();
+    // on every copy of the poll; one the network brought with this vote already in it isn't counted twice (K 712ac6ae)
+    const showVote = () => mutatePostsByRemoteId(held, (p) => {
+      if (!p.poll || p.poll.myVote === optionIndex) return;
+      if (p.poll.myVote != null && p.poll.counts[p.poll.myVote] != null) p.poll.counts[p.poll.myVote] = Math.max(0, p.poll.counts[p.poll.myVote] - 1);
+      else p.poll.total += 1;
+      p.poll.counts[optionIndex] = (p.poll.counts[optionIndex] || 0) + 1;
+      p.poll.myVote = optionIndex;
+    });
     try {
       const txid = await submitKaPollVote({ engine: deps.engine, pollId: held, optionIndex }).finally(() => pollVotesInFlight.delete(held));
-      mutatePost(post.id, (p) => {
-        if (!p.poll) return;
-        if (p.poll.myVote != null && p.poll.counts[p.poll.myVote] != null) p.poll.counts[p.poll.myVote] = Math.max(0, p.poll.counts[p.poll.myVote] - 1);
-        else p.poll.total += 1;
-        p.poll.counts[optionIndex] = (p.poll.counts[optionIndex] || 0) + 1;
-        p.poll.myVote = optionIndex;
-      });
+      showVote();
       renderAll();
       showActionToast("Vote posted to the network", txid);
       refreshPollNumbers(post);
@@ -3325,6 +3347,7 @@ function scheduleVote(post, optionIndex) {
       // The card only moves once the vote has gone out, so there's nothing to undo (iOS ee5ec98).
       deps.appendEngineLog?.(`KaPost vote failed: ${error.message}`);
       if (!kapostOutcomeUnknown(error)) showFailureToast("Couldn't post your vote", error);
+      else showVote(); // it may have gone out: shown, as a like is, or the live buttons ask for a second one
       renderAll();
     }
   }, null, "Voting");
@@ -3337,7 +3360,7 @@ async function refreshPollNumbers(post) {
     // Right after a vote the indexer may not have seen the transaction yet and answers with no
     // vote of ours: keep the optimistic state rather than re-opening the options (a second
     // vote would be a second fee). The feed carries the settled numbers next time.
-    if (fresh) { mutatePost(post.id, (p) => { if (fresh.myVote == null && p.poll?.myVote != null) return; p.poll = fresh; }); renderAll(); }
+    if (fresh) { mutatePostsByRemoteId(post.remoteId, (p) => { if (fresh.myVote == null && p.poll?.myVote != null) return; p.poll = fresh; }); renderAll(); }
   } catch { /* the feed carries the numbers next time */ }
 }
 
@@ -8330,6 +8353,8 @@ async function translatePost(post) {
       // The server just said what the post's language is; believe it, so every other copy of this
       // text on screen stops offering too.
       if (entry.source) kapostDetected.set(detectionKeyFor(post.text), String(entry.source).split("-")[0].toLowerCase());
+    } else if (sameWords(entry.text, post.text)) {
+      kapostTranslations.set(key, { status: "unavailable", reason: "Translation unavailable" });
     } else {
       kapostTranslations.set(key, {
         status: "translated",
@@ -8406,6 +8431,8 @@ export async function translateText(key, text) {
       } else if (entry.untranslated || !entry.text || entry.source === target) {
         kapostTranslations.set(key, { status: "unavailable", reason: "Already in your language" });
         if (entry.source) kapostDetected.set(detectionKeyFor(text), String(entry.source).split("-")[0].toLowerCase());
+      } else if (sameWords(entry.text, text)) {
+        kapostTranslations.set(key, { status: "unavailable", reason: "Translation unavailable" });
       } else {
         kapostTranslations.set(key, { status: "translated", text: String(entry.text), sourceName: languageDisplayName(entry.source) });
       }

@@ -18790,10 +18790,10 @@ document.querySelector("[data-help-kusdt]")?.addEventListener("click", () => { o
 const APP_VERSION = "5.7";
 // The build shown: "5.5.1 (1)". Bumped by one on every push, so About says exactly which build is
 // running; it starts over at 1 with each new version (5.5 ran from 1 to 65).
-const APP_DISPLAY_BUILD = 3;
+const APP_DISPLAY_BUILD = 4;
 // Never shown, never reset: bumped by one on every push too, so an open K compares builds in order
 // (ui/app-update.js reads version.json's build) - a reset count would leave everyone behind.
-const APP_BUILD = 529;
+const APP_BUILD = 530;
 // "5.2.2 (194)", as iOS AppVersion.display writes it.
 const APP_VERSION_LABEL = `${APP_VERSION} (${APP_DISPLAY_BUILD})`;
 // The log across reloads starts with this page load's "Launch K …" line (iOS 8e1c3500).
@@ -34870,6 +34870,21 @@ function setReactionSendStatus(key, status, { retry = null, rerender = null } = 
 }
 
 
+/** A new try of yours on a message: an earlier one's Retry isn't shown for it. */
+function forgetReactionStatus(prefix) {
+  for (const key of [...reactionSendStatus.keys()]) if (key.startsWith(prefix)) reactionSendStatus.delete(key);
+}
+
+/** A reaction that may have gone out stays as it is, as in public chats (K 712ac6ae): no red mark, and no Retry that could pay
+ *  twice. Its copy from the chain settles it. */
+function reactionMayHaveGone(error, statusKey, rerender) {
+  if (error?.code !== SEND_OUTCOME_UNKNOWN) return false;
+  if (statusKey) reactionSendStatus.delete(statusKey);
+  appendEngineLog("Reaction outcome unknown (left as it is)");
+  try { rerender?.(); } catch { /* drawn with the next change */ }
+  return true;
+}
+
 async function sendReaction(conversationEntry, targetMessage, emoji) {
   const contact = contactForConversation(conversationEntry);
   if (!contact || !engine.address) return;
@@ -34877,6 +34892,8 @@ async function sendReaction(conversationEntry, targetMessage, emoji) {
   const myAddress = engine.address;
   const existing = (conversationEntry.reactionsByTxId?.[targetTxId] || []).find((entry) => entry.reactorAddress === myAddress);
   const action = existing?.emoji === emoji ? "remove" : "add";
+  const heldEvent = conversationEntry.lastReactionEvent;
+  forgetReactionStatus(`dm|${targetTxId}|`);
 
   if (action === "add") applyLocalReaction(conversationEntry, targetTxId, myAddress, emoji);
   else removeLocalReaction(conversationEntry, targetTxId, myAddress);
@@ -34904,11 +34921,19 @@ async function sendReaction(conversationEntry, targetMessage, emoji) {
       await engine.sendMessageOnchain({ envelope, amountKas: onchainAmountKas(), feeKas: "0", onStatus: () => {}, ownerAddress: envelope.fromAddress });
       if (statusKey) setReactionSendStatus(statusKey, "sent", { rerender });
     } catch (error) {
+      if (reactionMayHaveGone(error, statusKey, rerender)) return;
       // The pill turns red with a Retry; the reason goes to the same toast a failed send uses
       // (iOS 57b5aaf) - a reaction failing instantly on every attempt gave nothing to go on.
       appendEngineLog(`Reaction send failed (local state already applied): ${error.message}`);
-      showCopyToast(`Reaction failed: ${userFacingError(error)}`);
+      showCopyToast(`Reaction failed: ${userFacingError(error)}`, { style: "error" });
       if (statusKey) setReactionSendStatus(statusKey, "failed", { retry: attempt, rerender });
+      else if (engine.address === myAddress && !(conversationEntry.reactionsByTxId?.[targetTxId] || []).some((entry) => entry.reactorAddress === myAddress)) {
+        // a removal that didn't go out: the others still see it, so it's back, in red, and Retry removes it again (K sendReaction)
+        applyLocalReaction(conversationEntry, targetTxId, myAddress, emoji, 1);
+        conversationEntry.lastReactionEvent = heldEvent;
+        persistState();
+        setReactionSendStatus(`dm|${targetTxId}|${emoji}`, "failed", { retry: () => sendReaction(conversationEntry, targetMessage, emoji), rerender });
+      }
     }
   };
   await attempt();
@@ -39994,7 +40019,7 @@ async function sendGroupEdit(groupId, targetMessage, encodedText) {
       const outcome = outgoingEdits.neverLeft(editKey, clean, now);
       if (outcome.goesBack) settle(outcome.to);
       appendEngineLog(`Group edit send failed: ${error.message}`);
-      if (engine.address === owner) showCopyToast(`Edit failed: ${userFacingError(error)}`);
+      if (engine.address === owner) showCopyToast(`Edit failed: ${userFacingError(error)}`, { style: "error" });
     }
   }
   if (activeGroupId === groupId) renderGroupMessages();
@@ -40009,7 +40034,9 @@ async function sendGroupReaction(groupId, targetMessage, emoji) {
   if (mgr.isRemoved(groupId)) { showCopyToast(REMOVED_FROM_GROUP); return; }
   const mine = groupReactionsFor(groupId, targetKey, targetMessage.msgIdHex).find((e) => e.reactorAddress === engine.address);
   const action = mine?.emoji === emoji ? "remove" : "add";
-  applyGroupReaction(groupId, targetKey, engine.address, action === "remove" ? null : emoji, action);
+  const owner = engine.address;
+  forgetReactionStatus(`grp|${targetKey}|`);
+  applyGroupReaction(groupId, targetKey, owner, action === "remove" ? null : emoji, action);
   if (activeGroupId === groupId) renderGroupMessages();
   const payload = JSON.stringify({ type: "reaction", targetTxId: targetKey, emoji, action });
   const statusKey = action === "add" ? `grp|${targetKey}|${emoji}` : null;
@@ -40020,9 +40047,15 @@ async function sendGroupReaction(groupId, targetMessage, emoji) {
       await mgr.sendGroupMessage(groupId, payload);
       if (statusKey) setReactionSendStatus(statusKey, "sent", { rerender });
     } catch (error) {
+      if (reactionMayHaveGone(error, statusKey, rerender)) return;
       appendEngineLog(`Group reaction send failed (local applied): ${error.message}`);
-      showCopyToast(`Reaction failed: ${userFacingError(error)}`);
+      showCopyToast(`Reaction failed: ${userFacingError(error)}`, { style: "error" });
       if (statusKey) setReactionSendStatus(statusKey, "failed", { retry: attempt, rerender });
+      else if (engine.address === owner && !groupReactionsFor(groupId, targetKey, targetMessage.msgIdHex).some((e) => e.reactorAddress === owner)) {
+        // as in private chats: it's back, in red, and Retry removes it again
+        applyGroupReaction(groupId, targetKey, owner, emoji, "add");
+        setReactionSendStatus(`grp|${targetKey}|${emoji}`, "failed", { retry: () => sendGroupReaction(groupId, targetMessage, emoji), rerender });
+      }
     }
   };
   await attempt();
@@ -43133,12 +43166,13 @@ function encodeGroupMentions(text) {
     .filter((m) => m.name);
   return encodeGroupMentionText(out, members);
 }
-/** Group text back into the composer for an edit: a mention of someone with a username as
- *  "@name" (so it encodes again on send), anyone else as their name. */
+/** Group text back into the composer for an edit: a mention of someone with a username as "@name" (so it encodes again on
+ *  send); anyone else's, and yours, stays "@address". Never your own name for them: only usernames turn back into mentions,
+ *  so that name went out to the whole group (K 712ac6ae). */
 function decodeGroupMentionsForEditing(text) {
   return String(text || "").replace(CHAT_MENTION_TOKEN_RE, (_, address) => {
-    const name = mentionUsernameOf(address);
-    return name ? `@${name}` : `@${mentionDisplayLabel(address)}`;
+    const name = address === engine.address ? "" : mentionUsernameOf(address);
+    return `@${name || address}`;
   });
 }
 
