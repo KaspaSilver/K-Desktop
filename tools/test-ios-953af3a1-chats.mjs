@@ -236,7 +236,7 @@ await test("M9 + Low: the sweep marks the catch-up done only for its own account
   const sweep = between("async function refreshAllConversations(", "function startAutomaticRefresh(");
   assert.match(sweep, /const sweepState = state;/);
   assert.match(sweep, /quantumSafeMemoReadsShort\.delete\(sweepWallet\);\s+if \(hasIndexer\) try \{ catchingUpQuantumSafe = await rewindForQuantumSafeCatchUp\(\); \}/);
-  assert.match(sweep, /const sweepCaughtUp = \(\) => !sweepFailures && engine\.address === sweepWallet && state === sweepState && !quantumSafeMemoReadsShort\.has\(sweepWallet\);/);
+  assert.match(sweep, /const sweepCaughtUp = \(\) => !sweepFailures && engine\.address === sweepWallet && state === sweepState && !quantumSafeMemoReadsShort\.has\(sweepWallet\) && everyChatRead\(\);/);
   assert.match(sweep, /persistState\(\);\s+await flushChatStorage\(\);\s+if \(sweepCaughtUp\(\)\) quantumSafe\.noteCaughtUp\(sweepWallet\);/);
 });
 

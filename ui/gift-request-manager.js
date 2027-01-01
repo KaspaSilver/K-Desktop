@@ -20,6 +20,8 @@ const PHONE_KEY = "kachat-giftask-phone-v1";
  *  one key for every account before, read once and moved to its account's own). */
 export const GIFT_REQUEST_PENDING_KEY = "kachat-gift-request-pending-v1";
 export const GIFT_REQUEST_PENDING_KEY_V2 = "kachat-gift-request-pending-v2";
+const SEALS_KEPT = 5_000;
+const sealEnd = (payload) => String(payload || "").toLowerCase().slice(-64);
 const pendingKeyOf = (account) => `${GIFT_REQUEST_PENDING_KEY_V2}:${String(account || "").toLowerCase()}`;
 
 const failure = {
@@ -62,6 +64,10 @@ const sum = (coins) => coins.reduce((total, coin) => total + BigInt(coin.amountS
  */
 export function createGiftRequestManager(deps, { storage = globalThis.localStorage, now = () => Date.now(), wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms)) } = {}) {
   let account = null, requests = [], deleted = [], deletedSet = new Set(), potSompi = null, isTaking = false;
+  /** The sealed notes read so far, each "its end, a space, the request it came in", oldest first: each asker seals theirs afresh,
+   *  so the same one a second time isn't them asking (K 2027-01-01). `sealsOwed` until the pots' history was read for the ones
+   *  from before this was kept. */
+  let seals = [], sealsOwed = true;
   let lastRefresh = 0, refreshingFor = null, isRefreshing = false, isTakingOut = false, isMerging = false, asking = false;
   /** Accounts whose own quantum-safe key a read found on chain (K quantumSafeConfirmed): only then does their link turn to
    *  version 2 and the old pot's Kaspa move over, so nobody asking meets an empty pot while the record is on its way. */
@@ -79,12 +85,14 @@ export function createGiftRequestManager(deps, { storage = globalThis.localStora
     if (current === account) return;
     account = current;
     requests = []; deleted = []; deletedSet = new Set(); potSompi = null; isTaking = false; lastRefresh = 0;
+    seals = []; sealsOwed = true;
     if (!current) return;
     const saved = readJson(deps.scopedKey(GIFT_REQUESTS_KEY), null);
     if (saved && Array.isArray(saved.requests)) {
       requests = saved.requests.filter((r) => r && typeof r.id === "string" && typeof r.address === "string");
       deleted = Array.isArray(saved.deleted) ? saved.deleted.filter((id) => typeof id === "string") : [];
       deletedSet = new Set(deleted);
+      if (Array.isArray(saved.seals)) { seals = saved.seals.filter((seal) => typeof seal === "string"); sealsOwed = false; }
     }
   }
   function save() {
@@ -94,7 +102,7 @@ export function createGiftRequestManager(deps, { storage = globalThis.localStora
       const waiting = requests.filter((r) => r.answer?.kind === "waiting"), rest = requests.filter((r) => r.answer?.kind !== "waiting");
       requests = [...waiting, ...rest].slice(0, MOST_KEPT).sort((a, b) => b.at - a.at);
     }
-    writeJson(deps.scopedKey(GIFT_REQUESTS_KEY), { requests, deleted: deleted.slice(-2_000) });
+    writeJson(deps.scopedKey(GIFT_REQUESTS_KEY), { requests, deleted: deleted.slice(-2_000), ...(sealsOwed ? {} : { seals: seals.slice(-SEALS_KEPT) }) });
   }
   /** The pot this account's link takes requests in now: version 2 once its quantum-safe key is on chain, else version 1. */
   const pot = () => {
@@ -160,12 +168,12 @@ export function createGiftRequestManager(deps, { storage = globalThis.localStora
       }
       // both pots' histories: a request to either is one (version 1's from K before 5.6 and K Android)
       const readHistory = async (at) => {
-        let history = await deps.history(at, { maxTransactions: requests.length ? 200 : 1_000 });
+        let history = await deps.history(at, { maxTransactions: requests.length && !sealsOwed ? 200 : 1_000 });
         // The newest 200 don't reach back to the newest request read: K was off a while on a busy link. Back to it, up to
         // 1,000, as K does, or the older ones are never read (audit 2026-12-07 M7).
         const newestKnown = requests.reduce((when, r) => Math.max(when, Number(r.at) || 0), 0);
         const oldestRead = (history?.transactions || []).reduce((when, tx) => Math.min(when, Number(tx.block_time) || Infinity), Infinity);
-        if (requests.length && history?.truncated && oldestRead > newestKnown - 15 * 60_000) {
+        if (requests.length && !sealsOwed && history?.truncated && oldestRead > newestKnown - 15 * 60_000) {
           history = await deps.history(at, { maxTransactions: 1_000 });
         }
         return history;
@@ -183,20 +191,42 @@ export function createGiftRequestManager(deps, { storage = globalThis.localStora
       if (history?.complete) lastRefresh = now();
       const known = new Set(requests.map((r) => r.id));
       const found = [];
-      for (const tx of history?.transactions || []) {
+      const when = (tx) => Number(tx.block_time || tx.accepting_block_time) || Infinity;
+      // oldest first: of two with the same note, the first is the one that was asked
+      const transactions = [...(history?.transactions || [])].sort((a, b) => when(a) - when(b));
+      const read = new Set(seals.map((seal) => seal.slice(0, 64)));
+      const sealsBefore = seals.length;
+      // the first time, the notes of the requests already here (or deleted here, or from before the newest of them) are only noted
+      let listedFrom = 0;
+      if (history.complete && sealsOwed) {
+        if (requests.length) listedFrom = requests.reduce((newest, r) => Math.max(newest, Number(r.at) || 0), 0) - 15 * 60_000;
+        for (const tx of transactions) {
+          const id = String(tx.transaction_id || "").toLowerCase();
+          if (tx.is_accepted === false || !(known.has(id) || deletedSet.has(id) || when(tx) < listedFrom)) continue;
+          const seal = sealEnd(tx.payload);
+          if (seal.length === 64 && !read.has(seal)) { read.add(seal); seals.push(`${seal} ${id}`); }
+        }
+        sealsOwed = false;
+      }
+      for (const tx of transactions) {
         const id = String(tx.transaction_id || "").toLowerCase();
-        if (!id || tx.is_accepted === false || known.has(id) || deletedSet.has(id)) continue;
+        if (!id || tx.is_accepted === false || known.has(id) || deletedSet.has(id) || when(tx) < listedFrom) continue;
         const input = (tx.inputs || []).find((i) => potAddresses.has(String(i.previous_outpoint_address || "").toLowerCase()));
         if (!input || giftRequestEntry(input.signature_script) !== "ask") continue;
         // each note is signed for the pot it went to
         const note = openGiftRequestNote({ payloadHex: tx.payload, privateKey: key, pot: String(input.previous_outpoint_address).toLowerCase(), quantumSafe });
         if (!note || note.a === owner) continue;
+        // a copy of one read already: not listed, and nothing rings
+        const seal = sealEnd(tx.payload);
+        if (read.has(seal)) continue;
+        read.add(seal); seals.push(`${seal} ${id}`);
         found.push({ id, address: note.a, message: note.m, mark: note.d, at: Number(tx.block_time || tx.accepting_block_time) || now(), answer: { kind: "waiting" } });
         known.add(id);
       }
       await fillGiftAmounts(owner);
       // anything slow before rows are added re-checks the account (audit 2026-12-05-2 M8)
       if (owner !== account) return;
+      if (!found.length && seals.length !== sealsBefore) save();
       if (found.length) {
         // oldest first, so "Asked Before" marks the later ones
         for (const request of found.sort((a, b) => a.at - b.at)) {
@@ -888,7 +918,7 @@ export function createGiftRequestManager(deps, { storage = globalThis.localStora
     /** An account deleted from this browser: its waiting request goes (it's kept through Log Out, K audit 2026-12-06 L8). */
     forgetAccount: (address) => { if (address) setPending(address, null); },
     // isRefreshing too: the old account's read skips its own cleanup, and the spinner stayed (audit 2026-12-07 L14)
-    reset: () => { account = null; requests = []; deleted = []; deletedSet = new Set(); potSompi = null; isTaking = false; refreshingFor = null; isRefreshing = false; isTakingOut = false; isMerging = false; changed(); },
+    reset: () => { account = null; requests = []; deleted = []; deletedSet = new Set(); seals = []; sealsOwed = true; potSompi = null; isTaking = false; refreshingFor = null; isRefreshing = false; isTakingOut = false; isMerging = false; changed(); },
     subscribe: (listener) => { listeners.add(listener); return () => listeners.delete(listener); },
   };
 }

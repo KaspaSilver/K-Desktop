@@ -60,6 +60,14 @@ export function createQuantumSafeAccounts({ storage, scopedKey, account, seed, l
     try { keys = quantumSafeKeys(words, address); } catch { return null; } finally { try { words.fill(0); } catch { /* a copy */ } }
     const storeKey = hkdf(sha256, keys.selfKey, enc.encode("kachat-pq-chat-key-store-v1"), new Uint8Array(0), 32);
     const keysKey = scopedKey(QS_CHAT_KEYS_KEY, address);
+    // None saved here, yet this account's chats count as read for their keys: read again, once. The empty list saved says so
+    // (K 2027-01-01; a chat longer than one read had been marked read before its end).
+    if (storage.getItem(keysKey) == null && storage.getItem(scopedKey(QS_CAUGHT_UP_KEY, address)) === "1") {
+      try {
+        storage.setItem(keysKey, bytesToHex(sealSelf(enc.encode("[]"), storeKey)));
+        for (const base of [QS_CAUGHT_UP_KEY, QS_REWOUND_KEY]) storage.removeItem(scopedKey(base, address));
+      } catch { /* storage full: tried again the next time */ }
+    }
     const store = new QuantumSafeChatKeyStore({
       account: address,
       storage: {

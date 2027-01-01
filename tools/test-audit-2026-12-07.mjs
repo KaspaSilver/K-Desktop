@@ -82,7 +82,7 @@ await test("M6-M8: one tab sends a request; the owner reads back far enough; a d
   assert.match(manager, /locks\.request\(`kachat-giftask-\$\{request\.account\}`, \{ ifAvailable: true \}/);
   // by the link's key since two pots (K 9ca47639 linkKey: version 1's address, whichever pot is asked)
   assert.match(manager, /if \(hasAsked\(linkKey\)\) \{ setPending\(me, null\); throw failure\.alreadyAsked\(\); \}/);
-  assert.match(manager, /if \(requests\.length && history\?\.truncated && oldestRead > newestKnown - 15 \* 60_000\) \{/);
+  assert.match(manager, /if \(requests\.length && !sealsOwed && history\?\.truncated && oldestRead > newestKnown - 15 \* 60_000\) \{/);
   assert.match(fnSource(app, "postGiftRequestRow"), /if \(tomb && !tomb\.reopened\) return;/);
 });
 

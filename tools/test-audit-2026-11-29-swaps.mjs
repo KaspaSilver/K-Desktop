@@ -170,7 +170,7 @@ await check("#7 the payment record: the same bytes as before for every amount JS
     assert.throws(() => KP.paymentRecordJson({ amountSompi: bad }), /Payment amount is required/, String(bad));
   }
   assert.doesNotMatch(app, /amountSompi: Number\((?:amountSompi|totalSompi|requestedSompi)\)/, "no float on the way in");
-  assert.match(app, /buildPaymentPayload\(\{ receiver: contact\.address, note: memo, amountSompi: exactSompiArg\(requestedSompi\) \}\)/);
+  assert.match(app, /buildPaymentPayload\(\{ receiver: contact\.address, note: memo, amountSompi: exactSompiArg\(requestedSompi\), sender: payer \}\)/);
   assert.match(app, /engine, receiver, note, amountSompi: exactSompiArg\(amountSompi\), postId: tip\.postId/);
 });
 

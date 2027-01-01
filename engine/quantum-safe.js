@@ -33,6 +33,8 @@ const KEM_PUBLIC_KEY_BYTES = 1216;
 const SIG_PUBLIC_KEY_BYTES = 1952;
 const SIG_BYTES = 3309;
 const WRAPPED_BYTES = 12 + 32 + 16;
+/** What a setup adds to the text it seals: a fee estimate's, for the one text per chat that carries it. */
+export const SETUP_OVERHEAD_BYTES = 4 + 4 + KEM_CIPHERTEXT_BYTES + WRAPPED_BYTES + 12 + 16;
 
 export function concatBytes(...parts) {
   const total = parts.reduce((sum, part) => sum + part.length, 0);
@@ -67,6 +69,9 @@ export function quantumSafeKeys(seed64, chattingAddress) {
     account,
     root,
     selfKey: kdf(root, "kachat-self-v1", new Uint8Array(0)),
+    // an exported chat archive's (Encrypted Backup Envelope version 2, owner 2027-01-01): from the words, so a quantum
+    // computer can't work it out from the address
+    archiveKey: kdf(root, "kachat-archive-v2", new Uint8Array(0)),
     kemSeed: (kid = 0) => kdf(root, "kachat-pq-kem-v1", u32le(kid)),
     sigSeed: (kid = 0) => kdf(root, "kachat-pq-sig-v1", u32le(kid)),
   });
@@ -144,7 +149,7 @@ export const directionKey = (chatKey, sender) => kdf(chatKey.key, chatKey.convId
 export const peerOf = (chatKey, account) => (String(account).toLowerCase() === chatKey.initiator ? chatKey.responder : chatKey.initiator);
 
 export function parseSetup(blob) {
-  if (quantumSafeKind(blob) !== QS_KIND.setup || blob.length < 4 + 4 + KEM_CIPHERTEXT_BYTES + WRAPPED_BYTES + 12 + 16) return null;
+  if (quantumSafeKind(blob) !== QS_KIND.setup || blob.length < SETUP_OVERHEAD_BYTES) return null;
   const ciphertext = blob.slice(8, 8 + KEM_CIPHERTEXT_BYTES);
   return {
     kid: readU32(blob, 4),
@@ -375,6 +380,9 @@ export function openQuantumSafe(sealed, context) {
   if (kind == null || !context?.keys) return { status: "not" };
   const { keys, store } = context;
   const account = keys.account;
+  // notes to yourself and boxes are never a message from somebody else (K 2027-01-01)
+  const from = String(context.counterpart || "").toLowerCase();
+  if (from && from !== account && (kind === QS_KIND.selfSealed || kind === QS_KIND.box)) return { status: "not" };
   try {
     if (kind === QS_KIND.message) {
       const convId = messageConvId(sealed);

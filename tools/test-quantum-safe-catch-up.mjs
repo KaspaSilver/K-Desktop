@@ -171,7 +171,7 @@ await test("a payment since then without a memo is read once more; the sweep mar
   const sweep = between("async function refreshAllConversations(", "function startAutomaticRefresh(");
   assert.ok(sweep.indexOf("await rewindForQuantumSafeCatchUp()") < sweep.indexOf("syncIncomingHandshakeRequests({ quiet, catchUp })"), "before anything is read");
   // (audit 2026-12-21: the chats are on disk first, a switch away and back counts, the memos must be read in full)
-  assert.match(sweep, /const sweepCaughtUp = \(\) => !sweepFailures && engine\.address === sweepWallet && state === sweepState && !quantumSafeMemoReadsShort\.has\(sweepWallet\);/);
+  assert.match(sweep, /const sweepCaughtUp = \(\) => !sweepFailures && engine\.address === sweepWallet && state === sweepState && !quantumSafeMemoReadsShort\.has\(sweepWallet\) && everyChatRead\(\);/);
   assert.match(sweep, /if \(catchingUpQuantumSafe && sweepCaughtUp\(\)\) \{\s+persistState\(\);\s+await flushChatStorage\(\);\s+if \(sweepCaughtUp\(\)\) quantumSafe\.noteCaughtUp\(sweepWallet\);/);
 });
 

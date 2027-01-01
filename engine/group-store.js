@@ -249,6 +249,20 @@ function saveCounterMarksAll(all) {
   catch { return false; }
 }
 
+/** Other roots the admin signed for an epoch, by its number: two of the admin's devices changing a quantum-safe group at once make
+ *  two for the same one, and messages went out under both (K GroupBag.replacedRoots, audit 2027-01-01). Keeps `rootHex` on
+ *  `record`; false when it's held already. At most four an epoch. */
+const REPLACED_ROOTS_PER_EPOCH = 4;
+export function withReplacedRoot(record, rootHex, epoch) {
+  const key = String(epoch), root = String(rootHex || "").toLowerCase();
+  const same = (held) => String(held || "").toLowerCase() === root;
+  if (!root || same(record.previousRootsHex?.[key]) || (Number(epoch) === Number(record.currentEpoch) && same(record.groupRootEpochHex))) return false;
+  const held = Array.isArray(record.replacedRootsHex?.[key]) ? record.replacedRootsHex[key] : [];
+  if (held.some(same)) return false;
+  record.replacedRootsHex = { ...(record.replacedRootsHex || {}), [key]: [...held, root].slice(-REPLACED_ROOTS_PER_EPOCH) };
+  return true;
+}
+
 export class GroupManager {
   constructor(engine) {
     this.sinceSupported = null;   // null = not asked yet, false = indexer has no /since read
@@ -587,6 +601,8 @@ export class GroupManager {
     const root = String(rootHex || "");
     if (!root || !record) return;
     const key = String(epoch);
+    // another root for an epoch that has one: both are kept (messages went out under each), never one over the other
+    if (record.previousRootsHex?.[key] && record.previousRootsHex[key] !== root) { this._keepReplacedRoot(record.groupId, root, epoch); return; }
     // Written onto a fresh read of the record, never onto the caller's copy (DSK-053).
     this._mutate(record.groupId, (fresh) => {
       const roots = { ...(fresh.previousRootsHex || {}) };
@@ -599,6 +615,17 @@ export class GroupManager {
       // cursors makes the next sweep re-walk from the start and pick it all up. Re-reading is
       // cheap and idempotent: the app dedupes on msg_id and txid.
       fresh.cursors = {};
+      return true;
+    }, { required: true });
+  }
+
+  /** A second root for an epoch this device has one for (withReplacedRoot): what went out under it was turned away, so the
+   *  cursors are dropped and it's read again. */
+  _keepReplacedRoot(groupId, rootHex, epoch) {
+    this._mutate(groupId, (fresh) => {
+      if (!withReplacedRoot(fresh, rootHex, epoch)) return false;
+      fresh.cursors = {};
+      fresh.cursorTimes = {};
       return true;
     }, { required: true });
   }
@@ -682,9 +709,10 @@ export class GroupManager {
   //  - at most CONTROL_PAGE_BUDGET pages a pass; the next pass resumes from the stored cursor;
   //  - re-reading is harmless: applyControl ignores a root it already holds, archives an older
   //    one, and a photo control not newer than the last one applied.
+  // True when it was read to its end.
   async _catchUpControlByRecipient(events) {
     const wallet = this.walletAddress;
-    if (!wallet || typeof this.engine.scanGroupControlByRecipientPage !== "function") return;
+    if (!wallet || typeof this.engine.scanGroupControlByRecipientPage !== "function") return false;
     const indexer = String(this.engine.groupIndexerUrl?.() || "");
     const stored = this.groupControlCursor(wallet);
     let cursor = stored && String(stored.indexer || "") === indexer && stored.cursor ? String(stored.cursor) : null;
@@ -692,9 +720,9 @@ export class GroupManager {
     let at = cursor ? Number(stored.at) || 0 : 0;
     const rewinds = this._cursorRewinds;
     for (let pagesLeft = CONTROL_PAGE_BUDGET; pagesLeft > 0; pagesLeft -= 1) {
-      if (this.walletAddress !== wallet) return; // switched mid-walk: the cursor is not this wallet's
+      if (this.walletAddress !== wallet) return false; // switched mid-walk: the cursor is not this wallet's
       const page = await this.engine.scanGroupControlByRecipientPage(cursor, CONTROL_PAGE_LIMIT);
-      if (this.walletAddress !== wallet) return;
+      if (this.walletAddress !== wallet) return false;
       for (const row of page?.rows || []) {
         at = Math.max(at, Number(row.blockTime) || 0);
         // One row that throws must not pin the cursor in front of it forever.
@@ -707,7 +735,7 @@ export class GroupManager {
           // page is read again on a later pass (audit 2026-11-25). Re-reading is harmless.
           if (error?.code === GROUP_STORE_NOT_SAVED) {
             this.engine.log?.(`Group control walk paused: ${error.message}`);
-            return;
+            return false;
           }
           this.engine.log?.(`Group control row skipped: ${error?.message || error}`);
         }
@@ -716,12 +744,13 @@ export class GroupManager {
       const advanced = next != null && next !== cursor;
       if (advanced) cursor = next;
       const atEnd = Number(page?.rawCount ?? page?.rows?.length ?? 0) < CONTROL_PAGE_LIMIT || !advanced;
-      if (rewinds !== this._cursorRewinds) return; // rewound under this walk: the rewind stands
+      if (rewinds !== this._cursorRewinds) return false; // rewound under this walk: the rewind stands
       if (cursor) this._saveGroupControlCursor(wallet, { cursor, indexer, caughtUp: atEnd, ...(at ? { at } : {}) });
-      if (atEnd) return;
+      if (atEnd) return true;
     }
     // Budget spent mid-stream: the walk up to `cursor` was contiguous, so the next pass resumes
     // from it and loses nothing (already stored above, marked not caught up).
+    return false;
   }
 
   // --- group invites (iOS bfe9f022) ---
@@ -1011,7 +1040,9 @@ export class GroupManager {
    * Import a group from a cross-platform backup archive (ChatHistoryArchive.groups). Carries
    * the full key material - including the admin's groupSeed - so a second device of the same
    * account recovers groups it created (which have no on-chain invite addressed to us) as well
-   * as member groups. Returns true if a group was created or advanced to a newer epoch.
+   * as member groups. A group this device is at the archive's epoch or past it with keeps its own keys, name,
+   * members and photo; the archive adds the older roots (and, in the app, its messages: until 2027-01-01 such a
+   * group was passed over, its history with it). Returns true when the archive's messages belong here.
    *
    * deviceId and msgCounter are intentionally NOT taken from the archive: they are per-device
    * (spec), and reusing the exporting device's values would let this device's sends collide
@@ -1025,8 +1056,8 @@ export class GroupManager {
     if (this.isGroupTombstoned(groupId, g.adminSigningPub || null)) return false;
     const incomingEpoch = Number(g.currentEpoch || 0);
     const existing = this.getGroup(groupId);
-    // Never downgrade to an older epoch than what we already hold.
-    if (existing && Number(existing.currentEpoch || 0) > incomingEpoch) return false;
+    // this device's own keys are the archive's or newer: they stay the current ones
+    const keepsOwn = Boolean(existing?.groupRootEpochHex) && Number(existing.currentEpoch || 0) >= incomingEpoch;
     // a group already here keeps its admin, as on chain (K GroupChatService)
     if (existing?.adminSigningPub && g.adminSigningPub && String(existing.adminSigningPub).toLowerCase() !== String(g.adminSigningPub).toLowerCase()) return false;
     const sameEpoch = Boolean(existing) && Number(existing.currentEpoch || 0) === incomingEpoch;
@@ -1040,6 +1071,29 @@ export class GroupManager {
         previousRootsHex[epoch] = String(root);
         gainedRoot = true;
       }
+    }
+    const isRoot = (root) => /^[0-9a-f]{64}$/i.test(String(root || ""));
+    // another root the archive has for an epoch: messages went out under it too
+    const keepOthers = (held) => {
+      let gained = isRoot(g.groupRootEpoch) && withReplacedRoot(held, String(g.groupRootEpoch), incomingEpoch);
+      if (g.previousRoots && typeof g.previousRoots === "object" && !Array.isArray(g.previousRoots)) {
+        for (const [epoch, root] of Object.entries(g.previousRoots)) {
+          if (/^\d+$/.test(epoch) && isRoot(root) && withReplacedRoot(held, String(root), Number(epoch))) gained = true;
+        }
+      }
+      return gained;
+    };
+    if (keepsOwn) {
+      if (Number(existing.currentEpoch) > incomingEpoch && isRoot(g.groupRootEpoch) && !previousRootsHex[String(incomingEpoch)]) {
+        previousRootsHex[String(incomingEpoch)] = String(g.groupRootEpoch);
+        gainedRoot = true;
+      }
+      const held = { ...existing, previousRootsHex, groupSeedHex: existing.groupSeedHex || (g.groupSeed ? String(g.groupSeed) : null), photoHex: existing.photoHex || (g.photo ? String(g.photo) : null) };
+      if (keepOthers(held)) gainedRoot = true;
+      if (gainedRoot) { held.cursors = {}; held.cursorTimes = {}; }
+      this._put(held, { required: true });
+      this._noteRootNotFromSeed(held);
+      return true;
     }
     if (existing?.groupRootEpochHex && existing.currentEpoch != null && !sameEpoch) previousRootsHex[String(existing.currentEpoch)] = existing.groupRootEpochHex;
 
@@ -1077,8 +1131,18 @@ export class GroupManager {
     };
     if (!sameEpoch) delete record.owedRoots; // that key was handed out by whichever device made it
     if (!record.groupRootEpochHex || !record.blindingKeyHex) return false; // unusable without keys
-    this._put(record);
+    keepOthers(record);
+    this._put(record, { required: true });
+    this._noteRootNotFromSeed(record);
     return true;
+  }
+  /** A root the seed doesn't make came the quantum-safe way: noted before anything can send the admin's own copy, which went
+   *  out today's way until the chain was read (audit 2027-01-01). */
+  _noteRootNotFromSeed(record) {
+    if (!record.groupSeedHex) return;
+    let fromSeed;
+    try { fromSeed = G.bytesToHex(G.deriveGroupRootEpoch(G.hexToBytes(record.groupSeedHex), G.hexToBytes(record.groupId), Number(record.currentEpoch))); } catch { return; }
+    if (fromSeed !== String(record.groupRootEpochHex).toLowerCase()) this._noteQuantumSafeEpoch(record.groupId, record.currentEpoch);
   }
 
   // --- roster helper: resolve each address to its x-only pubkey ---
@@ -1571,6 +1635,20 @@ export class GroupManager {
         let ready = false;
         try { ready = await this._quantumSafeEpochDecision(group.members.map((m) => m.address)); } catch { ready = false; }
         if (!ready || this.walletAddress !== owner || this.isQuantumSafe(group.groupId) || busy(group.groupId)) continue;
+        // Nobody asked for this one, and another of the admin's devices may have just changed the group: only once the
+        // group's latest news is read to its end (audit 2027-01-01). What that read brings is shown by the next pass.
+        const news = [];
+        let isCurrent = false;
+        try { isCurrent = await this._catchUpControlByRecipient(news); } catch { isCurrent = false; }
+        if (news.length && this.walletAddress === owner) this._heldEvents = { wallet: owner, events: [...(this._heldEvents?.wallet === owner ? this._heldEvents.events : []), ...news] };
+        if (this.walletAddress !== owner) return upgraded;
+        if (!isCurrent) { this.engine.log?.("Groups: the latest changes couldn't be read, so none is made quantum-safe yet."); return upgraded; }
+        const now = this.getGroup(group.groupId);
+        if (!now?.isAdmin || this.isQuantumSafe(group.groupId)) continue;
+        if (now.currentEpoch !== group.currentEpoch) {
+          try { ready = await this._quantumSafeEpochDecision(now.members.map((m) => m.address)); } catch { ready = false; }
+          if (!ready || this.walletAddress !== owner) continue;
+        }
         this._qsUpgradeTriedAt.set(group.groupId, Date.now());
         try {
           // nor one another of the admin's devices made quantum-safe while the lock was awaited (K audit 2026-12-21 L-Groups)
@@ -1656,8 +1734,10 @@ export class GroupManager {
         // Anyone who knows the id can sign a root naming themselves admin and box it to you (K audit 2026-12-20 H1): only the held
         // group's own admin marks it quantum-safe, or everyone without a key would be refused and the admin locked out of adding and
         // removing members. An invite not answered yet keeps its note under its admin, until it's accepted (`_joinInvite`).
+        // a member's device goes by who sent it (K 2027-01-01); a blank sender passes, as for a photo
         const inviteId = G.groupInviteKey(groupId, rootAdmin), heldAdmin = String(held?.adminSigningPub || "").toLowerCase();
-        if (!held && !adminHere && !this._inviteAnswers().accepted.includes(inviteId)) this._noteQuantumSafeEpoch(inviteId, payload.epoch);
+        if (!adminHere && !(await this._rootSenderAllowed(senderAddress, rootAdmin))) this.engine.log?.(`Group ${groupId.slice(0, 12)}: a key not sent by its admin doesn't mark it quantum-safe.`);
+        else if (!held && !adminHere && !this._inviteAnswers().accepted.includes(inviteId)) this._noteQuantumSafeEpoch(inviteId, payload.epoch);
         else if (!heldAdmin || heldAdmin === rootAdmin) this._noteQuantumSafeEpoch(groupId, payload.epoch);
       }
       const result = await this._applyRoot(payload, senderAddress, blockTime);
@@ -1863,7 +1943,11 @@ export class GroupManager {
     // epoch's keys still count, since only the admin can sign those: an admin device on an older app
     // would otherwise cut every member off from the group's new messages.
     if (existing?.rosterVersion != null && Number(payload.roster_version || 0) < Number(existing.rosterVersion)) {
-      if (!(payload.epoch > existing.currentEpoch)) return null;
+      if (!(payload.epoch > existing.currentEpoch)) {
+        // its keys may still be ones messages went out under
+        this._keepReplacedRoot(groupId, payload.group_root_epoch, payload.epoch);
+        return null;
+      }
       const { roster_version: _version, roster_sig: _sig, ...keysOnly } = payload;
       payload = { ...keysOnly, members: (existing.members || []).map((m) => m.address), name: existing.name };
       roster = (existing.members || []).map((m) => ({ ...m }));
@@ -1907,6 +1991,7 @@ export class GroupManager {
         }
         return roots;
       })(),
+      replacedRootsHex: existing?.replacedRootsHex || {},
       // Joining a group, or having its roster change, can make history readable that was not a
       // moment ago - and the scan advances its cursor past anything it could not decode. Re-walk
       // once from the start so that history is actually asked for. Idempotent: the app dedupes on
@@ -1936,6 +2021,11 @@ export class GroupManager {
       photoUpdatedAt: existing?.photoUpdatedAt || 0,
       updatedAt: 0,
     };
+    // another root for the same epoch: messages went out under the one it replaces too (audit 2027-01-01), so they're read again
+    if (existing && !isNewEpoch && existing.groupRootEpochHex && withReplacedRoot(record, existing.groupRootEpochHex, payload.epoch)) {
+      record.cursors = {};
+      record.cursorTimes = {};
+    }
     this._put(record, { required: true }); // the new root: thrown if it could not be saved (audit 2026-11-25)
     const kind = existing ? "root-updated" : (isAdminRecord ? "recovered" : "joined");
     // Membership diff, so the UI can show iMessage-style "X was added/removed" lines to every
@@ -1982,9 +2072,13 @@ export class GroupManager {
       // a retired root archived when its rotation arrived first (a quantum-safe epoch's is random), then the seed's
       rootHex = this._rootHexFor(record, parsed.epoch);
       if (!rootHex) { if (rejections) rejections.noRootForEpoch += 1; return null; }
-      let plaintext;
-      try { plaintext = G.openGroupMessage(parsed, { groupId: G.hexToBytes(record.groupId), groupRootEpoch: G.hexToBytes(rootHex) }); }
-      catch { if (rejections) rejections.decryptFailed += 1; return null; }
+      // its epoch's root, else another that epoch had (replacedRootsHex)
+      let plaintext = null;
+      for (const root of [rootHex, ...(record.replacedRootsHex?.[String(parsed.epoch)] || [])]) {
+        try { plaintext = G.openGroupMessage(parsed, { groupId: G.hexToBytes(record.groupId), groupRootEpoch: G.hexToBytes(root) }); break; }
+        catch { /* the next one */ }
+      }
+      if (plaintext == null) { if (rejections) rejections.decryptFailed += 1; return null; }
       // All of that passes for a copy of someone's payload in a new transaction too, so the id is
       // claimed here, before a message, reaction, edit or status can act on it.
       if (tx && !this._claimMessageId(record.groupId, parsed, tx.txId)) {
@@ -2175,6 +2269,10 @@ export class GroupManager {
     // 1. Discover invites / rotations addressed to us, from the persisted cursor (DSK-041). The
     // by-sender read per known admin (iOS catchUpGroupControl) is not used here: by-recipient
     // already carries every control addressed to this key, admin rotations included.
+    if (this._heldEvents) {
+      if (this._heldEvents.wallet === wallet) events.push(...this._heldEvents.events);
+      this._heldEvents = null;
+    }
     try {
       await this._catchUpControlByRecipient(events);
     } catch { /* indexer hiccup — the cursor holds at the last applied page; try messages anyway */ }

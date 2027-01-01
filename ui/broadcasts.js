@@ -2625,7 +2625,7 @@ function startBroadcastEdit(m) {
 }
 async function sendBroadcastEdit(channel, targetTxId, text) {
   const myAddress = deps.engine.address || "";
-  const clean = String(text || "").trim().slice(0, 4000);
+  const clean = deps.cutEdit(String(text || "").trim());
   if (!myAddress || !targetTxId || !clean) return;
   if (deps.isChattingBalanceZero?.()) { deps.showFundingGate?.(); return; }
   failedRoomEdits.delete(failedRoomEditKey(channel, targetTxId));
@@ -3602,6 +3602,7 @@ async function sendCurrentMessage() {
   const text = composerInput.value.trim();
   if (!text) return;
   if (broadcastEditTarget) {
+    if (!deps.editFits(text)) return;
     const target = broadcastEditTarget;
     const channel = activeChannel;
     composerInput.value = "";

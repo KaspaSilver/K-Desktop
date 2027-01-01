@@ -775,7 +775,7 @@ export function usdWorth(sompi, priceUsd) {
 
 /** "6 days", "1 day" or "hours" until `date`. */
 export function daysUntil(date, now = Date.now()) {
-  const days = Math.floor(Math.max(0, Number(date) - now) / 86_400_000);
+  const days = Math.floor(Math.min(Math.max(0, Number(date) - now) / 86_400_000, 36_500));
   if (days === 0) return "hours";
   if (days === 1) return "1 day";
   return `${days} days`;
@@ -880,12 +880,14 @@ export function hashrateRequests(period, now = Date.now()) {
   return { since: 0, paths: ["/info/hashrate/history?resolution=7d"] };
 }
 
+/** A server's number the chart can't draw to scale isn't a point (K 2027-01-01). */
+const isChartPoint = (p) => Number.isFinite(p.value) && p.value >= 0 && p.value < 1e30 && Math.abs(p.date) < 1e14;
 /** kaspa.stream's hashrate samples as points in H/s (`hashrate_kh` x 1000), from `since`, oldest
  *  first, at most 240. */
 export function hashratePoints(samples, since = 0) {
   const points = (Array.isArray(samples) ? samples : [])
     .map((s) => ({ date: Number(s?.timestamp), value: Number(s?.hashrate_kh) * 1000 }))
-    .filter((p) => Number.isFinite(p.date) && Number.isFinite(p.value) && p.date >= since)
+    .filter((p) => isChartPoint(p) && p.date >= since)
     .sort((a, b) => a.date - b.date);
   return downsample(points, 240);
 }
@@ -894,7 +896,7 @@ export function hashratePoints(samples, since = 0) {
 export function pricePoints(pairs) {
   const points = (Array.isArray(pairs) ? pairs : [])
     .map((p) => ({ date: Number(p?.[0]), value: Number(p?.[1]) }))
-    .filter((p) => Number.isFinite(p.date) && Number.isFinite(p.value))
+    .filter(isChartPoint)
     .sort((a, b) => a.date - b.date);
   return downsample(points, 240);
 }

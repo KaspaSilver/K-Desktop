@@ -210,7 +210,7 @@ export class ArcadeStampJob {
   shareResult(result) {
     if (result?.ok) { this.share = "shared"; this.shareNote = null; }
     else if (result?.unknown) { this.share = "unconfirmed"; this.shareNote = SEND_OUTCOME_UNKNOWN_NOTE; }
-    else { this.share = "failed"; this.shareNote = friendlySendErrorMessage(result?.error) || "The post didn't go out."; }
+    else { this.share = "failed"; this.shareNote = friendlySendErrorMessage(result?.error) || "The post didn't go out."; if (result?.note) this.shareNote += ` ${result.note}`; }
     this.changed();
   }
 }

@@ -9,7 +9,7 @@ export const QS_START_LINE = "Messages from here on are quantum-safe";
 /** Where a private chat stands (K QuantumSafeChatStatus): its key is here, their key is on chain, or neither. */
 export function quantumSafeChatStatus({ hasChatKey, peerKeyPinned }) {
   if (hasChatKey) return { key: "protected", label: "Quantum-Safe" };
-  if (peerKeyPinned) return { key: "nextMessage", label: "Quantum-Safe From Your Next Message" };
+  if (peerKeyPinned) return { key: "nextMessage", label: "Quantum-Safe From Your Next Text" };
   return { key: "standard", label: "Standard" };
 }
 

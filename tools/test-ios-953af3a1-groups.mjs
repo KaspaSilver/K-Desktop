@@ -57,6 +57,7 @@ function managerFor(me, state = { canSeal: true }) {
       return QS.bytesToHex(enc.encode(JSON.stringify({ to: address, json })));
     },
     async sendGroupPayload(wire) { sent.push(wire); return { txids: [`tx${sent.length}`] }; },
+    scanGroupControlByRecipientPage: async () => ({ rows: [], nextCursor: null, rawCount: 0 }),
   };
   return { mgr: new GroupManager(engine), engine, state };
 }

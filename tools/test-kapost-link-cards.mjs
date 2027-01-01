@@ -44,7 +44,7 @@ test("the card's lookup sends a placeholder key and doesn't touch the feed's poo
   const lookup = kaposts.slice(kaposts.indexOf("async function kaPostLinkPost"), kaposts.indexOf("export function peekKaPostLinkPreview"));
   assert.match(lookup, /requesterPubkey: KAPOST_PLACEHOLDER_REQUESTER/);
   assert.doesNotMatch(lookup, /mergeIntoResolutionPool|indexerPost\(/);
-  assert.match(lookup, /fetchChainPost\(id\)/, "a post the indexer hasn't got comes from the chain");
+  assert.match(lookup, /chainRecordUnlessDeleted\(id, isMissing\)/, "a post the indexer hasn't got comes from the chain");
 });
 
 test("a post not found is asked again after five minutes", () => {

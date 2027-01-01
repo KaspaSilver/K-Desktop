@@ -68,6 +68,7 @@ function engineFor(me, { canSeal = true } = {}) {
       return { text: plain.json, quantumSafeKind: null };
     },
     async sendGroupPayload(wire) { sent.push(wire); return { txids: [`tx${sent.length}`] }; },
+    scanGroupControlByRecipientPage: async () => ({ rows: [], nextCursor: null, rawCount: 0 }),
   };
   return engine;
 }

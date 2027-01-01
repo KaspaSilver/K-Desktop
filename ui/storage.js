@@ -280,6 +280,7 @@ function scheduleFlush(delayMs = FLUSH_DEBOUNCE_MS) {
  * Start any pending IndexedDB write immediately (cancelling the debounce).
  * Safe to call from beforeunload: the transaction is opened synchronously, so
  * the browser will usually let it complete even as the page tears down.
+ * Resolves to whether what was waiting landed.
  */
 export function flushChatStorage() {
   if (flushTimer !== null) {
@@ -290,7 +291,7 @@ export function flushChatStorage() {
 }
 
 function flushPendingWrites() {
-  if (!durable || pendingWrites.size === 0) return Promise.resolve();
+  if (!durable || pendingWrites.size === 0) return Promise.resolve(true);
   const batch = new Map(pendingWrites);
   const seqs = new Map([...batch.keys()].map((key) => [key, writeSeq.get(key)]));
   pendingWrites.clear();
@@ -300,8 +301,9 @@ function flushPendingWrites() {
     retryDelayMs = 0;
     // Started before an earlier batch failed and re-queued its values: those are not written yet,
     // so the emergency copies covering them stay.
-    if (flushId <= lastRequeueFlushId) return;
+    if (flushId <= lastRequeueFlushId) return true;
     try { flushSuccessHandler?.(); } catch { /* the handler's own problem */ }
+    return true;
   }, (error) => {
     // Re-queue what failed so a later flush retries it — unless a newer write for the same key
     // came after it (still queued, or already taken by a flush started meanwhile): written back,
@@ -319,6 +321,7 @@ function flushPendingWrites() {
       retryDelayMs = retryDelayMs ? Math.min(retryDelayMs * 2, RETRY_MAX_MS) : RETRY_FIRST_MS;
       scheduleFlush(retryDelayMs);
     }
+    return false;
   });
 }
 

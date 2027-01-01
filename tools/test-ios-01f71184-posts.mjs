@@ -100,8 +100,8 @@ test("ui: the feed's quote card and the composer go through the lookup", () => {
   assert.match(embed, /data-kaposts-open-remote="\$\{deps\.escapeHtml\(shown\.remoteId\)\}"/, "a click opens the original");
   assert.match(embed, /kaposts-quote-looking/);
   const quoteOf = fnText("repostQuoteOf");
-  assert.match(quoteOf, /await fetchPost\(/);
-  assert.match(quoteOf, /await fetchChainPost\(id\)/, "else the chain");
+  assert.match(quoteOf, /await askForPost\(id\)/);
+  assert.match(quoteOf, /await chainRecordUnlessDeleted\(id, isMissing\)/, "else the chain");
   assert.match(quoteOf, /record\.action !== "quote"/);
   assert.match(fnText("lookUpRepostOrigin"), /schedulePosterRepaint\(\)/);
   assert.match(fnText("renderComposerQuoteCard"), /composerQuoteShown\(target, target\?\.quoted \? repostOrigins\.cached\(target\.quoted\) : null\)/);

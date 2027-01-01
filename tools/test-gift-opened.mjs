@@ -116,7 +116,7 @@ test("a new account's gift, invite or gift request link opens as soon as it's in
   assert.ok(entered.indexOf("openPendingGiftLink();") > 0 && entered.indexOf("openPendingGiftLink();") < entered.indexOf("backupReminder.opened()"));
   assert.match(entered, /starterTipsHeldThisLaunch = true;/);
   assert.equal((app.match(/^\s*accountJustEntered\(\);/gm) || []).length, 2, "created and imported");
-  assert.doesNotMatch(app, /setupGuideModal|SETUP_/, "no Welcome Guide");
+  assert.doesNotMatch(app, /setupGuideModal|SETUP_(?!OVERHEAD)/, "no Welcome Guide");
   assert.match(read("ui/invite-screens.js"), /invite-say-hi/);
 });
 test("pinned circles have no pin badge", () => {

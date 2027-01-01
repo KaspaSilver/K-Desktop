@@ -146,7 +146,7 @@ import "./kaposts-drawer.css";
 // Following / Feed / Popular, Posts / Replies and Search's Posts / People: the cycle button (K 518fdc8c).
 import { cycleButtonHtml, updateCycleButton, restartFade } from "./cycle-button.js";
 import { registerTitlePicker, paintTitlePickers } from "./title-picker.js";
-import { registerActionMenu, closeActionMenu, askInPanel, openMessageHold } from "./action-menu.js";
+import { registerActionMenu, closeActionMenu, askInPanel, noticeInPanel, openMessageHold } from "./action-menu.js";
 import { growField } from "./grow-field.js";
 import "./kapost-terms.css";
 // Conversations like X, View thread for the poster's own replies, notifications like X (K 961fc05a).
@@ -784,6 +784,10 @@ function mapRemotePost(post) {
       };
     }
   }
+  const text = stripKaChatMarker(content);
+  const poll = mapRemotePoll(post.poll);
+  // nothing left to show: a repost of a post that was deleted (K 2027-01-01)
+  if (!quoted && !poll && !text.trim()) return null;
   return {
     id: `remote-${post.id}`, // stable identity across refreshes
     remoteId: post.id,
@@ -791,7 +795,7 @@ function mapRemotePost(post) {
     posterAddress: address,
     // who each @token meant when the author wrote it; a tap opens one of these (iOS e493c97)
     mentionedPubkeys: Array.isArray(post.mentionedPubkeys) ? post.mentionedPubkeys.filter((k) => typeof k === "string") : [],
-    text: stripKaChatMarker(content),
+    text,
     timestamp: Number(post.timestamp) || Date.now(),
     likes: post.upVotesCount || 0,
     dislikes: post.downVotesCount || 0,
@@ -809,7 +813,7 @@ function mapRemotePost(post) {
     // Set by the indexer once an edit was accepted; the cell shows "· edited".
     editedAt: post.editedAt ? Number(post.editedAt) || null : null,
     sentAt: null,
-    poll: mapRemotePoll(post.poll),
+    poll,
   };
 }
 
@@ -1486,26 +1490,50 @@ function loadMoreCommentReplies(commentId) {
 /// One post from the indexer by txid, mapped and merged into the resolution pool so every later
 /// findPostByRemoteId resolves it.
 async function indexerPost(txId) {
-  if (!txId) return null;
-  try {
-    const raw = await fetchPost({ engine: deps.engine, id: String(txId) });
-    const mapped = raw ? mapRemotePost(raw) : null;
-    if (mapped) mergeIntoResolutionPool([mapped]);
-    return mapped;
-  } catch { return null; }
+  const { raw } = await askForPost(txId);
+  const mapped = raw ? mapRemotePost(raw) : null;
+  if (mapped) mergeIntoResolutionPool([mapped]);
+  return mapped;
+}
+/** `{ raw, isMissing }`: the indexer's own row, and whether it answered that there's no such post (never a read that failed). */
+async function askForPost(txId, { requesterPubkey = null } = {}) {
+  if (!txId) return { raw: null, isMissing: false };
+  try { return { raw: await fetchPost({ engine: deps.engine, id: String(txId), requesterPubkey }), isMissing: false }; }
+  catch (error) { return { raw: null, isMissing: error?.apiCode === "NOT_FOUND" }; }
+}
+/** Minutes old, or not in a block yet: the indexer may not have read it, so its "no such post" isn't a delete. */
+const CHAIN_POST_NEW_MS = 10 * 60_000;
+const isNewChainPost = (record) => !record.blockTimeMillis || Date.now() - record.blockTimeMillis < CHAIN_POST_NEW_MS;
+/** A post's own transaction, or null for one the indexer says isn't there: deleted by its author, which the chain never shows
+ *  (K 2027-01-01). `isMissing` when the caller has asked already. */
+async function chainRecordUnlessDeleted(txId, isMissing = null) {
+  const [missing, record] = await Promise.all([isMissing ?? askForPost(txId).then((answer) => answer.isMissing), fetchChainPost(txId)]);
+  return record && (!missing || isNewChainPost(record)) ? record : null;
+}
+/** A post by its id, `{ post, isGone }`: the indexer's, else the chain's own; `isGone` once the indexer has said there's no such
+ *  post and it isn't minutes old. */
+async function lookUpPost(txId) {
+  const { raw, isMissing } = await askForPost(txId);
+  if (raw) {
+    const post = mapRemotePost(raw);
+    if (post) mergeIntoResolutionPool([post]);
+    return { post, isGone: !post };
+  }
+  const post = await chainPost(txId, { isMissing }).catch(() => null);
+  return { post, isGone: isMissing && !post };
 }
 
 /// The chain itself, for a post the indexer does not serve (iOS KaPostChainReader): published
 /// seconds ago, or older than the window. Engagement counts are unknown from here; a quoted
 /// post is read with a second chain read.
-async function chainPost(txId) {
-  const record = await fetchChainPost(txId);
+async function chainPost(txId, { isMissing = false } = {}) {
+  const record = await chainRecordUnlessDeleted(txId, isMissing);
   if (!record) return null;
   const address = kaspaAddressFromPubkey(deps.engine, record.authorPubkey);
   if (!address) return null;
   let quoted = null;
   if (record.action === "quote" && record.referencedId) {
-    const q = await fetchChainPost(record.referencedId);
+    const q = await chainRecordUnlessDeleted(record.referencedId);
     const qAddress = q ? kaspaAddressFromPubkey(deps.engine, q.authorPubkey) : null;
     if (q && qAddress) quoted = { remoteId: q.txId, text: q.message, posterAddress: qAddress, timestamp: q.blockTimeMillis, posterPubkey: q.authorPubkey };
   }
@@ -1635,10 +1663,9 @@ async function openResolvedPost(post, { parentRemoteIdHint = null } = {}) {
   }
   let parent = findPostByRemoteId(parentId);
   if (!parent && await reloadOwnContentIfStale()) parent = findPostByRemoteId(parentId);
-  // Ask the indexer for the parent directly rather than hoping a feed contains it.
-  if (!parent) parent = await indexerPost(parentId);
-  // Not indexed yet - read it off its own transaction.
-  if (!parent) parent = await chainPost(parentId).catch(() => null);
+  // Ask the indexer for the parent directly rather than hoping a feed contains it; not indexed yet, it's read off its
+  // own transaction.
+  if (!parent) parent = (await lookUpPost(parentId)).post;
   if (parent) openThread(parent, { scrollToRemoteId: post.remoteId, ensureComment: post });
   else openThread(post);
 }
@@ -1693,14 +1720,14 @@ async function resolveAndOpenPost(txId, { parentRemoteIdHint = null } = {}) {
       deps.appendEngineLog?.(`KaPost actor-content fetch failed: ${error.message}`);
     }
   }
-  // The indexer answers a single id, which is what every search above was working around.
-  if (!post) post = await indexerPost(txId);
-  // Last: the chain itself - a post the indexer has not caught up on, or one past its window.
-  if (!post) post = await chainPost(txId).catch(() => null);
+  // The indexer answers a single id, which is what every search above was working around. Last, the chain itself: a post the
+  // indexer has not caught up on, never one its author deleted.
+  let isGone = false;
+  if (!post) ({ post, isGone } = await lookUpPost(txId));
   if (post) {
     await openResolvedPost(post, { parentRemoteIdHint });
   } else {
-    showActionToast("Post not found - it may be older than the current feed", txId);
+    showActionToast(isGone ? "This post isn't available. It may have been deleted." : "Post not found - it may be older than the current feed", txId);
   }
 }
 
@@ -2279,8 +2306,7 @@ function repostSubject(post) {
 /** The post `id` quotes, as a quote ref, or null: the indexer's get-post, else the chain. */
 async function repostQuoteOf(id) {
   if (!deps) return null;
-  let raw = null;
-  try { raw = await fetchPost({ engine: deps.engine, id: String(id) }); } catch { /* the chain below */ }
+  const { raw, isMissing } = await askForPost(id);
   if (raw) {
     const quote = raw.quote;
     if (!quote?.referencedSenderPubkey) return null;
@@ -2290,10 +2316,10 @@ async function repostQuoteOf(id) {
     if (text === null || !address || !remoteId) return null;
     return { remoteId, text: stripKaChatMarker(text), posterAddress: address, timestamp: Number(quote.timestamp) || null, posterPubkey: quote.referencedSenderPubkey };
   }
-  // The indexer is down or hasn't caught up: the chain has every post.
-  const record = await fetchChainPost(id);
+  // The indexer is down or hasn't caught up: the chain has every post. One it says isn't there was deleted, unless it's new.
+  const record = await chainRecordUnlessDeleted(id, isMissing);
   if (!record || record.action !== "quote" || !record.referencedId) return null;
-  const quoted = await fetchChainPost(record.referencedId);
+  const quoted = await chainRecordUnlessDeleted(record.referencedId);
   const address = quoted ? kaspaAddressFromPubkey(deps.engine, quoted.authorPubkey) : null;
   if (!quoted || !address) return null;
   return { remoteId: quoted.txId, text: quoted.message, posterAddress: address, timestamp: quoted.blockTimeMillis || null, posterPubkey: quoted.authorPubkey };
@@ -2593,9 +2619,9 @@ function postCellHtml(post, { inThread = false, isRoot = false, replyInline = tr
         <div class="kaposts-actions">
           ${/* The focused post of a thread has no reply button of its own: its reply box is pinned
                under the thread (iOS threadCell onComment: isRoot ? nil). */ ""}
-          ${/* Reply stays off on a post with no txid yet (pending, failed, not confirmed): there
-               is nothing on the network to answer, see submitReply. */ ""}
-          ${showReply ? `<button class="kaposts-action" type="button" ${replyInline ? `data-kaposts-reply-to="${pid}"${kapostsCanReplyTo(post) ? "" : " disabled"}` : `data-kaposts-open="${pid}"`} title="${replyInline ? (kapostsCanReplyTo(post) ? "Reply" : "Not on the network yet") : "Replies"}" aria-label="${replyInline ? "Reply to this post" : "Open replies"}">
+          ${/* A post with no txid yet (pending, failed, not confirmed) has nothing on the network to
+               answer: Reply says so (sayCannotReplyYet). */ ""}
+          ${showReply ? `<button class="kaposts-action" type="button" ${replyInline ? `data-kaposts-reply-to="${pid}"` : `data-kaposts-open="${pid}"`} title="${replyInline ? (kapostsCanReplyTo(post) ? "Reply" : "Not on the network yet") : "Replies"}" aria-label="${replyInline ? "Reply to this post" : "Open replies"}">
             ${ICONS.comment}${commentCount > 0 ? `<span>${commentCount}</span>` : ""}
           </button>` : ""}
           ${pendingActionButtonHtml(`like:${post.id}`) ?? `<button class="kaposts-action${post.likedByMe ? " active-like" : ""}" type="button" data-kaposts-like="${pid}" title="Like">
@@ -3892,6 +3918,9 @@ function loadMoreThreadReplies(postId) {
   });
 }
 
+/** Over the window, so it's seen wherever Reply was clicked (K 2027-01-01). */
+function sayCannotReplyYet() { noticeInPanel("Can't Reply Yet", KAPOSTS_REPLY_NOT_ON_NETWORK); }
+
 async function submitReply(parent, text) {
   // A reply names its parent by txid. To a post of yours still pending, failed or not confirmed
   // it would go out with no parent - the fee paid and the reply lost - so it waits, as Retry does
@@ -3899,7 +3928,7 @@ async function submitReply(parent, text) {
   // freshest copy is read: the one the composer captured may predate the parent landing.
   const freshParent = findPost(parent?.id) || parent;
   if (!kapostsCanReplyTo(freshParent)) {
-    deps.showToast?.(KAPOSTS_REPLY_NOT_ON_NETWORK);
+    sayCannotReplyYet();
     return;
   }
   parent = freshParent;
@@ -4448,7 +4477,10 @@ function submitQuickComposer() {
       try { handlers.onResult({ ok: true, txId: txid }); } catch { /* the caller's state only */ }
     } catch (error) {
       deps.appendEngineLog?.(`KaPost quick post failed: ${error?.message || error}`);
-      try { handlers.onResult(kapostOutcomeUnknown(error) ? { unknown: true, error } : { error }); } catch { /* the caller's state only */ }
+      // what was written isn't lost with the closed composer; one that may have gone out isn't kept, or it would be posted twice
+      const unknown = kapostOutcomeUnknown(error);
+      const kept = !unknown && saveRescuedScheduledDraft(text, owner.account);
+      try { handlers.onResult(unknown ? { unknown: true, error } : { error, note: kept ? DRAFTS_KEPT : "" }); } catch { /* the caller's state only */ }
     }
   })();
 }
@@ -6381,10 +6413,9 @@ function kaPostLinkPreviewShown(entry) {
 /** The post a card names, with no reader key sent: the indexer (iOS KaPostPreviewLoader), then the
  *  chain for one the indexer hasn't got (iOS KaPostChainReader). */
 async function kaPostLinkPost(id) {
-  let raw = null;
-  try { raw = await fetchPost({ engine: deps.engine, id, requesterPubkey: KAPOST_PLACEHOLDER_REQUESTER }); } catch { /* the chain below */ }
+  const { raw, isMissing } = await askForPost(id, { requesterPubkey: KAPOST_PLACEHOLDER_REQUESTER });
   if (raw) return mapRemotePost(raw);
-  const record = await fetchChainPost(id);
+  const record = await chainRecordUnlessDeleted(id, isMissing);
   const posterAddress = record ? kaspaAddressFromPubkey(deps.engine, record.authorPubkey) : null;
   if (!posterAddress) return null;
   return { posterAddress, text: record.message, parentRemoteId: record.action === "reply" ? record.referencedId : null, quoted: record.action === "quote" };
@@ -7281,7 +7312,7 @@ async function openDraft(id) {
   renderComposerExtras();
   focusComposerAtEnd();
   if (!kept) return;
-  const source = await indexerPost(sourceId) || await chainPost(sourceId).catch(() => null);
+  const { post: source } = await lookUpPost(sourceId);
   if (composerKeptSource !== kept) return; // closed, or another draft was opened meanwhile
   if (source) {
     composerKeptSource = null;
@@ -9118,7 +9149,7 @@ export function initKaPosts(dependencies) {
     // A reply to a post not on the network yet has no parent to name: the composer stays open with
     // the words in it until the post lands (submitReply's guard would otherwise drop them).
     if (replyTarget && !editTarget && !kapostsCanReplyTo(findPost(replyTarget.id) || replyTarget)) {
-      deps.showToast?.(KAPOSTS_REPLY_NOT_ON_NETWORK);
+      sayCannotReplyYet();
       return;
     }
     const pollOptions = poll ? validPollOptions() : null;
@@ -9250,7 +9281,7 @@ export function initKaPosts(dependencies) {
     const target = topId ? findPost(topId) : null;
     if (!text || !target) return;
     // The words stay in the box until the post has landed (see submitReply).
-    if (!kapostsCanReplyTo(target)) { deps.showToast?.(KAPOSTS_REPLY_NOT_ON_NETWORK); return; }
+    if (!kapostsCanReplyTo(target)) { sayCannotReplyYet(); return; }
     replyInput.value = "";
     unsentReplies.delete(target.id);
     updateMeter(replyInput, replyMeter);
@@ -9381,7 +9412,9 @@ export function initKaPosts(dependencies) {
       // with the post being answered rendered below the editor. This replaces the bar plus its
       // "Replying to" chip, where the thing you were answering was off screen while you typed.
       const target = findPost(replyTo.dataset.kapostsReplyTo);
-      if (target) openComposer(null, { replyTarget: target });
+      // asked before the composer opens: asked only at Post, the words were lost
+      if (target && !kapostsCanReplyTo(target)) sayCannotReplyYet();
+      else if (target) openComposer(null, { replyTarget: target });
       return;
     }
 

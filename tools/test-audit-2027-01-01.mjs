@@ -209,10 +209,10 @@ await test("a phone backup's voice note plays, and only what went out is put in 
   assert.equal(text({ messageType: "audio" }, "{voice}"), "{voice}");
   assert.equal(text({ messageType: "audio" }, "unreadable"), "🎤 Voice message (from phone backup)");
   assert.equal(text({ messageType: "audio" }, `{voice${"x".repeat(200)}`), "🎤 Voice message (from phone backup)");
-  const list = new Function("getGroupManager", "groupMessages", `${fn(app, "buildArchiveGroups")}\nreturn buildArchiveGroups();`)(
-    () => ({ listGroups: () => [{ groupId: "g" }] }), () => [{ text: "sent", txId: "1" }, { text: "mine", msgIdHex: "2" }, { text: "failed", status: "failed" }, { text: "line", system: true, txId: "3" }, { text: "f2", msgIdHex: "9", status: "failed" }]);
+  const list = new Function("getGroupManager", "groupMessages", "archiveGroupSides", `${fn(app, "buildArchiveGroups")}\nreturn buildArchiveGroups();`)(
+    () => ({ listGroups: () => [{ groupId: "g" }] }), () => [{ text: "sent", txId: "1" }, { text: "mine", msgIdHex: "2" }, { text: "failed", status: "failed" }, { text: "line", system: true, txId: "3" }, { text: "f2", msgIdHex: "9", status: "failed" }, { text: "waiting", txId: "pending_1" }], () => ({}));
   assert.deepEqual(list[0].messages.map((m) => m.content), ["sent", "mine"]);
-  assert.match(app, /if \(!m\?\.txId && !m\?\.msgIdHex\) continue; \/\/ never went out/);
+  assert.match(app, /if \(\(!m\?\.txId && !m\?\.msgIdHex\) \|\| String\(m\?\.txId \|\| ""\)\.startsWith\("pending_"\)\) continue; \/\/ never went out/);
 });
 
 await test("a public chat: a Failed message stays Failed through a reload, and an edit cut off is Not confirmed", () => {

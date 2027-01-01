@@ -160,8 +160,10 @@ function groupStores(rows = []) {
     MESSAGE_EDIT_MAX_LENGTH: 4000,
     isEditableContent: () => true,
     applyEditToContent: (text) => text,
+    cutEdit: (text) => String(text),
   };
   const source = [
+    between("function reactionEntry(", "/** Yours went out as"),
     between("function groupRowEpoch(row)", "function groupMsgIdsMatch("),
     between("function groupMsgKey(message)", "let groupEditTarget = null;"),
   ].join("\n");
@@ -344,7 +346,7 @@ test("#15 a 1:1 reaction aimed at \"toString\" or \"hasOwnProperty\" applies wit
   assert.doesNotThrow(() => applyLocalReaction(entry, "toString", "kaspa:qpeer", "👍", 5));
   assert.doesNotThrow(() => removeLocalReaction(entry, "hasOwnProperty", "kaspa:qpeer"));
   assert.doesNotThrow(() => removeLocalReaction(entry, "valueOf", "kaspa:qpeer"));
-  assert.deepEqual(entry.reactionsByTxId.toString, [{ reactorAddress: "kaspa:qpeer", emoji: "👍" }]);
+  assert.deepEqual(entry.reactionsByTxId.toString, [{ reactorAddress: "kaspa:qpeer", emoji: "👍", at: 5 }]);
   assert.match(app, /const visible = appendIncomingSafely\(conversationEntry, message\);/);
   assert.match(app, /function appendIncomingSafely\(conversationEntry, message\) \{\n\s+try \{ return appendIncomingOrReactionMessage\(conversationEntry, message\); \}/);
 });

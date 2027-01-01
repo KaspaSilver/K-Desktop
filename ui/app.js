@@ -45,7 +45,7 @@ import { openRaiseFee } from "./raise-fee.js";
 import { slowSendWaitingText, slowSendSompi, SLOW_SEND_RAISE_TEXT } from "../engine/slow-sends.js";
 import { seedQrWords, seedQrWordsFromBytes } from "../engine/seedqr.js";
 import { QUANTUM_INDEX_BASE, QUANTUM_SCAN_FLOOR, QUANTUM_SCAN_LIMIT, QUANTUM_CHANGE_UNAVAILABLE, KIP22_SIGNATURE_SCRIPT_SIZE, isQuantumIndex, chainLocalIndex, addressNumber, spendingIndexTitle, visibilityPagerRange, spendingChainSummaries, spendingStateFromRecord, spendingRecordFromState, revealedSpendingIndices, spendingChangeIndex, freshChangeRequired, quantumSpentFromHistory, quantumRedeemScript, quantumAddressForRedeem } from "../engine/quantum.js";
-import { createGroupManager, setGroupBulkStorage, GROUP_BULK_STORE_KEYS, REMOVED_FROM_GROUP } from "../engine/group-store.js";
+import { createGroupManager, setGroupBulkStorage, GROUP_BULK_STORE_KEYS, REMOVED_FROM_GROUP, GROUP_STORE_NOT_SAVED } from "../engine/group-store.js";
 import { sompiFromUserText, kasTextFromSompi, kasToSompi, fiatTextFloorFromSompi, checkedUtxoAnswer, kasExact8Text, MAX_SUPPLY_SOMPI } from "../engine/amounts.js";
 import { makePaymentRequest, signPaymentRequest, parsePaymentRequestLink, isPaymentAddress, paymentRequestAmountText, paymentRequestAmountLabel, isAnyAmountRequest, paymentRequestUniversalLink, clampMemoText, memoCharacters, PAYMENT_REQUEST_MEMO_LIMIT } from "../engine/payment-request.js";
 import { onOwnChange, excludeReservedUtxos, excludeJustSpentUtxos, noteSpentOutpoints, excludeCovenantUtxos, totalUtxoSompi, isTransactionKnown, maxSendOutpointKeys, MAX_AMOUNT_CHANGED, MAX_AMOUNT_CHANGED_MESSAGE, MAX_SEND_INPUT_LIMIT, SEND_FEE_CHANGED, SEND_OUTCOME_UNKNOWN, SEND_OUTCOME_UNKNOWN_MESSAGE } from "../engine/transactions.js";
@@ -54,7 +54,8 @@ import { FAILED_ROW_TAKEOVER_WINDOW_MS } from "./leftover-sends.js";
 import { fullHistoryWindow } from "./chat-history-cap.js";
 import { setCapped } from "./capped-map.js";
 import { parsePaymentPoolEnvelope, validPaymentNotice, encodePaymentNotice, paymentNoticeText, paymentNoticePlacement, checkPaymentNoticeTx, chatPaymentNotificationBody, withLostPaymentTry, withoutLostPaymentTry, lostTriesAfterNotice } from "../engine/payment-notice.js";
-import { isNotAcceptedByNetwork, hasSavedHandshakeNote, invalidatePaymentPages, isScriptAddress, isKachatContractTransaction, legacyWireAliases, transactionBelongsInHistory, restPaymentSompiTo, restPaymentSender, fetchHeldPaymentRows, strangerPaymentStep } from "../engine/sync.js";
+import { newestBlockTime, isNotAcceptedByNetwork, hasSavedHandshakeNote, invalidatePaymentPages, isScriptAddress, isKachatContractTransaction, legacyWireAliases, transactionBelongsInHistory, restPaymentSompiTo, restPaymentSender, fetchHeldPaymentRows, strangerPaymentStep } from "../engine/sync.js";
+import { SETUP_OVERHEAD_BYTES } from "../engine/quantum-safe.js";
 import { KASIA_PROTOCOL } from "../engine/kasia-protocol.js";
 import { mediaFrameByteLength, mediaFrameForEnvelope } from "../engine/media-frame.js";
 import { groupParts, isLaterPart, VOICE_PATHS, voicePartSizes, PHOTO_TIERS, photoEstimatedFeeSompi, photoTierMaxBytes } from "../engine/voice-parts.js";
@@ -195,7 +196,7 @@ import { initSwaps, refreshSwaps, resetSwapsForAccount, selectSwapCoin, openSwap
 import { WALLET_SWAP_STARTS } from "./swap-start.js";
 import { kusdtWalletCore } from "../engine/kusdt-wallet-core.js";
 import { kusdtDeployment, formatKusdt } from "../engine/kusdt.js";
-import { sealBackupEnvelope, openBackupEnvelope, openEncryptedArchive } from "./backup-crypto.js";
+import { sealBackupEnvelope, openBackupEnvelope, openEncryptedArchive, sealEncryptedArchive, BACKUP_KEY_UNAVAILABLE_MESSAGE } from "./backup-crypto.js";
 import { calculateMass, calculateFee, fetchCoinsOf, fetchQuotedFeeRateSompiPerGram, MIN_RELAY_FEE_PER_GRAM } from "./kspt.js";
 import { installEyeToggleDelegation, EYE_SVG, EYE_SLASH_SVG } from "./password-eye.js";
 import { removeRetiredFeatureData } from "./retired-features.js";
@@ -5077,7 +5078,7 @@ async function sendEdit(conversationEntry, message, text) {
   const contact = contactForConversation(conversationEntry);
   const owner = engine.address;
   if (!contact || !owner || !message.txid) return;
-  const clean = String(text || "").trim().slice(0, MESSAGE_EDIT_MAX_LENGTH);
+  const clean = cutEdit(String(text || "").trim());
   if (!clean) return;
   const key = directEditKey(message);
   const shown = editOf(message);
@@ -5099,6 +5100,7 @@ async function sendEdit(conversationEntry, message, text) {
     renderChats();
   };
   try {
+    await waitForQuantumSafeHistory(contact.address);
     const envelope = await engine.createEncryptedMessageEnvelope({
       conversationId: conversationEntry.id,
       contactId: contact.id,
@@ -8200,8 +8202,7 @@ async function syncInbox({ catchUp = false, streamHits = null } = {}) {
     // again next time, or its sender would never be found (iOS 5d1f724). Re-reading entries
     // already handled is harmless - known senders are skipped.
     const unresolvedTimes = found.filter((row) => !row.sender).map((row) => Number(row.blockTime || 0));
-    const resolvedTimes = found.filter((row) => row.sender).map((row) => Number(row.blockTime || 0));
-    const resolvedNewest = resolvedTimes.length ? Math.max(...resolvedTimes) : null;
+    const resolvedNewest = newestBlockTime(found.filter((row) => row.sender).map((row) => row.blockTime)) || null;
     const nextCursor = unresolvedTimes.length
       ? Math.min(Math.max(0, Math.min(...unresolvedTimes) - 1), resolvedNewest ?? 0)
       : resolvedNewest;
@@ -10152,6 +10153,49 @@ const quantumSafeCatchUps = new Set(); // accounts rewound this run
 const paymentMemoRechecks = new Set();
 /** Accounts whose payment read for those memos failed in this sweep: not marked caught up (K audit 2026-12-21 M8). */
 const quantumSafeMemoReadsShort = new Set();
+/** "account|peer|in" and "…|out": the chats read to their end for this account's catch-up in this run. */
+const quantumSafeChatsRead = new Set();
+const quantumSafeReadKey = (account, peer, direction) => `${account}|${peer}|${direction}`.toLowerCase();
+const wasReadForQuantumSafeKeys = (peer, account = engine.address) => ["in", "out"].every((direction) => quantumSafeChatsRead.has(quantumSafeReadKey(account, peer, direction)));
+const QS_STILL_READING = "K is still reading this chat. Try again in a moment.";
+/** Whose key couldn't be looked up just now: not waited for again for half a minute. */
+const quantumSafeLookupFailedAt = new Map();
+/** Messages of ours not built yet because their chat is still being read: never on the network, so that read isn't held back. */
+const sendsWaitingForHistory = new Set();
+/** A browser just restored from its words doesn't know yet which chats are quantum-safe: until `peer`'s was read, what goes to
+ *  somebody with a published key never goes today's way (K waitForQuantumSafeHistory, 2027-01-01). A text carries a new setup once
+ *  their key is known; anything else waits for the chat's own, and is refused when it doesn't come. So is all of it when their key
+ *  couldn't be looked up: that's never "no key". */
+async function waitForQuantumSafeHistory(peer, { carriesSetup = false, messageId = null } = {}) {
+  const account = engine.address, to = String(peer || "").toLowerCase();
+  // no indexer (testnet): no chat is read at all there
+  if (!account || !to || to === account.toLowerCase() || createdThisLaunch === account || isKachatBot(peer) || !currentIndexerUrl() || !quantumSafe.session()) return;
+  const needsKey = () => engine.address === account && quantumSafe.needsCatchUp() && !quantumSafe.isQuantumSafeWith(to) && !wasReadForQuantumSafeKeys(to, account);
+  if (!needsKey()) return;
+  const pause = (ms) => new Promise((resolve) => window.setTimeout(resolve, ms));
+  if (messageId) sendsWaitingForHistory.add(messageId);
+  try {
+    if (!quantumSafe.directory.pinned(to)) {
+      const id = `${account}|${to}`;
+      if (Date.now() - (quantumSafeLookupFailedAt.get(id) || 0) < 30_000) throw new Error(QS_STILL_READING);
+      const answer = await Promise.race([quantumSafe.directory.lookup(to).catch(() => null), pause(10_000).then(() => null)]);
+      if (answer?.status === "none") return; // no published key: written to as before
+      if (answer?.status !== "key") {
+        if (!needsKey()) return;
+        quantumSafeLookupFailedAt.set(id, Date.now());
+        throw new Error(QS_STILL_READING);
+      }
+    }
+    if (carriesSetup) return;
+    for (let i = 0; i < 20; i += 1) {
+      if (!needsKey()) return;
+      await pause(500);
+    }
+    if (needsKey()) throw new Error(QS_STILL_READING);
+  } finally {
+    if (messageId) sendsWaitingForHistory.delete(messageId);
+  }
+}
 async function rewindForQuantumSafeCatchUp() {
   const wallet = engine.address;
   if (!wallet) return false;
@@ -10245,6 +10289,8 @@ async function syncOneConversationWork(conversationEntry, { quiet, catchUp, cont
   // dfaba68 isActiveWallet).
   const account = accountGuard(() => engine.address);
   const indexerUrl = getEndpoint("kasiaIndexer");
+  // this read counts for the quantum-safe catch-up only once its places were moved back
+  const readsForKeys = quantumSafeCatchUps.has(engine.address);
   // Message retention also raises the IMPORT floor (mirrors iOS ChatService's retention-aware
   // fetch cursor): without it the payment scan below, which re-reads the last 100 transactions
   // from scratch every sweep, would re-add the very payments the last retention pass deleted,
@@ -10271,6 +10317,7 @@ async function syncOneConversationWork(conversationEntry, { quiet, catchUp, cont
     })
     : { messages: [], nextCursor: conversationEntry.sync?.cursor || 0, note: "No K indexer on this network yet." };
   if (!account.still()) return 0;
+  if (readsForKeys && result.complete === true) quantumSafeChatsRead.add(quantumSafeReadKey(engine.address, contact.address, "in"));
   noteQuantumSafeWaiting(conversationEntry, result.quantumSafeWaitingAt);
   // someone's message came in: a "no key" answer about them is asked again (they may have just updated K, K 4e2f96c6)
   if ((result.messages || []).some((m) => m.direction === "incoming")) quantumSafe.directory.forgetNone(contact.address);
@@ -10334,7 +10381,7 @@ async function syncOneConversationWork(conversationEntry, { quiet, catchUp, cont
   // Not while a send of ours is on its way: it may be in this answer before it has its txid here.
   // A send left by a run that ended isn't on its way (iOS fdb32549): it's settled below, once.
   const leftover = (m) => !leftoverSendsSettled.has(conversationEntry.id) && isLeftoverSend(m);
-  const sendsInFlight = (conversationEntry.messages || []).some((m) => m.direction === "outgoing" && !m.txid && m.status !== MESSAGE_STATUSES.FAILED && !leftover(m));
+  const sendsInFlight = (conversationEntry.messages || []).some((m) => m.direction === "outgoing" && !m.txid && m.status !== MESSAGE_STATUSES.FAILED && !leftover(m) && !sendsWaitingForHistory.has(m.id));
   let sentCopiesRead = !indexerUrl || contact.address === engine.address;
   let sentReplaced = false;
   if (indexerUrl && contact.address !== engine.address && !sendsInFlight) {
@@ -10345,6 +10392,7 @@ async function syncOneConversationWork(conversationEntry, { quiet, catchUp, cont
         cursor: conversationEntry.sync?.sentCursor || 0,
       });
       if (!account.still()) return added;
+      if (readsForKeys && sent.complete === true) quantumSafeChatsRead.add(quantumSafeReadKey(engine.address, contact.address, "out"));
       noteQuantumSafeWaiting(conversationEntry, sent.quantumSafeWaitingAt);
       for (const outgoing of sent.messages || []) {
         if (olderThanRetention(outgoing) || belowDeletionFloor(outgoing)) continue;
@@ -11489,7 +11537,12 @@ async function refreshAllConversations({ quiet = true } = {}) {
     // the rewound places are saved and a whole sweep ran from them, its memos read in full: not again for this account. Its
     // chats on disk before the mark (K audit 2026-12-21: the flag could be saved before the last writes), and never after a
     // switch, one away and back included (its chats were loaded again meanwhile: M9)
-    const sweepCaughtUp = () => !sweepFailures && engine.address === sweepWallet && state === sweepState && !quantumSafeMemoReadsShort.has(sweepWallet);
+    // (one read stops at 1,000 messages: a chat with more, or one that didn't answer, isn't read yet, K 2027-01-01)
+    const everyChatRead = () => sweepTargets.every((entry) => {
+      const peer = contactForConversation(entry)?.address;
+      return !peer || peer === sweepWallet || wasReadForQuantumSafeKeys(peer, sweepWallet);
+    });
+    const sweepCaughtUp = () => !sweepFailures && engine.address === sweepWallet && state === sweepState && !quantumSafeMemoReadsShort.has(sweepWallet) && everyChatRead();
     if (catchingUpQuantumSafe && sweepCaughtUp()) {
       persistState();
       await flushChatStorage();
@@ -13868,6 +13921,7 @@ function sendOwedSpendingNoticeIfAny(conversationEntry, contact, txid) {
 // the next account write the notice; it is kept for the payer instead (audit 2026-11-13).
 async function sendPaymentNoticeEnvelope(conversationEntry, contact, payload, walletAddress) {
   if (!walletAddress || engine.address !== walletAddress) throw new Error("The account changed before the payment notice went out.");
+  await waitForQuantumSafeHistory(contact.address); // it's kept and sent later when the chat isn't read in time
   const envelope = await engine.createEncryptedMessageEnvelope({
     conversationId: conversationEntry.id,
     contactId: contact.id,
@@ -18836,10 +18890,10 @@ document.querySelector("[data-help-kusdt]")?.addEventListener("click", () => { o
 const APP_VERSION = "5.7";
 // The build shown: "5.5.1 (1)". Bumped by one on every push, so About says exactly which build is
 // running; it starts over at 1 with each new version (5.5 ran from 1 to 65).
-const APP_DISPLAY_BUILD = 5;
+const APP_DISPLAY_BUILD = 6;
 // Never shown, never reset: bumped by one on every push too, so an open K compares builds in order
 // (ui/app-update.js reads version.json's build) - a reset count would leave everyone behind.
-const APP_BUILD = 531;
+const APP_BUILD = 532;
 // "5.2.2 (194)", as iOS AppVersion.display writes it.
 const APP_VERSION_LABEL = `${APP_VERSION} (${APP_DISPLAY_BUILD})`;
 // The log across reloads starts with this page load's "Launch K …" line (iOS 8e1c3500).
@@ -26707,6 +26761,10 @@ function tipRefreshState() {
       // A failed fee estimate holds the swipe, never for good (KaPost 33095ac "Try Again").
       note.innerHTML = `${escapeHtml(feeError)} <button type="button" class="cold-inline-link" data-tip-fee-retry>Try Again</button>`;
       note.hidden = false;
+    } else if (sompi > 0n && tipSourceIsQuantum() && tip.coinsLeftBehind > 0) {
+      // coins past one transaction's stay behind the key this tip puts on chain: the Review says how many
+      note.textContent = coinsLeftBehindNote(tip.coinsLeftBehind);
+      note.hidden = false;
     } else if (activeTipMax()?.capped) {
       // Max stops at one transaction's coins, and says so (KaPost 33095ac maxCappedNote).
       note.textContent = MAX_CAPPED_NOTE;
@@ -26754,6 +26812,7 @@ function tipTotalFeeSompi() {
   return tip?.baseFeeSompi == null ? null : tip.baseFeeSompi + tipExtraFeeSompi();
 }
 
+function tipSourceIsQuantum() { return tipState?.fundingIndex != null && isQuantumIndex(tipState.fundingIndex); }
 function tipRenderFee() {
   const tip = tipState;
   const total = tipTotalFeeSompi();
@@ -26762,6 +26821,9 @@ function tipRenderFee() {
   // A custom fee keeps the speed lit; picking one drops the custom fee (iOS SendFeeControls).
   tipFeeCtl.setTier(tip?.tier || "normal");
   tipFeeCtl.setCoinSummary(coinControlSummaryText(tip?.manualUtxos?.length || 0));
+  // a quantum-safe address spends every coin it has, so there's nothing to pick
+  const coinToggle = tipQ("[data-tip-kas-coin-toggle]");
+  if (coinToggle) coinToggle.hidden = tipSourceIsQuantum();
   tipQ("[data-tip-kas-fee-card]")?.classList.toggle("ss-fee-unknown", total == null);
   renderTipReview();
 }
@@ -26825,6 +26887,7 @@ function tipRenderAvailable() {
 async function tipLoadAvailable(tip) {
   tip.availableSompi = null;
   tip.availableFailed = false;
+  tip.coinsLeftBehind = 0;
   tipRenderAvailable();
   const source = tip.fundingIndex;
   try {
@@ -26839,6 +26902,12 @@ async function tipLoadAvailable(tip) {
       try { sompi += BigInt(entry.amount || 0); } catch { /* an unreadable coin counts as nothing */ }
     }
     tip.availableSompi = sompi;
+    if (tipSourceIsQuantum()) {
+      const left = await engine.quantumCoinsLeftBehindAt(tip.fundingAddress).catch(() => 0);
+      if (tipState !== tip || tip.fundingIndex !== source) return;
+      tip.coinsLeftBehind = left;
+      tipRefreshState();
+    }
   } catch {
     if (tipState !== tip || tip.fundingIndex !== source) return;
     tip.availableFailed = true;
@@ -27277,6 +27346,11 @@ async function sendTipNow(tipSompi) {
     // payment's kchat:1:pay:. The fee card's extra goes as the priority fee and coin control limits
     // the coins, exactly as in the chat's sheet. Max: one output of exactly the shown amount from
     // exactly its coins (DSK-042), or nothing if the coins changed (DSK-043).
+    if (!tip.fundingAddress && tip.memo) {
+      const payer = engine.address;
+      await waitForQuantumSafeHistory(contact.address); // a memo is words to them too
+      if (engine.address !== payer) throw new Error(SEND_ACCOUNT_CHANGED);
+    }
     const payload = await tipPayloadBytesFor(tip, contact.address, requestedSompi);
     const maxPin = max ? { extraFeeSompi, manualUtxos: manualKeys, payload, expectedAmountSompi: max.amountSompi, expectedOutpoints: max.outpoints } : null;
     const result = maxPin
@@ -29939,7 +30013,7 @@ async function runEngineSendPipeline(conversationId, messageId) {
       conversationId,
       contactId: contact.id,
       toAddress: contact.address,
-      fromAddress: engine.address || null,
+      fromAddress: ownerAddress || null,
       text: message.text,
       localNonce: message.localNonce,
       createdAt: message.createdAt,
@@ -29948,7 +30022,9 @@ async function runEngineSendPipeline(conversationId, messageId) {
     };
     // a text (never a photo or voice note, which already fill their transaction) to someone with a published quantum-safe
     // key, in a chat that has none yet, carries its setup (K 4e2f96c6, QUANTUM_SAFE_CHATS.md section 6)
-    const setupOffer = mediaFrameForEnvelope(String(message.text || "")) ? null : quantumSafe.setupOffer(contact.address);
+    const isMedia = Boolean(mediaFrameForEnvelope(String(message.text || "")));
+    await waitForQuantumSafeHistory(contact.address, { carriesSetup: !isMedia, messageId });
+    const setupOffer = isMedia ? null : quantumSafe.setupOffer(contact.address);
     const send = async (offer) => {
       const envelope = await engine.createEncryptedMessageEnvelope({ ...envelopeDetails, quantumSafeOffer: offer });
       updateMessageStatus(conversationId, messageId, { status: MESSAGE_STATUSES.SIGNING });
@@ -29979,6 +30055,8 @@ async function runEngineSendPipeline(conversationId, messageId) {
       // a send that couldn't pay for the setup goes the old way; the next text tries again (K: never blocked by it)
       if (!setupOffer || error?.code === SEND_OUTCOME_UNKNOWN || String(error?.message || "") === SEND_ACCOUNT_CHANGED) throw error;
       appendEngineLog(`The quantum-safe setup didn't fit this send (${describeThrown(error)}): sent the old way, the next text tries again.`);
+      // not while this chat's own key may still turn up
+      await waitForQuantumSafeHistory(contact.address, { messageId });
       await send(null);
     }
     // The one tagged first message is out: nothing after it to this address is tagged. Recorded
@@ -31685,8 +31763,11 @@ async function sendKasPayment(conversationId, rawAmount, { note = "", onSubmitte
     // (iOS 927322b, XP-022).
     let payload = null;
     if (!spendingFunded) {
+      const payer = engine.address;
+      if (memo) await waitForQuantumSafeHistory(contact.address); // a memo is words to them too
+      if (engine.address !== payer) throw new Error(SEND_ACCOUNT_CHANGED);
       try {
-        const built = await engine.buildPaymentPayload({ receiver: contact.address, note: memo, amountSompi: exactSompiArg(requestedSompi) });
+        const built = await engine.buildPaymentPayload({ receiver: contact.address, note: memo, amountSompi: exactSompiArg(requestedSompi), sender: payer });
         payload = built?.payloadBytes || null;
       } catch (error) {
         if (memo) throw new Error(`Couldn't encrypt the memo. (${userFacingError(error)})`);
@@ -33897,6 +33978,24 @@ function replyPreviewTextFor(message) {
 // original with an "edited" mark. Only the original sender's edits count, newest by block time
 // wins, text only (a reply keeps its quote), 4 000 characters at most.
 const MESSAGE_EDIT_MAX_LENGTH = 4000;
+/** `text`'s letters, as a person counts them (an emoji is one). */
+function graphemesOf(text) {
+  try { return Array.from(new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(String(text)), (part) => part.segment); }
+  catch { return [...String(text)]; }
+}
+/** An edit as it's sent and read: its first 4,000 characters. */
+function cutEdit(text) {
+  const value = String(text ?? "");
+  return value.length <= MESSAGE_EDIT_MAX_LENGTH ? value : graphemesOf(value).slice(0, MESSAGE_EDIT_MAX_LENGTH).join("");
+}
+/** Whether an edit goes out whole. Said before the composer is emptied: the rest was cut without a word (K MessageEditCodec.fits). */
+function editFits(text) {
+  const value = String(text ?? "").trim();
+  const count = value.length <= MESSAGE_EDIT_MAX_LENGTH ? value.length : graphemesOf(value).length;
+  if (count <= MESSAGE_EDIT_MAX_LENGTH) return true;
+  noticeInPanel("Edit Too Long", `An edited message can have up to ${MESSAGE_EDIT_MAX_LENGTH.toLocaleString()} characters. This one has ${count.toLocaleString()}.`);
+  return false;
+}
 // Keys that come off the network are used as object keys in several stores; these three would
 // reach Object.prototype instead of a property of the store.
 function isUnsafeObjectKey(key) { return key === "__proto__" || key === "constructor" || key === "prototype"; }
@@ -33908,11 +34007,11 @@ function parseEditEnvelope(text) {
     if (!parsed || parsed.type !== "edit") return null;
     const targetTxId = String(parsed.targetTxId || "");
     if (!targetTxId || targetTxId.length > 200 || isUnsafeObjectKey(targetTxId)) return null;
-    return { targetTxId, text: String(parsed.text ?? "").slice(0, MESSAGE_EDIT_MAX_LENGTH) };
+    return { targetTxId, text: cutEdit(parsed.text ?? "") };
   } catch { return null; }
 }
 function encodeEditEnvelope(targetTxId, text) {
-  return JSON.stringify({ type: "edit", targetTxId, text: cutGraphemes(String(text), MESSAGE_EDIT_MAX_LENGTH) });
+  return JSON.stringify({ type: "edit", targetTxId, text: cutEdit(text) });
 }
 /** The message's content as it reads after the edit: a reply keeps its quote and gets the new
  *  text; plain text is simply replaced. */
@@ -34077,17 +34176,30 @@ function ownReactionList(reactionsByTxId, targetTxId) {
   const list = reactionsByTxId && Object.hasOwn(reactionsByTxId, targetTxId) ? reactionsByTxId[targetTxId] : null;
   return Array.isArray(list) ? list : null;
 }
+function reactionEntry(reactorAddress, emoji, at, sent) {
+  return { reactorAddress, emoji, ...(Number(at) > 1 ? { at: Number(at) } : {}), ...(sent ? {} : { pending: true }), ...(sent?.txId ? { txId: String(sent.txId) } : {}) };
+}
+/** Yours went out as `txId`: no longer on its way. */
+function settleReactionEntry(list, reactorAddress, emoji, txId) {
+  const entry = (Array.isArray(list) ? list : []).find((e) => e.reactorAddress === reactorAddress && e.emoji === emoji && e.pending);
+  if (!entry) return false;
+  delete entry.pending;
+  entry.at = Date.now();
+  if (txId) entry.txId = String(txId);
+  return true;
+}
 /** A deleted message's reactions go with it (K 734f65fe, audit 2026-12-31). */
 function forgetReactionsOf(conversationEntry, messages) {
   const held = conversationEntry?.reactionsByTxId;
   if (!held) return;
   for (const message of messages) for (const key of [message.txid, message.id]) if (key && Object.hasOwn(held, key)) delete held[key];
 }
-function applyLocalReaction(conversationEntry, targetTxId, reactorAddress, emoji, at = null) {
+/** `sent`: `{ txId }` of the transaction that carried it, null while yours is on its way (it isn't in an exported archive then). */
+function applyLocalReaction(conversationEntry, targetTxId, reactorAddress, emoji, at = null, sent = {}) {
   if (!conversationEntry.reactionsByTxId) conversationEntry.reactionsByTxId = {};
   const list = ownReactionList(conversationEntry.reactionsByTxId, targetTxId) || [];
   const filtered = list.filter((entry) => entry.reactorAddress !== reactorAddress);
-  filtered.push({ reactorAddress, emoji });
+  filtered.push(reactionEntry(reactorAddress, emoji, at, sent));
   conversationEntry.reactionsByTxId[targetTxId] = filtered;
 
   // Reactions count as real conversation activity - bumps the chat to the top of the sidebar
@@ -34170,7 +34282,7 @@ function appendIncomingOrReactionMessage(conversationEntry, message) {
   const reaction = parseReactionEnvelope(message.text);
   if (reaction) {
     const reactorAddress = message.direction === "outgoing" ? (engine.address || "") : (message.sender || "");
-    if (reaction.action === "add") applyLocalReaction(conversationEntry, reaction.targetTxId, reactorAddress, reaction.emoji, messageEventTime(message));
+    if (reaction.action === "add") applyLocalReaction(conversationEntry, reaction.targetTxId, reactorAddress, reaction.emoji, messageEventTime(message), { txId: message.txid });
     else removeLocalReaction(conversationEntry, reaction.targetTxId, reactorAddress);
     if (message.direction !== "outgoing") countChatReaction(conversationEntry, message, reaction, reactorAddress);
     // Debounced: a first sync or a rewind can bring hundreds of reactions, and each wrote the
@@ -34230,6 +34342,17 @@ function appendIncomingOrReactionMessage(conversationEntry, message) {
 // ---------------------------------------------------------------------------
 
 const PHONE_ARCHIVE_MAX_CONTENT_CHARS = 1_000_000;
+/** This browser's own messages can't be read or written now: never an empty file, or a Done with nothing saved (K ChatHistoryArchiveError). */
+const ARCHIVE_STORAGE_UNAVAILABLE = "Your messages couldn't be opened or saved. Try again in a moment.";
+/** An archive's `edits` or `reactions` list, its own rows only: a target that can be a store's key, and a text or one emoji. */
+function archivedSides(list, textOf) {
+  return (Array.isArray(list) ? list : []).filter((row) => {
+    const target = row?.targetTxId;
+    return typeof target === "string" && target && target.length <= 200 && !target.startsWith("pending_") && !isUnsafeObjectKey(target) && textOf(row);
+  });
+}
+const archivedEdits = (list) => archivedSides(list, (row) => typeof row.text === "string" && row.text.trim());
+const archivedReactions = (list) => archivedSides(list, (row) => typeof row.reactorAddress === "string" && row.reactorAddress && isReactionEmoji(row.emoji));
 
 // iOS deliveryStatus -> desktop MESSAGE_STATUSES. "warning" is iOS's
 // "broadcast but unverified", which is exactly the desktop BROADCAST state.
@@ -34310,6 +34433,7 @@ function importPhoneChatArchive(json, { reloadState = true, persist = true, rend
 
   const addedMessageIds = new Set();
   const touchedConversationIds = new Set();
+  const acceptedAddresses = new Set();
 
   // Never resurrect a deleted chat: honor this device's tombstones AND the ones the
   // archive itself carries (covers restoring onto a fresh install).
@@ -34325,6 +34449,8 @@ function importPhoneChatArchive(json, { reloadState = true, persist = true, rend
     if (isScriptAddress(contactAddress)) continue;
     const archivedMessages = Array.isArray(archived?.messages) ? archived.messages : [];
     if (!archivedMessages.length) continue;
+    // a chat you had accepted without answering isn't a request again
+    if (archived.isAccepted === true && !isChatBlocked(contactAddress)) acceptedAddresses.add(contactAddress.toLowerCase());
 
     // A .kas domain is nobody's name since 5.2: a backup still carrying one (an older build or
     // another platform wrote it) never puts it back - a name removed here stays removed (iOS ce0b636).
@@ -34341,6 +34467,8 @@ function importPhoneChatArchive(json, { reloadState = true, persist = true, rend
         id: nowId(), name: displayName, nameIsCustom: false, address: contactAddress,
         avatar: initialsFor(displayName), photo: archivePhoto || "", createdAt, updatedAt: createdAt,
         relationshipState: "legacy-manual", handshakeTxid: "", incomingHandshakeTxid: "", peerConversationId: "",
+        // still waiting in Message Requests where it was exported, so here too
+        ...(archived.isAccepted === false ? { inboxDiscovered: true } : {}),
       };
       state.contacts.push(contact);
     } else if (alias && !contact.nameIsCustom) {
@@ -34371,6 +34499,8 @@ function importPhoneChatArchive(json, { reloadState = true, persist = true, rend
     const preUpdatedAt = Number(conversationEntry.updatedAt || 0);
     const preReactionEvent = conversationEntry.lastReactionEvent ?? null;
     let changed = false;
+    // what this restore put here, and its txids this browser had no copy of at all
+    const archivedTxids = new Set(), restoredTxids = new Set();
 
     for (const archiveMessage of archivedMessages) {
       // Never materialize a phantom row: it never reached the chain, so it would render as
@@ -34381,6 +34511,7 @@ function importPhoneChatArchive(json, { reloadState = true, persist = true, rend
       // (iOS 4b00a5f).
       if (isContactDeletedAsOf(contactAddress, txid, phoneArchiveTimestampMs(archiveMessage))) continue;
       const id = String(archiveMessage?.id || "").trim() || nowId();
+      if (txid) archivedTxids.add(txid);
       if (txid && (knownTxids.has(txid) || hidden.has(txid))) continue;
       const placeholder = txid ? placeholderByTxid.get(txid) : null;
       if (placeholder) {
@@ -34417,7 +34548,7 @@ function importPhoneChatArchive(json, { reloadState = true, persist = true, rend
         // Same interception as live sync: a reaction only ever updates the
         // reactions store — it never becomes a visible chat row.
         const reactor = String(archiveMessage?.senderAddress || (archiveMessage?.isOutgoing ? engine.address || "" : contactAddress));
-        if (reaction.action === "add") applyLocalReaction(conversationEntry, reaction.targetTxId, reactor, reaction.emoji, phoneArchiveTimestampMs(archiveMessage));
+        if (reaction.action === "add") applyLocalReaction(conversationEntry, reaction.targetTxId, reactor, reaction.emoji, phoneArchiveTimestampMs(archiveMessage), { txId: txid });
         else removeLocalReaction(conversationEntry, reaction.targetTxId, reactor);
         if (txid) knownTxids.add(txid);
         changed = true;
@@ -34452,8 +34583,25 @@ function importPhoneChatArchive(json, { reloadState = true, persist = true, rend
       }
       conversationEntry.messages.push(message);
       knownIds.add(id);
-      if (txid) knownTxids.add(txid);
+      if (txid) { knownTxids.add(txid); if (!placeholder) restoredTxids.add(txid); }
       addedMessageIds.add(id);
+      changed = true;
+    }
+
+    // Edits and reactions that went out (optional keys, K 2027-01-01). An edit as new or newer here stays; a message this browser
+    // already had keeps its own reactions, so one taken back since isn't put back.
+    for (const edit of archivedEdits(archived.edits)) {
+      if (!archivedTxids.has(edit.targetTxId)) continue;
+      const target = conversationEntry.messages.find((m) => m.txid === edit.targetTxId);
+      const at = Number(edit.blockTime) || 0;
+      if (!target || (target.edit && target.edit.status !== "failed" && Number(target.edit.at || 0) >= at)) continue;
+      const editor = target.direction === "outgoing" ? (engine.address || "") : (target.sender || contactAddress);
+      if (applyLocalEdit(conversationEntry, edit.targetTxId, editor, cutEdit(edit.text), at || 1)) changed = true;
+    }
+    for (const reaction of archivedReactions(archived.reactions)) {
+      if (!restoredTxids.has(reaction.targetTxId)) continue;
+      if ((ownReactionList(conversationEntry.reactionsByTxId, reaction.targetTxId) || []).some((entry) => entry.reactorAddress === reaction.reactorAddress)) continue;
+      applyLocalReaction(conversationEntry, reaction.targetTxId, reaction.reactorAddress, reaction.emoji, Number(reaction.blockTime) || 1, { txId: reaction.reactionTxId });
       changed = true;
     }
 
@@ -34478,6 +34626,13 @@ function importPhoneChatArchive(json, { reloadState = true, persist = true, rend
         noteConversationActivated(contact, conversationEntry);
       }
     }
+  }
+
+  if (acceptedAddresses.size) {
+    const requests = chatRequestState();
+    const before = requests.accepted.size;
+    for (const address of acceptedAddresses) requests.accepted.add(address);
+    if (requests.accepted.size !== before) saveChatRequestState(requests);
   }
 
   // Persist with a quota guard. In IndexedDB mode persistState never throws
@@ -34531,7 +34686,8 @@ function importPhoneChatArchive(json, { reloadState = true, persist = true, rend
       for (const g of archive.groups) {
         try {
           // importGroupRecord refuses a tombstoned (deleted) group, so a restore never
-          // resurrects one you deleted — and we then skip its messages too.
+          // resurrects one you deleted — and we then skip its messages too. One this browser is
+          // further along with keeps its own keys and still gets the archive's messages.
           if (!mgr.importGroupRecord(g)) continue;
           importedGroups += 1;
           // Restore decrypted message history so it survives even if the indexer pruned it.
@@ -34539,7 +34695,7 @@ function importPhoneChatArchive(json, { reloadState = true, persist = true, rend
           const restoredEdits = [];
           for (const m of Array.isArray(g.messages) ? g.messages : []) {
             const content = String(m?.content ?? m?.text ?? "");  // accept legacy `text` too
-            if (!m?.txId && !m?.msgIdHex) continue; // never went out
+            if ((!m?.txId && !m?.msgIdHex) || String(m?.txId || "").startsWith("pending_")) continue; // never went out
             if (parseReactionEnvelope(content)) continue; // reactions are pills, not stored bubbles
             const editEnvelope = parseEditEnvelope(content);
             if (editEnvelope) { restoredEdits.push({ editEnvelope, senderAddress: m?.senderAddress || "", at: Number(m?.blockTime ?? m?.createdAt ?? 0) || Date.now() }); continue; }
@@ -34558,12 +34714,18 @@ function importPhoneChatArchive(json, { reloadState = true, persist = true, rend
               senderIsAdmin: Boolean(m?.senderIsAdmin),
             });
           }
-          if (rows.length) appendGroupMessagesBulk(g.groupId, rows);
+          const restoredRows = [];
+          if (rows.length) appendGroupMessagesBulk(g.groupId, rows, restoredRows);
           for (const { editEnvelope, senderAddress, at } of restoredEdits) {
             const target = findGroupTargetRow(g.groupId, editEnvelope.targetTxId, { senderAddress });
             if (target && target.senderAddress === senderAddress && isEditableContent(target.text)) applyGroupEdit(g.groupId, groupMsgKey(target), senderAddress, editEnvelope.text, at);
           }
-        } catch { /* skip a malformed group */ }
+          restoreGroupSides(g.groupId, { edits: archivedEdits(g.edits), reactions: archivedReactions(g.reactions), restoredRows });
+        } catch (error) {
+          // keys that couldn't be saved are never a Done; a malformed group is skipped
+          if (error?.code === GROUP_STORE_NOT_SAVED) throw new Error(ARCHIVE_STORAGE_UNAVAILABLE);
+          appendEngineLog(`A group in the archive was skipped: ${error?.message || error}`);
+        }
       }
     }
   }
@@ -34737,6 +34899,7 @@ function buildLocalChatArchive() {
     // device already published.
     const hidden = new Set((conversationEntry.hiddenMessageKeys || []).map(String));
     const messages = [];
+    const exportedTxids = new Map();
     for (const message of conversationEntry.messages || []) {
       const id = String(message?.id || "");
       const txid = String(message?.txid || "").trim();
@@ -34746,8 +34909,10 @@ function buildLocalChatArchive() {
       // Never-broadcast drafts stay out of the SHARED half: iOS drops empty-txId
       // messages on import anyway, and Android keys its message rows BY txId, so
       // several of them would collapse into one junk row there. They still ride
-      // along losslessly in `desktopState`.
-      if (!txid) continue;
+      // along losslessly in `desktopState`. One that never went out isn't history: on another phone its
+      // Retry would send it.
+      if (!txid || txid.startsWith("pending_")) continue;
+      exportedTxids.set(txid, message);
 
       const isOutgoing = message?.direction !== "incoming";
       const createdAt = Number(message?.createdAt || 0) || Date.now();
@@ -34772,6 +34937,21 @@ function buildLocalChatArchive() {
       unreadCount: Math.max(0, Number(conversationEntry.unreadCount || 0)),
       messages: sortArchiveMessages(messages),
     };
+    // Optional keys (K 2027-01-01): the edits and reactions that went out, and whether it's a chat of yours rather than one
+    // waiting in Message Requests.
+    const edits = [], reactions = [];
+    for (const [txid, message] of exportedTxids) {
+      const edit = message.edit;
+      if (edit && !edit.status && typeof edit.text === "string") edits.push({ targetTxId: txid, text: edit.text, blockTime: archiveMs(edit.at) });
+      for (const key of new Set([txid, String(message.id || "")])) {
+        for (const entry of ownReactionList(conversationEntry.reactionsByTxId, key) || []) {
+          if (!entry.pending && entry.emoji) reactions.push(archiveReaction(txid, entry, reactionSendStatus.get(`dm|${key}|${entry.emoji}`)));
+        }
+      }
+    }
+    if (edits.length) entry.edits = edits;
+    if (reactions.some(Boolean)) entry.reactions = reactions.filter(Boolean);
+    entry.isAccepted = !isMessageRequest(conversationEntry);
     // Only carry a photo when one is set, to keep the shared file lean.
     const archivePhoto = contactPhotoToArchive(contact.photo);
     if (archivePhoto) entry.contactPhoto = archivePhoto;
@@ -34799,6 +34979,13 @@ function buildLocalChatArchive() {
   };
 }
 
+const archiveMs = (at) => Math.max(0, Math.round(Number(at) || 0));
+/** A reaction that went out, for the archive; null for yours that didn't. */
+function archiveReaction(targetTxId, entry, status = null) {
+  if (entry.reactorAddress === engine.address && (status?.status === "failed" || status?.status === "pending")) return null;
+  return { targetTxId, reactorAddress: entry.reactorAddress, emoji: entry.emoji, ...(entry.txId ? { reactionTxId: entry.txId } : {}), blockTime: archiveMs(entry.at) };
+}
+
 function buildArchivePortfolios() {
   try { return portfolioArchive(); } catch { return {}; }
 }
@@ -34821,8 +35008,10 @@ function buildArchiveAddressBook() {
 function buildArchiveGroups() {
   const mgr = getGroupManager();
   if (!mgr) return [];
+  // a store that can't be read is an error, never a file with no groups in it
   try {
     return mgr.listGroups().map((g) => ({
+      ...archiveGroupSides(g.groupId),
       groupId: g.groupId,
       name: g.name || "Group",
       isAdmin: Boolean(g.isAdmin),
@@ -34840,7 +35029,7 @@ function buildArchiveGroups() {
       })),
       previousRoots: g.previousRootsHex && Object.keys(g.previousRootsHex).length ? g.previousRootsHex : undefined, // older keys, as K iPhone's
       // only what went out: a Failed one has no id of its own, and came back as sent, once more with every restore
-      messages: (groupMessages(g.groupId) || []).filter((msg) => !msg.system && (msg.txId || msg.msgIdHex) && msg.status !== "failed" && msg.status !== "pending").map((msg) => ({
+      messages: (groupMessages(g.groupId) || []).filter((msg) => !msg.system && (msg.txId || msg.msgIdHex) && !String(msg.txId || "").startsWith("pending_") && msg.status !== "failed" && msg.status !== "pending").map((msg) => ({
         msgIdHex: msg.msgIdHex || null,
         txId: msg.txId || null,
         senderAddress: msg.senderAddress || "",
@@ -34851,18 +35040,72 @@ function buildArchiveGroups() {
         senderIsAdmin: Boolean(msg.senderIsAdmin),
       })),
     }));
-  } catch { return []; }
+  } catch (error) {
+    appendEngineLog(`Groups couldn't be read for the archive: ${error?.message || error}`);
+    throw new Error(ARCHIVE_STORAGE_UNAVAILABLE);
+  }
+}
+/** A group's edits and reactions that went out, by their message's txid (optional keys, as a private chat's). */
+function archiveGroupSides(groupId) {
+  const wallet = engine.address || "";
+  const editBucket = ownEntry(ownEntry(loadGroupEditsAll(), wallet), groupId), reactionBucket = ownEntry(ownEntry(loadGroupReactionsAll(), wallet), groupId);
+  if (!editBucket && !reactionBucket) return {};
+  const edits = [], reactions = [];
+  for (const message of groupMessages(groupId)) {
+    if (!message?.txId || message.system) continue;
+    const held = [message.txId, message.msgIdHex].map((key) => ownEntry(editBucket, key)).filter((edit) => edit && !edit.status && edit.editor === message.senderAddress);
+    const edit = held.reduce((a, b) => (a && Number(a.at || 0) >= Number(b.at || 0) ? a : b), null);
+    if (edit) edits.push({ targetTxId: message.txId, text: String(edit.text || ""), blockTime: archiveMs(edit.at) });
+    for (const entry of groupReactionsFor(groupId, message.txId, message.msgIdHex)) {
+      if (!entry.pending && entry.emoji) reactions.push(archiveReaction(message.txId, entry, reactionSendStatus.get(`grp|${message.txId}|${entry.emoji}`)));
+    }
+  }
+  return { ...(edits.length ? { edits } : {}), ...(reactions.some(Boolean) ? { reactions: reactions.filter(Boolean) } : {}) };
+}
+/** An archive's edits and reactions of a group, in one save each: an edit as new or newer here stays, and a message this
+ *  browser already had keeps its own reactions. */
+function restoreGroupSides(groupId, { edits, reactions, restoredRows }) {
+  const wallet = engine.address || "";
+  if (edits.length) {
+    const byTx = new Map(groupMessages(groupId).filter((row) => row.txId).map((row) => [row.txId, row]));
+    for (const edit of edits) {
+      const target = byTx.get(edit.targetTxId), at = Number(edit.blockTime) || 1;
+      if (!target || isDeletedGroupMessage(target) || !isEditableContent(target.text)) continue;
+      const held = ownEntry(ownEntry(ownEntry(loadGroupEditsAll(), wallet), groupId), target.txId);
+      if (held && held.status !== "failed" && Number(held.at || 0) >= at) continue;
+      applyGroupEdit(groupId, target.txId, target.senderAddress, edit.text, at);
+    }
+  }
+  const restored = new Set(restoredRows.map((row) => row.txId).filter(Boolean));
+  const wanted = reactions.filter((reaction) => restored.has(reaction.targetTxId));
+  if (!wanted.length) return;
+  const all = loadGroupReactionsAll();
+  if (!ownEntry(all, wallet)) all[wallet] = {};
+  if (!ownEntry(all[wallet], groupId)) all[wallet][groupId] = {};
+  const bucket = all[wallet][groupId];
+  for (const reaction of wanted) {
+    const held = ownEntry(bucket, reaction.targetTxId), list = Array.isArray(held) ? held : [];
+    if (list.some((entry) => entry.reactorAddress === reaction.reactorAddress)) continue;
+    keepNewestGroupTargets(bucket, reaction.targetTxId, [...list, reactionEntry(reaction.reactorAddress, reaction.emoji, reaction.blockTime, { txId: reaction.reactionTxId })]);
+  }
+  saveGroupReactionsAll(all);
 }
 
 // ---------------------------------------------------------------------------
-// Encrypted Backup Envelope (v1) — see ui/backup-crypto.js. An exported chat
-// archive and the Nextcloud `kachat-contacts.json` are encrypted at rest with a
-// key derived from the identity private key (engine.privateKeyHex, the
-// m/44'/111111'/0'/0/0 key), so every device on the same seed can read them and
-// nothing else can.
+// Encrypted Backup Envelope — see ui/backup-crypto.js. An exported chat archive is
+// version 2 (its key from the account's words, quantum-safe); the Nextcloud
+// `kachat-contacts.json` stays version 1 (NEXTCLOUD_SYNC.md), its key derived from
+// the identity private key (engine.privateKeyHex, the m/44'/111111'/0'/0/0 key).
+// Every device on the same seed can read them and nothing else can.
 // ---------------------------------------------------------------------------
 
-/** Writer half: encrypts a plaintext archive JSON string into the envelope. */
+/** The signed-in account's version 2 archive key, or null: no words here (a key-only account), or locked. */
+function chatArchiveKey(owner = engine.address) {
+  const session = quantumSafe.session();
+  return session && session.account === String(owner || "").toLowerCase() ? session.keys.archiveKey : null;
+}
+
+/** Writer half (version 1, the Nextcloud contacts file): encrypts a plaintext JSON string into the envelope. */
 async function sealSharedBackupJson(plaintextJson) {
   const identityKeyHex = String(engine.privateKeyHex || "").trim();
   if (!identityKeyHex) throw new Error("The wallet key is unavailable, so the backup could not be encrypted. Nothing was uploaded.");
@@ -34929,7 +35172,7 @@ async function sendReaction(conversationEntry, targetMessage, emoji) {
   const heldEvent = conversationEntry.lastReactionEvent;
   forgetReactionStatus(`dm|${targetTxId}|`);
 
-  if (action === "add") applyLocalReaction(conversationEntry, targetTxId, myAddress, emoji);
+  if (action === "add") applyLocalReaction(conversationEntry, targetTxId, myAddress, emoji, null, null);
   else removeLocalReaction(conversationEntry, targetTxId, myAddress);
   persistState();
   renderMessages(conversationEntry);
@@ -34943,16 +35186,21 @@ async function sendReaction(conversationEntry, targetMessage, emoji) {
   const attempt = async () => {
     if (statusKey) setReactionSendStatus(statusKey, "pending", { rerender });
     try {
+      await waitForQuantumSafeHistory(contact.address);
       const envelope = await engine.createEncryptedMessageEnvelope({
         conversationId: conversationEntry.id,
         contactId: contact.id,
         toAddress: contact.address,
-        fromAddress: engine.address,
+        fromAddress: myAddress, // a Retry after a switch is refused, never sent as the other account
         text: payload,
         localNonce: nowId(),
         createdAt: Date.now(),
       });
-      await engine.sendMessageOnchain({ envelope, amountKas: onchainAmountKas(), feeKas: "0", onStatus: () => {}, ownerAddress: envelope.fromAddress });
+      const sent = await engine.sendMessageOnchain({ envelope, amountKas: onchainAmountKas(), feeKas: "0", onStatus: () => {}, ownerAddress: envelope.fromAddress });
+      if (statusKey && engine.address === myAddress) {
+        const row = state.conversations.find((entry) => entry.id === conversationEntry.id) || conversationEntry;
+        if (settleReactionEntry(ownReactionList(row.reactionsByTxId, targetTxId), myAddress, emoji, sent?.txid)) persistState();
+      }
       if (statusKey) setReactionSendStatus(statusKey, "sent", { rerender });
     } catch (error) {
       if (reactionMayHaveGone(error, statusKey, rerender)) return;
@@ -35138,6 +35386,10 @@ function updateHandshakeWarningBanner() {
 // (kchat:1:comm:<alias>: prefix + base64 of nonce+pubkey+ciphertext+tag),
 // then asks the engine for the real SDK-calculated fee for a payload that
 // size — an honest estimate built from the actual send path, not a guess.
+/** A text to `address`, with the setup it would start quantum-safe chats with: in its price, about 0.003 KAS once per chat (K 2027-01-01). */
+function estimateTextPayloadBytes(text, address) {
+  return estimateCommPayloadBytesForPlaintext(utf8ByteLength(text) + (quantumSafe.setupOffer(address) ? SETUP_OVERHEAD_BYTES - 61 : 0));
+}
 function estimateCommPayloadBytes(text) {
   return estimateCommPayloadBytesForPlaintext(new TextEncoder().encode(text).length);
 }
@@ -35196,7 +35448,8 @@ function composerFeeSubject() {
   } catch { /* voice / photo sections not evaluated yet */ }
   const text = String(composer?.elements?.message?.value || "").trim();
   if (!text || !feeEstimateEnabled()) return null;
-  return { payloadBytes: estimateCommPayloadBytes(text), length: utf8ByteLength(text) };
+  const to = contactForConversation(state.conversations.find((entry) => entry.id === activeConversationId))?.address;
+  return { payloadBytes: estimateTextPayloadBytes(text, to), length: utf8ByteLength(text) };
 }
 
 function scheduleFeeEstimate({ typing = false } = {}) {
@@ -35363,6 +35616,7 @@ composer.addEventListener("submit", async (event) => {
     return;
   }
 
+  if (editingMessageId && !editFits(text)) return;
   // its bubble flies from here to its place (K 7e0a520b), never an edit's
   if (!editingMessageId) expectSend(input, messageArea);
   input.value = "";
@@ -37395,16 +37649,17 @@ async function runIncomingResync(conversationIds) {
 // Chat History (iOS chatHistoryPage): the same archive file every device shares, saved to a
 // file here rather than a share sheet; import merges a file through the blocking restore modal.
 async function exportChatHistoryFile() {
+  const owner = engine.address;
   try {
     const archive = buildLocalChatArchive();
     // iOS exportChatHistoryArchive: "kachat-history-<ISO 8601 with fractional seconds>.json",
     // colons swapped for dashes. The file itself is the confirmation; no toast.
     const stamp = new Date().toISOString().replace(/:/g, "-");
-    // Sealed with the same envelope Nextcloud's contacts file uses (iOS does the same for its local
-    // export): the file carries group keys, and a plaintext copy in Downloads is not a place for
-    // them. Every platform's importer already opens envelopes.
-    const sealed = await sealSharedBackupJson(JSON.stringify(archive));
-    downloadBlob(`kachat-history-${stamp}.json`, "application/json", typeof sealed === "string" ? sealed : JSON.stringify(sealed));
+    // Quantum-safe (envelope version 2, owner 2027-01-01), or not at all: the file carries group keys and quantum-safe chats,
+    // so it's never version 1's key because the words couldn't be read.
+    const sealed = await sealEncryptedArchive(JSON.stringify(archive), chatArchiveKey(owner), owner);
+    if (!owner || engine.address !== owner || archive.walletAddress !== owner) throw new Error(BACKUP_KEY_UNAVAILABLE_MESSAGE);
+    downloadBlob(`kachat-history-${stamp}.json`, "application/json", sealed);
   } catch (error) {
     appendEngineLog(`Chat history export failed: ${error.message}`);
     showCopyToast(error.message || "Export failed.");
@@ -37452,10 +37707,14 @@ async function runLocalHistoryRestore(fileText) {
     await advanceHistoryRestore(0.05, "Validating backup...");
     // Only an encrypted export (iOS d23e6f7a): a plaintext file's chats would be taken as they are,
     // from anyone who sent it.
-    const text = await openEncryptedArchive(fileText, String(engine.privateKeyHex || "").trim(), String(engine.address || ""));
+    const owner = String(engine.address || "");
+    const text = await openEncryptedArchive(fileText, String(engine.privateKeyHex || "").trim(), owner, chatArchiveKey(owner));
     await advanceHistoryRestore(0.36, "Preparing messages...");
+    if (String(engine.address || "") !== owner) throw new Error("Not restored: you switched accounts before this finished.");
     const summary = importPhoneChatArchive(text);
     await advanceHistoryRestore(0.92, "Finishing up...");
+    // never a Done with nothing saved
+    if (!flushGroupMsgAll() || !(await flushChatStorage())) throw new Error(ARCHIVE_STORAGE_UNAVAILABLE);
     Object.assign(historyRestore, { phase: "success", summary, fraction: 1, stage: "Done", fileText: null });
     refreshAllConversations({ quiet: true }).catch(() => {});
   } catch (error) {
@@ -38643,7 +38902,7 @@ queueMicrotask(async () => {
       quickReactionEmojis: () => quickReactionEmojis(),
       // Same wire envelopes as 1:1 chats — replies, photos, and voice notes must decode
       // in broadcast rooms too instead of rendering raw JSON.
-      parseReplyEnvelope,
+      parseReplyEnvelope, cutEdit, editFits,
       parseImageEnvelope,
       parseAudioEnvelope,
       // Right-click context menu (1:1 parity): quick reactions + Reply/Copy/Explorer/Hide.
@@ -39343,16 +39602,18 @@ function loadGroupMsgAll() {
 }
 function flushGroupMsgAll() {
   groupMsgSaveTimer = 0;
-  if (!groupMsgAllCache) return;
+  if (!groupMsgAllCache) return true;
   // Another tab has this account now: its saves are the ones that count (pauseForOtherTab).
-  if (stateWritesPausedForOtherTab) return;
+  if (stateWritesPausedForOtherTab) return false;
   try {
     // Only the wallets whose messages changed here: never another tab's account.
     groupBucketStores[GROUP_MSG_KEY].saveAll(groupMsgAllCache);
+    return true;
   } catch (error) {
     // Only when IndexedDB is unavailable and localStorage is full: say so instead of losing the
     // messages without a trace (they stay in memory, and the next save tries again).
     try { appendEngineLog(`Group messages could not be saved: ${error?.message || error}`); } catch {}
+    return false;
   }
 }
 // Every group's messages are one stored value, so each save writes all of them: a busy group's
@@ -39640,7 +39901,8 @@ function isDeletedGroupMessage(message) {
   return !message.txId && (ids.has(deletedGroupMessageMsgKey(message, null)) || ids.has(String(message.msgIdHex)));
 }
 
-function appendGroupMessagesBulk(groupId, messages) {
+/** `addedRows` (optional): filled with the rows that weren't here. */
+function appendGroupMessagesBulk(groupId, messages, addedRows = null) {
   const all = loadGroupMsgAll();
   const wallet = engine.address || "";
   if (!all[wallet]) all[wallet] = {};
@@ -39666,6 +39928,7 @@ function appendGroupMessagesBulk(groupId, messages) {
     }
     list.push(message);
     index(message);
+    addedRows?.push(message);
     added += 1;
   }
   if (added) list.sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
@@ -39904,7 +40167,7 @@ function groupReactionsFor(groupId, targetKey, altKey = null) {
   return [...primary, ...alt.filter((e) => !primary.some((p) => p.reactorAddress === e.reactorAddress))];
 }
 // One emoji per reactor per target: add replaces, remove clears.
-function applyGroupReaction(groupId, targetKey, reactorAddress, emoji, action) {
+function applyGroupReaction(groupId, targetKey, reactorAddress, emoji, action, at = null, sent = {}) {
   if (!targetKey || !reactorAddress) return;
   const all = loadGroupReactionsAll();
   const wallet = engine.address || "";
@@ -39914,7 +40177,7 @@ function applyGroupReaction(groupId, targetKey, reactorAddress, emoji, action) {
   const held = ownEntry(bucket, targetKey);
   const list = Array.isArray(held) ? held : [];
   const without = list.filter((e) => e.reactorAddress !== reactorAddress);
-  if (action !== "remove" && emoji) without.push({ reactorAddress, emoji });
+  if (action !== "remove" && emoji) without.push(reactionEntry(reactorAddress, emoji, at, sent));
   keepNewestGroupTargets(bucket, targetKey, without.length ? without : undefined);
   saveGroupReactionsAll(all);
 }
@@ -39959,7 +40222,7 @@ function applyGroupEdit(groupId, targetKey, editorAddress, text, at, status = nu
   const existing = ownEntry(bucket, targetKey);
   if (!status && existing?.editor === editorAddress && settlesEdit(existing, text)) { bucket[targetKey] = { text, at: Math.max(when, Number(existing.at || 0)), editor: editorAddress }; saveGroupEditsAll(all); return true; }
   if (existing && existing.status !== "failed" && Number(existing.at || 0) > when) return false;
-  keepNewestGroupTargets(bucket, targetKey, { text: String(text).slice(0, MESSAGE_EDIT_MAX_LENGTH), at: when, editor: editorAddress, ...(status ? { status } : {}) });
+  keepNewestGroupTargets(bucket, targetKey, { text: cutEdit(text), at: when, editor: editorAddress, ...(status ? { status } : {}) });
   saveGroupEditsAll(all);
   return true;
 }
@@ -40025,7 +40288,7 @@ async function sendGroupEdit(groupId, targetMessage, encodedText) {
   const mgr = getGroupManager();
   const key = groupMsgKey(targetMessage);
   if (!mgr || !engine.address || !key) return;
-  const clean = String(encodedText || "").trim().slice(0, MESSAGE_EDIT_MAX_LENGTH);
+  const clean = cutEdit(String(encodedText || "").trim());
   if (!clean) return;
   const owner = engine.address;
   const editKey = groupEditKey(groupId, key);
@@ -40078,7 +40341,7 @@ async function sendGroupReaction(groupId, targetMessage, emoji) {
   const action = mine?.emoji === emoji ? "remove" : "add";
   const owner = engine.address;
   forgetReactionStatus(`grp|${targetKey}|`);
-  applyGroupReaction(groupId, targetKey, owner, action === "remove" ? null : emoji, action);
+  applyGroupReaction(groupId, targetKey, owner, action === "remove" ? null : emoji, action, null, null);
   if (activeGroupId === groupId) renderGroupMessages();
   const payload = JSON.stringify({ type: "reaction", targetTxId: targetKey, emoji, action });
   const statusKey = action === "add" ? `grp|${targetKey}|${emoji}` : null;
@@ -40086,7 +40349,11 @@ async function sendGroupReaction(groupId, targetMessage, emoji) {
   const attempt = async () => {
     if (statusKey) setReactionSendStatus(statusKey, "pending", { rerender });
     try {
-      await mgr.sendGroupMessage(groupId, payload);
+      const sent = await mgr.sendGroupMessage(groupId, payload);
+      if (statusKey && engine.address === owner) {
+        const all = loadGroupReactionsAll();
+        if (settleReactionEntry(ownEntry(ownEntry(ownEntry(all, owner), groupId), targetKey), owner, emoji, sent?.txid)) saveGroupReactionsAll(all);
+      }
       if (statusKey) setReactionSendStatus(statusKey, "sent", { rerender });
     } catch (error) {
       if (reactionMayHaveGone(error, statusKey, rerender)) return;
@@ -42434,7 +42701,7 @@ function applyGroupSyncResult(result, { catchUp = false } = {}) {
     if (reaction) {
       // Filed under the target row's own key, the one rendering asks for (audit 2026-11-25).
       const reactionTarget = findGroupTargetRow(decoded.groupId, reaction.targetTxId, { epoch: groupRowEpoch(decoded) });
-      applyGroupReaction(decoded.groupId, reactionTarget ? groupMsgKey(reactionTarget) : reaction.targetTxId, decoded.senderAddress, reaction.emoji, reaction.action);
+      applyGroupReaction(decoded.groupId, reactionTarget ? groupMsgKey(reactionTarget) : reaction.targetTxId, decoded.senderAddress, reaction.emoji, reaction.action, messageEventTime(decoded), { txId: decoded.txId });
       countGroupReaction(decoded, reaction, reactionTarget);
       if (decoded.groupId === activeGroupId) changed++;
       continue;
@@ -43472,6 +43739,7 @@ groupComposer?.addEventListener("submit", async (event) => {
   if (!raw) return;
   const encoded = encodeGroupMentions(raw);
   if (groupEditTarget) {
+    if (!editFits(encoded)) return;
     const target = groupEditTarget;
     const groupId = activeGroupId;
     groupComposerInput.value = "";

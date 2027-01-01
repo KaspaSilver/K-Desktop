@@ -206,6 +206,16 @@ export function rewoundCursor(cursor) {
   return value > 0 ? Math.max(0, value - SYNC_REWIND_MS) : 0;
 }
 
+/** How far ahead of this device's clock a server's time may be and still move a cursor. */
+const CURSOR_AHEAD_MS = 86_400_000;
+/** The newest of `times` that isn't ahead of today, 0 for none (K newestBlockTime, audit 2027-01-01): a wrong one put the cursor
+ *  there, and nothing was read again until that day. */
+export const newestBlockTime = (times, now = Date.now()) => (times || []).reduce((max, time) => {
+  const at = Number(time);
+  return Number.isFinite(at) && at > max && at <= now + CURSOR_AHEAD_MS ? at : max;
+}, 0);
+const cursorPast = (cursor, time) => Math.max(cursor, newestBlockTime([time]));
+
 // --- Block-time paging (audit DSK-040; iOS KaChatAPIClient.getPaginated) ----------------------
 // Most kasia-indexer list reads take `block_time` + `limit` and answer the rows with
 // block_time >= the given one, ascending, at most `limit` (50 for the message and handshake
@@ -407,7 +417,7 @@ export async function syncConversationFromIndexer({
   for (const row of ordered) {
     const txid = String(row.tx_id || "");
     const blockTime = Number(row.block_time || 0);
-    if (blockTime > nextCursor) nextCursor = blockTime;
+    nextCursor = cursorPast(nextCursor, blockTime);
     if (!txid) continue;
     if (known.has(txid)) {
       // already in the chat (an archive brought it), its chat key maybe not: a setup is opened for its key all the same
@@ -524,7 +534,7 @@ export async function syncSentMessagesFromIndexer({
   for (const row of [...paged.rows].sort((a, b) => Number(a.block_time || 0) - Number(b.block_time || 0))) {
     const txid = String(row.tx_id || "");
     const blockTime = Number(row.block_time || 0);
-    if (blockTime > nextCursor) nextCursor = blockTime;
+    nextCursor = cursorPast(nextCursor, blockTime);
     if (!txid) continue;
     if (known.has(txid)) {
       if (rowCarriesSetup(row)) { try { await decryptSent(encryptedHexFromIndexerPayload(row.message_payload).encryptedHex, contact.address, { txid }); } catch { /* not ours */ } }
@@ -551,7 +561,7 @@ export async function syncSentMessagesFromIndexer({
       createdAt: blockTime > 0 ? blockTime : Date.now(), updatedAt: Date.now(), acceptingBlock: row.accepting_block || null,
     });
   }
-  return { messages, nextCursor, quantumSafeWaitingAt };
+  return { messages, nextCursor, complete: paged.complete, quantumSafeWaitingAt };
 }
 
 export function isUsableWireAlias(alias) {
@@ -610,6 +620,7 @@ export async function syncConversationFromIndexerWithLegacyAliases({ legacyAlias
   return {
     ...primary,
     nextCursor,
+    complete: cap === Infinity,
     scannedCount,
     decryptFailures,
     found: messages.length,
@@ -899,7 +910,7 @@ export async function syncIncomingHandshakesFromIndexer({
   for (const row of rows) {
     const txid = String(row.tx_id || "").trim();
     const blockTime = Number(row.block_time || 0);
-    if (blockTime > nextCursor) nextCursor = blockTime;
+    nextCursor = cursorPast(nextCursor, blockTime);
     if (!txid || known.has(txid)) continue;
 
     const receiver = String(row.receiver || walletAddress).trim() || walletAddress;
@@ -971,7 +982,7 @@ export async function syncOutgoingHandshakesFromIndexer({ walletAddress, cursor 
     const txid = String(row?.tx_id || "").trim();
     const receiver = String(row?.receiver || "").trim();
     const blockTime = Number(row?.block_time || 0);
-    if (blockTime > nextCursor) nextCursor = blockTime;
+    nextCursor = cursorPast(nextCursor, blockTime);
     if (!txid || !receiver.startsWith(ADDRESS_PREFIX)) continue;
     handshakes.push({ txid, receiver, createdAt: blockTime || Date.now(), payloadHex: String(row.message_payload || "") });
   }
@@ -1124,7 +1135,7 @@ export async function syncSelfStashFromChain({
   for (const row of rows) {
     const txid = String(row.tx_id || "").trim();
     const blockTime = Number(row.block_time || 0);
-    if (blockTime > nextCursor) nextCursor = blockTime;
+    nextCursor = cursorPast(nextCursor, blockTime);
     if (!txid || known.has(txid)) continue;
     known.add(txid);
 
@@ -1600,7 +1611,7 @@ export async function syncIncomingPaymentsFromRest({ conversationId, contact, wa
     const txid = String(tx?.transaction_id || tx?.transactionId || tx?.hash || tx?.id || "").trim();
     const blockTimeRaw = Number(tx?.block_time || tx?.blockTime || tx?.accepting_block_time || tx?.acceptingBlockTime || 0);
     const createdAt = blockTimeRaw > 1e12 ? blockTimeRaw : (blockTimeRaw > 0 ? blockTimeRaw * 1000 : Date.now());
-    if (createdAt > nextCursor) nextCursor = createdAt;
+    nextCursor = cursorPast(nextCursor, createdAt);
     if (!txid) continue;
     const isHeld = held.has(txid.toLowerCase());
     // A known txid is already in the chat - unless it is held, which is due regardless (IOS-091):

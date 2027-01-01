@@ -1977,14 +1977,18 @@ export class KaspaEngine {
 
   async createEncryptedMessageEnvelope(details) {
     const peerAddress = details?.toAddress;
+    const sender = details?.fromAddress || null;
+    // the account it was written in, before and after the wait below: left meanwhile, it isn't sealed as the next one
+    if (sendAccountMismatch(sender, this.address)) throw new Error(SEND_ACCOUNT_CHANGED);
     const aliases = await this.deriveConversationAliases(peerAddress);
+    if (sendAccountMismatch(sender, this.address)) throw new Error(SEND_ACCOUNT_CHANGED);
     const { quantumSafeOffer = null, ...rest } = details || {};
     return createEncryptedMessageEnvelope({
       ...rest,
       alias: aliases.theirAlias,
       deterministicAliases: aliases,
       senderPrivateKeyHex: this.privateKeyHex,
-      sealMessage: (address, text) => this.sealForPeer(address, text, { offer: quantumSafeOffer }),
+      sealMessage: (address, text) => this.sealForPeer(address, text, { offer: quantumSafeOffer, sender }),
     });
   }
 
@@ -2044,7 +2048,8 @@ export class KaspaEngine {
   /** Seals a 1:1 message, memo or payment record to `address` (K QuantumSafeSealing): with the chat's quantum-safe key,
    *  as a setup when `offer` is for them, self-sealed in your own chat; otherwise today's way. `price`: only its size
    *  matters (a fee estimate), so no chat key is kept from it. */
-  async sealForPeer(address, clearText, { offer = null, price = false } = {}) {
+  async sealForPeer(address, clearText, { offer = null, price = false, sender = null } = {}) {
+    if (sendAccountMismatch(sender, this.address)) throw new Error(SEND_ACCOUNT_CHANGED);
     const session = this.quantumSafeSession();
     if (session && this.privateKeyHex) {
       const text = String(clearText ?? "");
@@ -2284,13 +2289,13 @@ export class KaspaEngine {
    *  ASCII "kchat:1:pay:" followed by the raw cipher bytes of the JSON
    *  {"type":"payment","message":<memo>,"amount":<sompi>,"timestamp":<ms>,"version":1}, encrypted
    *  to the contact's chat address. Returns { payloadBytes: Uint8Array, payloadHex }. */
-  async buildPaymentPayload({ receiver, note = "", amountSompi }) {
+  async buildPaymentPayload({ receiver, note = "", amountSompi, sender = null }) {
     return buildEncryptedPaymentPayload({
       receiver,
       note,
       amountSompi,
       // With our key, so the seed can read the memo back (iOS bfe9f022).
-      encryptMessage: (address, text) => this.sealForPeer(address, text),
+      encryptMessage: (address, text) => this.sealForPeer(address, text, { sender }),
     });
   }
 

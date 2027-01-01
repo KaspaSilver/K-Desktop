@@ -73,4 +73,4 @@ export function kapostsAccountChangedError() {
 }
 
 /** What the reply guards say when the parent is not on the network yet. */
-export const KAPOSTS_REPLY_NOT_ON_NETWORK = "The post you're replying to isn't on the network yet. Try again once it has posted.";
+export const KAPOSTS_REPLY_NOT_ON_NETWORK = "This post isn't on the network yet, so it can't be replied to. Try again once it has posted.";

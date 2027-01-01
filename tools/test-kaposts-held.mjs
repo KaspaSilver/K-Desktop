@@ -152,8 +152,9 @@ test("ui/kaposts.js: every reply path checks the parent's txid before the fee is
   // The composer keeps the words: it checks before closeComposer throws the draft away.
   const composerCheck = "!kapostsCanReplyTo(findPost(replyTarget.id) || replyTarget)";
   ordered(source, composerCheck, "closeComposer({ keepDraft: false });", "the composer checks before it closes");
-  assert.match(source, /if \(!kapostsCanReplyTo\(target\)\) \{ deps\.showToast\?\.\(KAPOSTS_REPLY_NOT_ON_NETWORK\); return; \}/, "the pinned bar says why");
-  assert.match(fnText("postCellHtml"), /data-kaposts-reply-to="\$\{pid\}"\$\{kapostsCanReplyTo\(post\) \? "" : " disabled"\}/, "Reply is off on a post with no txid");
+  assert.match(source, /if \(!kapostsCanReplyTo\(target\)\) \{ sayCannotReplyYet\(\); return; \}/, "the pinned bar says why");
+  assert.match(fnText("postCellHtml"), /data-kaposts-reply-to="\$\{pid\}"`/);
+  assert.match(source, /if \(target && !kapostsCanReplyTo\(target\)\) sayCannotReplyYet\(\);\n\s+else if \(target\) openComposer/, "asked before the composer opens (K 02665da9)");
 });
 
 // --- Scheduled post, notification poll, new-posts check --------------------------------------------
