@@ -181,9 +181,9 @@ await test("stored, a room's reactions keep 30 days; in memory they all stay", (
 });
 
 // --- Settings ----------------------------------------------------------------------------------------------
-await test("seven pages, each built from a section of that name; every old option is on one", () => {
+await test("eight pages, each built from a section of that name; every old option is on one", () => {
   const order = JSON.parse(app.match(/const SETTINGS_HUB_ORDER = (\[[^\]]+\])/)[1]);
-  assert.deepEqual(order, ["Account", "Notifications", "Chats & Posts", "Appearance", "Storage", "Advanced", "Help & About"]);
+  assert.deepEqual(order, ["Account", "Notifications", "Chats & Posts", "Appearance", "Storage", "Connection Status", "Advanced Settings", "Help & About"]);
   const start = html.indexOf('data-screen="settings"'), settings = html.slice(start, html.indexOf('<details class="diagnostics-panel">', start));
   const pages = settings.split('<section class="settings-group"').slice(1);
   const top = pages.filter((page) => !page.slice(0, page.indexOf(">")).includes("data-settings-subscreen"));
@@ -196,7 +196,8 @@ await test("seven pages, each built from a section of that name; every old optio
     "Chats & Posts": ["data-who-can-message", "data-open-quick-reactions", "data-settings-open-tipping", "data-posts-cooldown", "posts-muted", "posts-blocked"],
     "Appearance": ["data-language-select", "data-currency-select", "data-pref-estimate-fees", "data-pref-profile-badge", 'data-settings-open-subscreen="kaspa-hub"'],
     "Storage": ["data-retention-select", 'data-settings-open-subscreen="cache"', 'data-shell-action="export-history"', 'data-shell-action="import-history"', 'data-shell-action="resync"'],
-    "Advanced": ['data-settings-open-subscreen="connection-settings"', 'data-settings-open-subscreen="explorer"', 'data-settings-open-subscreen="diagnostics"', "data-pref-testnet"],
+    "Connection Status": ["data-connection-status-dot", "data-connection-indexer-status-dot", "data-connection-reconnect", "data-node-choice-quick", 'data-settings-open-subscreen="connection-settings"'],
+    "Advanced Settings": ['data-settings-open-subscreen="connection-settings"', 'data-settings-open-subscreen="explorer"', 'data-settings-open-subscreen="diagnostics"', "data-pref-testnet"],
     "Help & About": ["data-help-kns", "data-help-kusdt", "data-profile-created", "data-profile-version", "data-settings-terms", "data-profile-licenses"],
   })) for (const marker of markers) assert.ok(on(name).includes(marker), `${name}: ${marker}`);
   // balanced: one page's markup never runs into the next
@@ -204,7 +205,7 @@ await test("seven pages, each built from a section of that name; every old optio
 });
 await test("no text still names an old Settings page", () => {
   for (const file of ["ui/app.js", "ui/kaposts.js", "ui/kusdt-screens.js", "ui/account-backup.js", "ui/broadcasts.js", "index.html"]) {
-    assert.doesNotMatch(read(file), /Settings > (?:Customization|KaPost|Posts|Back Up Account|Connection\b(?! Settings))/, file);
+    assert.doesNotMatch(read(file), /Settings > (?:Customization|KaPost|Posts|Back Up Account|Connection\b(?! Settings| Status))/, file);
   }
 });
 await test("Donate to K: a fixed, valid address, filled in and named; never on testnet, never sent by itself", async () => {

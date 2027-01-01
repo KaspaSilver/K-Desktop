@@ -49,7 +49,7 @@ await test("one /metrics request when the screen opens; never throws", async () 
 });
 
 await test("Node Status, then Indexer Status, in Connection Status", () => {
-  const overlay = html.slice(html.indexOf("data-connection-overlay"));
+  const overlay = html.slice(html.indexOf("data-connection-status-page"));
   const node = overlay.indexOf("<strong>Node Status</strong>");
   const indexer = overlay.indexOf("<strong>Indexer Status</strong>");
   assert.ok(node > 0 && indexer > node, "Indexer Status below Node Status");
@@ -58,14 +58,13 @@ await test("Node Status, then Indexer Status, in Connection Status", () => {
 });
 
 await test("the row reads the state, checks once on open and again every 2 s while open", () => {
-  const render = app.slice(app.indexOf("function renderIndexerStatus()"), app.indexOf("document.querySelector(\"[data-close-connection-overlay]\")"));
+  const render = app.slice(app.indexOf("function renderIndexerStatus()"), app.indexOf("// --- Global notification center"));
   for (const word of ['"Connected"', '"Degraded"', '"Disconnected"', '"Checking…"']) assert.ok(render.includes(word), word);
   assert.match(render, /indexerConnectionState\(getEndpoint\("kasiaIndexer"\)\)/);
-  const open = app.slice(app.indexOf("function openConnectionOverlay()"), app.indexOf("function closeConnectionOverlay()"));
+  const open = app.slice(app.indexOf("function openConnectionStatus()"), app.indexOf("function renderIndexerStatus()"));
   assert.match(open, /checkIndexerNow\(indexerUrl\)\.then/);
   assert.match(open, /\}, 2000\);/);
-  const close = app.slice(app.indexOf("function closeConnectionOverlay()"), app.indexOf("function renderIndexerStatus()"));
-  assert.match(close, /window\.clearInterval\(indexerStatusTimer\)/);
+  assert.match(open, /if \(!connectionStatusShown\(\)\) \{ window\.clearInterval\(indexerStatusTimer\); indexerStatusTimer = null; return; \}/);
   assert.match(app, /\/\/ and the message indexer's, below it \(K 8cb4c88e\)\n  renderIndexerStatus\(\);/);
 });
 

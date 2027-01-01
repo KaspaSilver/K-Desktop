@@ -105,7 +105,7 @@ await test("the chats tab is Chats (K 47631a48, was KaChat); the wallet tab is W
   assert.match(html, /data-app-tab="chess"[^>]*>[\s\S]*?<span>Arcade<\/span>/);
   assert.match(html, /<p class="settings-group-label">Posts<\/p>/);
   assert.match(app, /chess: "Arcade", "kachat-names": "Usernames"/);
-  assert.match(app, /const SETTINGS_HUB_ORDER = \["Account", "Notifications", "Chats & Posts", "Appearance", "Storage", "Advanced", "Help & About"\];/);
+  assert.match(app, /const SETTINGS_HUB_ORDER = \["Account", "Notifications", "Chats & Posts", "Appearance", "Storage", "Connection Status", "Advanced Settings", "Help & About"\];/);
   assert.match(read("ui", "hub-links.js"), /label: "Posts"[\s\S]*label: "Arcade"/);
   assert.match(read("ui", "chess-tournaments.js"), /headerHtml\("Arcade", \{ home: true \}\)/);
   assert.match(read("ui", "chess-tournaments.js"), /`Play me at chess in K: open Arcade > Chess > /);

@@ -208,16 +208,17 @@ await test("Chess's screen: a Play card whose Play opens 1v1, Tournament or Bots
 
 // --- The connection dot ---------------------------------------------------------------------------
 
-await test("the connection dot is only at the top of Settings, on a computer's Settings item and on Profile's gear", () => {
+await test("the connection dot is only on Settings’ Connection Status row, on a computer's Settings item and on Profile's gear", () => {
   assert.doesNotMatch(html, /data-service-health-led|data-mirror-health-led|data-mirror-health-button|data-service-health-button/);
-  assert.equal((html.match(/data-settings-health-led/g) || []).length, 1, "the top of Settings");
+  assert.doesNotMatch(html, /data-settings-health/, "no longer alone at the top of Settings (K 3c319357)");
+  assert.equal((app.match(/<span class="settings-connection-dot busy" data-settings-connection-dot><\/span>/g) || []).length, 1, "its row");
   const settingsTab = html.slice(html.indexOf('<button class="sidebar-tab" type="button" data-app-tab="settings"'));
   const settingsButton = settingsTab.slice(0, settingsTab.indexOf("</button>"));
   assert.match(settingsButton, /<span class="sidebar-tab-badge dot dock-connection-dot busy" data-dock-connection-dot aria-hidden="true"><\/span>/,
     "on the Settings dock button");
   assert.equal((html.match(/data-dock-connection-dot/g) || []).length, 2);
   assert.match(html, /data-profile-settings data-not-on="chatOnly" aria-label="Settings"[^>]*>[\s\S]*?<span class="profile-settings-dot busy" data-dock-connection-dot aria-hidden="true"><\/span><\/button>/);
-  assert.match(fnSource(app, "paintConnectionDots"), /querySelectorAll\("\[data-settings-health-led\], \[data-dock-connection-dot\]"\)/);
+  assert.match(fnSource(app, "paintConnectionDots"), /querySelectorAll\("\[data-settings-connection-dot\], \[data-dock-connection-dot\]"\)/);
   for (const [file, src] of uiJs) assert.doesNotMatch(src, /service-health-led busy|mirror-health/, file);
 });
 

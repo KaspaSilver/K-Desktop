@@ -218,7 +218,7 @@ test("reorder: drag by the handle, or Arrow Up / Arrow Down on it; saved only wh
 });
 
 test("the screens: Settings > Appearance > Kaspa Hub and Show Profile Badge", () => {
-  const custom = html.slice(html.indexOf('<p class="settings-group-label" hidden>Appearance</p>'), html.indexOf('<p class="settings-group-label" hidden>Advanced</p>'));
+  const custom = html.slice(html.indexOf('<p class="settings-group-label" hidden>Appearance</p>'), html.indexOf('<p class="settings-group-label" hidden>Advanced Settings</p>'));
   assert.match(custom, /data-pref-profile-badge checked/);
   assert.match(custom, /data-settings-open-subscreen="kaspa-hub"><span class="settings-row-icon settings-row-icon-kaspa" aria-hidden="true"><img src="\.\/ui\/assets\/kaspa-logo\.png"[^>]*\/><\/span><span class="settings-row-copy"><strong data-dock-settings-name>Kaspa Hub<\/strong>/);
   assert.match(custom, /Choose what Kaspa Hub shows\./);

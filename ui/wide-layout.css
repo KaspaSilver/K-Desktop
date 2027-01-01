@@ -197,6 +197,9 @@
 @media (min-width: 860px) and (max-width: 1099px) {
   /* a narrower window's Settings: the list as wide as its names, the page gets the rest */
   html body.settings-tab .settings-screen { grid-template-columns: 208px minmax(0, 1fr); column-gap: 22px; }
+  /* "Connection Status" and "Advanced Settings" on one line: no arrows, the open page is right beside the list */
+  html body.settings-tab .settings-hub .settings-hub-row { font-size: 15px; gap: 10px; padding-left: 14px; padding-right: 10px; background-size: calc(100% - 70px) .5px; background-position: left 54px bottom; }
+  html body.settings-tab .settings-hub .settings-hub-row > svg:last-child { display: none; }
 }
 @media (min-width: 1240px) {
   html body .arcade-games { grid-template-columns: repeat(4, minmax(0, 1fr)); }

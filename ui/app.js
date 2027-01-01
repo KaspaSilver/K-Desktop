@@ -9763,12 +9763,9 @@ function connectionDotFor({ stateName, connecting }) {
 }
 
 function paintConnectionDots() {
-  document.querySelectorAll("[data-settings-health-led], [data-dock-connection-dot]").forEach((el) => setStateClass(el, connectionDotState));
-  const settingsButton = document.querySelector("[data-settings-health-button]");
-  if (settingsButton) {
-    setAttr(settingsButton, "aria-label", `${connectionDotLabel}. Open Connection Status`);
-    setAttr(settingsButton, "title", connectionDotLabel);
-  }
+  document.querySelectorAll("[data-settings-connection-dot], [data-dock-connection-dot]").forEach((el) => setStateClass(el, connectionDotState));
+  // Settings' Connection Status row says it in words, not only by its dot's color (K ConnectionStatusRow).
+  setAttr(document.querySelector('[data-settings-hub-name="Connection Status"]'), "aria-label", `Connection Status, ${connectionDotLabel}`);
   // The dock's Settings item says the state too (the dot itself is drawn, not read).
   // (Profile's gear too, a phone's way in: K 1de489f0)
   document.querySelectorAll("[data-dock-connection-label]").forEach((el) => setText(el, connectionDotLabel));
@@ -9797,7 +9794,7 @@ function setStatus(text) {
   latestServiceStatusText = String(text || "Service status");
   updateGlobalHealthIndicator();
   renderTransportReadiness();
-  if (connectionOverlay && !connectionOverlay.hidden) renderConnectionStatus();
+  if (connectionStatusShown()) renderConnectionStatus();
 }
 
 // The connection's words and dots are set many times a second while K syncs, nearly always to what they say already. Writing
@@ -11740,9 +11737,11 @@ function openAccountOverlay() {
   renderTransportReadiness();
   updateLocalStorageUsedLabel();
   renderSettingsHeader();
+  // closed on Connection Status and opened again: its clock stopped with it
+  if (connectionStatusShown()) openConnectionStatus();
 }
 
-// The Settings top bar (iOS SettingsView toolbar): the connection dot, the balance as
+// The Settings top bar (iOS SettingsView toolbar): the balance as
 // "x.xxxxxxxx KAS" (a click copies the Chatting Address, K 5.6), Done.
 function settingsBalanceExact() {
   const kas = Number(currentBalanceKas);
@@ -11751,10 +11750,8 @@ function settingsBalanceExact() {
 function renderSettingsHeader() {
   const value = document.querySelector("[data-settings-balance-value]");
   setText(value, `${settingsBalanceExact() ?? "--"} ${KAS_UNIT}`);
-  // The connection dot at the top of Settings (K ConnectionStatusIndicator).
   paintConnectionDots();
 }
-document.querySelector("[data-settings-health-button]")?.addEventListener("click", () => openConnectionOverlay());
 document.querySelector("[data-settings-balance]")?.addEventListener("click", () => copyChattingAddressFromBalance());
 
 /** A click on the balance copies the Chatting Address, wherever the balance shows, and a toast says what was copied:
@@ -11782,30 +11779,26 @@ accountOverlay.addEventListener("click", (event) => {
   if (event.target === accountOverlay) closeAccountOverlay();
 });
 
-const connectionOverlay = document.querySelector("[data-connection-overlay]");
+// Settings > Connection Status (K 3c319357: a page like the other rows', owner 2027-01-01; a sheet before).
+const connectionStatusPage = document.querySelector("[data-connection-status-page]");
+function connectionStatusShown() { return Boolean(connectionStatusPage) && !connectionStatusPage.hidden && !accountOverlay.hidden; }
 
 // Indexer Status is read again every 2 s while the screen is open, as iOS reads it with the node
 // list (K 8cb4c88e ConnectionStatusDetailView.refreshNodeRecordsContinuously).
 let indexerStatusTimer = null;
 
-function openConnectionOverlay() {
-  connectionOverlay.hidden = false;
+function openConnectionStatus() {
   renderNodeChoice();
   renderConnectionStatus();
   // one request now, so the indexer's row says how it is, not how it was (K 8cb4c88e)
   const indexerUrl = getEndpoint("kasiaIndexer");
-  checkIndexerNow(indexerUrl).then(() => { if (!connectionOverlay.hidden) renderIndexerStatus(); });
+  checkIndexerNow(indexerUrl).then(() => { if (connectionStatusShown()) renderIndexerStatus(); });
   if (indexerStatusTimer == null) {
     indexerStatusTimer = window.setInterval(() => {
-      if (connectionOverlay.hidden) { window.clearInterval(indexerStatusTimer); indexerStatusTimer = null; return; }
+      if (!connectionStatusShown()) { window.clearInterval(indexerStatusTimer); indexerStatusTimer = null; return; }
       renderIndexerStatus();
     }, 2000);
   }
-}
-
-function closeConnectionOverlay() {
-  connectionOverlay.hidden = true;
-  if (indexerStatusTimer != null) { window.clearInterval(indexerStatusTimer); indexerStatusTimer = null; }
 }
 
 /** Connection Status' Indexer Status row (K 8cb4c88e): Connected (green), Degraded (orange: a
@@ -11828,11 +11821,6 @@ function renderIndexerStatus() {
     dotEl.classList.add(look.dot);
   }
 }
-
-document.querySelector("[data-close-connection-overlay]").addEventListener("click", closeConnectionOverlay);
-connectionOverlay.addEventListener("click", (event) => {
-  if (event.target === connectionOverlay) closeConnectionOverlay();
-});
 
 // --- Global notification center --------------------------------------------
 // The bell in the top bar opens ONE feed aggregating KaPosts notifications, group-chat
@@ -18890,10 +18878,10 @@ document.querySelector("[data-help-kusdt]")?.addEventListener("click", () => { o
 const APP_VERSION = "5.7";
 // The build shown: "5.5.1 (1)". Bumped by one on every push, so About says exactly which build is
 // running; it starts over at 1 with each new version (5.5 ran from 1 to 65).
-const APP_DISPLAY_BUILD = 6;
+const APP_DISPLAY_BUILD = 7;
 // Never shown, never reset: bumped by one on every push too, so an open K compares builds in order
 // (ui/app-update.js reads version.json's build) - a reset count would leave everyone behind.
-const APP_BUILD = 532;
+const APP_BUILD = 533;
 // "5.2.2 (194)", as iOS AppVersion.display writes it.
 const APP_VERSION_LABEL = `${APP_VERSION} (${APP_DISPLAY_BUILD})`;
 // The log across reloads starts with this page load's "Launch K …" line (iOS 8e1c3500).
@@ -23005,7 +22993,7 @@ function computeConnectionHealth() {
         disconnectGraceTimer = window.setTimeout(() => {
           disconnectGraceTimer = null;
           updateGlobalHealthIndicator();
-          if (connectionOverlay && !connectionOverlay.hidden) renderConnectionStatus();
+          if (connectionStatusShown()) renderConnectionStatus();
         }, DISCONNECT_GRACE_MS - downMs + 50);
       }
       // Inside the grace window it is still connecting, not "high latency" (iOS).
@@ -27925,13 +27913,16 @@ const SETTINGS_HUB_ICONS = {
   // internaldrive
   "Storage": '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 13.5 6 6.5h12l3 7"/><rect x="3" y="13.5" width="18" height="5.5" rx="1.6"/><path d="M7.5 16.3h.01M10 16.3h.01M12.5 16.3h.01M15 16.3h.01"/></svg>',
   // gearshape.2
-  "Advanced": '<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M9.594 3.94c.09-.542.56-.94 1.11-.94h2.593c.55 0 1.02.398 1.11.94l.213 1.281c.063.374.313.686.645.87.074.04.147.083.22.127.325.196.72.257 1.075.124l1.217-.456a1.125 1.125 0 0 1 1.37.49l1.296 2.247a1.125 1.125 0 0 1-.26 1.431l-1.003.827c-.293.24-.438.613-.431.992a6.759 6.759 0 0 1 0 .255c-.007.378.138.75.43.99l1.005.828c.424.35.534.954.26 1.43l-1.298 2.247a1.125 1.125 0 0 1-1.369.491l-1.217-.456c-.355-.133-.75-.072-1.076.124a6.57 6.57 0 0 1-.22.128c-.331.183-.581.495-.644.869l-.213 1.281c-.09.543-.56.94-1.11.94h-2.594c-.55 0-1.02-.398-1.11-.94l-.213-1.281c-.062-.374-.312-.686-.644-.87a6.52 6.52 0 0 1-.22-.127c-.325-.196-.72-.257-1.076-.124l-1.217.456a1.125 1.125 0 0 1-1.369-.49l-1.297-2.247a1.125 1.125 0 0 1 .26-1.431l1.004-.827c.292-.24.437-.613.43-.992a6.932 6.932 0 0 1 0-.255c.007-.378-.138-.75-.43-.99l-1.004-.828a1.125 1.125 0 0 1-.26-1.43l1.297-2.247a1.125 1.125 0 0 1 1.369-.491l1.217.456c.355.133.75.072 1.076-.124.072-.044.146-.087.22-.128.332-.183.582-.495.644-.869l.214-1.281Z"/> <path d="M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z"/></svg>',
+  "Advanced Settings": '<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M9.594 3.94c.09-.542.56-.94 1.11-.94h2.593c.55 0 1.02.398 1.11.94l.213 1.281c.063.374.313.686.645.87.074.04.147.083.22.127.325.196.72.257 1.075.124l1.217-.456a1.125 1.125 0 0 1 1.37.49l1.296 2.247a1.125 1.125 0 0 1-.26 1.431l-1.003.827c-.293.24-.438.613-.431.992a6.759 6.759 0 0 1 0 .255c-.007.378.138.75.43.99l1.005.828c.424.35.534.954.26 1.43l-1.298 2.247a1.125 1.125 0 0 1-1.369.491l-1.217-.456c-.355-.133-.75-.072-1.076.124a6.57 6.57 0 0 1-.22.128c-.331.183-.581.495-.644.869l-.213 1.281c-.09.543-.56.94-1.11.94h-2.594c-.55 0-1.02-.398-1.11-.94l-.213-1.281c-.062-.374-.312-.686-.644-.87a6.52 6.52 0 0 1-.22-.127c-.325-.196-.72-.257-1.076-.124l-1.217.456a1.125 1.125 0 0 1-1.369-.49l-1.297-2.247a1.125 1.125 0 0 1 .26-1.431l1.004-.827c.292-.24.437-.613.43-.992a6.932 6.932 0 0 1 0-.255c.007-.378-.138-.75-.43-.99l-1.004-.828a1.125 1.125 0 0 1-.26-1.43l1.297-2.247a1.125 1.125 0 0 1 1.369-.491l1.217.456c.355.133.75.072 1.076-.124.072-.044.146-.087.22-.128.332-.183.582-.495.644-.869l.214-1.281Z"/> <path d="M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z"/></svg>',
+  // antenna.radiowaves.left.and.right, with the connection dot at its corner (K 3c319357 ConnectionStatusRow)
+  "Connection Status": '<svg viewBox="0 0 24 24" aria-hidden="true"><circle class="fill" cx="12" cy="9.5" r="1.9"/><path d="M12 11v9.5"/><path d="M8.3 13.2a5.2 5.2 0 0 1 0-7.4M15.7 5.800a5.200 5.200 0 0 1 0 7.400M5.300 16.200a9.450 9.450 0 0 1 0-13.400M18.700 2.800a9.450 9.450 0 0 1 0 13.400"/></svg><span class="settings-connection-dot busy" data-settings-connection-dot></span>',
   // questionmark.circle
   "Help & About": '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.25"/><path d="M9.7 9.4a2.4 2.4 0 0 1 4.66.8c0 1.6-2.36 2-2.36 3.3"/><circle cx="12" cy="16.8" r=".2"/></svg>',
 };
-// Seven pages, most used first (K a512e744, owner 2026-12-02; fourteen rows in alphabetical order before).
+// Eight pages, most used first (K a512e744, owner 2026-12-02; fourteen rows in alphabetical order before;
+// Connection Status since 2027-01-01, K 3c319357).
 // A new option goes on one of them, not in a row of its own. The sections sit in any order in index.html.
-const SETTINGS_HUB_ORDER = ["Account", "Notifications", "Chats & Posts", "Appearance", "Storage", "Advanced", "Help & About"];
+const SETTINGS_HUB_ORDER = ["Account", "Notifications", "Chats & Posts", "Appearance", "Storage", "Connection Status", "Advanced Settings", "Help & About"];
 /** A page's name: its title attribute, else its first heading. */
 function settingsPageName(group) {
   return group?.dataset.settingsTitle || group?.querySelector(".settings-group-label")?.textContent?.trim() || "";
@@ -28003,7 +27994,7 @@ function markSettingsRow(index) {
 // parent category instead of the hub.
 let settingsSubscreenParentIndex = null;
 
-// iOS pushes each category as its own page: the toolbar swaps the connection dot, balance and
+// iOS pushes each category as its own page: the toolbar swaps the balance and
 // Done for a round back button and the page's inline title. The in-page back link stays hidden.
 function setSettingsBackBar(visible, label, title = "") {
   const backBar = settingsScreenEl?.querySelector("[data-settings-hub-back]");
@@ -28023,7 +28014,7 @@ function setSettingsBackBar(visible, label, title = "") {
     splitBack.hidden = !inside;
     splitBack.setAttribute("aria-label", inside ? `Back to ${label}` : "Back");
   }
-  if (split) visible = false; // the bar keeps the connection dot and the balance
+  if (split) visible = false; // the bar keeps the balance
   const header = document.querySelector(".settings-overlay-header");
   if (!header) return;
   header.classList.toggle("settings-pushed", !!visible);
@@ -28034,7 +28025,7 @@ function setSettingsBackBar(visible, label, title = "") {
   if (titleEl) { titleEl.hidden = !visible; titleEl.textContent = visible ? title : ""; }
 }
 /** Settings' first page on a phone, where it's opened from Profile (K 1de489f0 SettingsView(embedded:)): the way
- *  back at the left, the connection dot at the right. On a computer it's its own dock item, with neither. */
+ *  back at the left. On a computer it's its own dock item, without it. */
 function syncSettingsInside() {
   const header = document.querySelector(".settings-overlay-header");
   const back = header?.querySelector("[data-settings-nav-back]");
@@ -28107,6 +28098,7 @@ function showSettingsCategory(index) {
   page?.querySelectorAll("[data-settings-quantum-safe-card]").forEach((card) => { card.hidden = walletOnlyActive(); });
   setSettingsBackBar(inCategory, "Settings", settingsPageTitle(page));
   settingsGroupsEls.forEach((group, i) => { group.hidden = !inCategory || i !== index; });
+  if (page && page === connectionStatusPage) openConnectionStatus();
   // Engineering diagnostics is Desktop-only, and iOS's Diagnostics page has nothing like it, so it
   // stays hidden (its status lines are still kept up to date for the diagnostics archive).
   if (settingsDiagnosticsDetailsEl) settingsDiagnosticsDetailsEl.hidden = true;
@@ -28240,7 +28232,9 @@ function showConnectionPage(name, { bar = false } = {}) {
   if (connectionPage === "domains") paintKachatNamesSource({ check: true });
   if (!connectionPage) paintConnectionCards();
   if (bar) {
-    setSettingsBackBar(true, connectionPage ? "Connection Settings" : "Advanced", connectionPage ? CONNECTION_PAGES[connectionPage] : "Connection Settings");
+    // it opens from Advanced Settings and from Connection Status
+    const parent = settingsPageTitle(settingsGroupsEls[settingsSubscreenParentIndex]) || "Settings";
+    setSettingsBackBar(true, connectionPage ? "Connection Settings" : parent, connectionPage ? CONNECTION_PAGES[connectionPage] : "Connection Settings");
     if (settingsScreenEl) settingsScreenEl.scrollTop = 0;
   }
 }
@@ -28356,14 +28350,6 @@ function openDonation() {
 }
 showSettingsCategory(null);
 
-// Connection Status > Connection Settings (iOS bfe9f022 actionsSection). Back goes to Settings' Advanced
-// page, its parent there.
-document.querySelector("[data-connection-open-settings]")?.addEventListener("click", () => {
-  closeConnectionOverlay();
-  openAccountOverlay();
-  showSettingsSubscreen("connection-settings", settingsPageIndex("Advanced"));
-});
-
 // ---------------------------------------------------------------------------
 // Cache (iOS CacheSettingsPage): what the app holds that it could fetch again, by category,
 // with a way to drop any of it. Nothing here is user data.
@@ -28464,7 +28450,7 @@ document.querySelector("[data-cache-clear-all]")?.addEventListener("click", asyn
 // logged-out screen (z 1500 vs 2000), so app-only mode also bumps it above.
 // ---------------------------------------------------------------------------
 
-const SETTINGS_APP_ONLY_CATEGORIES = new Set(["Appearance", "Account", "Advanced"]); // Account is its Security card there
+const SETTINGS_APP_ONLY_CATEGORIES = new Set(["Appearance", "Account", "Advanced Settings"]); // Account is its Security card there
 
 function setSettingsAppOnlyMode(appOnly) {
   settingsScreenEl?.classList.toggle("app-only", appOnly);
@@ -28480,14 +28466,10 @@ function setSettingsAppOnlyMode(appOnly) {
   document.querySelectorAll("[data-settings-account-only]").forEach((el) => { el.hidden = appOnly; });
   const donate = settingsHubEl?.querySelector(".settings-donate-card");
   if (donate) donate.hidden = appOnly;
-  // iOS AppSettingsView: titled "App Settings" (no connection dot or balance), and its
+  // iOS AppSettingsView: titled "App Settings" (no balance), and its
   // Customization page has only Appearance, Language and Currency.
   const title = document.querySelector("[data-settings-overlay-title]");
   if (title) title.hidden = !appOnly;
-  // No connection light in Settings (owner's call, 2026-10-21; iOS SettingsView still has one):
-  // Connection Status opens from the main toolbar's light, and Connection Status is there too.
-  const healthButton = document.querySelector("[data-settings-health-button]");
-  if (healthButton) healthButton.hidden = true;
   const balance = document.querySelector("[data-settings-balance]");
   if (balance) balance.hidden = appOnly;
   const feeRow = document.querySelector("[data-fee-estimate-row]");

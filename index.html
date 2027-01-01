@@ -16,7 +16,7 @@
        fetched again once and the page reloads; see public/asset-repair.js. -->
   <script src="/asset-repair.js"></script>
   <title>K</title>
-  <link rel="stylesheet" href="./ui/styles.css?v=541" />
+  <link rel="stylesheet" href="./ui/styles.css?v=542" />
   <meta name="theme-color" content="#000000" />
   <link rel="manifest" href="manifest.json" />
   <!-- The app icon (K's globe, dark only since K b0f0a4e6) is the tab icon too. -->
@@ -917,12 +917,9 @@
 
   <div class="account-overlay" data-account-overlay hidden role="dialog" aria-modal="true" aria-label="Settings">
     <div class="account-overlay-card">
-      <!-- iOS SettingsView toolbar: no title; connection dot left, balance centre (click copies),
+      <!-- iOS SettingsView toolbar: no title; balance centre (click copies),
            Done right. Signed out (iOS AppSettingsView) it is titled "App Settings" with Done. -->
       <header class="account-overlay-header settings-overlay-header">
-        <button class="service-health-button settings-health-button" type="button" data-settings-health-button aria-label="Open Connection Status" title="Open Connection Status">
-          <span class="service-health-led busy" data-settings-health-led aria-hidden="true"></span>
-        </button>
         <h2 class="account-overlay-title" data-settings-overlay-title hidden>App Settings</h2>
         <button class="settings-overlay-balance" type="button" data-settings-balance>
           <img class="toolbar-balance-logo" src="./ui/assets/kaspa-logo.png" alt="" aria-hidden="true" width="15" height="15" />
@@ -937,7 +934,7 @@
       <h1 class="kaposts-title settings-large-title">Settings</h1>
       <div class="account-overlay-body">
         <section class="app-screen utility-screen settings-screen" data-screen="settings">
-          <!-- Settings (K a512e744, owner 2026-12-02): seven pages, most used first. A new option goes on one
+          <!-- Settings (K a512e744, owner 2026-12-02): eight pages, most used first. A new option goes on one
                of these, not in a row of its own. ui/app.js SETTINGS_HUB_ORDER is the order. -->
           <!-- Account: your own label for it (saved when you leave the page), its backup (Desktop has no NFC
                card), what locks it, and Delete Account last. On the sign-in screen's App Settings only the
@@ -1032,9 +1029,69 @@
             </div>
           </section>
 
+          <!-- Settings > Connection Status (K 3c319357 ConnectionStatusDetailView, owner 2027-01-01): a page of its
+               own, its row with the connection dot on its icon. The status rows, Actions, then the Kaspa Node
+               picker (the same choices as Connection Settings). -->
+          <section class="settings-group" data-connection-status-page>
+            <p class="settings-group-label">Connection Status</p>
+            <div class="settings-list-card">
+              <div class="settings-list-row settings-info-row">
+                <span class="settings-row-copy"><strong>Node Status</strong></span>
+                <span class="connection-status-value"><span class="connection-status-dot" data-connection-status-dot aria-hidden="true"></span><span data-connection-status-text>Connecting</span></span>
+              </div>
+              <!-- The message indexer (K 8cb4c88e): Connected, Degraded (a request failed in the last
+                   two minutes) or Disconnected; one /metrics request when the screen opens. -->
+              <div class="settings-list-row settings-info-row" data-connection-indexer-status-row>
+                <span class="settings-row-copy"><strong>Indexer Status</strong></span>
+                <span class="connection-status-value"><span class="connection-status-dot unknown" data-connection-indexer-status-dot aria-hidden="true"></span><span data-connection-indexer-status-text>Checking…</span></span>
+              </div>
+              <!-- iOS: "Protocol  gRPC (secure)". The browser talks to nodes over wRPC. -->
+              <div class="settings-list-row settings-info-row">
+                <span class="settings-row-copy"><strong>Protocol</strong></span>
+                <span class="settings-row-value" data-connection-protocol>wRPC (secure)</span>
+              </div>
+              <div class="settings-list-row settings-info-row" data-connection-node-row hidden>
+                <span class="settings-row-copy"><strong>Connected Node</strong></span>
+                <code class="connection-status-host" data-connection-primary-endpoint></code>
+              </div>
+              <div class="settings-list-row settings-info-row" data-connection-latency-row hidden>
+                <span class="settings-row-copy"><strong>Latency</strong></span>
+                <span data-connection-latency>--</span>
+              </div>
+              <div class="settings-list-row settings-info-row">
+                <span class="settings-row-copy"><strong>Indexer</strong></span>
+                <code class="connection-status-host" data-connection-indexer></code>
+              </div>
+              <div class="settings-list-row settings-info-row" data-connection-push-row hidden>
+                <span class="settings-row-copy"><strong>Push Register</strong></span>
+                <code class="connection-status-host" data-connection-push></code>
+              </div>
+              <div class="settings-list-row settings-info-row">
+                <span class="settings-row-copy"><strong>Last Sync</strong></span>
+                <span data-connection-last-sync>--</span>
+              </div>
+            </div>
+            <p class="settings-group-label">Actions</p>
+            <div class="settings-list-card">
+              <button class="settings-list-row settings-action-row" type="button" data-connection-reconnect><span class="settings-row-copy"><strong>Reconnect</strong></span></button>
+              <button class="settings-list-row" type="button" data-settings-open-subscreen="connection-settings"><span class="settings-row-copy"><strong>Connection Settings</strong></span><svg class="settings-dropdown-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
+            </div>
+            <p class="settings-group-footer" data-connection-primary-footer hidden></p>
+            <p class="settings-group-label">Kaspa Node</p>
+            <div class="settings-list-card">
+              <!-- iOS Picker("Kaspa Node") in menu style, then the note as its own row. -->
+              <label class="settings-list-row settings-menu-row">
+                <span class="settings-row-copy"><strong>Kaspa Node</strong></span>
+                <span class="settings-menu-value"><span data-node-choice-current></span><svg class="settings-menu-updown" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 9.5 12 5.5l4 4M8 14.5l4 4 4-4"/></svg></span>
+                <select class="settings-menu-select" data-node-choice data-node-choice-quick aria-label="Kaspa Node"></select>
+              </label>
+              <div class="settings-list-row settings-info-row node-choice-note-row" data-node-choice-note-row hidden><small class="field-hint accent" data-node-choice-note>Connected only to this node</small></div>
+            </div>
+          </section>
+
           <!-- Settings > Advanced (K a512e744 AdvancedSettingsPage): the endpoints, the explorer, Diagnostics, Testnet. -->
           <section class="settings-group">
-            <p class="settings-group-label" hidden>Advanced</p>
+            <p class="settings-group-label" hidden>Advanced Settings</p>
             <div class="settings-list-card">
               <button class="settings-list-row" type="button" data-settings-open-subscreen="connection-settings">
                 <span class="settings-row-icon settings-row-icon-accent" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.4 2.4 3.6 5.2 3.6 8.5s-1.2 6.1-3.6 8.5c-2.4-2.4-3.6-5.2-3.6-8.5S9.6 5.9 12 3.5z"/></svg></span>
@@ -1512,81 +1569,6 @@
       </header>
       <div class="account-overlay-body">
         <div class="notif-center-list" data-notif-list></div>
-      </div>
-    </div>
-  </div>
-
-  <!-- iOS ConnectionStatusDetailView: the status rows under "Connection Status", Actions, then
-       the Kaspa Node picker (the same choices as Connection Settings). -->
-  <div class="account-overlay" data-connection-overlay hidden role="dialog" aria-modal="true" aria-label="Connection Status">
-    <div class="account-overlay-card">
-      <header class="account-overlay-header connection-overlay-header">
-        <h2 class="account-overlay-title">Connection Status</h2>
-        <button class="settings-done-button" type="button" data-close-connection-overlay>Done</button>
-      </header>
-      <div class="account-overlay-body">
-        <section class="settings-group">
-          <p class="settings-group-label">Connection Status</p>
-          <div class="settings-list-card">
-            <div class="settings-list-row settings-info-row">
-              <span class="settings-row-copy"><strong>Node Status</strong></span>
-              <span class="connection-status-value"><span class="connection-status-dot" data-connection-status-dot aria-hidden="true"></span><span data-connection-status-text>Connecting</span></span>
-            </div>
-            <!-- The message indexer (K 8cb4c88e): Connected, Degraded (a request failed in the last
-                 two minutes) or Disconnected; one /metrics request when the screen opens. -->
-            <div class="settings-list-row settings-info-row" data-connection-indexer-status-row>
-              <span class="settings-row-copy"><strong>Indexer Status</strong></span>
-              <span class="connection-status-value"><span class="connection-status-dot unknown" data-connection-indexer-status-dot aria-hidden="true"></span><span data-connection-indexer-status-text>Checking…</span></span>
-            </div>
-            <!-- iOS: "Protocol  gRPC (secure)". The browser talks to nodes over wRPC. -->
-            <div class="settings-list-row settings-info-row">
-              <span class="settings-row-copy"><strong>Protocol</strong></span>
-              <span class="settings-row-value" data-connection-protocol>wRPC (secure)</span>
-            </div>
-            <div class="settings-list-row settings-info-row" data-connection-node-row hidden>
-              <span class="settings-row-copy"><strong>Connected Node</strong></span>
-              <code class="connection-status-host" data-connection-primary-endpoint></code>
-            </div>
-            <div class="settings-list-row settings-info-row" data-connection-latency-row hidden>
-              <span class="settings-row-copy"><strong>Latency</strong></span>
-              <span data-connection-latency>--</span>
-            </div>
-            <div class="settings-list-row settings-info-row">
-              <span class="settings-row-copy"><strong>Indexer</strong></span>
-              <code class="connection-status-host" data-connection-indexer></code>
-            </div>
-            <div class="settings-list-row settings-info-row" data-connection-push-row hidden>
-              <span class="settings-row-copy"><strong>Push Register</strong></span>
-              <code class="connection-status-host" data-connection-push></code>
-            </div>
-            <div class="settings-list-row settings-info-row">
-              <span class="settings-row-copy"><strong>Last Sync</strong></span>
-              <span data-connection-last-sync>--</span>
-            </div>
-          </div>
-        </section>
-
-        <section class="settings-group">
-          <p class="settings-group-label">Actions</p>
-          <div class="settings-list-card">
-            <button class="settings-list-row settings-action-row" type="button" data-connection-reconnect><span class="settings-row-copy"><strong>Reconnect</strong></span></button>
-            <button class="settings-list-row" type="button" data-connection-open-settings><span class="settings-row-copy"><strong>Connection Settings</strong></span><svg class="settings-dropdown-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
-          </div>
-          <p class="settings-group-footer" data-connection-primary-footer hidden></p>
-        </section>
-
-        <section class="settings-group">
-          <p class="settings-group-label">Kaspa Node</p>
-          <div class="settings-list-card">
-            <!-- iOS Picker("Kaspa Node") in menu style, then the note as its own row. -->
-            <label class="settings-list-row settings-menu-row">
-              <span class="settings-row-copy"><strong>Kaspa Node</strong></span>
-              <span class="settings-menu-value"><span data-node-choice-current></span><svg class="settings-menu-updown" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 9.5 12 5.5l4 4M8 14.5l4 4 4-4"/></svg></span>
-              <select class="settings-menu-select" data-node-choice data-node-choice-quick aria-label="Kaspa Node"></select>
-            </label>
-            <div class="settings-list-row settings-info-row node-choice-note-row" data-node-choice-note-row hidden><small class="field-hint accent" data-node-choice-note>Connected only to this node</small></div>
-          </div>
-        </section>
       </div>
     </div>
   </div>
