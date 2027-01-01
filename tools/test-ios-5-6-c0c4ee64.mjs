@@ -58,12 +58,13 @@ test("a tip is filed in Your Address, its card saying who it's from or to", () =
   // received (once the payload says it's a tip) and sent
   assert.match(app, /if \(conversationEntry && fileTipInOwnChat\(conversationEntry, message\)\) return;/);
   assert.match(app, /if \(liveMessage\.tipPostId\) fileTipInOwnChat\(conversationEntry, liveMessage\);/);
-  assert.match(fnOf(app, "appendIncomingOrReactionMessage"), /kaPostTipResolver\.resolve\(filed\)/);
+  assert.match(fnOf(app, "appendIncomingOrReactionMessage"), /kaPostTipResolver\.resolveArrived\(filed\)/);
   assert.match(app, /createdByTip: true,/);
   // the card: "From <name>" / "To <name>" off the text's last line
   const parts = fnOf(app, "parsePaymentCardParts");
   assert.match(parts, /words\.length === 2 && words\[0\]\.endsWith\(":"\) && isPaymentAddress/);
-  assert.match(fnOf(app, "buildPaymentCard"), /`\$\{outgoing \? "To" : "From"\} \$\{displayNameForAddress/);
+  assert.match(app, /const paymentCounterpartyLine = \(parts, outgoing\) => `\$\{outgoing \? "To" : "From"\} \$\{displayNameForAddress/);
+  assert.match(fnOf(app, "buildPaymentCard"), /who\.textContent = paymentCounterpartyLine\(parts, outgoing\);/);
   // and the notice is Posts': "Posts", opening the post
   assert.match(app, /tipCheck\.then\(\(tipPostId\) => showAppNotification\(tipPostId && postsFeatureOn\(\) \? \{\n    title: "Posts",/);
   assert.match(read("public/sw-push.js"), /out\.title = "Posts";\n          const tipText/);

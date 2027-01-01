@@ -137,7 +137,7 @@ test("nothing opens a section switched off: links, notifications, the restored s
   }
   assert.match(app, /openKaPostComposer: \(text\) => \{ if \(!postsFeatureOn\(\)\) \{ showHubSectionOffToast\("kaposts"\); return; \}/);
   assert.match(app, /openKaPostQuickComposer: \(text, handlers\) => \{ if \(!postsFeatureOn\(\)\) \{ showHubSectionOffToast\("kaposts"\); return false; \}/);
-  assert.match(app, /if \(tipPostId && postsFeatureOn\(\)\) \{ setActiveAppTab\("kaposts"\);/, "a tip's card opens its payment instead");
+  assert.match(app, /if \(tippedPost && postsFeatureOn\(\)\) choices\.push\(\{ id: "post"/, "a tip's pop-up has no View Post");
   assert.match(app, /postsEnabled: \(\) => postsFeatureOn\(\),/);
 });
 

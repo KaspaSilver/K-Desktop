@@ -10343,17 +10343,6 @@ body.chats-tab .app-detail { background: var(--bg-plain); }
 .message-payment-card[role="button"]:focus-visible { outline: 2px solid var(--kaspa-ink); outline-offset: 3px; border-radius: 14px; }
 
 /* Payment details half sheet. */
-.payment-detail-sheet { position: relative; display: flex; flex-direction: column; gap: 12px; padding: 24px 20px 20px; }
-.payment-detail-sheet .modal-close { position: absolute; top: 14px; right: 14px; width: 30px; height: 30px; font-size: 20px; border-radius: 50%; }
-.payment-detail-head { display: flex; flex-direction: column; align-items: center; gap: 6px; text-align: center; padding: 4px 24px 4px; }
-.payment-detail-head p { margin: 0; }
-.payment-detail-logo { width: 40px; height: 40px; object-fit: contain; }
-.payment-detail-direction { font-size: 14px; font-weight: 600; color: var(--muted); }
-.payment-detail-amount { font-size: 34px; font-weight: 700; font-family: ui-rounded, "SF Pro Rounded", system-ui, sans-serif; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-.payment-detail-memo { font-size: 14px; overflow-wrap: anywhere; }
-.payment-detail-content { font-size: 16px; font-weight: 600; overflow-wrap: anywhere; }
-.payment-detail-time { font-size: 12px; color: var(--muted); }
-.payment-detail-pending { margin: 0; text-align: center; font-size: 13px; color: var(--muted); }
 
 /* Chats New sheet (iOS 5da8ccf..e6400d6): the one glass + on every Chats tab, and the half sheet
    it opens - New Chat, New Group Chat, New Public Chat (its room-name step swaps in place), Fund
@@ -12947,7 +12936,6 @@ button.kusdt-activity-row:hover { background: var(--surface-1, rgba(255,255,255,
 .message-payment-card.outgoing .payment-card-logo.is-token,
 .message-payment-card.incoming .payment-card-logo.is-token { background: none; box-shadow: none; }
 .payment-card-logo.is-token .kusdt-coin-kaspa { box-shadow: 0 0 0 1.5px #fff; background: #fff; }
-.payment-detail-head .kusdt-coin { margin: 0 auto; }
 
 /* ==== Sign-in: the K globe (KaChat iOS 58cfbf6f) ============================================
    The app icon's mark, centered, with the icon's teal glow behind it and on it, over the motto.

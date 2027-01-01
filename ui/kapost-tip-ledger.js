@@ -1,31 +1,40 @@
 // Which chat payments are KaPost tips, and the post each one tipped (K b0f0a4e6 KaPostTipLedger).
-// A tip (`kchat:1:tip:`) is a payment in the tipper's 1:1 chat: its card says "Received tip" /
-// "Sent tip" and a click opens the tipped post, and its notification reads "Received a tip".
+// A tip (`kchat:1:tip:`) is a payment: its card says "Received tip" / "Sent tip" and a click opens its
+// pop-up, View Post among its choices (K 12f86a71), and its notification reads "Received a tip".
 //
 // The answer lives on the payment message itself (`tipPostId`, or `tipChecked` for a payment
 // that isn't one), so the chat redraws that card when it lands and it is kept with the message.
 // A tip this app sends is marked at once; any other payment's transaction is read once, a few at
-// a time, and a read that fails is asked again next session, never in a loop.
+// a time, and a read that fails is asked again next session, never in a loop (one that just arrived: a few times in its
+// first minute).
 
-const TIP_PREFIX = "kchat:1:tip:";
+import { KAPOSTS_TIP_PREFIX, kaPostTipParts } from "../engine/kasia-protocol.js";
+import { KAPOSTS_PROTOCOL } from "../engine/kaposts.js";
+import { kaPostSignatureIsValid } from "../engine/kaposts-chain-fallback.js";
+
 const MAX_CONCURRENT = 2;
 
-/** The tipped post's txid when a transaction's payload (REST hex) is a KaPost tip:
- *  `kchat:1:tip:<pubkey>:<signature>:<post_id>:<author_pubkey>:<sealed_hex>`; else null. */
-export function tipPostIdFromPayloadHex(payloadHex) {
+/** What a KaPost tip's payload (REST hex) says, `kchat:1:tip:<pubkey>:<signature>:<post_id>:<author_pubkey>:<sealed_hex>`,
+ *  as `{ pubkey, signature, postId, authorPubkey, sealedHex }`; null for anything else. */
+function tipParts(payloadHex) {
   const hex = String(payloadHex || "").trim().toLowerCase();
   if (!hex || hex.length % 2 || !/^[0-9a-f]+$/.test(hex)) return null;
-  const prefixHex = Array.from(new TextEncoder().encode(TIP_PREFIX), (b) => b.toString(16).padStart(2, "0")).join("");
+  const prefixHex = Array.from(new TextEncoder().encode(KAPOSTS_TIP_PREFIX), (b) => b.toString(16).padStart(2, "0")).join("");
   if (!hex.startsWith(prefixHex)) return null;
-  let text = "";
   try {
-    const bytes = new Uint8Array(hex.length / 2);
-    for (let i = 0; i < bytes.length; i += 1) bytes[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
-    text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    const bytes = Uint8Array.from(hex.match(/../g), (pair) => parseInt(pair, 16));
+    const tip = kaPostTipParts(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
+    return tip && /^[0-9a-f]{64}$/i.test(tip.postId) ? tip : null;
   } catch { return null; }
-  const fields = text.slice(TIP_PREFIX.length).split(":");
-  if (fields.length !== 5 || !fields[4] || !/^[0-9a-f]{64}$/i.test(fields[2])) return null;
-  return fields[2].toLowerCase();
+}
+/** The tipped post's txid when a transaction's payload is a KaPost tip; else null. */
+export function tipPostIdFromPayloadHex(payloadHex) { return tipParts(payloadHex)?.postId.toLowerCase() ?? null; }
+/** The key that signed a tip (K 12f86a71 tipperAddress): the payment itself may come from another address of the tipper's,
+ *  which no chat belongs to. null when it isn't a tip, or isn't signed by the key it names. */
+export function tipperPubkeyFromPayloadHex(payloadHex) {
+  const tip = tipParts(payloadHex);
+  if (!tip) return null;
+  return kaPostSignatureIsValid(tip.signature, KAPOSTS_PROTOCOL.tipSigningString(tip.postId, tip.authorPubkey, tip.sealedHex), tip.pubkey) ? tip.pubkey.toLowerCase() : null;
 }
 
 /** Whether a payment message could be a tip still to be asked about. */
@@ -36,10 +45,11 @@ export function tipNeedsLookup(message) {
 
 /**
  * fetchTx(txid) -> the REST transaction or null; onAnswer(message, { tipPostId } | { tipChecked })
- * patches and saves it. Returns { resolve(message), resolveNow(message) }: `resolve` queues the
- * lookup, `resolveNow` waits for it (the incoming notification asks before it words itself).
+ * patches and saves it. Returns { resolve(message), resolveNow(message), again(message) }: `resolve` queues the
+ * lookup, `resolveNow` waits for it (the incoming notification asks before it words itself), `again` reads one
+ * that couldn't be read before (a payment K was told is a tip: followReceivedTip), `resolveArrived` does so by itself.
  */
-export function createTipResolver({ fetchTx, onAnswer }) {
+export function createTipResolver({ fetchTx, onAnswer, wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms)) }) {
   const asked = new Set(); // this session: a failed read isn't retried until the next one
   const waiting = new Map(); // txid -> promise
   const queue = [];
@@ -75,8 +85,20 @@ export function createTipResolver({ fetchTx, onAnswer }) {
     return promise;
   }
 
+  const again = (message) => { asked.delete(String(message?.txid || "").toLowerCase()); return lookup(message); };
+
   return {
     resolve(message) { lookup(message).catch(() => {}); },
+    again,
+    /** A payment that just arrived: read now, and three times more over the next minute while it can't be. */
+    async resolveArrived(message) {
+      await lookup(message);
+      for (const ms of [5_000, 15_000, 40_000]) {
+        if (!tipNeedsLookup(message)) return;
+        await wait(ms);
+        await again(message);
+      }
+    },
     resolveNow(message, timeoutMs = 4000) {
       return Promise.race([lookup(message), new Promise((resolve) => setTimeout(() => resolve(null), timeoutMs))]);
     },

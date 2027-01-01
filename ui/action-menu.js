@@ -61,7 +61,7 @@ export function actionMenuRowsHtml(items) {
 }
 
 const WARNING = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10.3 3.9 2.600 17.5a2 2 0 0 0 1.700 3h15.400a2 2 0 0 0 1.700-3L13.700 3.900a2 2 0 0 0-3.400 0Z"/><path d="M12 9v4.5M12 17h.01"/></svg>';
-const questionHtml = (question) => `<div class="action-menu-question"><strong id="action-menu-question" role="heading" aria-level="2">${escapeHtml(question.title)}</strong>${question.note ? `<p>${escapeHtml(question.note)}</p>` : ""}</div><span class="action-menu-divider" role="separator"></span>`;
+const questionHtml = (question) => `<div class="action-menu-question"><strong id="action-menu-question" role="heading" aria-level="2">${escapeHtml(question.title)}</strong>${question.amount ? `<b class="action-menu-amount${question.amount.length > 20 ? " longest" : question.amount.length > 14 ? " long" : ""}">${escapeHtml(question.amount)}</b>` : ""}${question.note ? `<p>${escapeHtml(question.note)}</p>` : ""}</div><span class="action-menu-divider" role="separator"></span>`;
 const warningHtml = (text) => `<span class="action-menu-divider" role="separator"></span><p class="action-menu-warning">${WARNING}<span>${escapeHtml(text)}</span></p>`;
 const given = (value, button) => (typeof value === "function" ? value(button) : value) || null;
 
@@ -232,15 +232,17 @@ function openActionMenu(button, config, { focus = false } = {}) {
  * A question or a notice in the middle of the screen, in the same panel (K e36493c5 panelQuestion, owner
  * 2026-12-03; an alert before). Answers with the choice's id. Only a choice closes it, never a click outside or Escape
  * (K f4e704f4, owner 2026-12-25), and a resize of the window keeps it up too: there's always a choice that backs out, last.
- * `choices`: `[{ id, title, hint, showsHint, icon, picture, checked, startsGroup, destructive }]`; `warning`: a line under them.
+ * `choices`: `[{ id, title, hint, showsHint, icon, picture, checked, startsGroup, destructive, run }]` (`run` is called in the
+ * click itself, for what a browser only allows there: a new tab, the clipboard); `warning`: a line under them;
+ * `amount`: large under the title, what a payment moved (K 12f86a71).
  */
-export function askInPanel({ title, note = "", choices, warning = "" }) {
+export function askInPanel({ title, amount = "", note = "", choices, warning = "" }) {
   closeActionMenu();
   return new Promise((resolve) => {
     let answer = choices.at(-1)?.id ?? null;
     // the rows go by their place, so an id that isn't a string (a number, a symbol) comes back as it was
-    const items = choices.map((choice, index) => ({ ...choice, id: `choice-${index}`, action: () => { answer = choice.id; } }));
-    const { root, panel } = mountPanel(items, title, "", [], { question: { title, note }, warning: warning || null });
+    const items = choices.map((choice, index) => ({ ...choice, id: `choice-${index}`, action: () => { answer = choice.id; choice.run?.(); } }));
+    const { root, panel } = mountPanel(items, title, "", [], { question: { title, amount: String(amount || ""), note }, warning: warning || null });
     root.classList.add("at-middle");
     panel.style.width = `${Math.min(320, window.innerWidth - 40)}px`;
     panel.style.maxHeight = `${window.innerHeight - 40}px`;

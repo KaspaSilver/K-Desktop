@@ -236,7 +236,7 @@ await test("the app: Send Kaspa waits for a block then says Still Waiting; chat 
   assert.match(app, /showSendKaspaStillWaiting\(sent\)/);
   assert.match(app, /sendKaspaSwipe\.setWaiting\(\{ text: slowSendWaitingText/);
   assert.match(app, /chat: \{ conversationId: conversationEntry\.id, messageId: liveMessage\.id, tells: spendingFunded, contact: contact\.address, memo \}/);
-  assert.match(app, /data-payment-detail-raise/);
+  assert.match(app, /if \(slow\) choices\.push\(\{ id: "raise", title: "Raise the Fee"/);
   assert.match(app, /notif\.targetKind === "slowSend"/);
   assert.match(app, /"Your Payment Is Still Waiting"/);
   assert.match(app, /"Your Payment Didn't Go Through"/);

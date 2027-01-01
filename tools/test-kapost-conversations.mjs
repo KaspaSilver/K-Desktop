@@ -243,7 +243,7 @@ await test("the poll runs on open, on coming back, on Profile, and when a KaPost
   assert.match(fnSource(kaposts, "kaPostsPushBringsActivity"), /deps\?\.kaPostsPushRegistered\?\.\(\)/);
   // app.js: registered = the switch on and this browser subscribed; a KaPost push asks for a poll
   assert.match(app, /kaPostsPushRegistered: \(\) => pushNotificationsEnabled\(\) && webPushStatus\(\)\?\.state === "on",/);
-  assert.match(app, /onPush: \(data = \{\}\) => \{\s*\/\/[^\n]*\n\s*if \(data\.type === "kaposts"\) \{ try \{ pollKaPostNotificationsSoon\(\); \}/);
+  assert.match(app, /onPush: \(data = \{\}\) => \{\s*\/\/[^\n]*\n\s*if \(data\.type === "kaposts"\) \{\s*if \(data\.tip\)[^\n]*\n\s*try \{ pollKaPostNotificationsSoon\(\); \}/);
   // the worker hands the push's type to the open page
   const sw = readFileSync(new URL("../public/sw.js", import.meta.url), "utf8");
   assert.match(sw, /client\.postMessage\(\{ type: "kachat:push", data: \{ type: String\(payload\.type \|\| ""\)/);

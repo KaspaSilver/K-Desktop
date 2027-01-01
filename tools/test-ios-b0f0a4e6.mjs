@@ -97,9 +97,9 @@ await test("each payment is read once, two at a time, and the answer kept on the
   assert.equal(normalizeMessage({ tipPostId: "nope" }, "c").tipPostId, undefined);
 });
 
-await test("the chat: Sent tip / Received tip, the post on click, one notice, the tip sent marked", () => {
+await test("the chat: Sent tip / Received tip, the post in its pop-up, one notice, the tip sent marked", () => {
   assert.match(app, /return message\?\.tipPostId \? \(outgoing \? "Sent tip" : "Received tip"\) : \(outgoing \? "Sent" : "Received"\);/);
-  assert.match(app, /if \(tipPostId && postsFeatureOn\(\)\) \{ setActiveAppTab\("kaposts"\); try \{ openKaPostFromNotification\(tipPostId\); \}/);
+  assert.match(app, /if \(tippedPost && postsFeatureOn\(\)\) choices\.push\(\{ id: "post", title: "View Post"/, "in its pop-up since K 12f86a71");
   assert.match(app, /body: tipPostId \? tipNotificationBody\(message\) : body,/);
   assert.match(app, /return amount \? `Received a tip: \$\{amount\} \$\{KAS_UNIT\}` : "Received a tip";/);
   assert.match(app, /tip\.tip && !tip\.fundingAddress && \/\^\[0-9a-f\]\{64\}\$\/i\.test\(String\(tip\.tip\.postId\)\) \? \{ tipPostId:/);

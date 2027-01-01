@@ -212,8 +212,10 @@ async function handlePush(event) {
     } catch { /* ring */ }
   }
   // Open pages fetch straight away rather than at their next poll.
+  let tip = false;
+  try { tip = Boolean(self.KaChatPushMap?.receivedPush(payload, null)?.isTip); } catch { /* not a tip */ }
   for (const client of clients) {
-    try { client.postMessage({ type: "kachat:push", data: { type: String(payload.type || ""), txId: String(payload.tx_id || ""), channel: String(payload.channel || "") } }); } catch { /* best-effort */ }
+    try { client.postMessage({ type: "kachat:push", data: { type: String(payload.type || ""), txId: String(payload.tx_id || ""), channel: String(payload.channel || ""), ...(tip ? { tip } : {}) } }); } catch { /* best-effort */ }
   }
   // The stream you are looking at, in a focused window, does not ring (iOS willPresent).
   if (!suppress && appInFront) {

@@ -70,7 +70,7 @@ import { coinAddressFinder } from "../engine/coin-address.js";
 import { allowsPreviewPage, allowsPreviewImage, socialPreviewBrand, isSameSiteHost, isXLink, xLinkParts, xPostPreview, decodeEntities } from "../engine/link-preview-policy.js";
 import { SOCIAL_LOGOS } from "./social-logos.js";
 import { kapostsFiatFieldText, kapostsKasFieldText, kapostsTipFieldAmount, kapostsSwitchTipText, kapostsDefaultTipSompi, KAPOSTS_TIP_MIN_SOMPI } from "./kaposts-format.js";
-import { requesterPubkeyFor, KAPOSTS_PROTOCOL, KACHAT_MARKER as KAPOSTS_MARKER, utf8ToBase64 as kapostsUtf8ToBase64, buildKaPostTipPayload } from "../engine/kaposts.js";
+import { requesterPubkeyFor, KAPOSTS_PROTOCOL, KACHAT_MARKER as KAPOSTS_MARKER, utf8ToBase64 as kapostsUtf8ToBase64, buildKaPostTipPayload, kaspaAddressFromPubkey } from "../engine/kaposts.js";
 import { initBroadcasts, refreshBroadcasts, repaintBroadcastIdentities, resetBroadcastsForAccount, stopBroadcastPolling, openBroadcastChannelFromNotification, openBroadcastMessageFromNotification, openBroadcastRoomFromLink, addRoomChoices, joinBroadcastRoom, watchAddRoomChoices, broadcastNotifyingUnreadTotal, broadcastJoinError, joinBroadcastChannelFromSheet, chatListRooms, openBroadcastRoom, openBroadcastRoomAtMessage, searchableRoomMessages, broadcastSenderName, isBroadcastRoomOnScreen, closeBroadcastRoom, markBroadcastRooms, removeBroadcastRooms, setBroadcastRoomNotify, shareBroadcastRoom, fetchRoomBeforePushBanner, checkListedRoomsAgainstIndexer } from "./broadcasts.js";
 import { initChessTournaments, showChessTournaments, hideChessTournaments, resetChessTournamentsForAccount, chessTournamentsMayLeave, openChessBotChallenge, openArcadeChallenge } from "./chess-tournaments.js";
 import { parseBotChallengeLink, botChallengeFromLaunchSearch } from "../engine/chess-bot-links.js";
@@ -284,7 +284,7 @@ import { verifiedCoins as verifiedKusdtCoins } from "../engine/kusdt-balances.js
 import { validTokenPaymentNotice, encodeTokenPaymentNotice, tokenPaymentText, unverifiedTokenPaymentText, tokenOfPaymentText, checkTokenNoticeOnChain } from "../engine/token-payment-notice.js";
 // KaPost Settings > Tip In (KaPost iOS f954738).
 import { TIP_IN_OPTIONS, TIP_IN_ASK, TIP_IN_KASPA, TIP_IN_KUSDT, storedTipIn, effectiveTipIn, withTipIn, tipInLayout } from "./kaposts-tip-in.js";
-import { createTipResolver, tipNeedsLookup } from "./kapost-tip-ledger.js";
+import { createTipResolver, tipNeedsLookup, tipperPubkeyFromPayloadHex } from "./kapost-tip-ledger.js";
 // K 518fdc8c: Tip in a 1:1 chat (and the default tip's 10 KAS cap), Who Can Message You?, room pins.
 import { instantTipPlan, INSTANT_TIP_LIMIT_NOTICE, INSTANT_TIP_LIMIT_FOOTER } from "./kaposts-tip-in.js";
 import { MESSAGE_REQUESTS_SHIPPED_MS, whoCanMessage, setWhoCanMessage, isHiddenRequest, noteHiddenRequest, mergeHiddenRequests, settleHiddenRequests, WHO_CAN_MESSAGE_OPTIONS, WHO_CAN_MESSAGE_FOOTERS, WHO_CAN_MESSAGE_USERNAMES } from "./who-can-message.js";
@@ -968,6 +968,51 @@ function wakeMessageSweeps() {
     sweepMessagesSoon();
   }, ms));
   sweepMessagesSoon();
+}
+/** One more look at payments 20 s after K opens or comes back (K 12f86a71 readPaymentsOnceMoreSoon): the Kaspa REST API
+ *  lists a payment some seconds after it happened, so the read made on opening can be ahead of it. One at a time. */
+let secondPaymentLook = 0;
+function readPaymentsOnceMoreSoon() {
+  if (secondPaymentLook || !engine.address || walletOnlyActive()) return;
+  const account = accountGuard(() => engine.address);
+  secondPaymentLook = window.setTimeout(() => {
+    secondPaymentLook = 0;
+    if (!account.still() || document.hidden) return;
+    invalidatePaymentPages();
+    sweepMessagesSoon();
+  }, 20_000);
+}
+/** A tip K was told of (its push, or the Posts notifications): its payment is read until it's in Your Address, so the notice
+ *  and the chat agree (K 12f86a71 followReceivedTip, owner 2027-01-01). Each tip once per run of K. */
+const TIP_LOOKS_MS = [4_000, 6_000, 10_000, 20_000, 40_000, 80_000];
+const followedTips = new Set(); // "account|txid"
+let tipsAwaited = 0; // being looked for now: the look goes further back (syncStrangerPaymentsIntoSelfChat)
+async function followReceivedTip(txId, atMs = Date.now()) {
+  const key = String(txId || "").trim().toLowerCase();
+  const now = Date.now();
+  const account = accountGuard(() => engine.address);
+  if (!/^[0-9a-f]{64}$/.test(key) || !account.account || walletOnlyActive() || now - (Number(atMs) || now) >= 86_400_000) return;
+  const mark = `${account.account}|${key}`;
+  if (followedTips.has(mark)) return;
+  followedTips.add(mark);
+  const shown = () => (state.conversations || []).flatMap((entry) => entry.messages || []).find((entry) => normalizePaymentTxId(entry.txid) === key);
+  const deleted = () => isSuppressedPaymentTxId(key) || (state.conversations || []).some((entry) => (entry.hiddenMessageKeys || []).some((hidden) => normalizePaymentTxId(hidden) === key));
+  tipsAwaited += 1;
+  try {
+    for (const wait of TIP_LOOKS_MS) {
+      const filed = shown();
+      if (filed ? !tipNeedsLookup(filed) : deleted()) return;
+      await new Promise((resolve) => window.setTimeout(resolve, wait));
+      if (document.hidden) await new Promise((resolve) => document.addEventListener("visibilitychange", resolve, { once: true }));
+      // switched away: followed again when it's told of again there
+      if (!account.still()) { followedTips.delete(mark); return; }
+      // in the tipper's chat, as its transaction couldn't be read yet: read again, which moves it to Your Address
+      const filedNow = shown();
+      if (filedNow) { if (tipNeedsLookup(filedNow)) await kaPostTipResolver.again(filedNow); continue; }
+      invalidatePaymentPages();
+      sweepMessagesSoon();
+    }
+  } finally { tipsAwaited -= 1; }
 }
 let messageSelectionMode = false;
 const selectedMessageIds = new Set();
@@ -7827,7 +7872,8 @@ function grandfatherPreexistingChats() {
 /** Message Requests, newest first, without the ones Who Can Message You? hides (K 518fdc8c): the
  *  sheet, its count on the row and a tapped request push all read this. */
 function messageRequestConversations() {
-  return sortedConversations().filter((entry) => isMessageRequest(entry) && !isHiddenMessageRequest(entry))
+  // (one with nothing in it: still being read, or a stranger's tip, which went to Your Address)
+  return sortedConversations().filter((entry) => entry.messages?.length && isMessageRequest(entry) && !isHiddenMessageRequest(entry))
     .sort((a, b) => Number(lastMessageFor(b)?.createdAt || 0) - Number(lastMessageFor(a)?.createdAt || 0));
 }
 
@@ -11035,7 +11081,7 @@ async function syncStrangerPaymentsIntoSelfChat({ catchUp = false } = {}) {
   }
   let txs = [];
   try {
-    const url = `${getEndpoint("kaspaApi")}/addresses/${encodeURIComponent(myAddress)}/full-transactions?limit=20&offset=0&resolve_previous_outpoints=light`;
+    const url = `${getEndpoint("kaspaApi")}/addresses/${encodeURIComponent(myAddress)}/full-transactions?limit=${tipsAwaited ? 100 : 20}&offset=0&resolve_previous_outpoints=light`;
     const response = await fetch(url, { headers: { Accept: "application/json" }, cache: "no-store" });
     if (!response.ok) return 0;
     txs = await response.json();
@@ -11460,7 +11506,7 @@ async function refreshAllConversations({ quiet = true } = {}) {
     // Only the sweep that actually ran as the backfill clears the flag, so a restore
     // that arms it mid-sweep still gets its own silent sweep next time - and only for the wallet
     // it ran for: an import that lands mid-sweep keeps its own catch-up.
-    if (catchUp && engine.address === sweepWallet) pendingInitialCatchUp = false;
+    if (catchUp && engine.address === sweepWallet) { pendingInitialCatchUp = false; readPaymentsOnceMoreSoon(); }
     // Read by the self-scheduling sweep loop: a failing indexer doubles the pause up to a
     // minute, a success snaps it back (this used to sit after the return and never ran).
     lastSweepFailed = sweepFailures > 0;
@@ -18790,10 +18836,10 @@ document.querySelector("[data-help-kusdt]")?.addEventListener("click", () => { o
 const APP_VERSION = "5.7";
 // The build shown: "5.5.1 (1)". Bumped by one on every push, so About says exactly which build is
 // running; it starts over at 1 with each new version (5.5 ran from 1 to 65).
-const APP_DISPLAY_BUILD = 4;
+const APP_DISPLAY_BUILD = 5;
 // Never shown, never reset: bumped by one on every push too, so an open K compares builds in order
 // (ui/app-update.js reads version.json's build) - a reset count would leave everyone behind.
-const APP_BUILD = 530;
+const APP_BUILD = 531;
 // "5.2.2 (194)", as iOS AppVersion.display writes it.
 const APP_VERSION_LABEL = `${APP_VERSION} (${APP_DISPLAY_BUILD})`;
 // The log across reloads starts with this page load's "Launch K …" line (iOS 8e1c3500).
@@ -24798,20 +24844,15 @@ function renderMessages(conversationEntry) {
     if (paymentParts) {
       bubble.classList.add("has-payment-card");
       const paymentCard = buildPaymentCard(paymentParts, message.direction !== "incoming", message);
-      // A KaPost tip's card opens the post it tipped; any other payment its details (K b0f0a4e6).
-      const tipPostId = paymentParts.token ? null : message.tipPostId;
-      const openPayment = () => {
-        // (Posts switched off: the payment's details, K 09c9e601)
-        if (tipPostId && postsFeatureOn()) { setActiveAppTab("kaposts"); try { openKaPostFromNotification(tipPostId); } catch { /* KaPost not started */ } return; }
-        openPaymentDetailSheet(conversationEntry.id, message.id);
-      };
+      // any payment's card, a tip's too, opens its pop-up (K 12f86a71)
+      const openPayment = () => openPaymentDetails(conversationEntry.id, message.id);
       // A payment still on its way shimmers (iOS shouldShowResolvingOverlay).
       if (![MESSAGE_STATUSES.CONFIRMED, MESSAGE_STATUSES.FAILED, MESSAGE_STATUS_UNCONFIRMED].includes(message.status) && message.direction !== "incoming") paymentCard.classList.add("payment-resolving");
       // One click opens its details (iOS PaymentCardTaps, 80a6aae); a double-click still reacts,
       // so the single click waits a beat and a second click cancels it.
       paymentCard.setAttribute("role", "button");
       paymentCard.tabIndex = 0;
-      paymentCard.setAttribute("aria-label", `${paymentCardHeading(tipPostId ? message : null, message.direction !== "incoming")} ${paymentParts.amountText} ${paymentParts.unit || KAS_UNIT}. ${tipPostId ? "Open the post" : "Payment details"}`);
+      paymentCard.setAttribute("aria-label", `${paymentCardHeading(paymentParts.token ? null : message, message.direction !== "incoming")} ${paymentParts.amountText} ${paymentParts.unit || KAS_UNIT}. Payment details`);
       paymentCard.addEventListener("click", (event) => {
         if (messageSelectionMode) return;
         if (bubble.paymentOpenTimer) { window.clearTimeout(bubble.paymentOpenTimer); bubble.paymentOpenTimer = 0; }
@@ -31209,6 +31250,7 @@ function paymentCardHeading(message, outgoing) {
   return message?.tipPostId ? (outgoing ? "Sent tip" : "Received tip") : (outgoing ? "Sent" : "Received");
 }
 
+const paymentCounterpartyLine = (parts, outgoing) => `${outgoing ? "To" : "From"} ${displayNameForAddress({ address: parts.counterparty }) || shortAddress(parts.counterparty)}`;
 function buildPaymentCard(parts, outgoing, message = null) {
   const card = document.createElement("div");
   card.className = `message-payment-card ${outgoing ? "outgoing" : "incoming"}`;
@@ -31240,7 +31282,7 @@ function buildPaymentCard(parts, outgoing, message = null) {
     // who it's from or to, plainly (K 5.6): their name when K knows one
     const who = document.createElement("span");
     who.className = "payment-card-counterparty";
-    who.textContent = `${outgoing ? "To" : "From"} ${displayNameForAddress({ address: parts.counterparty }) || shortAddress(parts.counterparty)}`;
+    who.textContent = paymentCounterpartyLine(parts, outgoing);
     body.append(who);
   }
   if (parts.note) {
@@ -31392,76 +31434,68 @@ window.setTimeout(function lookAtSlowSends() {
 }, 8_000);
 document.addEventListener("visibilitychange", () => { if (!document.hidden && engine.kaspa && engine.address) slowSends.run(); });
 
-// A payment bubble's details half sheet (iOS paymentDetailSheet, 80a6aae): what moved - amount,
-// direction, memo, when - and its transaction: View in Explorer (the explorer chosen in
-// Settings) and Copy Transaction ID. A payment that isn't on chain yet says so instead.
-function openPaymentDetailSheet(conversationId, messageId) {
+// A clicked payment, in the app's pop-up (K 12f86a71 tappedPayment, owner 2027-01-01; a half sheet before, and a tip opened
+// its post at once): what moved, and what can be done with it. One not on chain yet has no transaction, so it says so.
+function openPaymentDetails(conversationId, messageId) {
   const conversationEntry = state.conversations.find((entry) => entry.id === conversationId);
   const message = conversationEntry?.messages?.find((entry) => entry.id === messageId);
   if (!message) return;
-  document.querySelector("[data-payment-detail-sheet]")?.remove();
   const parts = parsePaymentCardParts(message);
   const outgoing = message.direction !== "incoming";
   const txid = String(message.txid || "").trim();
   const onChain = Boolean(txid) && !txid.startsWith("pending_")
     && message.status !== MESSAGE_STATUSES.PENDING && message.status !== MESSAGE_STATUSES.FAILED;
-  const when = message.createdAt
-    ? new Date(message.createdAt).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })
-    : "";
+  const tippedPost = parts?.token ? null : message.tipPostId;
+  const lines = [];
+  if (parts?.counterparty) lines.push(paymentCounterpartyLine(parts, outgoing));
+  if (parts?.note) lines.push(parts.note);
+  if (!parts) lines.push(String(message.text || ""));
+  if (message.createdAt) lines.push(new Date(message.createdAt).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }));
+  if (!onChain) lines.push("This payment isn't on chain yet.");
   // out, and not in a block yet (K 5.6 ChatDetailView paymentDetail)
-  const slowItem = outgoing && txid ? slowSends.peek(txid) : null;
+  const slowItem = outgoing && onChain ? slowSends.peek(txid) : null;
   const slow = slowItem && Date.now() - Number(slowItem.startedAt || 0) > 10_000 ? slowItem : null;
-  const backdrop = document.createElement("div");
-  backdrop.className = "modal-backdrop payment-detail-backdrop";
-  backdrop.setAttribute("data-payment-detail-sheet", "");
-  backdrop.innerHTML = `
-    <section class="contact-modal payment-detail-sheet" role="dialog" aria-modal="true" aria-label="${escapeHtml(outgoing ? "Sent payment" : "Received payment")}">
-      <button class="modal-close" type="button" data-payment-detail-close aria-label="Close">×</button>
-      <div class="payment-detail-head">
-        ${parts?.token || tokenOfPaymentText(message.text) ? kusdtCoinIconHtml(40) : `<img class="payment-detail-logo" src="${escapeHtml(kaspaLogoUrl)}" alt="" />`}
-        <p class="payment-detail-direction">${escapeHtml(outgoing ? "Sent" : "Received")}</p>
-        ${parts
-          ? `<p class="payment-detail-amount">${escapeHtml(`${parts.amountText} ${parts.unit || KAS_UNIT}`)}</p>${parts.note ? `<p class="payment-detail-memo">${escapeHtml(parts.note)}</p>` : ""}`
-          : `<p class="payment-detail-content">${escapeHtml(String(message.text || ""))}</p>`}
-        ${when ? `<p class="payment-detail-time">${escapeHtml(when)}</p>` : ""}
-      </div>
-      ${onChain ? `
-      <div class="cold-action-rows">
-        ${slow ? `<button type="button" class="cold-action-row" data-payment-detail-raise>
-          <span class="cold-action-copy"><strong>Raise the Fee</strong><small>This payment is still waiting. A higher fee sends it sooner.</small></span>
-        </button>` : ""}
-        <button type="button" class="cold-action-row" data-payment-detail-explorer>
-          <span class="cold-action-copy"><strong>View in Explorer</strong><small>Opens this transaction in the block explorer.</small></span>
-        </button>
-        <button type="button" class="cold-action-row" data-payment-detail-copy>
-          <span class="cold-action-copy"><strong>Copy Transaction ID</strong><small>Copies the transaction ID to your clipboard.</small></span>
-        </button>
-      </div>` : `<p class="payment-detail-pending">This payment isn't on chain yet.</p>`}
-    </section>`;
-  document.body.append(backdrop);
-  const close = () => { backdrop.remove(); document.removeEventListener("keydown", onKey, true); };
-  const onKey = (event) => { if (event.key === "Escape") { event.preventDefault(); close(); } };
-  document.addEventListener("keydown", onKey, true);
-  backdrop.addEventListener("mousedown", (event) => { if (event.target === backdrop) close(); });
-  backdrop.querySelector("[data-payment-detail-close]")?.addEventListener("click", close);
-  backdrop.querySelector("[data-payment-detail-explorer]")?.addEventListener("click", () => {
-    close();
-    window.open(explorerTxUrl(txid), "_blank", "noopener,noreferrer");
+  const choices = [];
+  if (slow) choices.push({ id: "raise", title: "Raise the Fee", hint: "This payment is still waiting. A higher fee sends it sooner.", showsHint: true, icon: PAYMENT_PANEL_ICONS.hourglass });
+  // (no Posts on a Chat Only account, or with Posts switched off: K 09c9e601)
+  if (tippedPost && postsFeatureOn()) choices.push({ id: "post", title: "View Post", icon: PAYMENT_PANEL_ICONS.post });
+  if (onChain) choices.push({ id: "explorer", title: "View in Explorer", icon: PAYMENT_PANEL_ICONS.compass, run: () => window.open(explorerTxUrl(txid), "_blank", "noopener,noreferrer") });
+  if (tippedPost && parts?.counterparty) choices.push({ id: "message", title: "Send Message", icon: PAYMENT_PANEL_ICONS.message });
+  if (onChain) choices.push({
+    id: "copy", title: "Copy Transaction ID", icon: PAYMENT_PANEL_ICONS.copy,
+    run: () => { copyTextToClipboard(txid).then(() => showCopyToast("Transaction ID copied")).catch((error) => showCopyToast(userFacingError(error), { style: "error" })); },
   });
-  backdrop.querySelector("[data-payment-detail-raise]")?.addEventListener("click", () => {
-    close();
-    if (slow) openRaiseFeeFor(slow.id);
+  choices.push({ id: "close", title: "Close", icon: DIALOG_PANEL_ICONS.xmark, startsGroup: true });
+  askInPanel({
+    title: paymentCardHeading(tippedPost ? message : null, outgoing),
+    amount: parts ? `${parts.amountText} ${parts.unit || KAS_UNIT}` : "",
+    note: lines.join("\n"), choices,
+  }).then((choice) => {
+    if (choice === "raise" && slow) openRaiseFeeFor(slow.id);
+    else if (choice === "post") { setActiveAppTab("kaposts"); try { openKaPostFromNotification(tippedPost); } catch { /* Posts not started */ } }
+    else if (choice === "message") openTipChat(message, parts.counterparty, conversationId);
   });
-  backdrop.querySelector("[data-payment-detail-copy]")?.addEventListener("click", async () => {
-    try {
-      await copyTextToClipboard(txid);
-      close();
-      showCopyToast("Transaction ID copied");
-    } catch (error) {
-      showCopyToast(userFacingError(error));
-    }
-  });
-  (backdrop.querySelector("[data-payment-detail-explorer]") || backdrop.querySelector("[data-payment-detail-close]"))?.focus();
+}
+const PAYMENT_PANEL_ICONS = {
+  hourglass: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3.5h10M7 20.5h10M8 3.5v3.2c0 2.3 4 3.400 4 5.300s-4 3-4 5.300v3.200M16 3.500v3.200c0 2.300-4 3.400-4 5.300s4 3 4 5.300v3.200"/></svg>',
+  post: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.500 4.500h11a3 3 0 0 1 3 3v6.500a3 3 0 0 1-3 3H12l-4.500 3.500V17h-1a3 3 0 0 1-3-3V7.500a3 3 0 0 1 3-3Z"/><path d="M8 9h8M8 12.500h5"/></svg>',
+  compass: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m15.800 8.200-2.300 5.300-5.300 2.300 2.300-5.300z"/></svg>',
+  message: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4.500c-5 0-8.800 3.200-8.800 7.300 0 2.300 1.200 4.300 3.100 5.600-.100 1.200-.600 2.300-1.500 3.200 1.900-.100 3.500-.700 4.800-1.700.800.100 1.600.200 2.400.200 5 0 8.800-3.200 8.800-7.300S17 4.500 12 4.500Z"/></svg>',
+  copy: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8.500" y="8.500" width="11.500" height="11.500" rx="2.500"/><path d="M15.500 8.500V6.500A2.500 2.500 0 0 0 13 4H6.500A2.500 2.500 0 0 0 4 6.500V13a2.500 2.500 0 0 0 2.500 2.500h2"/></svg>',
+};
+/** The chat with whoever a tip is from, or went to. A tip can be paid from any address of the tipper's, and only their
+ *  Chatting Address has a chat: the one whose key signed the tip (K 12f86a71 openTipChat). */
+async function openTipChat(message, counterparty, conversationId) {
+  // one you sent went to the poster's Chatting Address
+  if (message.direction !== "incoming") { openOrCreateOneToOne(counterparty); return; }
+  const account = accountGuard(() => engine.address);
+  let pubkey = null;
+  try { pubkey = tipperPubkeyFromPayloadHex((await engine.fetchChainTransaction(message.txid))?.payload); } catch { pubkey = null; }
+  // gone elsewhere meanwhile: nothing is opened over that
+  if (!account.still() || activeConversationId !== conversationId) return;
+  const tipper = pubkey && kaspaAddressFromPubkey(engine, pubkey);
+  if (!tipper) { showCopyToast("Couldn't reach the network. Try again in a moment.", { style: "error" }); return; }
+  openOrCreateOneToOne(tipper);
 }
 
 // A message or payment whose send ended in SEND_OUTCOME_UNKNOWN: "Not confirmed", its txid kept,
@@ -34177,7 +34211,7 @@ function appendIncomingOrReactionMessage(conversationEntry, message) {
   // a payment in someone's chat may be a Posts tip, which belongs in Your Address (K 5.6 noteTipReceived)
   if (added && isPaymentBubble(message) && tipNeedsLookup(message) && contactForConversation(conversationEntry)?.address !== engine.address) {
     const filed = (conversationEntry.messages || []).find((entry) => entry.id === message.id);
-    if (filed) kaPostTipResolver.resolve(filed);
+    if (filed) kaPostTipResolver.resolveArrived(filed).catch(() => {});
   }
   return added;
 }
@@ -38027,7 +38061,13 @@ initWebPush({
   onStatus: () => { renderWebPushStatus(); try { kachatNamesNotificationSettingsChanged(); } catch { /* not started */ } },
   onPush: (data = {}) => {
     // A KaPost push is the notice; the poll brings the bell's count and the list (K 961fc05a pollSoon).
-    if (data.type === "kaposts") { try { pollKaPostNotificationsSoon(); } catch { /* KaPost not started */ } return; }
+    if (data.type === "kaposts") {
+      if (data.tip) void followReceivedTip(data.txId); // named by its payment: read into Your Address now (K 12f86a71)
+      try { pollKaPostNotificationsSoon(); } catch { /* KaPost not started */ }
+      return;
+    }
+    // a payment: now and a few times more, as it can be listed some seconds after its push (K 12f86a71)
+    if (data.type === "payment" && engine.address) { pushPollGate.pushed(data.type); wakeMessageSweeps(); return; }
     // one of your gifts or invites was opened (K d866f750): read what became of it now, which files the bell row
     if (data.type === "gift_opened") {
       // and again over the next minutes, while the history catches up (K 68c27b0d)
@@ -38275,6 +38315,7 @@ document.addEventListener("visibilitychange", () => {
   }
   refreshBalanceOnly({ quiet: true });
   refreshAllConversations({ quiet: true });
+  readPaymentsOnceMoreSoon();
 });
 
 // Step 50: start independent services in parallel. Rusty Kaspa gates wallet restore and RPC,
@@ -38501,6 +38542,7 @@ queueMicrotask(async () => {
       },
       // Feed the global notification center (top-bar bell) from the KaPosts notification stream.
       recordGlobalNotification: (item) => recordGlobalNotification(item),
+      followReceivedTip: (txId, atMs) => { void followReceivedTip(txId, atMs); },
       // Your saved name for a contact wins over their .kachat name everywhere a poster is named
       // (matches iOS: alias -> name -> short address).
       // Only a name you gave them: an automatic one (your own chat's, a new contact's

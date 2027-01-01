@@ -6234,6 +6234,9 @@ async function pollKaPostNotificationsForPings() {
     return;
   }
 
+  // a tip is a payment too: in Your Address as soon as it's in the bell (K 12f86a71, owner 2027-01-01)
+  for (const tip of raw) if (tip?.contentType === "tip") deps.followReceivedTip?.(tip.id, bellTimestamp(tip.timestamp));
+
   const my = owner.account;
   const seen = loadSeenKaPostNotificationIds().map(String);
   const seenSet = new Set(seen);
@@ -8508,10 +8511,11 @@ function wireLiveFeedGates() {
 export function stopKaPostsPolling() {
   feedRefreshWanted = false;
   stopNewPostsCheck();
-  setPostsTabOnScreen(false);
   // Leaving KaPosts (a notification tap, a link, another tab) takes the drawer with it, so it
-  // never stays over the next screen.
-  closeActionMenu();
+  // never stays over the next screen. Not when Posts wasn't on screen: the window crossing to a phone's width picks
+  // the same tab again, and a question there stays up.
+  if (postsTabShown) closeActionMenu();
+  setPostsTabOnScreen(false);
 }
 
 /** No KaPost indexer on this network (testnet has none yet, iOS 0bda85e): say so, rather than
