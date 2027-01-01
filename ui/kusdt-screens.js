@@ -744,7 +744,13 @@ export async function submitStagedKusdt({ prepared, outcomeUnknown = false, need
     if (rebuilt.fee > built.fee || rebuilt.kasToRecipient !== built.kasToRecipient || Boolean(rebuilt.feeFromTokenKas) !== Boolean(built.feeFromTokenKas)) return { changed: rebuilt };
     built = rebuilt;
   }
-  const result = await wallet.submit(built, { retryingUnknown: outcomeUnknown });
+  let result;
+  try { result = await wallet.submit(built, { retryingUnknown: outcomeUnknown }); }
+  catch (error) {
+    // the one that went out, when it was built again: an answer lost is followed and sent again with this very transaction
+    if (error && typeof error === "object") error.prepared = built;
+    throw error;
+  }
   return { txid: result.txid, prepared: built };
 }
 /** What a kUSDT send's error says. */

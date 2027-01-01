@@ -5,7 +5,7 @@ import { borshEndpoint, clearNodeRegistry, connectRpc, createStandbyRpc, disconn
 import { keepaliveIntervalMs, keepaliveProbeDue, browserOffline, blockAddedSuspended, BLOCK_ADDED_HIDDEN_GRACE_MS } from "./node-keepalive.js";
 import { QUANTUM_CHANGE_UNAVAILABLE } from "./quantum.js";
 import { generateWallet, generateMnemonicWallet, generateMnemonicPhrase, importMnemonic, importMnemonicWithFamily, deriveIdentityAddressRange, importPrivateKey, deriveSpendingWallet, deriveSpendingAddressRange, spendingDerivationPath, normalizeSourceFamily, sourceFamilyPathDescription, WALLET_SOURCE_FAMILIES } from "./wallet.js";
-import { sendPayloadToSelf, getBalance, sendKaspa, sendMaxKaspa, estimateMaxSend, sweepAllToSelf, estimateOnchainFee, estimateSendFeeDetail, sendPayloadTransaction , estimateOnchainFeeDetail, submitConfirmingAcceptance, excludeJustSpentUtxos, transactionSpends, SEND_OUTCOME_UNKNOWN, planMultiSend, buildMultiSendTx, multiSendLeaving, sanitizeUtxoEntries, excludeCovenantUtxos, isCovenantUtxo, excludeReservedUtxos, checkFeeAgainstReview, sendFeeChangedError, noteSubmittedTransaction, submittedTransactionSnapshot, isTransactionKnown, quantumCoinsLeftBehind } from "./transactions.js";
+import { tellOwnChange, sendPayloadToSelf, getBalance, sendKaspa, sendMaxKaspa, estimateMaxSend, sweepAllToSelf, estimateOnchainFee, estimateSendFeeDetail, sendPayloadTransaction , estimateOnchainFeeDetail, submitConfirmingAcceptance, excludeJustSpentUtxos, transactionSpends, SEND_OUTCOME_UNKNOWN, planMultiSend, buildMultiSendTx, multiSendLeaving, sanitizeUtxoEntries, excludeCovenantUtxos, isCovenantUtxo, excludeReservedUtxos, checkFeeAgainstReview, sendFeeChangedError, noteSubmittedTransaction, submittedTransactionSnapshot, isTransactionKnown, quantumCoinsLeftBehind } from "./transactions.js";
 import { coinAddressFinder } from "./coin-address.js";
 import { buildRaisedSlowSend, slowSendOutputAddress, slowSendFailure } from "./slow-sends.js";
 import { kasToSompi, checkedUtxoAnswer, clampMessageFeeKas } from "./amounts.js";
@@ -115,10 +115,10 @@ export class KaspaEngine {
     this.connectionListeners = new Set();
     this.subscriptionListeners = new Set();
     this.walletActivityListeners = new Set();
-    this.utxoProcessor = null;
-    this.utxoContext = null;
+    /** the running coin watch: { rpc, handlers } (performStartWalletSubscription) */
+    this.utxoWatch = null;
     this.utxoSubscriptionRpc = null;
-    /** the addresses the running UtxoContext tracks (widened in place, iOS 2a99afc) */
+    /** the addresses it asked the node for (widened in place, iOS 2a99afc) */
     this.utxoTrackedAddresses = [];
     this.subscriptionAddresses = [];
     this.subscriptionState = {
@@ -595,7 +595,7 @@ export class KaspaEngine {
   subscriptionSnapshot() {
     return {
       ...this.subscriptionState,
-      active: Boolean(this.utxoProcessor && this.utxoContext && this.subscriptionState.status === "ready"),
+      active: Boolean(this.utxoWatch && this.subscriptionState.status === "ready"),
     };
   }
 
@@ -624,8 +624,8 @@ export class KaspaEngine {
   }
 
   /** A changed address list (a new chat, a watched address). Only adding goes on the live
-   *  subscription: the new addresses are tracked on the running UtxoContext. The full rebuild
-   *  stopped the processor and started another, so utxosChanged went unheard for the gap (iOS
+   *  subscription: the node is asked for the new addresses as well. The full rebuild
+   *  stopped the subscription and started another, so utxosChanged went unheard for the gap (iOS
    *  2a99afc). Removing addresses, a subscription that isn't up or one on another node go the
    *  full way. In line with subscription starts (walletSubscriptionInFlight). */
   async updateWalletSubscriptionAddresses() {
@@ -646,9 +646,9 @@ export class KaspaEngine {
   /** True when the wanted list only adds to the live subscription and the new addresses are now
    *  tracked on it; false when it didn't apply or tracking failed (the caller rebuilds). */
   async widenWalletSubscription() {
-    const context = this.utxoContext;
+    const watch = this.utxoWatch;
     const tracked = this.utxoTrackedAddresses || [];
-    if (!context || !this.utxoProcessor || this.subscriptionState.status !== "ready" || !this.rpc
+    if (!watch || this.subscriptionState.status !== "ready" || !this.rpc
       || this.utxoSubscriptionRpc !== this.rpc || this.subscriptionState.address !== this.address) return false;
     const wanted = this.trackedSubscriptionAddresses();
     const wantedSet = new Set(wanted);
@@ -658,15 +658,19 @@ export class KaspaEngine {
     if (!added.length) return true;
     const generation = this.walletSubscriptionGeneration;
     try {
-      await context.trackAddresses(added);
+      await watch.rpc.subscribeUtxosChanged(added);
     } catch (error) {
       this.log("Widening the UTXO subscription failed; resubscribing:", error?.message || error);
       return false;
     }
-    if (generation !== this.walletSubscriptionGeneration) return true; // stopped meanwhile: the stop wins
+    if (generation !== this.walletSubscriptionGeneration) { // stopped meanwhile: the stop wins
+      await this.endUtxoWatch(watch, added);
+      return true;
+    }
     this.utxoTrackedAddresses = [...tracked, ...added];
     this.setSubscriptionState({ status: "ready", address: this.address, addresses: wanted, contactCount: Math.max(0, wanted.length - 1), lastError: "" });
     this.log(`Live UTXO subscription widened to ${wanted.length} address(es)`);
+    this.emitWalletActivity({ type: "subscription-widened" }); // what moved before it was listening
     return true;
   }
 
@@ -675,17 +679,26 @@ export class KaspaEngine {
   }
 
   async stopWalletSubscription({ preserveState = false } = {}) {
-    // whatever the stopped processor still says is dropped (iOS 410ee4b)
+    // whatever the stopped subscription still says is dropped (iOS 410ee4b)
     this.walletSubscriptionGeneration += 1;
-    const context = this.utxoContext;
-    const processor = this.utxoProcessor;
-    this.utxoContext = null;
-    this.utxoProcessor = null;
+    const watch = this.utxoWatch;
+    const tracked = this.utxoTrackedAddresses || [];
+    this.utxoWatch = null;
     this.utxoSubscriptionRpc = null;
     this.utxoTrackedAddresses = [];
-    try { await context?.clear?.(); } catch {}
-    try { await processor?.stop?.(); } catch {}
+    if (watch) await this.endUtxoWatch(watch, tracked);
     if (!preserveState) this.setSubscriptionState({ status: "idle", endpoint: "", lastError: "" });
+  }
+
+  async endUtxoWatch(watch, addresses) {
+    for (const [type, handler] of Object.entries(watch.handlers)) {
+      try { watch.rpc.removeEventListener(type, handler); } catch { /* node already gone */ }
+    }
+    // A node that was replaced is being closed, and a dead one never answers: the next subscription doesn't wait for it.
+    if (watch.rpc !== this.rpc || !addresses.length) return;
+    try {
+      await Promise.race([watch.rpc.unsubscribeUtxosChanged(addresses), new Promise((done) => setTimeout(done, 3_000))]);
+    } catch { /* node already gone */ }
   }
 
   /** Starts run one at a time (iOS 410ee4b, IOS-071): two interleaving at the stop `await` each
@@ -708,52 +721,59 @@ export class KaspaEngine {
     if (!force && this.subscriptionState.status === "ready" && this.utxoSubscriptionRpc === rpc && this.subscriptionState.address === this.address) {
       return this.subscriptionSnapshot();
     }
-    if (!this.kaspa?.UtxoProcessor || !this.kaspa?.UtxoContext) {
-      const error = new Error("Rusty Kaspa UTXO subscription classes are unavailable in this WASM build.");
+    if (typeof rpc?.subscribeUtxosChanged !== "function" || typeof rpc?.addEventListener !== "function") {
+      const error = new Error("Rusty Kaspa UTXO notifications are unavailable in this WASM build.");
       this.setSubscriptionState({ status: "error", address: this.address || "", endpoint, lastError: error.message });
       throw error;
     }
 
     await this.stopWalletSubscription({ preserveState: true });
-    // one handler per subscription (iOS 410ee4b): only this processor's events count until the
-    // next stop
+    // one handler per subscription (iOS 410ee4b): only this one's events count until the next stop
     const generation = this.walletSubscriptionGeneration;
+    const current = () => generation === this.walletSubscriptionGeneration;
     this.setSubscriptionState({ status: "connecting", address: this.address, endpoint, lastError: "" });
+    // The node's own "these addresses' coins changed", with no wallet kept on top: the library's UtxoContext adds up
+    // every address it tracks, which a chat with a very large wallet broke, and read all of their coins to do it.
+    const watch = { rpc, handlers: {
+      "utxos-changed": (event) => { if (current()) this.emitWalletActivity(event); },
+      // The client can bring its own socket back without this.rpc ever changing; the node has forgotten the
+      // addresses by then. What moved meanwhile is read once.
+      connect: () => {
+        if (!current() || this.utxoWatch !== watch) return;
+        Promise.resolve()
+          .then(() => rpc.subscribeUtxosChanged(this.utxoTrackedAddresses))
+          .then(() => { if (current()) this.emitWalletActivity({ type: "resubscribed" }); })
+          .catch((error) => { if (current()) this.setSubscriptionState({ status: "error", lastError: error?.message || String(error) }); });
+      },
+      disconnect: () => {
+        if (!current() || rpc !== this.rpc) return;
+        this.setSubscriptionState({ status: "error", lastEventType: "disconnect", lastEventAt: Date.now(), lastError: "disconnect" });
+        // A dropped subscription socket is the earliest signal the node died, well
+        // before the periodic heartbeat would notice. Hop to the warm standby (or
+        // re-resolve a fresh node) right away instead of waiting up to a full poll.
+        this.scheduleImmediateFailover("Wallet subscription disconnect");
+      },
+    } };
+    const trackedAddresses = this.trackedSubscriptionAddresses();
     try {
-      const processor = new this.kaspa.UtxoProcessor({ rpc, networkId: NETWORK_ID });
-      processor.addEventListener((event) => {
-        if (generation !== this.walletSubscriptionGeneration) return;
-        const type = String(event?.type || "");
-        if (["balance", "pending", "reorg", "stasis", "maturity", "discovery"].includes(type)) {
-          this.emitWalletActivity(event);
-        } else if (["disconnect", "utxo-proc-error", "error", "utxo-index-not-enabled"].includes(type)) {
-          this.setSubscriptionState({ status: "error", lastEventType: type, lastEventAt: Date.now(), lastError: event?.data?.message || type });
-          // A dropped subscription socket is the earliest signal the node died, well
-          // before the periodic heartbeat would notice. Hop to the warm standby (or
-          // re-resolve a fresh node) right away instead of waiting up to a full poll.
-          if (type === "disconnect" || type === "utxo-proc-error" || type === "error") {
-            this.scheduleImmediateFailover(`Wallet subscription ${type}`);
-          }
-        }
-      });
-      await processor.start();
-      const context = new this.kaspa.UtxoContext({ processor });
-      const trackedAddresses = this.trackedSubscriptionAddresses();
-      await context.trackAddresses(trackedAddresses);
-      if (generation !== this.walletSubscriptionGeneration) {
+      for (const [type, handler] of Object.entries(watch.handlers)) rpc.addEventListener(type, handler);
+      await rpc.subscribeUtxosChanged(trackedAddresses);
+      if (!current()) {
         // stopped while it started (sign-out, account switch): the stop wins
-        try { await context.clear?.(); } catch {}
-        try { await processor.stop?.(); } catch {}
+        await this.endUtxoWatch(watch, trackedAddresses);
         return this.subscriptionSnapshot();
       }
-      this.utxoProcessor = processor;
-      this.utxoContext = context;
+      this.utxoWatch = watch;
       this.utxoSubscriptionRpc = rpc;
       this.utxoTrackedAddresses = trackedAddresses;
       this.setSubscriptionState({ status: "ready", address: this.address, addresses: trackedAddresses, contactCount: Math.max(0, trackedAddresses.length - 1), endpoint, lastEventType: "subscription-ready", lastEventAt: Date.now(), lastError: "" });
       this.log(`Live UTXO subscription ready for ${trackedAddresses.length} address(es) via ${endpoint}`);
+      // what moved before it was listening (a failover, a reconnect) is read once
+      this.emitWalletActivity({ type: "subscription-ready" });
       return this.subscriptionSnapshot();
     } catch (error) {
+      await this.endUtxoWatch(watch, trackedAddresses);
+      if (!current()) return this.subscriptionSnapshot();
       await this.stopWalletSubscription({ preserveState: true });
       this.setSubscriptionState({ status: "error", address: this.address || "", endpoint, lastError: error?.message || String(error) });
       throw error;
@@ -949,7 +969,8 @@ export class KaspaEngine {
     }
   }
 
-  async connect({ force = false } = {}) {
+  /** `restart`: the person chose a node (or Reconnect) - a connect under way starts over with that choice. */
+  async connect({ force = false, restart = false } = {}) {
     this.requireSdk();
     const probed = this.rpc;
     // The node answered a moment ago: no GetServerInfo before every call (balance, coins, fees, submit asked it two or
@@ -964,7 +985,10 @@ export class KaspaEngine {
     }
     // A second connect joins the one under way (iOS 54aaa87), and one that finished while this
     // probe ran counts too: connecting again would replace the fresh connection.
-    if (this.rpcConnectPromise) return this.rpcConnectPromise;
+    if (this.rpcConnectPromise) {
+      if (restart) this.rpcConnectAgain = true;
+      return this.rpcConnectPromise;
+    }
     if (!force && this.rpc && this.rpc !== probed) return this.rpc;
 
     this.rpcConnectPromise = (async () => {
@@ -978,7 +1002,7 @@ export class KaspaEngine {
         this.setConnectionState({ primary: "connecting", failover: this.connectionState.failover === "reconnecting" ? "reconnecting" : "idle" });
       }
       try {
-        this.rpc = await connectRpc(this.kaspa, this.rpc, this.log);
+        this.rpc = await this.connectToChosenNode();
         this.setConnectionState({ primary: "ready", primaryEndpoint: this.rpc?.url || "", lastError: "" });
         this.startRpcHeartbeat();
         queueMicrotask(() => this.ensureStandby());
@@ -998,6 +1022,19 @@ export class KaspaEngine {
       return await this.rpcConnectPromise;
     } finally {
       this.rpcConnectPromise = null;
+    }
+  }
+
+  /** The node chosen in Connection Settings. One picked while an earlier choice was still connecting
+   *  (`connect({ restart: true })`): that answer is let go and the new choice dialled, for everyone who waits. */
+  async connectToChosenNode() {
+    for (;;) {
+      this.rpcConnectAgain = false;
+      let rpc = null, failure = null;
+      try { rpc = await connectRpc(this.kaspa, this.rpc, this.log); } catch (error) { failure = error; }
+      if (!this.rpcConnectAgain) { if (failure) throw failure; return rpc; }
+      if (rpc) await disconnectRpc(rpc);
+      this.rpc = null;
     }
   }
 
@@ -1123,6 +1160,11 @@ export class KaspaEngine {
       // wanted room can never be left silently unwatched.
       if (this.blockScanWanted() && this.blockScanRpc !== this.rpc && !this.blockScanStartPromise) {
         queueMicrotask(() => { this.rebuildBroadcastBlockScan().catch(() => {}); });
+      }
+      // and for the coin watch: a connect that replaced a dead node by itself leaves it on the old one
+      if (this.address && !this.walletSubscriptionInFlight && this.utxoSubscriptionRpc !== this.rpc
+        && ["ready", "error"].includes(this.subscriptionState.status)) {
+        queueMicrotask(() => this.rebuildWalletSubscription());
       }
       // A hidden tab keeps the primary probed (the wallet subscription rides on it) and leaves
       // the standby alone until the page is looked at again.
@@ -1745,6 +1787,7 @@ export class KaspaEngine {
     const tx = buildMultiSendTx(this.kaspa, plan, { recipientAddress, changeAddress, signers });
     if (this.address !== owner) throw new Error("Not sent: you switched accounts before this went out.");
     noteSubmittedTransaction(tx);
+    if (plan.changeGoesToFresh) tellOwnChange(tx.id, changeAddress); // its leftover, noted before it goes out
     const spends = plan.spentOutpoints;
     const submit = (activeRpc, { allowOrphan = false } = {}) => activeRpc.submitTransaction({ transaction: tx, allowOrphan });
     let txid;
@@ -1855,7 +1898,7 @@ export class KaspaEngine {
   // addresses), mirroring estimateSendFee for the chatting address. `payloadBytes` sizes a payment
   // that carries its encrypted payment payload (a memo makes it longer).
   // `quantumChange`: the send's change goes to a fresh quantum-safe address (transactions.js).
-  async estimateSendFeeForAddress(address, amountKas = "0.2", selectedOutpoints = null, payloadBytes = 0, destinationAddress = null, { quantumChange = false } = {}) {
+  async estimateSendFeeForAddress(address, amountKas = "0.2", selectedOutpoints = null, payloadBytes = 0, destinationAddress = null, { quantumChange = false, extraFeeSompi = 0n } = {}) {
     if (!this.kaspa || !address) return null;
     await this.connect();
     return estimateSendFeeDetail({
@@ -1868,6 +1911,7 @@ export class KaspaEngine {
       payloadBytes: Math.max(0, Number(payloadBytes) || 0),
       selectedOutpoints,
       quantumChange,
+      extraFeeSompi,
     });
   }
 
@@ -2219,7 +2263,8 @@ export class KaspaEngine {
   // (mass * 100 sompi/gram) the Send screen displays and pays.
   // `destinationAddress` (optional): priced with the recipient's own output script, so the fee
   // shown is the fee the send pays (iOS 4922804) - a longer script costs more mass.
-  async estimateSendFee(amountKas = "0.2", selectedOutpoints = null, payloadBytes = 0, destinationAddress = null) {
+  // `extraFeeSompi`: what's added for speed now, so the coins are picked as the send picks them.
+  async estimateSendFee(amountKas = "0.2", selectedOutpoints = null, payloadBytes = 0, destinationAddress = null, { extraFeeSompi = 0n } = {}) {
     if (!this.kaspa || !this.address) return null;
     await this.connect();
     return estimateSendFeeDetail({
@@ -2231,6 +2276,7 @@ export class KaspaEngine {
       amountKas: String(amountKas || "0.2"),
       payloadBytes: Math.max(0, Number(payloadBytes) || 0),
       selectedOutpoints,
+      extraFeeSompi,
     });
   }
 

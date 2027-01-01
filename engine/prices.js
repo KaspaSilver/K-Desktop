@@ -105,7 +105,7 @@ async function fetchJsonWithRetry(url) {
   for (let attempt = 0; attempt < 2; attempt += 1) {
     let response;
     try {
-      response = await fetch(url, { headers: { Accept: "application/json" }, cache: "no-store" });
+      response = await fetch(url, { headers: { Accept: "application/json" }, cache: "no-store", signal: AbortSignal.timeout?.(20_000) });
     } catch {
       return null; // offline / aborted - a retry would just fail the same way
     }

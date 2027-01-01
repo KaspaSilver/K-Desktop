@@ -65,7 +65,7 @@ await test("its rows open Kaspa Gifts (the gifts given, Send and Receive under t
   const gifts = read("ui/gift-screens.js");
   assert.match(fnSource(gifts, "openGiftsGiven"), /title: "Kaspa Gifts"/);
   // a send started elsewhere: its notice opens Covenants, and every line points there
-  assert.match(app, /onClick: \(\) => \{ if \(setActiveAppTab\("covenants"\)\) openWaitingPeriods\(\); \}/);
+  assert.match(app, /onClick: \(\) => \{ if \(chatOnlyActive\(\) \|\| setActiveAppTab\("covenants"\)\) openWaitingPeriods\(\); \}/);
   assert.doesNotMatch(app + read("ui/covenant-screens.js"), /Wallet, Covenants/);
 });
 

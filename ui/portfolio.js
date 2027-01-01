@@ -2614,6 +2614,10 @@ async function runAddressImport(addressRaw) {
       if (tx.sourceTxId) targetKeys.add(tx.sourceTxId);
     }
     for (const id of kaspaTxIdsHeldAsSwaps(targetKeys, storedSwapHistory())) existingTxIds.add(id);
+    // One payment from several of the account's addresses (Multi Send) is one sale, whichever of them was imported first.
+    const soldFromAnother = new Set((state.portfolios.find((p) => p.id === targetPortfolioId)?.transactions || [])
+      .filter((tx) => tx.type === "sell" && tx.sourceTxId && tx.sourceAddress !== address && ownAddresses.has(String(tx.sourceAddress || "").toLowerCase()))
+      .map((tx) => tx.sourceTxId));
     // Fees are deduped per portfolio by txid (iOS existingFeeTxIds).
     const existingFeeTxIds = new Set(fees.filter((f) => f.portfolioId === targetPortfolioId).map((f) => f.txId));
     // Those of the account's addresses this portfolio already follows (K f5def5c8
@@ -2650,6 +2654,7 @@ async function runAddressImport(addressRaw) {
       if (!txId || existingTxIds.has(txId) || !Number.isFinite(blockTime) || blockTime <= 0) continue;
       const direction = txDirectionForAddress(tx, address, ownAddresses);
       if (!direction || direction.amountSompi > IMPOSSIBLE_SOMPI) continue;
+      if (direction.isOutgoing && soldFromAnother.has(txId)) continue;
       // Arriving only from the account's own addresses, one of which this portfolio already
       // follows: that address's row left it out as change, and its cost is already in here.
       // Recorded, but as a transfer, so it isn't counted twice (K f5def5c8).

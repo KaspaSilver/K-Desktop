@@ -42,7 +42,7 @@ assert.equal(settleLeftoverGroupRows(rows, { mine, runStartedAt: RUN }), 0, "onc
 
 // A chat's sync called these with no import once, and every test here still passed.
 const app = readFileSync(new URL("../ui/app.js", import.meta.url), "utf8");
-assert.match(app, /import \{ isLeftoverSend, undeliveredRowFor, withoutFailedTwins, settleLeftoverGroupRows \} from "\.\/leftover-sends\.js";/);
+assert.match(app, /import \{ isLeftoverSend, undeliveredRowFor, withoutFailedTwins, settleLeftoverGroupRows, startAccountRun \} from "\.\/leftover-sends\.js";/);
 assert.match(app, /import \{[^}]*SEND_OUTCOME_UNKNOWN[^}]*\} from "\.\.\/engine\/transactions\.js";/);
 assert.match(app, /sendsSettled\) persistState\(\)/, "a settled row is saved, or it's on Sending again after a reload");
 

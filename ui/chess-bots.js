@@ -15,6 +15,7 @@
 
 import "./chess-bots.css";
 import * as Chess from "../engine/chess.js";
+import { squareAttributes } from "./chess-board-keys.js";
 import {
   CHESS_BOTS, CHESS_BOTS_CHANNEL, chessBot, SIDE_PREFERENCES, resolveSide, botRecord, isBotUnlocked,
   addBotResult, parseBotRecords, addStampedWin, parseStampedWins, indexerBotBoards, botBoardRows,
@@ -446,7 +447,7 @@ function renderGame() {
       if (checked && checked.file === file && checked.rank === rank) classes.push("check");
       if (selectedSquare && selectedSquare.file === file && selectedSquare.rank === rank) classes.push("selected");
       const piece = g.board.squares[rank][file];
-      squares += `<div class="${classes.join(" ")}" data-chess-bot-sq="${file},${rank}">${piece ? `<span class="chess-piece ${piece.color}">${Chess.PIECE_GLYPHS[piece.type]}</span>` : ""}${destinationKeys.has(`${file},${rank}`) ? `<span class="chess-dot${piece ? " capture" : ""}"></span>` : ""}</div>`;
+      squares += `<div class="${classes.join(" ")}" data-chess-bot-sq="${file},${rank}" ${squareAttributes({ file, rank }, piece, { first: !squares, selected: classes.includes("selected"), legal: destinationKeys.has(`${file},${rank}`) })}>${piece ? `<span class="chess-piece ${piece.color}">${Chess.PIECE_GLYPHS[piece.type]}</span>` : ""}${destinationKeys.has(`${file},${rank}`) ? `<span class="chess-dot${piece ? " capture" : ""}"></span>` : ""}</div>`;
     }
   }
   const promo = pendingPromotion ? `

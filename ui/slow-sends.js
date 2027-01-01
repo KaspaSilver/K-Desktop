@@ -18,7 +18,8 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
  * `engine`: the wallet engine (slowSendSnapshot, slowSendLook, slowSendCoinsThere, raiseSlowSend, getFeeEstimate).
  * `hooks`: `tell(item, { rings })` (it's waiting: a row in the bell, a notice when `rings`), `through(item)` (it went
  * through after they were told), `dropped(item)` (the network dropped it, nothing was paid), `follow(item, old, new)`
- * (another try is the one that counts: whatever names the payment by its id moves to it), `changed()` (the list changed).
+ * (another try is the one that counts: whatever names the payment by its id moves to it), `raising(item, txid)` (a raised
+ * fee's transaction, about to go out), `changed()` (the list changed).
  */
 export function createSlowSends({ engine, storage = globalThis.localStorage, now = () => Date.now(), hooks = {}, wait = sleep } = {}) {
   let account = null;
@@ -281,7 +282,7 @@ export function createSlowSends({ engine, storage = globalThis.localStorage, now
     let txid;
     try {
       // kept before it goes (K SlowSends.raise): the tab may close before the node answers, and whichever lands is known
-      txid = await engine.raiseSlowSend({ item, outputs, owner, ...signer, onSigned: (signed) => { if (owner === account) keep(lower(signed)); } });
+      txid = await engine.raiseSlowSend({ item, outputs, owner, ...signer, onSigned: (signed) => { call("raising", item, lower(signed)); if (owner === account) keep(lower(signed)); } });
     } catch (error) {
       if (error?.answerLost && error.txid) {
         // nobody can say which try counts yet: it's known, and the row stays where it is until one lands

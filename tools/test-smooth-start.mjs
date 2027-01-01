@@ -5,6 +5,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
+import { withoutFailedTwins } from "../ui/leftover-sends.js";
 
 let passed = 0, failed = 0;
 function test(name, fn) {
@@ -27,6 +28,7 @@ function chatsBox({ chats = 40 } = {}) {
     STORAGE_KEY: "s", MESSAGE_HISTORY_KEY: "h", STATE_BACKUP_KEY: "b", IS_TESTNET: false, LEGACY_STORAGE_KEYS: [], builtState: null, state: null, kv,
     accountScopedKey: (key, address = "") => key + (address === "other" ? ":other" : ""), chatStorageGetSync: (key) => kv[key] ?? null,
     normalizeContact: (c) => c, normalizeConversation: (c) => ({ ...c }), normalizeMessage: (m) => ({ ...m }), isOnActiveNetwork: () => true,
+    withoutFailedTwins, isTextMessage: () => true,
     repairInflatedReactionRecency: (x) => x, loadDeletedContactAddresses: () => new Set(["kaspa:p3"]), Map, Set, Object, Array, String, Number, Math,
     JSON: { stringify: JSON.stringify, parse: (text) => { parses += 1; return JSON.parse(text); } },
   };

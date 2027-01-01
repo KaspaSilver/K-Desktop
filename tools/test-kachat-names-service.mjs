@@ -15,6 +15,8 @@ import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { schnorr } from "@noble/curves/secp256k1.js";
 import { execFileSync } from "node:child_process";
+/** A store that keeps what it is given (a claim isn't sent unless it was kept). */
+const memoryStorage = () => { const kept = new Map(); return { get: (key) => kept.get(key) ?? null, set: (key, value) => { kept.set(key, value); } }; };
 
 // engine/network.js reads the network once, at import: open the testnet gate first
 const store = new Map([["kachat-network-v1", "testnet"]]);
@@ -501,7 +503,7 @@ async function main() {
     const svc = new S.KachatNamesService(engine, { bundledManifest: v.manifest });
     svc.loadManifest = async () => m;
     const act = new A.KachatNamesActions({
-      engine, service: svc, registry: { ...registryStub, ...registry }, storage: { get: () => null, set: () => {} },
+      engine, service: svc, registry: { ...registryStub, ...registry }, storage: memoryStorage(),
     });
     act.feerate = async () => 100;
     // a fee speed (iOS e426432) is priced from the network's estimate: fixed here, nothing fetched
@@ -743,7 +745,7 @@ async function main() {
           { outpoint: { transactionId: "a2".repeat(32), index: 0 }, amount: 9_000_000_000n, covenantId: "77".repeat(32) },
         ],
       };
-      const ca = new A.KachatNamesActions({ engine: cEngine, service: pa.service, registry: registryStub, storage: { get: () => null, set: () => {} } });
+      const ca = new A.KachatNamesActions({ engine: cEngine, service: pa.service, registry: registryStub, storage: memoryStorage() });
       await r.throws(() => ca.combineCoins(ca.signer()), (e) => e.message === "Not enough KAS on your chatting address for this.",
         "combineCoins: one plain coin (the covenant coin never counts) is nothing to combine");
       r.eq(J([A.combineMaxCoins, A.combineFeeRoom]), J([80, 5_000_000n]), "combineCoins: up to 80 coins, 0.05 KAS kept back for the fee");
@@ -756,7 +758,7 @@ async function main() {
           { outpoint: { transactionId: "b3".repeat(32), index: 0 }, amount: 900_000_000n, covenantId: null, blockDaaScore: 11n, isCoinbase: true },
         ],
       };
-      const ua = new A.KachatNamesActions({ engine: uEngine, service: pa.service, registry: registryStub, storage: { get: () => null, set: () => {} } });
+      const ua = new A.KachatNamesActions({ engine: uEngine, service: pa.service, registry: registryStub, storage: memoryStorage() });
       await r.throws(() => ua.combineCoins(ua.signer()), (e) => e.message === "Not enough KAS on your chatting address for this.",
         "combineCoins: unconfirmed and coinbase coins never count");
     }
@@ -1371,7 +1373,7 @@ async function main() {
       wallet: { ...wallet, cachedSpendingAddressUsed: () => null, spendingAddressUsed: async () => { flipEngine.address = RS.addressOf(k(0x51)); return true; } } });
     r.eq((await flip.ownNameKeys()).length, 0, "ownNameKeys: nothing for a wallet that changed meanwhile");
     // no wallet hooks (no seed phrase): just the chatting key
-    const bare = new A.KachatNamesActions({ engine: ownEngine, service: dry, registry: regOwn, storage: { get: () => null, set: () => {} } });
+    const bare = new A.KachatNamesActions({ engine: ownEngine, service: dry, registry: regOwn, storage: memoryStorage() });
     r.eq((await bare.ownNameKeys()).length, 1, "ownNameKeys: the chatting key without spending addresses");
     r.eq(bare.allOwnKeys.length, 1, "allOwnKeys: the chatting key without spending addresses");
   }

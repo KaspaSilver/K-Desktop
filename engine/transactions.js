@@ -21,7 +21,7 @@ const sendQueues = new Map();
 // "Received" (owner, 2026-12-10). The app keeps the notes (ui/app.js noteOwnChange).
 let ownChangeListener = null;
 export function onOwnChange(listener) { ownChangeListener = typeof listener === "function" ? listener : null; }
-function tellOwnChange(txid, address) {
+export function tellOwnChange(txid, address) {
   const id = String(txid || "").toLowerCase();
   const to = String(address || "").toLowerCase();
   if (!ownChangeListener || !/^[0-9a-f]{64}$/.test(id) || !to) return;
@@ -1812,7 +1812,7 @@ export async function withFewestCoins(entries, needSompi, build) {
   return { result: await build(entries), entries };
 }
 
-export async function estimateOnchainFeeDetail({ kaspa, rpc, withRpc = null, sourceAddress, destinationAddress = null, amountKas = "0.2", payloadBytes = 0, selectedOutpoints = null, singleInput = false, quantumChange = false }) {
+export async function estimateOnchainFeeDetail({ kaspa, rpc, withRpc = null, sourceAddress, destinationAddress = null, amountKas = "0.2", payloadBytes = 0, selectedOutpoints = null, singleInput = false, quantumChange = false, extraFeeSompi = 0n }) {
   // An amount that isn't one (or is past the supply) has no estimate, rather than a WASM panic.
   const amountSompi = kasToSompi(amountKas);
   if (amountSompi == null) return null;
@@ -1863,10 +1863,15 @@ export async function estimateOnchainFeeDetail({ kaspa, rpc, withRpc = null, sou
   if (destinationAddress) {
     try { to = validateMainnetAddress(destinationAddress); } catch { to = sourceAddress; }
   }
+  // What's added for speed needs coins too, as in the send: without it the Review named a fee the send then refused, over and
+  // over, when the extra took one more coin. More than there is: priced without it.
+  let extra = 0n;
+  try { extra = BigInt(extraFeeSompi || 0n); } catch { extra = 0n; }
+  if (extra < 0n || totalUtxoSompi(entries) < amountSompi + extra) extra = 0n;
   const pricedWith = (list, changeAddress) => kaspa.createTransactions({
     entries: list,
     outputs: [{ address: to, amount: amountSompi }],
-    priorityFee: 0n,
+    priorityFee: extra,
     changeAddress,
     networkId: NETWORK_ID,
     payload: new Uint8Array(Math.max(0, payloadBytes)),
@@ -1874,23 +1879,30 @@ export async function estimateOnchainFeeDetail({ kaspa, rpc, withRpc = null, sou
   // the fewest coins, as the send takes them (withFewestCoins); coin control prices exactly what was picked
   const priced = (changeAddress) => (selectedOutpoints?.length
     ? pricedWith(entries, changeAddress)
-    : withFewestCoins(entries, amountSompi, (list) => pricedWith(list, changeAddress)).then((picked) => picked.result));
+    : withFewestCoins(entries, amountSompi + extra, (list) => pricedWith(list, changeAddress)).then((picked) => picked.result));
   const ifEmptied = quantumChange === "ifEmptied";
   let result;
+  const firstChange = (quantumChange && !ifEmptied && quantumChangeStandInAddress()) || sourceAddress;
   try {
-    result = await priced((quantumChange && !ifEmptied && quantumChangeStandInAddress()) || sourceAddress);
+    result = await priced(firstChange);
   } catch (error) {
     // the send then picks its coins as K iPhone does (sendStorageSafeNow): priced on that plan, its
     // folded change apart, as a quantum-safe source's is
-    if (!isStorageMassRefusal(error)) throw error;
-    const plan = planStorageSafeSend({
-      kaspa, entries, to, amountSompi,
-      changeAddress: (quantumChange && !ifEmptied && quantumChangeStandInAddress()) || sourceAddress,
-      payload: payloadBytes > 0 ? new Uint8Array(payloadBytes) : null,
-    });
+    let plan = null;
+    try {
+      if (!isStorageMassRefusal(error)) throw error;
+      plan = planStorageSafeSend({
+        kaspa, entries, to, amountSompi, changeAddress: firstChange, prioritySompi: extra,
+        payload: payloadBytes > 0 ? new Uint8Array(payloadBytes) : null,
+      });
+    } catch (refused) {
+      // the extra is what it can't carry: the fee without it, so a slower speed can still be picked
+      if (extra === 0n) throw refused;
+      return estimateOnchainFeeDetail({ kaspa, rpc, withRpc, sourceAddress, destinationAddress, amountKas, payloadBytes, selectedOutpoints, singleInput, quantumChange });
+    }
     let massGrams = 0n;
     try { massGrams = BigInt(kaspa.calculateTransactionMass(NETWORK_ID, kaspa.createTransaction(plan.entries, plan.outputs.map((output) => ({ address: output.address, amount: PRICING_OUTPUT_SOMPI })), 0n, payloadBytes > 0 ? new Uint8Array(payloadBytes) : undefined), 1)); } catch { massGrams = 0n; }
-    return { feeSompi: plan.feeSompi - plan.foldedSompi, massGrams, foldedChangeSompi: plan.foldedSompi };
+    return { feeSompi: plan.feeSompi - plan.foldedSompi - extra, massGrams, foldedChangeSompi: plan.foldedSompi };
   }
   if (ifEmptied && quantumChangeStandInAddress() && result.transactions?.length === 1
     && transactionsPayAddress(kaspa, result.transactions.map((pending) => pending?.transaction), sourceAddress) === true
@@ -1912,7 +1924,7 @@ export async function estimateOnchainFeeDetail({ kaspa, rpc, withRpc = null, sou
   try { for (const pending of result.transactions || []) massGrams += feeMassOfSdkTransaction(pending.transaction); }
   catch { massGrams = result.summary?.mass != null ? BigInt(result.summary.mass) + extraMass : 0n; }
   return {
-    feeSompi: BigInt(feesSompi) + extraMass * SDK_FEE_SOMPI_PER_GRAM,
+    feeSompi: BigInt(feesSompi) - extra + extraMass * SDK_FEE_SOMPI_PER_GRAM,
     massGrams,
   };
 }

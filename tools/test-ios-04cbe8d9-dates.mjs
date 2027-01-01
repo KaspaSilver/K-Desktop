@@ -27,13 +27,13 @@ const timeLine = new Function(`${grab(rooms, "messageTimeLineText")}\nreturn mes
 
 const now = new Date();
 const y = now.getFullYear();
-const lastYear = new Date(y - 1, 11, 31, 15, 0).getTime();
+const lastYear = new Date(y - 1, 10, 15, 15, 0).getTime(); // never yesterday, on January 1 either
 // a day this year that is neither today nor yesterday
 const thisYear = new Date(y, 0, 2, 9, 0);
 const thisYearIsOld = (now - thisYear) > 2 * 86_400_000;
 
-assert.equal(formatChatListDate(lastYear), `Dec 31, ${y - 1}`, "Chats row: last year's date carries its year");
-assert.ok(timeLine(lastYear).startsWith(`Dec 31, ${y - 1}, `), `room time line: ${timeLine(lastYear)}`);
+assert.equal(formatChatListDate(lastYear), `Nov 15, ${y - 1}`, "Chats row: last year's date carries its year");
+assert.ok(timeLine(lastYear).startsWith(`Nov 15, ${y - 1}, `), `room time line: ${timeLine(lastYear)}`);
 assert.equal(formatChatListDate(new Date(2020, 5, 4, 8).getTime()), "Jun 4, 2020");
 assert.equal(formatChatListDate(0), "", "a 0 time shows nothing, never Dec 31, 1969");
 if (thisYearIsOld) {

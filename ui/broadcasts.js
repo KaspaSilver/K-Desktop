@@ -487,6 +487,10 @@ function loadState({ caches = true } = {}) {
     try {
       editsCache = JSON.parse(localStorage.getItem(EDITS_KEY) || "{}") || {};
     } catch { editsCache = {}; }
+    // An edit still on its way when K closed may have gone out: "Not confirmed" until its chain copy, as a message is.
+    for (const edits of Object.values(editsCache)) {
+      for (const edit of Object.values(edits || {})) if (edit?.status === "pending") edit.status = ROOM_UNCONFIRMED;
+    }
     try {
       const stored = JSON.parse(localStorage.getItem(DELETES_KEY) || "[]");
       roomDeletes = Array.isArray(stored) ? stored.filter((entry) => typeof entry === "string") : [];
@@ -906,7 +910,7 @@ function saveNotify() {
  *  collectWatchedPublicChatChannels / collectHiddenPublicChatSenders): the indexer-tracked rooms
  *  whose bell is on, and per room the senders hidden there. */
 export function broadcastPushWatch() {
-  if (!deps) return { channels: [], hidden: {} };
+  if (!deps || deps.roomsOff?.()) return { channels: [], hidden: {} };
   const channels = joinedChannels
     .filter((name) => notifyByChannel[name] && isIndexerTrackedBroadcastChannel(name) && curatedShown(name))
     .sort();
@@ -1939,6 +1943,7 @@ async function sendRoomRow(channel, pendingId, text, { showBubble = true, feeKas
       pendingSendsThisRun.delete(pendingId);
       messageCache[channel] = (messageCache[channel] || []).map((m) =>
         m.txId === pendingId ? { ...m, status: "failed" } : m);
+      saveCache(); // kept as Failed, or a reload had it "Not confirmed" with no Retry
     }
     throw error;
   } finally {
@@ -4008,7 +4013,7 @@ function startClosedRoomSweep() {
 }
 async function sweepClosedRooms() {
   // not while signed out; an account change ends a sweep under way (KaPost b78fdb0)
-  if (sweepRunning || document.hidden || !deps || !deps.engine?.address || !hasBroadcastIndexer()) return;
+  if (sweepRunning || document.hidden || !deps || deps.roomsOff?.() || !deps.engine?.address || !hasBroadcastIndexer()) return;
   sweepRunning = true;
   const generation = roomAccountGeneration;
   // With Web Push proven (ui/push-poll-gate.js, K 01f71184 B4), a room the push covers is swept
@@ -4050,7 +4055,7 @@ const LIST_CHECK_MS = 2 * 60 * 1000;
 const listCheckedAt = new Map();
 let listCheckRunning = false;
 export function checkListedRoomsAgainstIndexer() {
-  if (!deps || !deps.engine?.address || listCheckRunning || document.hidden || !hasBroadcastIndexer()) return;
+  if (!deps || deps.roomsOff?.() || !deps.engine?.address || listCheckRunning || document.hidden || !hasBroadcastIndexer()) return;
   const now = Date.now();
   const due = listedChannels().filter((name) => !notifyByChannel[name] && name !== activeChannel
     && isIndexerTrackedBroadcastChannel(name) && now - (listCheckedAt.get(name) || 0) >= LIST_CHECK_MS);

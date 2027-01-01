@@ -123,9 +123,11 @@ export function createMessageSearch({ readAll, shows, onChange, now = () => Date
       timer = setTimeout(async () => {
         if (!messages || now() - readAt > (isStale ? FRESH_FOR_MS : OLD_AFTER_MS)) {
           if (!messages) set([], true);
+          const wasStale = isStale;
           isStale = false;
           const all = await read(mine);
-          if (!all) return;
+          // ended by the next letter: what changed is still to be read
+          if (!all) { isStale ||= wasStale; return; }
           messages = all;
           readAt = now();
         }

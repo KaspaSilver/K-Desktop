@@ -27,6 +27,7 @@ import {
 } from "./arcade.js";
 import { arcadeIconHtml, CHESS_ICON_HTML } from "./arcade-icon.js";
 import { ARCADE_GAMES } from "../engine/arcade.js";
+import { keepBoardFocus, wireBoardKeys } from "./chess-board-keys.js";
 import { arcadeChallengeMayOpen } from "../engine/arcade-services.js";
 
 const ARENA_CACHE_KEY = "kachat-chess-arena-v1";   // device-wide: the arena is the same for every wallet
@@ -1237,7 +1238,7 @@ function render() {
     case "home": html = renderHome(); break;
     default: html = renderGames();
   }
-  screenEl.innerHTML = html;
+  keepBoardFocus(screenEl, () => { screenEl.innerHTML = html; });
   const body = screenEl.querySelector(".chess-t-body");
   if (body) body.scrollTop = y;
   if (view.name === "bots") afterChessBotsRender(screenEl);
@@ -2355,6 +2356,7 @@ export function initChessTournaments(dependencies) {
   loadCache();
   reduceArena();
   screenEl.addEventListener("click", onClick);
+  wireBoardKeys(screenEl);
 }
 
 /** The Chess screen came on: keep the arena scanned and polled while it is up. */

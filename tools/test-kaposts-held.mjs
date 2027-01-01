@@ -173,8 +173,8 @@ test("ui/kaposts.js: scheduleForLater files the built post only under the accoun
 test("ui/kaposts.js: a notification poll that lands after a switch is dropped", () => {
   const poll = fnText("pollKaPostNotificationsForPings");
   ordered(poll, "const owner = accountGuard(", "await fetchKaPostNotifications(", "the owner is taken before the fetch");
-  ordered(poll, "await fetchKaPostNotifications(", "if (!owner.still()) return;", "and checked once it lands");
-  ordered(poll, "if (!owner.still()) return;", "loadSeenKaPostNotificationIds()", "before the seen list is read");
+  ordered(poll, "await fetchKaPostNotifications(", "if (!owner.still() || !Array.isArray(raw)) return;", "and checked once it lands");
+  ordered(poll, "if (!owner.still() || !Array.isArray(raw)) return;", "loadSeenKaPostNotificationIds()", "before the seen list is read");
   assert.match(poll, /const my = owner\.account;/);
 });
 

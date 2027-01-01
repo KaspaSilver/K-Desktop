@@ -22,7 +22,7 @@ export function setNotificationPreview(value, storage = globalThis.localStorage)
 }
 
 /** Route kinds that are messages (a chat, a group, a room, a request): "New message"; anything else "New notification". */
-const MESSAGE_ROUTES = new Set(["chat", "requests", "group", "room", "broadcast", "invite", "asked", "giftRequests"]);
+const MESSAGE_ROUTES = new Set(["chat", "chatAddress", "requests", "group", "room", "broadcast", "invite", "asked", "giftRequests"]);
 export function isMessageNotification({ route = null, sender = null } = {}) {
   return Boolean(sender) || MESSAGE_ROUTES.has(String(route?.kind || ""));
 }

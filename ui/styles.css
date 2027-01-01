@@ -5093,6 +5093,7 @@ body.session-logged-out [data-account-rename-modal] {
 }
 .chess-sq { position: relative; display: grid; place-items: center; cursor: pointer; user-select: none; font-size: min(6.6vw, 30px); line-height: 1; }
 /* iOS board theme: #EFD9B4 light / #B58863 dark squares. */
+.chess-sq:focus-visible { outline: 3px solid #0a84ff; outline-offset: -3px; z-index: 1; }
 .chess-sq.light { background: #efd9b4; }
 .chess-sq.dark { background: #b58863; }
 .chess-sq.last::after { content: ""; position: absolute; inset: 0; background: rgba(255,255,0,.35); }
@@ -6721,6 +6722,7 @@ button.quick-reaction-slot { cursor: pointer; padding: 0; line-height: 1; }
 /* Post translation: an offer, a progress note, or where the text came from. Sits directly under a
    post's text, quiet enough that it reads as a footnote rather than an action bar. */
 .kaposts-translate-link {
+  align-self: flex-start; /* under the text, as Show more (K translateLink): it was in the middle */
   border: 0; background: transparent; padding: 0; cursor: pointer;
   color: var(--kaspa-ink); font: inherit; font-size: 12.5px; font-weight: 650;
 }

@@ -30,8 +30,9 @@ import { createQuantumSafeAccounts, QS_BEGAN_MS } from "./quantum-safe-account.j
 import { recordIsOurs } from "../engine/quantum-safe-directory.js";
 import { NOTIFICATION_PREVIEWS, notificationPreview, setNotificationPreview, isMessageNotification, applyNotificationPreview } from "./notification-privacy.js";
 import { quantumSafeChatStatus, quantumSafeChatsBody, openQuantumSafeInfo, quantumSafeStartLineHtml, QS_SHIELD_SVG } from "./quantum-safe-screens.js";
-import { openAccountKpubScreen } from "./account-kpub.js";
-import { openSeedQrScreen } from "./seedqr-screen.js";
+import { openAccountKpubScreen, closeAccountKpubScreen } from "./account-kpub.js";
+import { squareLabel, keepBoardFocus, wireBoardKeys } from "./chess-board-keys.js";
+import { openSeedQrScreen, closeSeedQrScreen } from "./seedqr-screen.js";
 import { ACCOUNT_KINDS, WALLET_ONLY_DOCK, CHAT_ONLY_DOCK, CHAT_ONLY_RAIL, accountKindOf, accountKindTitle, accountKindSwitchNote, landingTab, notOnThisAccountText, setAccountKind, tabOnKind, watchAccountWords } from "./account-kind.js";
 import { createInheritanceVaults, removeInheritanceData } from "./inheritance-vaults.js";
 import { initInheritanceScreens, inheritanceCovenantRowHtml, inheritanceTestnetOnlyRowHtml, openInheritanceVaults } from "./inheritance-screens.js";
@@ -47,7 +48,7 @@ import { createGroupManager, setGroupBulkStorage, GROUP_BULK_STORE_KEYS, REMOVED
 import { sompiFromUserText, kasTextFromSompi, kasToSompi, fiatTextFloorFromSompi, checkedUtxoAnswer, kasExact8Text, MAX_SUPPLY_SOMPI } from "../engine/amounts.js";
 import { makePaymentRequest, signPaymentRequest, parsePaymentRequestLink, isPaymentAddress, paymentRequestAmountText, paymentRequestAmountLabel, isAnyAmountRequest, paymentRequestUniversalLink, clampMemoText, memoCharacters, PAYMENT_REQUEST_MEMO_LIMIT } from "../engine/payment-request.js";
 import { onOwnChange, excludeReservedUtxos, excludeJustSpentUtxos, noteSpentOutpoints, excludeCovenantUtxos, totalUtxoSompi, isTransactionKnown, maxSendOutpointKeys, MAX_AMOUNT_CHANGED, MAX_AMOUNT_CHANGED_MESSAGE, MAX_SEND_INPUT_LIMIT, SEND_FEE_CHANGED, SEND_OUTCOME_UNKNOWN, SEND_OUTCOME_UNKNOWN_MESSAGE } from "../engine/transactions.js";
-import { isLeftoverSend, undeliveredRowFor, withoutFailedTwins, settleLeftoverGroupRows } from "./leftover-sends.js";
+import { isLeftoverSend, undeliveredRowFor, withoutFailedTwins, settleLeftoverGroupRows, startAccountRun } from "./leftover-sends.js";
 import { FAILED_ROW_TAKEOVER_WINDOW_MS } from "./leftover-sends.js";
 import { fullHistoryWindow } from "./chat-history-cap.js";
 import { setCapped } from "./capped-map.js";
@@ -350,8 +351,12 @@ engine.onSubscriptionState?.(() => {
   updateServiceSummary();
 });
 engine.onWalletActivity?.((event) => {
-  if (walletActivityRefreshTimer) window.clearTimeout(walletActivityRefreshTimer);
+  // The first change waits 250 ms for its companions; with a chat whose wallet moves all the time, one look every 3 s
+  // (each change used to start the wait again, so the look never came).
+  if (walletActivityRefreshTimer) return;
   walletActivityRefreshTimer = window.setTimeout(async () => {
+    walletActivityRefreshTimer = null;
+    walletActivityRefreshedAt = Date.now();
     appendEngineLog(`Live wallet activity: ${event?.type || "UTXO change"}`);
     await refreshBalanceOnly({ quiet: true });
     // A message sent from another device moves this address's coins too: read the chats now, and
@@ -362,7 +367,7 @@ engine.onWalletActivity?.((event) => {
     // and keep the payment composer's Available pill fresh.
     scheduleAddressActivityCheck();
     refreshComposerAvailableBalance();
-  }, 250);
+  }, Math.max(250, walletActivityRefreshedAt + 3_000 - Date.now()));
 });
 const STORAGE_KEY = "kachat-shell-step25-state";
 const MESSAGE_HISTORY_KEY = "kachat-shell-message-history-v1";
@@ -935,6 +940,7 @@ async function checkClockAgainstChain() {
   } catch { /* no node: the next time */ }
 }
 let walletActivityRefreshTimer = null;
+let walletActivityRefreshedAt = 0;
 // Faster pick-up of what this account sent from another device (owner, 2026-12-10). Every message sent from the
 // phone is a transaction from this chatting address, so its coins moving (the node says so in about a second) is
 // the wake-up: the chats are read at once. A wake-up that lands while a sweep runs is kept and runs as soon as
@@ -2509,8 +2515,6 @@ function takePreviousChattingAddresses(address) {
 function removeSavedAccountFromDevice(account, context = null) {
   const address = String(account?.address || "").trim();
   if (!address) throw new Error("Saved account address is missing.");
-  // what kind it was goes with it: the same words imported again are asked about anew (K 5.7)
-  setAccountKind(address, "social", { variants: accountKindVariants });
   const { nextcloudLogins = [], spendingAddresses = [], keepCoinLabels = false } = context || accountRemovalContext(address);
   // Compared as an account (iOS isSameAccount): the same key on either network.
   const remaining = loadSavedAccounts().filter((entry) => !sameStoredAccountAddress(entry?.address, address));
@@ -2520,6 +2524,9 @@ function removeSavedAccountFromDevice(account, context = null) {
     localStorage.setItem(ACCOUNT_DELETED_SIGNAL_KEY, canonicalAccountAddress(address));
     localStorage.removeItem(ACCOUNT_DELETED_SIGNAL_KEY);
   } catch { /* storage full: no signal, nothing else depends on it */ }
+  // what kind it was goes with it: the same words imported again are asked about anew (K 5.7). After the signal: a tab
+  // open on it starts again when its kind changes, and has to have let go of the account by then.
+  setAccountKind(address, "social", { variants: accountKindVariants });
   // Its closed-app notifications stop with it (the device key removes the registration).
   webPushForgetAccount(address).catch(() => {});
   // its gift request still waiting its turn goes with it (kept through Log Out, K audit 2026-12-06 L8)
@@ -3120,6 +3127,7 @@ function openPendingGiftLink() {
       dropPendingGiftLink(); showCopyToast("Couldn't open the gift request link here. Try it again in a moment.", { style: "error" }); return;
     }
     dropPendingGiftLink();
+    if (walletOnlyActive()) { sayNotOnThisAccount("walletOnly"); return; } // as the same link clicked inside K
     closeOpenSheets();
     openGiftAsk(ask.address);
     return;
@@ -5069,7 +5077,10 @@ async function sendEdit(conversationEntry, message, text) {
     }
     // Never sent: the message goes back to what it read, and the text waits for Retry (K 734f65fe, audit 2026-12-31 M1).
     const outcome = outgoingEdits.neverLeft(key, clean, now);
-    if (outcome.goesBack) settle((row) => { if (outcome.to) row.edit = outcome.to; else delete row.edit; });
+    if (outcome.goesBack) {
+      lastStateBackupWriteAt = 0; // out of the recovery copies with the same save, or a reload brought the edit back
+      settle((row) => { if (outcome.to) row.edit = outcome.to; else delete row.edit; });
+    }
     appendEngineLog(`Edit send failed: ${error.message}`);
     if (engine.address === owner) showFailedToSend(userFacingError(error));
   }
@@ -7004,7 +7015,7 @@ function initCovenants() {
       const title = "A send was started", body = `${amount(hold)} is on hold for ${holdRecipientTitle(hold)}, and it wasn't started on this device. Not you? Cancel it in Covenants.`, id = `waiting-foreign-${hold.txId}`;
       recordGlobalNotification({ id, source: "wallet", title, body, timestamp: Date.now() });
       // Covenants is its own section (K 52d9b709: the notice opens Kaspa Hub > Covenants)
-      postDesktopNotification({ title, body, tag: id, onClick: () => { if (setActiveAppTab("covenants")) openWaitingPeriods(); } });
+      postDesktopNotification({ title, body, tag: id, onClick: () => { if (chatOnlyActive() || setActiveAppTab("covenants")) openWaitingPeriods(); } });
     },
     onActivity: ownAddressActivity, isNew: () => Boolean(createdThisLaunch) && createdThisLaunch === engine.address, log: appendEngineLog,
   });
@@ -8768,7 +8779,8 @@ function hydrateConversationMessages(conversationEntry, copies = null) {
     byId.set(key, merged);
   }
 
-  conversationEntry.messages = [...byId.values()].sort((a, b) => Number(a.createdAt || 0) - Number(b.createdAt || 0));
+  // a recovery copy can still hold the Failed twin of a message that went out
+  conversationEntry.messages = withoutFailedTwins([...byId.values()].sort((a, b) => Number(a.createdAt || 0) - Number(b.createdAt || 0)), { isText: isTextMessage });
   const last = conversationEntry.messages.at(-1);
   if (last) {
     conversationEntry.lastActivityAt = Math.max(Number(conversationEntry.lastActivityAt || 0), Number(last.createdAt || 0));
@@ -8848,12 +8860,14 @@ function recordDeletedContactAddresses(addresses) {
       ? (state.conversations || []).find((entry) => entry.contactId === contact.id)
       : null;
     const messages = conversationEntry?.messages || [];
-    const blockTimeOf = (message) => Number(message.blockTime || 0);
-    const newestSeen = messages.reduce((max, message) => Math.max(max, blockTimeOf(message)), 0);
-    const at = newestSeen > 0 ? newestSeen : Date.now();
+    // On the chain's clock: a device running fast shut out what they wrote next. What was here then is known by its id, so
+    // one of yours, stamped by this device, doesn't come back either.
+    const sent = messages.filter((message) => message.txid).map((message) => ({ id: String(message.txid), at: Number(message.blockTime || message.createdAt || 0) }));
+    const newestSeen = sent.reduce((max, message) => Math.max(max, message.at), 0);
+    const at = newestSeen > 0 ? Math.min(newestSeen, chainNow()) : chainNow();
     map[String(address)] = {
       at,
-      txIds: messages.filter((message) => blockTimeOf(message) === at).map((message) => String(message.txid || "")).filter(Boolean),
+      txIds: sent.sort((a, b) => b.at - a.at).slice(0, 50).map((message) => message.id),
     };
   }
   saveDeletedContactMap(map);
@@ -8905,6 +8919,7 @@ function isContactDeletedAsOf(address, txId, blockTime) {
   // A reopened chat: only what came before the deletion stays out (its floor); no time in hand
   // is new traffic there, not a re-serve.
   if (!at) return !reopened;
+  if (txId && txIds?.includes(String(txId))) return true;
   const time = Number(blockTime || 0);
   if (!time) return !reopened;
   if (time < at) return true;
@@ -9140,6 +9155,10 @@ function activateWalletDataScope(address, { migrateLegacy = true, atLaunch = fal
   // Each account's leftover sends are settled again when it loads: a send cut off by a switch is
   // marked Failed with Retry, not left "Sending" forever (audit 2026-11-13).
   try { leftoverSendsSettled.clear(); } catch { /* not yet initialized */ }
+  if (address && !atLaunch) {
+    startAccountRun();
+    try { leftoverGroupSendsSettled.clear(); } catch { /* not yet initialized */ }
+  }
   // A Manage Addresses render in flight is the old account's: its balances must not land (nor be
   // cached) under the new one.
   try { spendingListToken += 1; } catch { /* not yet initialized */ }
@@ -11862,7 +11881,7 @@ function renderNotifCenter() {
   list.innerHTML = globalNotifications.map((n) => `
     <button type="button" class="notif-center-row${notifIsUnread(n) ? " unread" : ""}" data-notif-id="${escapeHtml(n.id)}">
       <span class="notif-center-source notif-src-${escapeHtml(n.source)}">${escapeHtml(NOTIF_SOURCE_LABELS[n.source] || "")}</span>
-      <span class="notif-center-copy"><strong>${escapeHtml(n.title)}</strong>${n.body ? `<small>${escapeHtml(n.body)}</small>` : ""}</span>
+      <span class="notif-center-copy"><strong>${escapeHtml(n.title)}</strong>${n.body ? `<small>${escapeHtml(dropMentionEndings(n.body))}</small>` : ""}</span>
       <span class="notif-center-time">${escapeHtml(formatRelativeTime(n.timestamp))}</span>
     </button>`).join("");
 }
@@ -12001,7 +12020,7 @@ async function reconnectWithFeedback(button = null) {
   connectionAttemptNote = "";
   renderConnectionStatus();
   try {
-    await engine.connect({ force: true });
+    await engine.connect({ force: true, restart: true });
     await connectAndRefresh({ quiet: true });
     const host = hostFromEndpoint(engine.connectionSnapshot?.()?.primaryEndpoint || "");
     showCopyToast(host ? `Connected to ${host}` : "Reconnected");
@@ -13313,6 +13332,13 @@ function noteOwnChange({ txid, address }, now = Date.now()) {
   try { scheduleWebPushSync({ delayMs: 0 }); } catch { /* not started yet */ }
 }
 onOwnChange(noteOwnChange);
+/** A slow send's fee raised is a new transaction: its leftover is known under the new id too. */
+function noteRaisedOwnChange(earlier, txid) {
+  for (const key of Object.keys(ownChangeLedger())) {
+    const [id, address] = key.split("|");
+    if (earlier.includes(id) && id !== txid) noteOwnChange({ txid, address });
+  }
+}
 
 function formatSompiForNotification(sompi) {
   let text = (Number(sompi) / 1e8).toFixed(8);
@@ -18754,10 +18780,10 @@ document.querySelector("[data-help-kusdt]")?.addEventListener("click", () => { o
 const APP_VERSION = "5.7";
 // The build shown: "5.5.1 (1)". Bumped by one on every push, so About says exactly which build is
 // running; it starts over at 1 with each new version (5.5 ran from 1 to 65).
-const APP_DISPLAY_BUILD = 1;
+const APP_DISPLAY_BUILD = 2;
 // Never shown, never reset: bumped by one on every push too, so an open K compares builds in order
 // (ui/app-update.js reads version.json's build) - a reset count would leave everyone behind.
-const APP_BUILD = 527;
+const APP_BUILD = 528;
 // "5.2.2 (194)", as iOS AppVersion.display writes it.
 const APP_VERSION_LABEL = `${APP_VERSION} (${APP_DISPLAY_BUILD})`;
 // The log across reloads starts with this page load's "Launch K …" line (iOS 8e1c3500).
@@ -19935,18 +19961,19 @@ function sendKaspaEstimateFee(amountKas, selectedOutpoints) {
   // (a wallet-only account has no chats: a plain payment, K audit 2026-12-16)
   const asChatPayment = Boolean(request?.toChattingAddress && sendKaspaRecipient && !walletOnlyActive()
     && request.address.toLowerCase() === String(sendKaspaRecipient).toLowerCase());
+  const extraFeeSompi = kasToSompi(sendKaspaGetFeeKas()) ?? 0n; // what's added for speed needs coins too
   if (sendKaspaSourceIndex == null) {
     let payloadBytes = 0;
     if (asChatPayment) {
       const sompi = kasToSompi(String(amountKas || "0"));
       payloadBytes = estimatePaymentPayloadBytes(String(request.memo || ""), Number(sompi ?? 0n));
     }
-    return engine.estimateSendFee(amountKas, selectedOutpoints, payloadBytes, sendKaspaRecipient);
+    return engine.estimateSendFee(amountKas, selectedOutpoints, payloadBytes, sendKaspaRecipient, { extraFeeSompi });
   }
   const quantumChange = asChatPayment
     ? spendingSendRotatesChange(sendKaspaSourceIndex, { purpose: "payment" })
     : spendingSendRotatesChange(sendKaspaSourceIndex, { destination: sendKaspaRecipient });
-  return engine.estimateSendFeeForAddress(sendKaspaSourceAddress(), amountKas, selectedOutpoints, 0, sendKaspaRecipient, { quantumChange });
+  return engine.estimateSendFeeForAddress(sendKaspaSourceAddress(), amountKas, selectedOutpoints, 0, sendKaspaRecipient, { quantumChange, extraFeeSompi });
 }
 // Whether a send from spending address `index` puts its change on a fresh quantum-safe address, as
 // spendingChangePlan decides at the swipe: the fee estimate prices that longer change output (audit
@@ -24574,6 +24601,16 @@ function renderMessages(conversationEntry) {
   // Latest chess timestamp per game, computed ONCE per render — the per-message version
   // re-scanned and re-parsed the whole conversation for every chess bubble (O(n²)).
   const latestChessByGame = new Map();
+  // one reading of each game per draw: every move's row asked for the whole game again
+  const chessSummaries = new Map();
+  let chessRows = null;
+  const chessSummaryFor = (gameId, contactAddress) => {
+    if (!chessSummaries.has(gameId)) {
+      chessRows ??= (conversationEntry.messages || []).map((m) => ({ text: m.text, outgoing: m.direction === "outgoing", txid: m.txid || m.id, at: m.createdAt || 0, blockTime: Number(m.blockTime || 0), failed: m.status === MESSAGE_STATUSES.FAILED }));
+      chessSummaries.set(gameId, Chess.summarizeChessGame(gameId, chessRows, engine.address, contactAddress));
+    }
+    return chessSummaries.get(gameId);
+  };
   for (const m of messages) {
     const env = chessEnvelopeOf(m.text);
     if (env) {
@@ -24713,7 +24750,7 @@ function renderMessages(conversationEntry) {
       const contactAddr = requestContact?.address;
       const wantsSummary = chessEnv.kind === "invite" || isLatestChess;
       const summary = (wantsSummary && contactAddr && engine.address)
-        ? Chess.summarizeChessGame(chessEnv.gameId, (conversationEntry.messages || []).map((m) => ({ text: m.text, outgoing: m.direction === "outgoing", txid: m.txid || m.id, at: m.createdAt || 0, blockTime: Number(m.blockTime || 0), failed: m.status === MESSAGE_STATUSES.FAILED })), engine.address, contactAddr)
+        ? chessSummaryFor(chessEnv.gameId, contactAddr)
         : null;
       bubble.classList.add("chess-bubble");
       if (chessEnv.kind === "invite") {
@@ -24726,7 +24763,7 @@ function renderMessages(conversationEntry) {
         card.className = "message-chess";
         // A move shows the piece that moved, in its own colour (iOS ChessPieceGlyphView).
         if (chessEnv.kind === "move" && contactAddr && engine.address) {
-          const record = Chess.summarizeChessGame(chessEnv.gameId, (conversationEntry.messages || []).map((m) => ({ text: m.text, outgoing: m.direction === "outgoing", txid: m.txid || m.id, at: m.createdAt || 0, blockTime: Number(m.blockTime || 0), failed: m.status === MESSAGE_STATUSES.FAILED })), engine.address, contactAddr)
+          const record = chessSummaryFor(chessEnv.gameId, contactAddr)
             ?.moveHistory?.find((entry) => entry.messageTxid && entry.messageTxid === (message.txid || message.id));
           if (record) {
             const glyph = document.createElement("span");
@@ -26817,8 +26854,8 @@ function tipScheduleFee() {
         // Priced with the recipient's output and, from a spending address, the fresh quantum-safe
         // change the tip pays to (audit 2026-11-13).
         ? await engine.estimateSendFeeForAddress(state.fundingAddress, amountKas, selection, 0, state.address || null,
-          { quantumChange: spendingSendRotatesChange(state.fundingIndex, { purpose: "payment" }) })
-        : await engine.estimateSendFee(amountKas, selection, payloadBytes, state.address || null);
+          { quantumChange: spendingSendRotatesChange(state.fundingIndex, { purpose: "payment" }), extraFeeSompi: tipExtraFeeSompi() })
+        : await engine.estimateSendFee(amountKas, selection, payloadBytes, state.address || null, { extraFeeSompi: tipExtraFeeSompi() });
       base = detail?.sdkFeeSompi ?? null;
     } catch (error) {
       base = null;
@@ -27996,6 +28033,8 @@ async function changeAccountKind(kind) {
 // changed in another tab: this one starts again as that kind too
 window.addEventListener("storage", (event) => {
   if (!/^kachat-(wallet|chat)-only-accounts-v1$/.test(event.key || "") || !engine.address) return;
+  // not a tab that gave the account to another one (it starts again with Use K Here), nor one whose account was deleted
+  if (stateWritesPausedForOtherTab || !loadSavedAccounts().some((entry) => sameStoredAccountAddress(entry?.address, engine.address))) return;
   if (document.body.dataset.accountKind !== accountKindNow()) flushChatStorage().finally(() => reloadKaChat());
 });
 
@@ -30739,8 +30778,8 @@ function schedulePaymentFee() {
       const recipient = payConversation ? contactForConversation(payConversation)?.address || null : null;
       const detail = fundingAddress
         ? await engine.estimateSendFeeForAddress(fundingAddress, amountKas, selection, payloadBytes, recipient,
-          { quantumChange: spendingSendRotatesChange(paymentSourceIndex, { purpose: "payment" }) })
-        : await engine.estimateSendFee(amountKas, selection, payloadBytes, recipient);
+          { quantumChange: spendingSendRotatesChange(paymentSourceIndex, { purpose: "payment" }), extraFeeSompi: paymentExtraFeeSompi() })
+        : await engine.estimateSendFee(amountKas, selection, payloadBytes, recipient, { extraFeeSompi: paymentExtraFeeSompi() });
       if (token !== payFeeToken) return;
       if (detail?.sdkFeeSompi == null) paymentFeeError = "Couldn't work out the network fee.";
       renderPaymentFeePill(detail?.sdkFeeSompi ?? null, { folded: detail?.foldedChangeSompi ?? 0n });
@@ -31210,6 +31249,7 @@ function buildPaymentCard(parts, outgoing, message = null) {
 const slowSends = createSlowSends({
   engine,
   hooks: {
+    raising: (item, txid) => noteRaisedOwnChange(item.txIds, txid),
     tell: (item, { rings }) => {
       const title = "Your Payment Is Still Waiting";
       const body = `Tap to raise its fee. ${slowSendSummary(item)}`;
@@ -31940,6 +31980,7 @@ async function sendStagedKusdt() {
     if (error?.code === SEND_OUTCOME_UNKNOWN) {
       // it may have landed: Send goes again with this same transaction, and the chat gets its bubble if it did
       staged.outcomeUnknown = true;
+      if (error.prepared) staged.prepared = error.prepared; // built again at the press: that one went out
       followUnknownKusdtSend(staged.prepared.txid, staged.prepared.amount, (txid, index, amount) => { record(txid, index, amount); if (staged.prepared.txid === txid) { dropStagedKusdt(staged); syncComposerSlots(); } }, owner);
       showCopyToast("Not confirmed: the network didn't answer. It may still go through. Press Send again to resend the same transaction, so it can't be paid twice.", { style: "error" });
     } else {
@@ -32572,8 +32613,8 @@ function renderChessUnconfirmedMove() {
   chessStatusEl.append(row);
   chessUnconfirmedTimer = window.setTimeout(renderChessUnconfirmedMove, 5000);
 }
-function renderChessBoard() {
-  if (!chessBoardEl) return;
+function renderChessBoard() { if (chessBoardEl) keepBoardFocus(chessBoardEl, drawChessBoard); }
+function drawChessBoard() {
   chessBoardEl.replaceChildren();
   const b = chessState.summary.board;
   const orient = chessOrientation();
@@ -32612,6 +32653,10 @@ function renderChessBoard() {
         cell.appendChild(dot);
       }
       const square = { file, rank };
+      cell.setAttribute("role", "button");
+      cell.tabIndex = chessBoardEl.childElementCount ? -1 : 0;
+      cell.dataset.boardSquare = `${file},${rank}`;
+      cell.setAttribute("aria-label", squareLabel(square, piece, { selected: cell.classList.contains("selected"), legal: legalKeys.has(`${file},${rank}`) }));
       cell.addEventListener("click", () => handleChessTap(square));
       chessBoardEl.appendChild(cell);
     }
@@ -32670,6 +32715,7 @@ function showChessPromo(color) {
       const move = { ...chessState.pendingPromo, promotion: t };
       chessState.pendingPromo = null;
       chessPromoEl.hidden = true;
+      if (!chessInteractive()) { refreshChessOverlay(); return; } // the game ended, or your clock ran out, meanwhile
       doChessMove(move);
     });
     chessPromoOptions.appendChild(btn);
@@ -32683,6 +32729,7 @@ function dismissChessPromo() {
   if (chessState) chessState.pendingPromo = null;
   refreshChessOverlay();
 }
+wireBoardKeys(chessBoardEl);
 chessPromoEl?.addEventListener("click", (event) => { if (!event.target.closest(".chess-promo-card")) dismissChessPromo(); });
 document.addEventListener("keydown", (event) => {
   if (event.key !== "Escape" || !chessPromoEl || chessPromoEl.hidden) return;
@@ -32725,7 +32772,8 @@ async function resignChess() {
   // An irreversible on-chain loss must not follow a mis-click (iOS ChessGameView confirmation).
   const pending = s.status?.kind === "pendingResponse";
   const ok = await confirmDialog({ title: pending ? "Cancel this game?" : "Resign this game?", message: pending ? "The invite is withdrawn. This is one transaction." : "This counts as a loss. Resigning is one transaction.", confirmLabel: pending ? "Cancel game" : "Resign", destructive: true });
-  if (!ok || !chessState) return;
+  // it ended while the question was up (their resignation, your clock): nothing more to send or pay for
+  if (!ok || chessState?.gameId !== s.gameId || chessState.timeoutSent || Chess.isChessGameOver(chessState.summary.status)) return;
   chessSendEnvelope(Chess.chessResign(chessState.gameId), chessState.conversationId);
   clearChessClock(chessState.gameId);
   refreshChessOverlay();
@@ -34171,9 +34219,8 @@ function phoneArchiveTimestampMs(archiveMessage) {
 
 function phoneArchiveMessageText(archiveMessage, rawContent) {
   const messageType = String(archiveMessage?.messageType || "");
-  // Voice notes carry the whole base64 Opus envelope as content — desktop
-  // can't decode the iOS envelope, so store a placeholder; same for any
-  // pathologically oversized payload.
+  // A voice note that can't be read here, or anything far too big, leaves a line in its place.
+  if (rawContent.length <= PHONE_ARCHIVE_MAX_CONTENT_CHARS && parseAudioEnvelope(rawContent)) return rawContent; // it plays here too
   if (messageType === "audio") return "🎤 Voice message (from phone backup)";
   if (rawContent.length > PHONE_ARCHIVE_MAX_CONTENT_CHARS) return "📎 Media message (from phone backup)";
   if (rawContent.trim()) return rawContent; // payments arrive as "Sent/Received X KAS" text already
@@ -34448,6 +34495,7 @@ function importPhoneChatArchive(json, { reloadState = true, persist = true, rend
           const restoredEdits = [];
           for (const m of Array.isArray(g.messages) ? g.messages : []) {
             const content = String(m?.content ?? m?.text ?? "");  // accept legacy `text` too
+            if (!m?.txId && !m?.msgIdHex) continue; // never went out
             if (parseReactionEnvelope(content)) continue; // reactions are pills, not stored bubbles
             const editEnvelope = parseEditEnvelope(content);
             if (editEnvelope) { restoredEdits.push({ editEnvelope, senderAddress: m?.senderAddress || "", at: Number(m?.blockTime ?? m?.createdAt ?? 0) || Date.now() }); continue; }
@@ -34746,7 +34794,9 @@ function buildArchiveGroups() {
         xOnlyPubKeyHex: m.xOnlyPubKeyHex || null,
         isAdmin: Boolean(m.isAdmin),
       })),
-      messages: (groupMessages(g.groupId) || []).filter((msg) => !msg.system).map((msg) => ({
+      previousRoots: g.previousRootsHex && Object.keys(g.previousRootsHex).length ? g.previousRootsHex : undefined, // older keys, as K iPhone's
+      // only what went out: a Failed one has no id of its own, and came back as sent, once more with every restore
+      messages: (groupMessages(g.groupId) || []).filter((msg) => !msg.system && (msg.txId || msg.msgIdHex) && msg.status !== "failed" && msg.status !== "pending").map((msg) => ({
         msgIdHex: msg.msgIdHex || null,
         txId: msg.txId || null,
         senderAddress: msg.senderAddress || "",
@@ -36807,6 +36857,8 @@ function revealRecoveryPhraseAfterHold() {
 function closeKeySheets() {
   closeAccountBackup();
   try { closePrivatekeyModal(); } catch { /* not ready yet */ }
+  closeSeedQrScreen();
+  closeAccountKpubScreen();
   try { recoveryModalClosed = null; closeRecoveryModal(); } catch { /* not ready yet */ }
 }
 function closeRecoveryModal() {
@@ -37567,6 +37619,7 @@ renderWebPushStatus();
 /** The chats the list shows (iOS isConversationVisibleInChatList), newest first: no requests, no
  *  blocked or declined chats, no bots. The badge counts these; the push watches those that may ring. */
 function chatListConversationsForPush() {
+  if (walletOnlyActive()) return []; // its chats are hidden and stop notifying (Account Type)
   return sortedConversations().filter((conversationEntry) => {
     const contact = contactForConversation(conversationEntry);
     if (!contact?.address) return false;
@@ -37590,7 +37643,7 @@ function scheduleAppBadgeUpdate() {
     scheduleAppBadgeUpdate.timer = 0;
     let total = 0;
     try {
-      if (engine.address) {
+      if (engine.address && !walletOnlyActive()) {
         // the dock's Chats count (chats and groups, one filter for both: iOS AppTabBadge.appIconCount
         // is unreadCount(for: .chats) + rooms, bot chats included; audit 2026-11-29 #8)
         total += chatsTabUnreadTotal();
@@ -37642,6 +37695,7 @@ function webPushGroupStreams() {
   const mirror = {};
   const memberNames = {};
   let allPushed = true;
+  if (walletOnlyActive()) return { ids, mirror, memberNames, allPushed };
   const others = (group) => (group.members || []).some((member) => member?.address && member.address !== me);
   for (const group of getGroupManager()?.listGroups?.() || []) {
     // taken out by its admin: nothing sent there can be read here (K 38e3570e)
@@ -37869,6 +37923,8 @@ function webPushMirror() {
   try { ({ channels: rooms, hidden: roomsHidden } = broadcastPushWatch()); } catch { rooms = null; }
   return {
     account: (engine.address || "").toLowerCase(),
+    // nothing social rings there, only Kaspa that arrives (Account Type: Wallet Only)
+    walletOnly: walletOnlyActive(),
     // Show in Notifications (K 9ca47639): the worker's pushes follow it too
     preview: notificationPreview(),
     kapostsHidden,
@@ -38444,6 +38500,8 @@ queueMicrotask(async () => {
       mentionAvatarHtml: (address) => memberAvatarHtml(address, "chat-avatar"),
       onNamesChange: (fn) => { try { onKachatIdentityChange(fn); } catch { /* names not started */ } },
       nameDisplay: kachatNameDisplay,
+      // a wallet-only account has no public chats: none is read, counted or rings
+      roomsOff: () => walletOnlyActive(),
       defaultAlias: defaultAliasFor,
       voiceFileName,
       // The room owns the detail pane while open, beside the one Chats list (iOS a062577).

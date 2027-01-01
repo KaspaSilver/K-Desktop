@@ -532,8 +532,8 @@ export function mergePortfolioTombstones(sides) {
  * Folds what two devices each made on their own before sync existed (iOS 54788da
  * PortfolioSync.foldEquivalents, IOS-073): portfolios with the same name and no `updatedAt`
  * become one (the oldest stays; a createdAt tie keeps the smaller id, so either order folds the
- * same way), their rows and fees move with them, and a row whose (portfolio, sourceTxId) is
- * already there - the same imported transaction - is kept once (the newest edit, ties by the
+ * same way), their rows and fees move with them, and a row whose (portfolio, sourceAddress, sourceTxId) is
+ * already there from the same address - the same imported transaction - is kept once (the newest edit, ties by the
  * smaller id: the same choice on every device, so the copies don't trade places).
  */
 export function foldPortfolioEquivalents(sides) {
@@ -551,10 +551,12 @@ export function foldPortfolioEquivalents(sides) {
     if (canonical && canonical.id !== p.id) remap.set(p.id, canonical.id);
   }
   const target = (id) => remap.get(id) ?? id;
+  // by address too: one transaction that touched two imported addresses is a row of each, as the importer keeps them
+  const rowKey = (portfolioId, t) => `${portfolioId}:${String(t.sourceAddress || "").toLowerCase()}:${t.sourceTxId}`;
   const winner = new Map();
   for (const t of sides.flatMap((s) => s.transactions)) {
     if (!t.sourceTxId) continue;
-    const key = `${target(t.portfolioId)}:${t.sourceTxId}`;
+    const key = rowKey(target(t.portfolioId), t);
     const have = winner.get(key);
     const a = have ? (have.updatedAt ?? -Infinity) : 0;
     const b = t.updatedAt ?? -Infinity;
@@ -566,7 +568,7 @@ export function foldPortfolioEquivalents(sides) {
     transactions: side.transactions.flatMap((t) => {
       const moved = remap.has(t.portfolioId) ? { ...t, portfolioId: target(t.portfolioId) } : t;
       if (!moved.sourceTxId) return [moved];
-      return winner.get(`${moved.portfolioId}:${moved.sourceTxId}`) === t ? [moved] : [];
+      return winner.get(rowKey(moved.portfolioId, moved)) === t ? [moved] : [];
     }),
     fees: side.fees.map((f) => (remap.has(f.portfolioId) ? { ...f, portfolioId: target(f.portfolioId) } : f)),
   }));

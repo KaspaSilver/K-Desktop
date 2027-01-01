@@ -40,7 +40,7 @@ const SHIELD_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l
  */
 export async function openAccountKpubScreen(deps) {
   if (!(await deps.unlock())) return;
-  document.querySelector("[data-account-kpub-screen]")?.remove();
+  closeAccountKpubScreen();
   const T = ACCOUNT_KPUB_TEXT;
   const screen = document.createElement("div");
   screen.className = "chatting-address-screen account-kpub-screen";
@@ -60,7 +60,8 @@ export async function openAccountKpubScreen(deps) {
       </div>
     </div>`;
   document.body.append(screen);
-  const close = () => { screen.remove(); document.removeEventListener("keydown", onKey, true); };
+  const close = () => { screen.remove(); document.removeEventListener("keydown", onKey, true); if (closeOpen === close) closeOpen = null; };
+  closeOpen = close;
   const onKey = (event) => { if (event.key === "Escape") { event.preventDefault(); close(); } };
   document.addEventListener("keydown", onKey, true);
 
@@ -102,3 +103,7 @@ export async function openAccountKpubScreen(deps) {
     if (cycle && pages.includes(cycle.dataset.cycleNext)) { page = cycle.dataset.cycleNext; paint(); }
   });
 }
+
+/** Takes it off the screen: K locked or logged out, here or in another tab. */
+export function closeAccountKpubScreen() { closeOpen?.(); }
+var closeOpen = null;

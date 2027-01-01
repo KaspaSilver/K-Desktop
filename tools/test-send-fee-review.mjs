@@ -26,7 +26,7 @@ assert.match(between(app, "function scheduleSendKaspaFeeEstimate", "\n}\n"), /se
 assert.match(between(app, "function stopSendKaspaFeeEstimate", "\n}\n"), /setSendKaspaFeeError\(""\);/, "Max owns the fee: no stale error");
 assert.match(app, /function refreshSendKaspaSwipe\(\) \{[^}]*sendKaspaBaseFeeKas != null\);/, "the swipe stays off without a fee");
 // priced with the recipient's own output (the fee shown is the fee paid)
-assert.match(between(app, "function sendKaspaEstimateFee", "\n}\n"), /engine\.estimateSendFee\(amountKas, selectedOutpoints, payloadBytes, sendKaspaRecipient\)[\s\S]*engine\.estimateSendFeeForAddress\(sendKaspaSourceAddress\(\), amountKas, selectedOutpoints, 0, sendKaspaRecipient, \{ quantumChange \}\)/);
+assert.match(between(app, "function sendKaspaEstimateFee", "\n}\n"), /engine\.estimateSendFee\(amountKas, selectedOutpoints, payloadBytes, sendKaspaRecipient, \{ extraFeeSompi \}\)[\s\S]*engine\.estimateSendFeeForAddress\(sendKaspaSourceAddress\(\), amountKas, selectedOutpoints, 0, sendKaspaRecipient, \{ quantumChange, extraFeeSompi \}\)/);
 // A request to a chatting address is priced as the chat payment it becomes (payload, memo
 // included), and a spending source's quantum-safe change is priced in (audit 2026-11-13).
 assert.match(between(app, "function sendKaspaEstimateFee", "\n}\n"), /estimatePaymentPayloadBytes\(String\(request\.memo \|\| ""\)/);

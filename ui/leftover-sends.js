@@ -7,7 +7,11 @@
 
 import { sniffPartTag } from "../engine/voice-parts.js";
 
-export const RUN_STARTED_AT = Date.now();
+let runStartedAt = Date.now();
+/** Another account opened: what the one before it was still sending is cut off as by a closed tab, so its rows settle when
+ *  it's opened again. They stayed on Sending until a reload. */
+export function startAccountRun(at = Date.now()) { runStartedAt = Math.max(runStartedAt, Number(at) || 0); }
+const currentRun = () => runStartedAt;
 
 // A delivered copy's time comes from the chain and a row's from this device's clock.
 const CLOCK_SLACK_MS = 10 * 60 * 1000;
@@ -15,7 +19,7 @@ const FAILED = "failed";
 const SENT_STATUSES = new Set(["confirmed", "broadcast"]);
 
 /** A row that was still being sent when its run ended: nothing is working on it now. */
-export function isLeftoverSend(message, { idOf = (m) => m.txid, runStartedAt = RUN_STARTED_AT } = {}) {
+export function isLeftoverSend(message, { idOf = (m) => m.txid, runStartedAt = currentRun() } = {}) {
   if (!message || idOf(message) || message.status === FAILED || SENT_STATUSES.has(message.status)) return false;
   return Number(message.createdAt || 0) < runStartedAt;
 }
@@ -28,7 +32,7 @@ export const FAILED_ROW_TAKEOVER_WINDOW_MS = 5 * 60 * 1000;
 /** The oldest row a delivered copy stands for: unsent or failed, with the same text, not newer.
  *  `failedWindowMs` (1:1): a Failed row only for a copy sent within that long of it; a copy with no
  *  time yet (the mempool) counts as now. */
-export function undeliveredRowFor(messages, delivered, { idOf = (m) => m.txid, mine = (m) => m.direction === "outgoing", runStartedAt = RUN_STARTED_AT, failedWindowMs = null, now = Date.now() } = {}) {
+export function undeliveredRowFor(messages, delivered, { idOf = (m) => m.txid, mine = (m) => m.direction === "outgoing", runStartedAt = currentRun(), failedWindowMs = null, now = Date.now() } = {}) {
   const text = String(delivered?.text ?? "");
   if (!text) return null;
   const deliveredAt = Number(delivered.createdAt || 0);
@@ -72,7 +76,7 @@ export const GROUP_UNCONFIRMED = "unconfirmed";
 
 /** Group rows: those with a delivered copy go, and the rest are marked Not confirmed. Changes
  *  `messages` in place and returns how many rows changed. */
-export function settleLeftoverGroupRows(messages, { mine, runStartedAt = RUN_STARTED_AT } = {}) {
+export function settleLeftoverGroupRows(messages, { mine, runStartedAt = currentRun() } = {}) {
   const idOf = (m) => m.txId;
   let changed = 0;
   for (let index = messages.length - 1; index >= 0; index--) {

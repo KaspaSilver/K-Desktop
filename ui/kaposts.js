@@ -1784,6 +1784,12 @@ function releaseHeldWords(key) { editHeldWords((held) => { delete held[key]; });
 function renderAll() {
   renderFeed();
   renderThread();
+  // an open page of posts too: a like, a deletion or a vote there showed only on the next visit, and a second click undid
+  // it, paid for again. The bell, Followers and Post Activity hold no posts to act on.
+  if (activePanel && panelOnTop() && !["notifications", "followList", "engagement", "tippers", "language"].includes(activePanel.type)) {
+    if (activePanel.type === "search") renderSearchResults(activePanel);
+    else renderPanel();
+  }
   renderToasts();
 }
 
@@ -2091,10 +2097,10 @@ function linkifyBio(bio) {
   let html = "", last = 0;
   for (const match of text.matchAll(URL_PATTERN)) {
     const url = match[0].replace(/[),.;:!?\]]+$/, ""), shown = deps.escapeHtml(url);
-    html += `${deps.escapeHtml(text.slice(last, match.index))}<span class="kaposts-link" role="link" tabindex="0" data-kaposts-bio-link="${shown}">${shown}</span>`;
+    html += `${deps.escapeHtml(dropMentionEndings(text.slice(last, match.index)))}<span class="kaposts-link" role="link" tabindex="0" data-kaposts-bio-link="${shown}">${shown}</span>`;
     last = match.index + url.length;
   }
-  return html + deps.escapeHtml(text.slice(last));
+  return html + deps.escapeHtml(dropMentionEndings(text.slice(last)));
 }
 
 // The pre-markdown path, kept for the overwhelmingly common plain post: URLs and mentions only.
@@ -2319,7 +2325,7 @@ function pollCardHtml(post) {
   const showResults = closed || voted;
   // A held vote changes nothing yet (iOS votePoll applies it when the transaction lands): the
   // options stay, disabled, each with a clock at its end.
-  const pending = pendingActions.has(`vote:${post.id}`);
+  const pending = pendingActions.has(`vote:${post.id}`) || pollVotesInFlight.has(post.remoteId);
   const canVote = !showResults && !pending && Boolean(post.remoteId) && post.delivery !== "failed";
   const clock = pending ? `<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>` : "";
   const total = Math.max(0, Number(poll.total) || 0);
@@ -3296,10 +3302,15 @@ function schedulePoll(question, options, lengthMs) {
 // on the network, with the usual confirmation toast; the indexer's numbers follow.
 function scheduleVote(post, optionIndex) {
   const closed = Boolean(post.poll?.closesAt) && Date.now() >= post.poll.closesAt;
-  if (!post.remoteId || !post.poll || closed || optionIndex >= post.poll.options.length) return;
+  if (!post.remoteId || !post.poll || closed || optionIndex >= post.poll.options.length || pollVotesInFlight.has(post.remoteId)) return;
   scheduleUndoable(`vote:${post.id}`, async () => {
+    // one at a time: a second click before the first is on the network would pay for a second vote
+    const held = post.remoteId;
+    if (pollVotesInFlight.has(held)) return;
+    pollVotesInFlight.add(held);
+    renderAll();
     try {
-      const txid = await submitKaPollVote({ engine: deps.engine, pollId: post.remoteId, optionIndex });
+      const txid = await submitKaPollVote({ engine: deps.engine, pollId: held, optionIndex }).finally(() => pollVotesInFlight.delete(held));
       mutatePost(post.id, (p) => {
         if (!p.poll) return;
         if (p.poll.myVote != null && p.poll.counts[p.poll.myVote] != null) p.poll.counts[p.poll.myVote] = Math.max(0, p.poll.counts[p.poll.myVote] - 1);
@@ -3668,6 +3679,7 @@ function spawnKaspaLogoBurst(anchor) {
 // A post's like/dislike or delete still going out, by its txid (KaPost b78fdb0 KaPostsActionHolds):
 // another tap meanwhile is ignored, so it can't send a second transaction for the same post.
 const votesInFlight = new Set();
+const pollVotesInFlight = new Set();
 const deletesInFlight = new Set();
 function toggleVote(post, kind) {
   const flag = kind === "like" ? "likedByMe" : "dislikedByMe";
@@ -4776,8 +4788,9 @@ export function setKaPostsRootMode(mode) {
     clearPagerSentinel("thread");
     panelOverThread = false;
     pendingThreadScrollRemoteId = null;
+    activePanel = null; // your profile is this tab's root: nothing Posts had open stays under it for Back to find
     if (deps.engine.address) openPosterProfile(deps.engine.address, safeRequesterPubkey());
-    else { activePanel = null; renderPanel(); }
+    else renderPanel();
     renderThread();
     syncUnseenBadge();
     return;
@@ -4908,7 +4921,10 @@ function closePanel() {
   clearPanelPagerSentinels();
   resumeRevealedPanel(activePanel);
   renderPanel();
-  if (threadStack.length > 0) renderThread();
+  if (threadStack.length > 0) {
+    renderThread();
+    if (!panelOnTop()) resumeRevealedThread(); // replies still on their way when it was covered load again
+  }
   syncUnseenBadge();
   restoreFeedScroll();
 }
@@ -5249,6 +5265,8 @@ function renderPanel() {
       <div class="kaposts-panel-list" data-kaposts-panel-list>
         ${panel.loading && feedItems.length === 0
           ? `<div class="kaposts-feed-status">Loading…</div>`
+          : feedItems.length === 0 && (panel.failed || (panel.tab === "replies" && panel.repliesFailed))
+            ? activityFailedHtml()
           : feedItems.length === 0
             ? panelEmptyHtml(
                 panel.tab === "replies" ? "bubble" : "compose",
@@ -5294,6 +5312,8 @@ function renderPanel() {
     panelBodyEl.innerHTML = `<div class="kaposts-panel-list" data-kaposts-panel-list>${
       panel.loading && items.length === 0
       ? `<div class="kaposts-feed-status">Loading…</div>`
+      : items.length === 0 && panel.failed
+        ? activityFailedHtml()
       : items.length === 0
         ? panelEmptyHtml("bell", "Nothing yet", "Likes, replies and shares of your posts, the Kaspa and kUSDT you receive, and mentions of you in chats show up here.")
         : items.map((item) => item.wallet ? walletNotificationRowHtml(item) : `
@@ -5847,6 +5867,8 @@ async function openPosterProfile(address, passedPubkey) {
 async function loadProfilePanel(panel, passedPubkey) {
   const generation = panelGeneration;
   const address = panel.address;
+  panel.failed = false;
+  panel.repliesFailed = false;
   renderPanel();
   syncUnseenBadge();
   // Posts switched off: your profile is only who you are, nothing of Posts to load (K 09c9e601)
@@ -5877,7 +5899,7 @@ async function loadProfilePanel(panel, passedPubkey) {
       // Separate endpoint — get-posts never returns replies (see fetchUserPosts' note). A
       // replies failure must not blank the Posts tab.
       fetchUserReplies({ engine: deps.engine, pubkey, limit: PAGER_PAGE_SIZE })
-        .catch(() => ({ posts: [], pagination: null })),
+        .catch(() => { panel.repliesFailed = true; return { posts: [], pagination: null }; }),
     ]);
     if (activePanel !== panel || generation !== panelGeneration) return;
     const mapped = content.posts.map(mapRemotePost).filter(Boolean);
@@ -5894,6 +5916,7 @@ async function loadProfilePanel(panel, passedPubkey) {
     deps.appendEngineLog?.(`KaPost profile load failed: ${error.message}`);
     if (activePanel === panel) {
       panel.loading = false;
+      panel.failed = true; // said, with Try Again, never that there are no posts
       panel.pagers.posts.hasMore = false;
       panel.pagers.replies.hasMore = false;
       renderPanel();
@@ -6145,6 +6168,8 @@ function syncUnseenBadge() {
   deps.onKaPostsUnseenChanged?.();
 }
 
+/** In the seen list when the first look found nothing: the list isn't empty, so what comes next is announced. */
+const KAPOSTS_SEEN_NONE = "none-yet";
 function loadSeenKaPostNotificationIds() {
   try { return JSON.parse(localStorage.getItem(deps.accountScopedKey(KAPOSTS_SEEN_NOTIFS_KEY)) || "[]"); }
   catch { return []; }
@@ -6177,10 +6202,14 @@ async function pollKaPostNotificationsForPings() {
   // against the new account's seen list - seeding it with ids that are not its own, or pinging
   // the new account about the previous one's likes and replies - so they are dropped.
   const owner = accountGuard(() => deps?.engine?.address);
-  let raw;
-  try { raw = (await fetchKaPostNotifications({ engine: deps.engine })).notifications; } catch { return; }
-  if (!owner.still()) return;
-  if (!Array.isArray(raw) || !raw.length) return;
+  let raw, outage = false;
+  try { ({ notifications: raw, outage = false } = await fetchKaPostNotifications({ engine: deps.engine })); } catch { return; }
+  if (!owner.still() || !Array.isArray(raw)) return;
+  if (!raw.length) {
+    // none yet, and that was the first look: the account's first like or reply is news, not history
+    if (!outage && !loadSeenKaPostNotificationIds().length) saveSeenKaPostNotificationIds([KAPOSTS_SEEN_NONE]);
+    return;
+  }
 
   const my = owner.account;
   const seen = loadSeenKaPostNotificationIds().map(String);
@@ -6486,6 +6515,7 @@ async function loadNotificationsFirstPage(panel) {
   const pager = makePager({ pageSize: PAGER_THREAD_PAGE_SIZE });
   panel.pager = pager;
   panel.loading = true;
+  panel.failed = false;
   renderPanel();
   try {
     const page = await fetchKaPostNotifications({ engine: deps.engine, limit: PAGER_THREAD_PAGE_SIZE });
@@ -6512,7 +6542,7 @@ async function loadNotificationsFirstPage(panel) {
     return !page.outage;
   } catch (error) {
     deps.appendEngineLog?.(`KaPost notifications load failed: ${error.message}`);
-    if (activePanel === panel && panel.pager === pager) { panel.loading = false; pager.hasMore = false; renderPanel(); }
+    if (activePanel === panel && panel.pager === pager) { panel.loading = false; panel.failed = true; pager.hasMore = false; renderPanel(); }
     return false;
   }
 }
@@ -6793,7 +6823,11 @@ function retryActivity() {
     panel.pager = makePager({ pageSize: PAGER_THREAD_PAGE_SIZE });
     renderPanel();
     loadFirstEngagement(panel, findPost(panel.postId) || { remoteId: panel.postTxId });
-  }
+  } else if (panel?.type === "profile") {
+    panel.loading = true;
+    panel.pagers = { posts: makePager(), replies: makePager() };
+    loadProfilePanel(panel, panel.pubkey).catch(() => {});
+  } else if (panel?.type === "notifications") loadNotificationsFirstPage(panel);
 }
 
 // ---------------------------------------------------------------------------

@@ -284,6 +284,14 @@
     const namedAccount = lower(p.account || p.primary_address || p.wallet_address || p.recipient);
     const forAnotherAccount = Boolean(account && namedAccount && (namedAccount !== account || otherNetwork(namedAccount)));
 
+    // A wallet-only account (Settings > Appearance > Account Type): its chats, groups and public chats are hidden and
+    // don't ring, a registration from before the switch included. Kaspa that arrives does, and opens Wallet.
+    const walletOnly = m.walletOnly === true;
+    if (walletOnly && ["contextual", "handshake", "audio", "group_message", "group_control", "broadcast"].includes(type)) {
+      out.suppress = true;
+      return out;
+    }
+
     if (type === "contextual" || type === "payment" || type === "handshake" || type === "audio") {
       if (!sender || sender === account || otherNetwork(sender) || has(m.blocked, sender)) out.suppress = true;
       // A contact set to Off rings nothing, a payment included: their chat is out of the
@@ -326,8 +334,8 @@
       out.options.tag = `kachat-chat-${sender}`;
       out.options.renotify = true;
       out.options.silent = chatSilent(m, sender);
-      out.options.data.route = { kind: "chatAddress", address: sender };
-      out.badge = out.suppress ? null : (unreadHint ?? "increment");
+      out.options.data.route = walletOnly ? { kind: "tab", tab: "wallet" } : { kind: "chatAddress", address: sender };
+      out.badge = out.suppress || walletOnly ? null : (unreadHint ?? "increment");
       return out;
     }
 
@@ -381,7 +389,7 @@
       // a gift's (or an invite's) link is never shown: its secret opens it (K f5def5c8)
       const preview = roomPreviewText(p.body);
       const carriesGift = /\/gift\/open#/i.test(String(p.body || "")) || /\/gift\/open#/i.test(String(preview || ""));
-      out.options.body = joined(String(p.subtitle || "").trim(), carriesGift ? "🎁 Sent you a Kaspa gift" : withoutEndings(preview, "@"), ": ");
+      out.options.body = joined(withoutEndings(String(p.subtitle || "").trim()), carriesGift ? "🎁 Sent you a Kaspa gift" : withoutEndings(preview, "@"), ": ");
       out.options.tag = `kachat-broadcast-${p.tx_id || channel}`;
       out.options.data.route = { kind: "room", channel };
       // A bell-on room's message counts on the icon, from the same count as a chat's (K 4b8e78b3):
@@ -684,7 +692,7 @@
   // Show in Notifications (K 9ca47639 NotificationPrivacy; ui/notification-privacy.js is the same rule for the app's own):
   // "full" as it is, "name" (the default) who it's from with "New message" / "New notification", "none" "K" and that
   // line, with K's icon. `mapped` is changed in place; an empty one stays as it is.
-  const PREVIEW_MESSAGE_ROUTES = ["chat", "requests", "group", "room", "broadcast", "invite", "asked", "giftRequests"];
+  const PREVIEW_MESSAGE_ROUTES = ["chat", "chatAddress", "requests", "group", "room", "broadcast", "invite", "asked", "giftRequests"];
   function applyPreview(mapped, preview, appIcon) {
     if (!mapped || !mapped.options) return mapped;
     const choice = preview === "full" || preview === "none" ? preview : "name";

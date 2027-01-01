@@ -657,7 +657,7 @@ export async function fetchInboxMessages({ tag, cursor = 0, indexerUrl = DEFAULT
   if (!/^[0-9a-f]{32}$/.test(String(tag || ""))) throw new Error("A 32-hex inbox tag is required.");
   const baseUrl = normalizeBaseUrl(indexerUrl);
   const paged = await fetchBlockTimePages({
-    startBlockTime: Number(cursor) || 0,
+    startBlockTime: rewoundCursor(cursor), // one indexed late sits behind the cursor, as in every other read
     limit: Math.max(1, Math.min(500, Number(limit) || 100)),
     maxPages,
     fetchPage: async ({ blockTime, limit: pageSize }) => {

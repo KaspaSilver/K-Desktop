@@ -226,7 +226,7 @@ await test("a send spends the fewest coins, largest first, as K's selectUtxosFor
   await assert.rejects(withFewestCoins(coins, 10n, async () => { throw new Error("Storage mass exceeds maximum"); }), /Storage mass/);
   const tx = read("engine/transactions.js");
   assert.match(tx, /withFewestCoins\(entries, amountSompi \+ prioritySompi, \(list\) => buildWith\(list, change\)\)/);
-  assert.match(tx, /withFewestCoins\(entries, amountSompi, \(list\) => pricedWith\(list, changeAddress\)\)/);
+  assert.match(tx, /withFewestCoins\(entries, amountSompi \+ extra, \(list\) => pricedWith\(list, changeAddress\)\)/);
   assert.match(app, /sendKaspaCompound \? "Consolidating" : sendKaspaGift \? "You're giving" : "You're sending"/);
 });
 

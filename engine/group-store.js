@@ -61,6 +61,9 @@ export const QS_GROUP_EPOCHS_KEY = "kachat-pq-group-epochs-v1";
 const QS_EPOCHS_KEPT = 64;
 /** A group whose upgrade failed is tried again after six hours (K quantumSafeUpgradeRetry). */
 const QS_UPGRADE_RETRY_MS = 6 * 3_600_000;
+/** A member still waiting for a group's key is tried again after this; after longer when the last copy may still land (K 600 s). */
+const OWED_ROOT_RETRY_MS = 2 * 60_000;
+const OWED_ROOT_UNKNOWN_HOLD_MS = 10 * 60_000;
 // Replay protection (iOS 4f8e14bb CDGroupSeenMessageId), per wallet, in oldest-first order:
 // { [wallet]: { [groupId]: { [hash of sender, epoch, msg_id]: start of the claiming txid } } }.
 // A gcomm's signature covers those and not the transaction, so anyone can put the same bytes in a
@@ -273,6 +276,10 @@ export class GroupManager {
     this._retentionFloor = null;
     // Groups a change of members or name is being sent for right now (_changingMembers).
     this._memberChanges = new Set();
+    // Groups whose key is being handed out now (_distributeRoot), and members whose last copy may still land.
+    this._distributing = new Set();
+    this._owedHoldUntil = new Map();
+    this._owedTriedAt = new Map();
   }
 
   // One change of a group's members or name at a time: a rename beside a change still sending keys left some phones with the
@@ -1020,6 +1027,21 @@ export class GroupManager {
     const existing = this.getGroup(groupId);
     // Never downgrade to an older epoch than what we already hold.
     if (existing && Number(existing.currentEpoch || 0) > incomingEpoch) return false;
+    // a group already here keeps its admin, as on chain (K GroupChatService)
+    if (existing?.adminSigningPub && g.adminSigningPub && String(existing.adminSigningPub).toLowerCase() !== String(g.adminSigningPub).toLowerCase()) return false;
+    const sameEpoch = Boolean(existing) && Number(existing.currentEpoch || 0) === incomingEpoch;
+    // Older keys are merged, never dropped: they're the only way a member reads what was said before a change of members. The
+    // one held now joins them when the backup is ahead of it.
+    const previousRootsHex = { ...(existing?.previousRootsHex || {}) };
+    let gainedRoot = false;
+    if (g.previousRoots && typeof g.previousRoots === "object" && !Array.isArray(g.previousRoots)) {
+      for (const [epoch, root] of Object.entries(g.previousRoots)) {
+        if (!/^\d+$/.test(epoch) || !/^[0-9a-f]{64}$/i.test(String(root)) || previousRootsHex[epoch]) continue;
+        previousRootsHex[epoch] = String(root);
+        gainedRoot = true;
+      }
+    }
+    if (existing?.groupRootEpochHex && existing.currentEpoch != null && !sameEpoch) previousRootsHex[String(existing.currentEpoch)] = existing.groupRootEpochHex;
 
     const members = Array.isArray(g.members)
       ? g.members
@@ -1032,6 +1054,7 @@ export class GroupManager {
       : [];
 
     const record = {
+      ...(existing || {}), // what a backup doesn't carry stays as it is here
       groupId,
       name: String(g.name || existing?.name || "Group"),
       isAdmin: Boolean(g.isAdmin),
@@ -1042,14 +1065,17 @@ export class GroupManager {
       blindingKeyHex: g.blindingKey ? String(g.blindingKey) : (existing?.blindingKeyHex || null),
       currentEpoch: incomingEpoch,
       deviceIdHex: existing?.deviceIdHex || G.bytesToHex(G.generateDeviceId()),
-      msgCounter: existing && Number(existing.currentEpoch || 0) === incomingEpoch ? (existing.msgCounter || 0) : 0,
+      msgCounter: sameEpoch ? (existing.msgCounter || 0) : 0,
       members: members.length ? members : (existing?.members || []),
-      cursors: existing?.cursors || {},
-      cursorTimes: existing?.cursorTimes || {},
+      previousRootsHex,
+      // a key that wasn't here can open what was passed over for want of it
+      cursors: gainedRoot || (existing && !sameEpoch) ? {} : (existing?.cursors || {}),
+      cursorTimes: gainedRoot || (existing && !sameEpoch) ? {} : (existing?.cursorTimes || {}),
       formerMembers: existing?.formerMembers || [],
       photoHex: g.photo ? String(g.photo) : (existing?.photoHex || null),
       updatedAt: existing?.updatedAt || 0,
     };
+    if (!sameEpoch) delete record.owedRoots; // that key was handed out by whichever device made it
     if (!record.groupRootEpochHex || !record.blindingKeyHex) return false; // unusable without keys
     this._put(record);
     return true;
@@ -1116,6 +1142,7 @@ export class GroupManager {
       cursors: {},
       updatedAt: 0,
     };
+    this._oweRoot(record);
     this._put(record);
     if (quantumSafe) this._noteQuantumSafeEpoch(record.groupId, epoch);
     for (const member of roster) if (!member.isAdmin) this.markMemberInvited(record.groupId, member.address);
@@ -1146,9 +1173,62 @@ export class GroupManager {
     return version;
   }
 
+  // Who hasn't got the group's current key yet (K groupRootOwed): everyone, written down with the change itself and before
+  // anything is sent, each taken off as theirs goes. An interrupted change used to leave whoever was still waiting unable to
+  // read the group, with nothing to say so.
+  _oweRoot(record) {
+    record.owedRoots = record.members.map((m) => m.address).filter((address) => address !== this.walletAddress);
+    record.owedSince = Date.now();
+  }
+  async _rootDelivered(groupId, epoch, address) {
+    this._owedHoldUntil.delete(`${groupId}|${address}`);
+    await this._mutateLocked(groupId, (fresh) => {
+      if (Number(fresh.currentEpoch || 0) !== Number(epoch) || !fresh.owedRoots?.includes(address)) return false;
+      fresh.owedRoots = fresh.owedRoots.filter((other) => other !== address);
+      if (!fresh.owedRoots.length) { delete fresh.owedRoots; delete fresh.owedSince; delete fresh.inviteWarning; }
+      return true;
+    });
+  }
+  _noteRootFailure(groupId, address, error) {
+    // may still land: not paid for again for a while
+    if (error?.code === SEND_OUTCOME_UNKNOWN) this._owedHoldUntil.set(`${groupId}|${address}`, Date.now() + OWED_ROOT_UNKNOWN_HOLD_MS);
+  }
+  /** The current key to every member still owed it (K resendOwedRoots), beside the sync and never holding it up. A change the
+   *  admin starts meanwhile wins: it owes them its own key. */
+  async _resendOwedRoots() {
+    if (this._resendingOwed || !this.walletAddress) return;
+    const owner = this.walletAddress;
+    this._resendingOwed = true;
+    try {
+      for (const { groupId, isAdmin, owedRoots } of this.listGroups()) {
+        if (!isAdmin || !owedRoots?.length) continue;
+        for (const address of owedRoots) {
+          const now = Date.now();
+          const group = this.walletAddress === owner ? this.getGroup(groupId) : null;
+          if (this.walletAddress !== owner) return;
+          if (!group?.owedRoots?.includes(address) || this._memberChanges.has(groupId) || this._distributing.has(groupId)) break;
+          // one still being handed out by another window, or tried a moment ago
+          if (now - Number(group.owedSince || 0) < OWED_ROOT_RETRY_MS) break;
+          const key = `${groupId}|${address}`;
+          if (now < (this._owedHoldUntil.get(key) || 0) || now - (this._owedTriedAt.get(key) || 0) < OWED_ROOT_RETRY_MS) continue;
+          if (!group.members.some((m) => m.address === address)) { await this._rootDelivered(groupId, group.currentEpoch, address); continue; }
+          this._owedTriedAt.set(key, now);
+          try { await this.resendInviteToMember(groupId, address); }
+          catch (error) { this.engine.log?.(`Group key not delivered yet: ${error?.message || error}`); }
+        }
+      }
+    } finally { this._resendingOwed = false; }
+  }
+
   // Build + encrypt + broadcast a gctl_root to every non-self member at `epoch`.
   // `report` (optional): each member's send and the recovery copy, as createGroup's.
   async _distributeRoot(record, epoch, report = null) {
+    this._distributing.add(record.groupId);
+    try { return await this._distributeRootNow(record, epoch, report); }
+    finally { this._distributing.delete(record.groupId); }
+  }
+  async _distributeRootNow(record, epoch, report) {
+    const owner = this.walletAddress;
     const groupSeed = G.hexToBytes(record.groupSeedHex);
     const groupId = G.hexToBytes(record.groupId);
     const groupRootEpoch = G.hexToBytes(this._rootHexFor(record, epoch));
@@ -1169,12 +1249,15 @@ export class GroupManager {
     // settles, so a bare second send often fails until it does.
     const failures = [];
     for (const member of record.members) {
-      if (member.address === this.walletAddress) continue; // we already have the keys
+      if (member.address === owner) continue; // we already have the keys
+      if (this.walletAddress !== owner) throw new Error(SEND_ACCOUNT_CHANGED); // never paid for by another account
       report?.(member.address, "started");
       try {
         await this._sendControlToMember(member, json, { quantumSafe });
+        if (this.walletAddress === owner) await this._rootDelivered(record.groupId, epoch, member.address);
         report?.(member.address, "finished");
       } catch (error) {
+        this._noteRootFailure(record.groupId, member.address, error);
         failures.push({ address: member.address, message: error?.message || String(error) });
         report?.(member.address, "failed", error);
       }
@@ -1183,6 +1266,7 @@ export class GroupManager {
     // rediscovers and fully rebuilds the group from chain alone (no cloud backup). This is
     // what closes the "admin groups vanish on fresh import" gap. Best-effort: a failure here
     // never blocks member delivery, and the backfill in syncGroups retries it.
+    if (this.walletAddress !== owner) throw new Error(SEND_ACCOUNT_CHANGED);
     report?.("#recovery", "started");
     try {
       const selfMember = { address: this.walletAddress, xOnlyPubKeyHex: this.selfPubHex() };
@@ -1250,7 +1334,10 @@ export class GroupManager {
     const addr = String(address || "").trim();
     {
       const record = this._requireAdmin(groupId);
-      if (record.members.some((m) => m.address === addr)) return record;
+      if (record.members.some((m) => m.address === addr)) {
+        // in already, but the key never reached them: adding them again sends it
+        return record.owedRoots?.includes(addr) ? this.resendInviteToMember(groupId, addr) : record;
+      }
       if (record.members.length >= 50) throw new Error("A group can have at most 50 members.");
     }
     onProgress?.({ stage: "Looking up the new member's key", done: 0, total: 1 });
@@ -1333,6 +1420,7 @@ export class GroupManager {
     const qsRoot = quantumSafe ? (this._quantumSafeRoot(groupId, newEpoch, record.members) || G.generateGroupSeed()) : null;
     record.groupRootEpochHex = G.bytesToHex(qsRoot || G.deriveGroupRootEpoch(groupSeed, groupId, newEpoch));
     record.msgCounter = 0; // counter resets when the epoch advances
+    this._oweRoot(record);
     return this._put(record);
   }
 
@@ -1341,6 +1429,7 @@ export class GroupManager {
   async _rotateEpoch(record, reason, onProgress = null, report = null, { turnedQuantumSafe = false } = {}) {
     const groupId = G.hexToBytes(record.groupId);
     const newEpoch = record.currentEpoch;
+    const owner = this.walletAddress;
     // K never reads a notice, and in a quantum-safe group nothing that can't open its keys needs one: not paid for
     const sendsNotice = !this.isQuantumSafe(record.groupId, newEpoch);
     if (turnedQuantumSafe) this.onTurnedQuantumSafe?.(record.groupId, newEpoch);
@@ -1357,16 +1446,19 @@ export class GroupManager {
       index += 1;
       onProgress?.({ stage: `Announcing the new group key (${index} of ${others.length})`, done, total });
       report?.(member.address, "started");
+      if (this.walletAddress !== owner) throw new Error(SEND_ACCOUNT_CHANGED);
       try {
         const encryptedHex = await this.engine.encryptGroupControl(member.address, epochJson);
         await this.engine.sendGroupPayload(G.buildControlPayload({ recipientXOnlyPubKey: member.xOnlyPubKeyHex, encryptedHex }));
       } catch (error) {
-        report?.(member.address, "failed", error);
-        throw error;
+        // Only the notice: the key itself is what they need, so it still goes. This used to end the change here, with the
+        // group already on a key nobody else had.
+        this.engine.log?.(`Group key notice not sent: ${error?.message || error}`);
+        break;
       }
-      report?.(member.address, "finished");
       done += 1;
     }
+    done = sendsNotice ? others.length : 0;
     onProgress?.({ stage: `Sending the new group key to ${others.length} member${others.length === 1 ? "" : "s"}`, done, total });
     await this._distributeRoot(record, newEpoch, report);
     done += others.length;
@@ -1418,8 +1510,11 @@ export class GroupManager {
     });
     // a member taken out on a screen opened before the removal never gets the key again (K 9ca47639): read fresh
     if (!this.getGroup(groupId)?.members?.some((m) => m.address === address)) return record;
-    await this._sendControlToMember(member, JSON.stringify(payload), { quantumSafe: this.isQuantumSafe(groupId) });
-    return record;
+    const owner = this.walletAddress;
+    try { await this._sendControlToMember(member, JSON.stringify(payload), { quantumSafe: this.isQuantumSafe(groupId) }); }
+    catch (error) { this._noteRootFailure(groupId, address, error); throw error; }
+    if (this.walletAddress === owner) await this._rootDelivered(groupId, record.currentEpoch, address);
+    return this.getGroup(groupId) || record;
   }
 
   // Admin: set (photoHex = hex of a compressed JPEG) or clear (photoHex = "") the group photo,
@@ -1831,6 +1926,8 @@ export class GroupManager {
       ),
       // A recovered admin group already has its recovery invite on chain for this epoch.
       selfInviteEpoch: isAdminRecord ? payload.epoch : existing?.selfInviteEpoch,
+      // who still waits for this key; a newer one is owed by the device that made it
+      ...(!isNewEpoch && existing?.owedRoots?.length ? { owedRoots: existing.owedRoots.filter((address) => roster.some((m) => m.address === address)), owedSince: existing.owedSince } : {}),
       // The newest signed roster applied here: an unsigned or older root can't change the name or
       // members after it. An admin also uses it so its next version is always higher.
       rosterVersion: payload.roster_version != null ? Math.max(Number(payload.roster_version), Number(existing?.rosterVersion || 0)) : existing?.rosterVersion,
@@ -2045,6 +2142,8 @@ export class GroupManager {
         this.engine.log?.(`Group self-invite backfill failed: ${error?.message || error}`);
       }
     }
+    // 0a. The current key for whoever hasn't got it.
+    void this._resendOwedRoots().catch(() => {});
     // 0b. Backfill delete markers: publish the on-chain tombstone for any group deleted while
     // offline (or whose delete-time publish failed), so the delete survives a seedless re-import.
     {

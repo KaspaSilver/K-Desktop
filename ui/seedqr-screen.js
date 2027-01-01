@@ -22,11 +22,15 @@ const STOP = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.2 2.5h7.6l
 const KEY = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="8" cy="12" r="4" fill="none" stroke="#ff9500" stroke-width="2"/><path d="M12 12h9M18 12v3M21 12v2" stroke="#ff9500" stroke-width="2" stroke-linecap="round"/></svg>';
 const EYE_SLASH = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3l18 18M10.6 6.1A9.9 9.9 0 0 1 12 6c6 0 9.5 6 9.5 6a17 17 0 0 1-3.2 3.9M6.6 7.4A16.8 16.8 0 0 0 2.5 12S6 18 12 18a9.3 9.3 0 0 0 4.1-.9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
 
+/** Takes it off the screen: K locked or logged out, here or in another tab. */
+export function closeSeedQrScreen() { closeOpen?.(); }
+let closeOpen = null;
+
 /** Opens the screen for `words` (an array or a space-separated string). */
 export function openSeedQrScreen({ words, hasPassphrase = false, warning = SEEDQR_TEXT.warning }) {
   const list = Array.isArray(words) ? words : String(words || "").trim().toLowerCase().split(/\s+/).filter(Boolean);
   const digits = standardSeedQr(list, BIP39_ENGLISH);
-  document.querySelector("[data-seedqr-screen]")?.remove();
+  closeSeedQrScreen();
   const T = SEEDQR_TEXT;
   const screen = document.createElement("div");
   screen.className = "chatting-address-screen seedqr-screen";
@@ -76,7 +80,9 @@ export function openSeedQrScreen({ words, hasPassphrase = false, warning = SEEDQ
     canvas?.getContext("2d")?.clearRect(0, 0, canvas.width, canvas.height);
     screen.remove();
     document.removeEventListener("keydown", onKey, true);
+    if (closeOpen === close) closeOpen = null;
   };
+  closeOpen = close;
   const onKey = (event) => { if (event.key === "Escape") { event.preventDefault(); close(); } };
   document.addEventListener("keydown", onKey, true);
   screen.addEventListener("click", (event) => {

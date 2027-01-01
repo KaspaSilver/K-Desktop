@@ -39,7 +39,7 @@ globalThis.window = {
   setInterval: (fn, ms) => { intervals.set(ms, fn); return ms; },
   clearInterval: () => {},
 };
-const screen = { innerHTML: "", querySelector: () => null, querySelectorAll: () => [], addEventListener: (type, fn) => { screen.onclick = fn; } };
+const screen = { innerHTML: "", querySelector: () => null, querySelectorAll: () => [], contains: () => false, addEventListener: (type, fn) => { if (type === "click") screen.onclick = fn; } };
 globalThis.document = { hidden: false, querySelector: (sel) => (sel === "[data-chess-tournaments]" ? screen : null) };
 
 // --- Stubs for the sends, the dialogs, the endpoints and the stylesheet ---------------------------

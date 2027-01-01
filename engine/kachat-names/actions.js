@@ -1706,6 +1706,13 @@ export class KachatNamesActions {
         // Filed with the wallet that started the claim, even if another was switched to during
         // the awaits above or the submit below (its salt is the only way to register or cancel).
         this._upsertFor(walletAddress, record);
+        // Kept for certain before anything is paid: a full browser storage refuses quietly, and a commit whose salt is
+        // gone with the tab can be neither registered nor cancelled.
+        if (!(this._readAll()[walletAddress] ?? []).some?.((r) => r?.id === record.id && r.salt === record.salt)) {
+          this._forgetUnsent(record.id);
+          record = null;
+          throw new Failure("This browser's storage is full, so the claim couldn't be kept. Nothing was sent. Free some space first.");
+        }
         const txId = await this.service.signAndSubmit(plan, { privateKey: s.privateKey, env });
         record = { ...record, commitTxId: txId, commitTxIds: [txId], commitSentAt: nowMs(), stage: Stage.waiting, updatedAt: nowMs() };
         this._upsertFor(walletAddress, record);
@@ -2211,6 +2218,7 @@ export class KachatNamesActions {
       const cap = recordPrice(p.maxPrice);
       const rate = await this._registrationFeerate(p);
       let txId;
+      let going = null;
       try {
         txId = await enqueueSend(s.address, async () => {
           const { builder: b, env, wallet } = await this._context(s, rate);
@@ -2221,9 +2229,20 @@ export class KachatNamesActions {
           });
           // Never pay more than the person confirmed (the fixed prices make this a safeguard).
           if (cap != null && BigInt(plan.priceFee ?? 0n) > cap) throw ActionError.priceChanged(plan.priceFee);
+          // Noted before it goes (as _resendCommit): with its answer lost, or K closed right then, the spent commit read
+          // as a failed claim while the registry was still behind.
+          const planned = hex(plan.txid);
+          if (!(this._find(p.id)?.registerTxIds ?? []).includes(planned)) {
+            going = planned;
+            this._set(p, (q) => { q.registerTxIds = [...(q.registerTxIds ?? []), planned]; });
+          }
           return this.service.signAndSubmit(plan, { privateKey: s.privateKey, env });
         });
       } catch (error) {
+        // refused for certain: it isn't one that may have landed
+        if (going && error?.code !== "SEND_OUTCOME_UNKNOWN") {
+          this._set(p, (q) => { q.registerTxIds = (q.registerTxIds ?? []).filter((tx) => tx !== going); });
+        }
         if (!isTooManyCoins(error) || this._combinedFor.has(p.id)) throw error;
         // the KAS is there in many small coins: combine them, then register on the next tick with
         // the same commit (once per registration; a second time it's real) (iOS f1c16ec)
@@ -2236,7 +2255,7 @@ export class KachatNamesActions {
       this._set(p, (q) => {
         q.stage = Stage.registering;
         q.registerTxId = txId;
-        q.registerTxIds = [...(q.registerTxIds ?? []), txId];
+        q.registerTxIds = [...new Set([...(q.registerTxIds ?? []), txId])];
         q.lastError = null;
       });
       this.registry.refreshAfter(txId);
@@ -2325,6 +2344,12 @@ export class KachatNamesActions {
     else list.push(p);
     all[wallet] = list;
     this._writeAll(all);
+  }
+
+  /** Takes a claim that was never sent back out of this window's list. */
+  _forgetUnsent(id) {
+    this._pending = this._pending.filter((q) => q.id !== id);
+    this._emit();
   }
 
   _writeAll(all) {

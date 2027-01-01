@@ -1034,7 +1034,7 @@ function onKeyDown(event) {
   const target = event.target;
   if (target?.closest?.("input, textarea, select, [contenteditable=''], [contenteditable='true']")) return;
   // nothing over the game: the quick composer, a dialog
-  if (document.querySelector(".modal-backdrop:not([hidden])")) return;
+  if (document.querySelector(".modal-backdrop:not([hidden]), [data-action-menu]")) return;
   if (round.game === "blocks") { onBlocksKey(event); return; }
   const direction = { ArrowUp: "U", ArrowDown: "D", ArrowLeft: "L", ArrowRight: "R", w: "U", s: "D", a: "L", d: "R", W: "U", S: "D", A: "L", D: "R" }[event.key];
   if (!direction) return;

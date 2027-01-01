@@ -213,12 +213,15 @@ export function isProxyAvailable() {
         const response = await nativeFetch(target, { cache: "no-store" });
         if (!response.ok) return false;
         const body = (await response.text()).trim();
-        return body.includes("KaChat");
+        return /"name":\s*"K(aChat)?"/.test(body);
       };
       try {
         if (local) return (await viaProbe()) || (await viaSelf());
         return (await viaSelf()) || (await viaProbe());
-      } catch { return false; }
+      } catch {
+        proxyProbe = null; // nobody answered (offline at launch): no relay for now, and the next caller asks again
+        return false;
+      }
     })();
   }
   return proxyProbe;
@@ -291,6 +294,8 @@ export async function directFirst(host, method, direct, relay, now = () => Date.
   try {
     return await direct();
   } catch (error) {
+    // given up on by its caller or its time limit: the relay would be asked with the same ended wait, and blamed for it
+    if (error?.name === "AbortError" || error?.name === "TimeoutError") throw error;
     if (!replayable || (directFirstNoRelayUntil.get(host) || 0) > now()) throw error;
     let response = null;
     try { response = await relay(); } catch { response = null; }
@@ -307,8 +312,11 @@ function installIndexerProxy() {
   if (typeof window === "undefined" || typeof window.fetch !== "function" || window.__kasiaProxyInstalled) return;
   if (isExtensionPage()) return;
   window.__kasiaProxyInstalled = true;
-  const nativeFetch = window.fetch.bind(window);
-  window.__kasiaNativeFetch = nativeFetch;
+  const browserFetch = window.fetch.bind(window);
+  window.__kasiaNativeFetch = browserFetch;
+  // A read of one of K's servers that set no limit of its own gets one: a server that takes the request and never
+  // answers held its caller for good, the message sweep included. Timed per request, not over the relay's waits.
+  const nativeFetch = (input, init) => browserFetch(input, withReadLimit(input, init));
 
   // Is this page being served by something that carries the /nc-proxy handler?
   //
@@ -390,6 +398,20 @@ function installIndexerProxy() {
     if (!isTrackedIndexerUrl(url)) return routedFetch(input, init);
     return watchIndexerFetch(url, () => routedFetch(input, init), { isRelayLimit: isRelayRateLimit });
   };
+}
+const READ_LIMIT_MS = 30_000;
+/** `init` with a 30 s limit when it is a GET to one of the set servers (or the relay carrying one) without its own. */
+export function withReadLimit(input, init) {
+  if (init?.signal || !(typeof input === "string" || input instanceof URL) || typeof AbortSignal?.timeout !== "function") return init;
+  if (!["GET", "HEAD"].includes(String(init?.method || "GET").toUpperCase())) return init;
+  try {
+    const url = new URL(input, globalThis.location?.origin || "http://localhost");
+    const relayed = url.pathname.match(/\/nc-proxy\/([^/]+)/)?.[1];
+    const host = relayed ? new URL(decodeURIComponent(relayed)).host : url.host;
+    const servers = Object.values(getEndpoints()).map((base) => { try { return new URL(base).host; } catch { return ""; } });
+    if (!servers.includes(host)) return init;
+  } catch { return init; }
+  return { ...init, signal: AbortSignal.timeout(READ_LIMIT_MS) };
 }
 /** Whether `url` is on the indexer chats or KaPost read from, not its own relay or anything else. */
 function isTrackedIndexerUrl(url) {

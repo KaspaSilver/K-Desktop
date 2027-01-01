@@ -168,6 +168,7 @@ await test("#1 the rooms the push covers are the registration's capped list", ()
 await test("#4 pushCoversGroups counts only the members webPushGroupStreams registers", () => {
   const src = fnSource(app, "webPushGroupStreams");
   const make = (groups, { muted = new Set(), notify = {} } = {}) => new Function("ctx", `
+    const walletOnlyActive = () => false;
     const { engine, getGroupManager, getGroupNotify, isGroupMemberMuted, isGroupMemberHidden, pushHexToBytes, pushBytesToHex, pushBlindedGroupId, groupNotificationSenderName } = ctx;
     return (${src})();`)({
     engine: { address: "me" },
